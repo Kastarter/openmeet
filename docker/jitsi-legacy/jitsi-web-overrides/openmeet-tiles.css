@@ -1,0 +1,235 @@
+/* OpenMeet — Jitsi tile-view theme.
+ *
+ * Served at /openmeet-tiles.css by infra/jitsi-web-overrides/nginx-custom/openmeet-tiles.conf
+ * and linked from plugin.head.html, which Jitsi's index.html pulls in through its
+ * `<!--#include virtual="plugin.head.html" -->` SSI hook. No jitsi-meet source is forked.
+ *
+ * Target: jitsi/web:stable-11031. Every selector below was read out of that image's
+ * css/all.css and libs/app.bundle.min.js, so only Jitsi's *static* class names and ids
+ * are used — never the tss-react/JSS hashes, which change on every Jitsi build.
+ *
+ * Static hooks relied on:
+ *   span.videocontainer            the thumbnail root (id participant_<id> / localVideoContainer)
+ *   .display-video / .display-avatar-only   Thumbnail displayMode
+ *   .dominant-speaker              added alongside the hashed activeSpeaker class
+ *   .active-speaker-indicator      full-bleed overlay that carries the speaker ring
+ *   .raised-hand-border            full-bleed overlay that carries the raised-hand ring
+ *   .bottom-indicators             the name/status pill itself
+ *   .tile-view-mode                on both indicator rails, only while in tile view
+ *   span.displayname (#localDisplayName / #participant_<id>_name)
+ *   #audioMuted                    the mic-off glyph inside the pill
+ *   .avatar-container / .userAvatar
+ *
+ * Brand values mirror @openmeet/ui/src/tokens.css (.dark):
+ *   primary #00b89c, destructive #ef4444, warning #f59e0b, background #161616,
+ *   border-subtle #ffffff14.
+ */
+
+:root {
+    --hm-teal: #00b89c;
+    --hm-teal-glow: rgba(0, 184, 156, 0.45);
+    --hm-danger: #ef4444;
+    --hm-tile-radius: 16px;
+    /* Painted inset per side. Jitsi's grid math owns the tile box, so the gap is
+       taken out of the box with a transparent border instead of a margin — the
+       thumbnail is box-sizing:border-box, so its grid slot is unchanged. */
+    --hm-tile-inset: 5px;
+    --hm-tile-hairline: rgba(255, 255, 255, 0.1);
+    --hm-tile-hairline-hover: rgba(255, 255, 255, 0.18);
+    --hm-pill-bg: rgba(10, 10, 10, 0.72);
+    --hm-pill-fg: rgba(255, 255, 255, 0.87);
+    --hm-pill-radius: 10px;
+    --hm-muted-fg: rgba(255, 255, 255, 0.6);
+}
+
+/* ---------------------------------------------------------------------------
+ * 1. Tile shell — radius and gap.
+ * `.tile-view .filmstrip__videos .videocontainer:not(.active-speaker)` in all.css
+ * forces `border: none; box-shadow: none` on every tile (the class it negates is
+ * hashed now, so it always matches), hence the !important on border here.
+ * ------------------------------------------------------------------------ */
+
+.tile-view .filmstrip__videos span.videocontainer,
+.tile-view .remote-videos > div span.videocontainer {
+    border: var(--hm-tile-inset) solid transparent !important;
+    border-radius: calc(var(--hm-tile-radius) + var(--hm-tile-inset)) !important;
+    box-sizing: border-box !important;
+    overflow: hidden;
+}
+
+/* Absolutely positioned children resolve against the padding box, so the
+   transparent border insets the video, the tile background and both indicator
+   rails in one move. Match the media radius to the clipped corner. */
+.tile-view .filmstrip__videos span.videocontainer video,
+.tile-view .filmstrip__videos span.videocontainer .sharedVideoAvatar {
+    border-radius: var(--hm-tile-radius) !important;
+}
+
+/* Softer rounding for the vertical/horizontal filmstrip rails. */
+.filmstrip__videos span.videocontainer {
+    border-radius: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. The hairline border Connect draws on every tile.
+ * z-index 8 keeps it under Jitsi's own state overlays (borderIndicator is 9,
+ * indicator rails are 10/11) so the speaker and raised-hand rings win.
+ * ------------------------------------------------------------------------ */
+
+.tile-view .filmstrip__videos span.videocontainer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    border: 1px solid var(--hm-tile-hairline);
+    border-radius: var(--hm-tile-radius);
+    pointer-events: none;
+}
+
+.tile-view .filmstrip__videos span.videocontainer:hover::after {
+    border-color: var(--hm-tile-hairline-hover);
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Dominant speaker — OpenMeet teal ring plus outer glow.
+ * The JSS rule sets `inset 0 0 0 3px <action01Hover> !important`, so this needs
+ * both !important and more specificity to win.
+ * ------------------------------------------------------------------------ */
+
+span.videocontainer.dominant-speaker .active-speaker-indicator {
+    box-shadow: inset 0 0 0 2px var(--hm-teal) !important;
+}
+
+.tile-view span.videocontainer .active-speaker-indicator,
+.tile-view span.videocontainer .raised-hand-border {
+    border-radius: var(--hm-tile-radius) !important;
+}
+
+/* The container's own outer shadow is not clipped by its overflow:hidden. */
+.tile-view .filmstrip__videos span.videocontainer.dominant-speaker {
+    box-shadow: 0 0 22px var(--hm-teal-glow) !important;
+}
+
+/* Tiles live in absolutely positioned react-window cells, so the glow has to be
+   raised at the cell or the next tile paints over it. */
+.tile-view .remote-videos > div:has(span.videocontainer.dominant-speaker) {
+    z-index: 2;
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. The name / status pill, bottom-left.
+ * ------------------------------------------------------------------------ */
+
+/* Both indicator rails carry .tile-view-mode; Jitsi insets them 16px in tile
+   view, Connect insets its badges 8px. */
+span.videocontainer > div.tile-view-mode {
+    padding: 10px !important;
+}
+
+span.videocontainer .bottom-indicators {
+    background-color: var(--hm-pill-bg) !important;
+    border-radius: var(--hm-pill-radius) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    gap: 6px;
+    max-width: 100%;
+}
+
+span.videocontainer .bottom-indicators:not(:empty) {
+    padding: 5px 10px !important;
+}
+
+/* JSS spaces the pill's children with margin-right; `gap` above replaces it. */
+span.videocontainer .bottom-indicators > * {
+    margin-right: 0 !important;
+}
+
+/* Jitsi renders the status glyphs (divs) before the name (a span). Connect
+   reads name-then-glyph, so pull the name span to the front. */
+span.videocontainer .bottom-indicators > span {
+    order: -1;
+    min-width: 0;
+}
+
+span.videocontainer .displayname {
+    color: var(--hm-pill-fg) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    line-height: 18px !important;
+    letter-spacing: 0.01em;
+}
+
+/* Mic-off reads as destructive in Connect. */
+span.videocontainer .bottom-indicators #audioMuted,
+span.videocontainer .bottom-indicators #audioMuted svg,
+span.videocontainer .bottom-indicators #audioMuted svg * {
+    color: var(--hm-danger) !important;
+    fill: var(--hm-danger) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Top-right badge rail (connection quality, pinned, raised hand, overflow).
+ * :has() separates the two rails without touching a hashed class: only the
+ * bottom rail contains .bottom-indicators.
+ * ------------------------------------------------------------------------ */
+
+span.videocontainer > div.tile-view-mode:not(:has(.bottom-indicators)) {
+    justify-content: flex-end !important;
+    gap: 6px;
+}
+
+span.videocontainer > div.tile-view-mode:not(:has(.bottom-indicators)) > div > div {
+    border-radius: 999px !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 6. Camera-off tiles — tinted card, ringed avatar, caption.
+ * ------------------------------------------------------------------------ */
+
+.tile-view .filmstrip__videos span.videocontainer.display-avatar-only::before {
+    content: "Camera off";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 13%;
+    background-image: linear-gradient(
+        180deg,
+        rgba(0, 184, 156, 0.07) 0%,
+        rgba(0, 0, 0, 0.3) 100%
+    );
+    color: var(--hm-muted-fg);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.tile-view .filmstrip__videos span.videocontainer.display-avatar-only .avatar-container {
+    z-index: 3;
+    border-radius: 50%;
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.14),
+        0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.tile-view
+    .filmstrip__videos
+    span.videocontainer.display-avatar-only.dominant-speaker
+    .avatar-container {
+    box-shadow:
+        0 0 0 2px var(--hm-teal),
+        0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* Tiles shrink as the grid fills up; drop the caption rather than let it
+   collide with the avatar. The gradient stays. */
+@media (max-width: 900px), (max-height: 620px) {
+    .tile-view .filmstrip__videos span.videocontainer.display-avatar-only::before {
+        content: "";
+    }
+}

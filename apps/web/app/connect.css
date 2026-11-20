@@ -1,0 +1,2322 @@
+@keyframes float-reaction {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+
+  15% {
+    opacity: 1;
+    transform: translateY(-1rem) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-14rem) scale(1);
+  }
+}
+
+/* Connect page surfaces -----------------------------------------------------
+ * Route-specific class hooks keep legacy portal controls and data wiring in
+ * place while giving the main workspaces the calmer, card-led Connect rhythm. */
+
+.portal-connect-page-toolbar {
+  min-height: 4rem;
+  height: 4rem;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  padding-inline: 1.5rem;
+  backdrop-filter: blur(14px);
+}
+
+.portal-connect-page-main {
+  max-width: 72rem;
+  padding: 2rem 1.625rem 3.75rem;
+}
+
+.portal-connect-page-heading {
+  gap: 1.5rem !important;
+  margin-bottom: 1.5rem !important;
+}
+
+.portal-connect-page-title {
+  font-size: clamp(1.625rem, 2vw, 2rem) !important;
+  font-weight: 700 !important;
+  letter-spacing: -.035em !important;
+  line-height: 1.15;
+}
+
+.portal-connect-page-description {
+  max-width: 38rem;
+  color: var(--fg2) !important;
+  line-height: 1.55;
+}
+
+.portal-connect-page-actions {
+  gap: .625rem !important;
+}
+
+.portal-connect-page-actions :is(a, button) {
+  min-height: 2.5rem !important;
+  border-radius: .75rem !important;
+  box-shadow: none;
+}
+
+.portal-connect-status-pills {
+  gap: .5rem !important;
+  margin-bottom: .75rem !important;
+}
+
+.portal-connect-status-pills > div {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: var(--r-pill) !important;
+  box-shadow: none !important;
+}
+
+.portal-connect-list-heading {
+  margin-bottom: .875rem !important;
+}
+
+.portal-connect-list-heading h2 {
+  color: var(--fg) !important;
+  font-size: .9375rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em !important;
+}
+
+.portal-connect-tabs-list {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  background: var(--s1) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card) 68%, transparent);
+}
+
+.portal-connect-tabs-list [role="tab"] {
+  min-height: 2rem;
+}
+
+.portal-connect-meetings-list {
+  border-color: color-mix(in srgb, var(--line) 92%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+}
+
+.portal-connect-meeting-row {
+  position: relative;
+  transition: background-color .15s ease;
+}
+
+.portal-connect-meeting-row:hover {
+  background: color-mix(in srgb, var(--teal-soft) 30%, var(--card)) !important;
+}
+
+.portal-connect-meeting-row-inner {
+  min-height: 5.75rem;
+  padding: 1rem 1.25rem !important;
+}
+
+.portal-connect-meeting-row-inner > button > span:first-child {
+  font-size: .90625rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em;
+}
+
+.portal-connect-meeting-row-inner > button > span:last-child {
+  gap: .4375rem !important;
+}
+
+.portal-connect-meetings-empty {
+  border-color: color-mix(in srgb, var(--line2) 85%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow);
+}
+
+/* Chat keeps its mature realtime behavior intact. These rules only recast its
+ * existing regions into the compact, calm conversation layout used by Connect. */
+
+.portal-connect-chat-workspace {
+  grid-template-columns: minmax(17.5rem, 19.5rem) minmax(0, 1fr);
+  background: var(--card);
+}
+
+.portal-connect-chat-workspace[data-thread-open="true"] {
+  grid-template-columns: minmax(16.25rem, 18rem) minmax(0, 1fr) minmax(20rem, 23.75rem);
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-list {
+  border-inline-end-color: color-mix(in srgb, var(--line) 84%, transparent);
+  background: color-mix(in srgb, var(--s1) 78%, var(--card));
+}
+
+.portal-connect-chat-workspace .portal-messaging-list-header {
+  min-height: 4.5rem;
+  gap: .625rem;
+  padding: 1rem 1rem .625rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-search {
+  min-height: 2.5rem;
+  margin: 0 .875rem .75rem;
+  border-color: color-mix(in srgb, var(--line2) 90%, transparent);
+  border-radius: 999px;
+  background: var(--card);
+  padding-inline: .875rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-search input {
+  height: 2.375rem;
+  font-size: .8125rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-scroll {
+  padding: .125rem .5rem 1rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-button {
+  min-height: 4rem;
+  gap: .75rem;
+  border-radius: .75rem;
+  padding: .625rem .625rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-button:hover {
+  background: color-mix(in srgb, var(--s2) 70%, transparent);
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-button[data-active="true"] {
+  background: var(--teal-soft);
+  box-shadow: none;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-avatar,
+.portal-connect-chat-workspace .portal-messaging-room-symbol {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-name {
+  font-size: .8125rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-room-preview {
+  font-size: .71875rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-conversation {
+  background: var(--card);
+}
+
+.portal-connect-chat-workspace .portal-messaging-conversation-header {
+  min-height: 4.25rem;
+  gap: .75rem;
+  border-bottom-color: color-mix(in srgb, var(--line) 84%, transparent);
+  background: color-mix(in srgb, var(--card) 93%, transparent);
+  padding: .625rem 1.25rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-conversation-header h2 {
+  font-size: .9375rem;
+  font-weight: 700;
+}
+
+.portal-connect-chat-workspace .portal-messaging-conversation-header p {
+  font-size: .6875rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-conversation-header .portal-messaging-icon-action {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  border-radius: .75rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-message {
+  gap: .625rem;
+  margin-bottom: .875rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-bubble {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: .875rem .875rem .875rem .25rem;
+  background: var(--s1);
+  padding: .625rem .75rem;
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+
+.portal-connect-chat-workspace .portal-messaging-message[data-self="true"] .portal-messaging-bubble {
+  border-color: color-mix(in srgb, var(--teal) 72%, transparent);
+  border-radius: .875rem .875rem .25rem .875rem;
+  background: var(--teal);
+}
+
+.portal-connect-chat-workspace .portal-messaging-composer-wrap {
+  border-top-color: color-mix(in srgb, var(--line) 84%, transparent);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  padding: .75rem clamp(1rem, 2.5vw, 2rem) 1rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-composer {
+  min-height: 3.5rem;
+  border-color: color-mix(in srgb, var(--line2) 92%, transparent);
+  border-radius: 1rem;
+  background: var(--s1);
+  padding: .5rem .5rem .5rem .75rem;
+}
+
+.portal-connect-chat-workspace .portal-messaging-composer > button {
+  width: 2.5rem;
+  height: 2.5rem;
+  min-height: 2.5rem;
+  border-radius: .75rem;
+}
+
+/* The realtime workspace retains the prototype's room-row and dialog anatomy
+ * while its API-backed controls continue to own their state and events. */
+.portal-connect-chat-frame {
+  min-height: 0;
+}
+
+.portal-connect-chat-workspace .portal-connect-chat-message-body {
+  gap: .25rem;
+}
+
+.portal-connect-chat-workspace .portal-connect-chat-bubble,
+.portal-connect-chat-workspace .portal-connect-chat-composer {
+  box-shadow: none;
+}
+
+.portal-connect-chat-workspace .portal-messaging-message[data-self="true"] .portal-connect-chat-bubble {
+  color: #fff;
+}
+
+.portal-connect-chat-workspace .portal-connect-chat-composer-wrap {
+  background: var(--card);
+}
+
+.portal-connect-chat-dialog {
+  overflow: hidden;
+  padding: 0;
+}
+
+.portal-connect-chat-dialog .portal-messaging-dialog-header {
+  margin-bottom: 0;
+}
+
+.portal-connect-chat-dialog > label:not(.portal-messaging-search),
+.portal-connect-chat-dialog > p,
+.portal-connect-chat-dialog > .portal-connect-chat-selected-members,
+.portal-connect-chat-dialog > .portal-messaging-search,
+.portal-connect-chat-dialog > :is(.portal-messaging-directory-list, .portal-messaging-channel-directory) {
+  margin-inline: 1.25rem;
+}
+
+.portal-connect-chat-dialog > label:not(.portal-messaging-search) {
+  display: flex;
+  margin-top: 1rem;
+}
+
+.portal-connect-chat-dialog > p {
+  margin-top: .5rem;
+}
+
+.portal-connect-chat-dialog > .portal-connect-chat-selected-members,
+.portal-connect-chat-dialog > .portal-messaging-search,
+.portal-connect-chat-dialog > :is(.portal-messaging-directory-list, .portal-messaging-channel-directory) {
+  margin-top: 1rem;
+}
+
+.portal-connect-chat-dialog > .portal-messaging-dialog-actions {
+  margin-top: 1rem;
+}
+
+/* Calendar: Foundation's <Calendar> owns the grid, themed by Connect's
+ * `.calendar-panel` rules verbatim. The portal keeps its own Prisma-backed
+ * data, ACL redaction, and mutation model behind it. The sync strip and
+ * toolbar are pure Foundation utilities, so they need no app-owned overrides. */
+
+.calendar-panel [data-slot="calendar-content"] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.calendar-panel [data-slot="week-view"],
+.calendar-panel [data-slot="day-view"],
+.calendar-panel [data-slot="month-view"] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.calendar-panel [data-slot="time-grid"] {
+  min-height: 0;
+  max-height: none !important;
+  flex: 1;
+  scrollbar-width: none;
+}
+
+.calendar-panel [data-slot="time-grid"]::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.calendar-panel [data-slot="day-column"] {
+  border-inline-start-color: var(--border);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 47px,
+    color-mix(in srgb, var(--border) 55%, transparent) 47px,
+    color-mix(in srgb, var(--border) 55%, transparent) 48px,
+    transparent 48px,
+    transparent 95px,
+    color-mix(in srgb, var(--border) 80%, transparent) 95px,
+    color-mix(in srgb, var(--border) 80%, transparent) 96px
+  );
+}
+
+.calendar-panel [data-slot="event-block"] {
+  --calendar-event-color: var(--primary);
+
+  z-index: 1;
+  margin-inline: 0 !important;
+  background-color: color-mix(
+    in srgb,
+    var(--calendar-event-color) 10%,
+    var(--background)
+  ) !important;
+  opacity: 1;
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-secondary-foreground/10"] {
+  --calendar-event-color: var(--secondary-foreground);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-destructive/10"] {
+  --calendar-event-color: var(--destructive);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-warning/10"] {
+  --calendar-event-color: var(--warning);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-success/10"] {
+  --calendar-event-color: var(--success);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-pink-500/10"] {
+  --calendar-event-color: var(--color-pink-500);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-purple-500/10"] {
+  --calendar-event-color: var(--color-purple-500);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-blue-500/10"] {
+  --calendar-event-color: var(--color-blue-500);
+}
+
+.calendar-panel [data-slot="event-block"][class*="bg-orange-500/10"] {
+  --calendar-event-color: var(--color-orange-500);
+}
+
+/* Notes: search and lifecycle controls retain their stateful behavior while
+ * the summary cards take on the same compact Connect document treatment. */
+
+.portal-connect-notes-main {
+  max-width: 70rem;
+}
+
+.portal-connect-notes-heading {
+  margin-bottom: 1.25rem !important;
+}
+
+.portal-connect-notes-screen .portal-notes-toolbar {
+  gap: .75rem !important;
+  margin-bottom: 1rem !important;
+}
+
+.portal-connect-notes-screen .portal-notes-search {
+  min-height: 2.625rem;
+  border-color: color-mix(in srgb, var(--line2) 90%, transparent) !important;
+  border-radius: .8125rem !important;
+  background: color-mix(in srgb, var(--card) 92%, transparent) !important;
+  padding: .625rem .875rem !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card) 65%, transparent);
+}
+
+.portal-connect-notes-screen .portal-notes-search input {
+  font-size: .8125rem !important;
+}
+
+.portal-connect-notes-screen .portal-notes-filter-group {
+  border-color: color-mix(in srgb, var(--line) 86%, transparent) !important;
+  background: var(--s1) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card) 70%, transparent);
+}
+
+.portal-connect-notes-screen .portal-notes-filter-group button {
+  min-height: 2rem;
+  border-radius: var(--r-pill) !important;
+}
+
+.portal-connect-note-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+  padding: 1.125rem 1.25rem !important;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+
+.portal-connect-note-card:hover {
+  border-color: color-mix(in srgb, var(--teal) 24%, var(--line)) !important;
+  box-shadow: var(--portal-card-shadow-lift) !important;
+}
+
+.portal-connect-note-card .portal-note-card-header {
+  gap: 1rem !important;
+}
+
+.portal-connect-note-card .portal-note-card-actions :is(a, button) {
+  min-height: 2.375rem !important;
+  border-radius: .75rem !important;
+}
+
+/* Notifications use the existing notification API and icon language, with a
+ * wider, routable list presentation matching the Connect prototype. */
+
+.portal-connect-notifications-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.portal-connect-notifications-toolbar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+  color: var(--fg);
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.portal-connect-notifications-toolbar-title svg {
+  color: var(--teal);
+}
+
+.portal-connect-notifications-main {
+  max-width: 48rem;
+}
+
+.portal-connect-notifications-heading {
+  align-items: center !important;
+}
+
+.portal-connect-mark-all-read {
+  display: inline-flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: .4375rem;
+  border: 1px solid color-mix(in srgb, var(--teal) 24%, var(--line2));
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--teal-soft) 72%, var(--card));
+  padding: 0 .875rem;
+  color: var(--teal-hover);
+  cursor: pointer;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.portal-connect-mark-all-read:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--teal) 46%, var(--line2));
+  background: var(--teal-soft);
+}
+
+.portal-connect-mark-all-read:disabled {
+  cursor: default;
+  opacity: .52;
+}
+
+.portal-connect-notifications-filter {
+  display: inline-flex;
+  gap: .125rem;
+  margin-bottom: 1rem;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--s1);
+  padding: .1875rem;
+}
+
+.portal-connect-notifications-filter button {
+  min-height: 2rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  padding: 0 .8125rem;
+  color: var(--fg3);
+  cursor: pointer;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.portal-connect-notifications-filter button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--portal-card-shadow);
+}
+
+.portal-connect-notifications-list {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: var(--portal-card-shadow);
+}
+
+.portal-connect-notification-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 5.5rem;
+  align-items: flex-start;
+  gap: .75rem;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  background: var(--card);
+  padding: .875rem 1rem;
+  color: var(--fg);
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+}
+
+.portal-connect-notification-row:last-child {
+  border-bottom: 0;
+}
+
+.portal-connect-notification-row:hover {
+  background: color-mix(in srgb, var(--s1) 82%, transparent);
+}
+
+.portal-connect-notification-row[data-unread="true"] {
+  background: color-mix(in srgb, var(--teal-soft) 42%, var(--card));
+}
+
+.portal-connect-notification-row .portal-notification-type-icon {
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: .75rem;
+}
+
+.portal-connect-notification-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: .125rem;
+}
+
+.portal-connect-notification-copy > span:first-child {
+  color: var(--fg);
+  font-size: .8125rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.portal-connect-notification-copy > span:nth-child(2) {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg2);
+  font-size: .75rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.portal-connect-notification-copy time {
+  margin-top: .125rem;
+  color: var(--fg3);
+  font-size: .6875rem;
+}
+
+.portal-connect-notification-unread {
+  width: .5rem;
+  height: .5rem;
+  flex: 0 0 auto;
+  margin-top: .5rem;
+  border-radius: 999px;
+  background: var(--teal);
+}
+
+.portal-connect-notifications-state {
+  display: grid;
+  min-height: 12rem;
+  place-items: center;
+  gap: .625rem;
+  padding: 2rem;
+  color: var(--fg3);
+  font-size: .8125rem;
+  text-align: center;
+}
+
+.portal-connect-notifications-state strong {
+  color: var(--fg);
+  font-size: .875rem;
+}
+
+.portal-connect-notifications-state button {
+  min-height: 2.25rem;
+  border: 1px solid var(--line2);
+  border-radius: .6875rem;
+  background: var(--card);
+  padding: 0 .75rem;
+  color: var(--teal-hover);
+  cursor: pointer;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.portal-connect-notifications-empty-icon {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: .875rem;
+  background: var(--teal-soft);
+  color: var(--teal-hover);
+}
+
+/* Settings remains a form-first page, so its real settings groups are simply
+ * organized into the same section-card hierarchy used by Connect. */
+
+.portal-connect-settings-main {
+  max-width: 50rem !important;
+}
+
+.portal-connect-settings-heading {
+  margin-bottom: 1.25rem !important;
+}
+
+.portal-connect-settings-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+}
+
+.portal-connect-settings-card-header {
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent) !important;
+  padding: 1rem 1.25rem .8125rem !important;
+}
+
+.portal-connect-settings-card-header h2 {
+  font-size: .9375rem !important;
+  letter-spacing: -.01em;
+}
+
+.portal-connect-settings-card-header p {
+  max-width: 39rem;
+  font-size: .78125rem !important;
+  line-height: 1.55 !important;
+}
+
+.portal-connect-settings-card-content {
+  gap: .875rem !important;
+  padding: 1rem 1.25rem !important;
+}
+
+.portal-connect-settings-screen .portal-settings-working-hours,
+.portal-connect-settings-screen .portal-settings-account-item {
+  border-color: color-mix(in srgb, var(--line2) 88%, transparent);
+  border-radius: .875rem;
+  background: color-mix(in srgb, var(--s1) 72%, var(--card));
+}
+
+/* Todos keeps its optimistic action-item editor; these rules only give its
+ * summary, filters, and rows the same quiet card hierarchy as Connect. */
+
+.portal-connect-todos-main {
+  max-width: 52rem !important;
+}
+
+.portal-connect-todos-toolbar-title > span:first-child {
+  font-size: .875rem !important;
+  font-weight: 700 !important;
+}
+
+.portal-connect-todos-toolbar-title > span:last-child {
+  padding: .25rem .5625rem !important;
+  border: 1px solid color-mix(in srgb, var(--warning) 22%, transparent);
+  background: color-mix(in srgb, var(--warning-soft) 82%, var(--card)) !important;
+  font-size: .6875rem !important;
+}
+
+.portal-connect-todos-heading {
+  margin-bottom: 1.25rem !important;
+}
+
+.portal-connect-todo-stats {
+  gap: .875rem !important;
+  margin-bottom: 1rem !important;
+}
+
+.portal-connect-todo-stat-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+  padding: 1rem !important;
+}
+
+.portal-connect-todo-panel {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+  padding: 1rem 1.125rem !important;
+}
+
+.portal-connect-todo-create-form,
+.portal-connect-todo-edit-form {
+  border-color: color-mix(in srgb, var(--line2) 88%, transparent) !important;
+  border-radius: .875rem !important;
+  background: color-mix(in srgb, var(--s1) 78%, var(--card)) !important;
+}
+
+.portal-connect-todo-search {
+  min-height: 2.5rem;
+  border-color: color-mix(in srgb, var(--line2) 88%, transparent) !important;
+  border-radius: .75rem !important;
+  background: color-mix(in srgb, var(--s1) 72%, var(--card)) !important;
+}
+
+.portal-connect-todo-filters {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  background: color-mix(in srgb, var(--s1) 84%, var(--card)) !important;
+}
+
+.portal-connect-todo-filters button {
+  font-size: .75rem !important;
+}
+
+.portal-connect-todo-list {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: .875rem;
+  background: var(--card);
+}
+
+.portal-connect-todo-row {
+  min-height: 4.625rem;
+  margin: 0 !important;
+  padding: .875rem 1rem !important;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent) !important;
+}
+
+.portal-connect-todo-row:last-child {
+  border-bottom: 0 !important;
+}
+
+/* Organization administration retains its tables and confirmation controls,
+ * but reads as the same composed Connect workspace as the other portal pages. */
+
+.portal-connect-admin-main {
+  max-width: 76rem !important;
+  gap: 1rem !important;
+}
+
+.portal-connect-admin-heading {
+  align-items: flex-end !important;
+  margin-bottom: .25rem !important;
+}
+
+.portal-connect-admin-heading .portal-admin-eyebrow {
+  color: var(--teal-hover);
+}
+
+.portal-connect-admin-heading > div:first-child > .portal-connect-page-description {
+  font-size: .8125rem;
+}
+
+.portal-connect-admin-screen .portal-admin-member-count {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: .875rem;
+  box-shadow: var(--portal-card-shadow);
+  padding: .8125rem .9375rem;
+}
+
+.portal-connect-admin-panel {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+}
+
+.portal-connect-admin-panel-header {
+  gap: 1rem !important;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent) !important;
+  padding: 1rem 1.125rem !important;
+}
+
+.portal-connect-admin-panel-header h2 {
+  font-size: .9375rem !important;
+}
+
+.portal-connect-admin-panel-header p {
+  max-width: 44rem;
+  font-size: .75rem !important;
+}
+
+.portal-connect-admin-screen .portal-admin-search {
+  min-height: 2.5rem;
+  border-color: color-mix(in srgb, var(--line2) 88%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--s1) 76%, var(--card));
+}
+
+.portal-connect-admin-screen .portal-admin-search input {
+  min-height: 2.5rem;
+}
+
+.portal-connect-admin-screen .portal-admin-search button,
+.portal-connect-admin-screen .portal-admin-search a {
+  background: transparent;
+  font-size: .6875rem;
+}
+
+.portal-connect-admin-screen .portal-admin-table th,
+.portal-connect-admin-screen .portal-admin-table td {
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
+  padding-block: .8125rem;
+}
+
+.portal-connect-admin-screen .portal-admin-table th {
+  background: color-mix(in srgb, var(--s1) 68%, var(--card));
+}
+
+.portal-connect-admin-screen .portal-admin-table tbody tr:hover {
+  background: color-mix(in srgb, var(--teal-soft) 46%, transparent);
+}
+
+.portal-connect-admin-screen .portal-admin-action-button {
+  min-height: 2.25rem;
+  border-radius: .625rem;
+}
+
+.portal-connect-spin {
+  animation: portal-connect-spin .8s linear infinite;
+}
+
+@keyframes portal-connect-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 860px) {
+  .portal-connect-chat-workspace,
+  .portal-connect-chat-workspace[data-thread-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .portal-connect-page-toolbar {
+    padding-inline: 1rem;
+  }
+
+  .portal-connect-page-main {
+    padding: 1.25rem 1rem 2.5rem;
+  }
+
+  .portal-connect-page-heading {
+    align-items: stretch !important;
+  }
+
+  .portal-connect-page-actions {
+    width: 100%;
+  }
+
+  .portal-connect-page-actions > * {
+    flex: 1 1 8.5rem;
+  }
+
+  .portal-connect-meeting-row-inner {
+    padding: .9375rem 1rem !important;
+  }
+}
+
+/* Home responds to the usable application-shell canvas instead of the viewport. */
+.home-hero {
+  container-name: home-hero;
+  container-type: inline-size;
+  min-height: clamp(21.25rem, 32vh, 26.25rem);
+}
+
+.home-hero-inner {
+  min-height: clamp(21.25rem, 32vh, 26.25rem);
+}
+
+.home-hero-heading {
+  font-size: clamp(2rem, 3cqi, 2.75rem);
+}
+
+.home-hero-support {
+  font-size: clamp(0.875rem, 1.1cqi, 1rem);
+}
+
+.home-hero-insight {
+  font-size: clamp(0.8125rem, 1cqi, 0.9375rem);
+}
+
+.home-responsive-container {
+  container-name: home-content;
+  container-type: inline-size;
+}
+
+.home-meetings-grid,
+.home-continue-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container home-content (min-width: 47.5rem) {
+  .home-continue-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container home-content (min-width: 62.5rem) {
+  .home-meetings-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(21.25rem, 0.95fr);
+  }
+}
+
+@container home-content (min-width: 70rem) {
+  .home-continue-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* OpenMeet app shell ------------------------------------------------- */
+
+.connect-app-shell {
+  display: flex;
+  width: 100%;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  gap: 0.75rem;
+  overflow: hidden;
+  background: var(--portal-app-canvas);
+  padding:
+    max(0.75rem, env(safe-area-inset-top))
+    max(0.75rem, env(safe-area-inset-right))
+    max(0.75rem, env(safe-area-inset-bottom))
+    max(0.75rem, env(safe-area-inset-left));
+}
+
+.connect-app-shell-content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+/* Existing route shells supply the content card. Lift that single card rather
+ * than introducing a wrapper that would disturb their bespoke scroll regions. */
+.connect-app-shell-content > .portal-screen-panel {
+  border-color: color-mix(in srgb, var(--line) 92%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.connect-shell-sidebar {
+  display: flex;
+  width: 15rem;
+  min-width: 15rem;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0.375rem 0.5rem;
+  transition: width .22s ease, min-width .22s ease;
+}
+
+.connect-shell-sidebar[data-collapsed="true"] {
+  width: 4.75rem;
+  min-width: 4.75rem;
+}
+
+.connect-shell-brand,
+.connect-shell-nav-item,
+.connect-shell-utility,
+.connect-shell-account,
+.connect-mobile-appbar,
+.connect-mobile-appbar-brand,
+.connect-mobile-navigation-header {
+  display: flex;
+  align-items: center;
+}
+
+.connect-shell-brand {
+  min-height: 3.5rem;
+  gap: 0.625rem;
+  padding: 0.125rem 0.25rem 0.875rem;
+}
+
+.connect-shell-brand-button,
+.connect-shell-collapse-button,
+.connect-mobile-appbar-button,
+.connect-mobile-close-button {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  cursor: pointer;
+  place-items: center;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--fg2);
+}
+
+.connect-shell-brand-button:hover,
+.connect-shell-collapse-button:hover,
+.connect-mobile-appbar-button:hover,
+.connect-mobile-close-button:hover {
+  background: var(--s2);
+  color: var(--fg);
+}
+
+.connect-shell-wordmark {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-shell-collapse-button {
+  margin-inline-start: auto;
+}
+
+.connect-shell-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.connect-shell-navigation-divider {
+  height: 1px;
+  margin: 0.625rem 0.5rem;
+  background: var(--line);
+}
+
+.connect-shell-nav-item,
+.connect-shell-utility {
+  width: 100%;
+  min-height: 2.75rem;
+  gap: 0.6875rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--fg2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.84375rem;
+  font-weight: 600;
+  padding: 0 0.6875rem;
+  text-align: start;
+  text-decoration: none;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+.connect-shell-nav-item:hover,
+.connect-shell-utility:hover {
+  background: var(--s2);
+  color: var(--fg);
+}
+
+.connect-shell-nav-item[aria-current="page"] {
+  background: var(--teal-soft);
+  color: var(--teal-hover);
+}
+
+.connect-shell-footer {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
+
+.connect-shell-utilities {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.625rem;
+}
+
+.connect-shell-utility {
+  justify-content: flex-start;
+}
+
+.connect-shell-shortcut {
+  margin-inline-start: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.3125rem;
+  background: var(--s2);
+  color: var(--fg3);
+  font-family: inherit;
+  font-size: 0.65625rem;
+  font-weight: 700;
+  padding: 0.125rem 0.3125rem;
+}
+
+.connect-shell-notifications {
+  padding: 0;
+}
+
+.connect-shell-notifications .portal-notification-trigger {
+  border-radius: 0.75rem;
+}
+
+.connect-shell-personal-room {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--card) 84%, var(--teal-soft));
+  padding: 0.6875rem;
+}
+
+.connect-shell-personal-room-label {
+  min-width: 0;
+  color: var(--fg2);
+  font-size: 0.71875rem;
+  font-weight: 700;
+}
+
+.connect-shell-personal-room-path {
+  display: block;
+  overflow: hidden;
+  margin-top: 0.375rem;
+  color: var(--fg3);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.65625rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-shell-copy-link {
+  width: fit-content;
+  min-height: 2rem;
+  margin-top: 0.125rem;
+  border: 0;
+  background: transparent;
+  color: var(--teal-hover);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.71875rem;
+  font-weight: 700;
+  padding: 0;
+}
+
+.connect-shell-account {
+  min-width: 0;
+  gap: 0.625rem;
+  border-top: 1px solid var(--line);
+  padding: 0.75rem 0.1875rem 0.125rem;
+}
+
+.connect-shell-account-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.connect-shell-account-name,
+.connect-shell-account-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connect-shell-account-name {
+  color: var(--fg);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.connect-shell-account-email {
+  margin-top: 0.125rem;
+  color: var(--fg3);
+  font-size: 0.65625rem;
+}
+
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-label,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-wordmark,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-personal-room,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-account-copy {
+  display: none;
+}
+
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-brand,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-nav-item,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-utility,
+.connect-shell-sidebar[data-collapsed="true"] .portal-sidebar-bell .portal-notification-trigger,
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-account {
+  justify-content: center;
+}
+
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-brand {
+  padding-inline: 0;
+}
+
+.connect-shell-sidebar[data-collapsed="true"] .connect-shell-navigation-divider {
+  margin-inline: 0.375rem;
+}
+
+.connect-mobile-appbar,
+.connect-mobile-navigation-backdrop {
+  display: none;
+}
+
+.connect-shell-brand-button:focus-visible,
+.connect-shell-collapse-button:focus-visible,
+.connect-shell-nav-item:focus-visible,
+.connect-shell-utility:focus-visible,
+.connect-shell-copy-link:focus-visible,
+.connect-mobile-appbar-button:focus-visible,
+.connect-mobile-close-button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--teal) 40%, transparent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .connect-app-shell {
+    flex-direction: column;
+    gap: 0.5rem;
+    padding:
+      max(0.5rem, env(safe-area-inset-top))
+      max(0.5rem, env(safe-area-inset-right))
+      max(0.5rem, env(safe-area-inset-bottom))
+      max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .connect-shell-sidebar {
+    display: none;
+  }
+
+  .connect-mobile-appbar {
+    display: flex;
+    min-height: 3.5rem;
+    flex-shrink: 0;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    padding: 0.375rem 0.5rem;
+    backdrop-filter: blur(8px);
+  }
+
+  .connect-mobile-appbar-brand {
+    min-width: 0;
+    flex: 1;
+    justify-content: center;
+    gap: 0.5rem;
+    color: var(--fg);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .connect-mobile-appbar-brand span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .connect-mobile-appbar-button {
+    border: 1px solid var(--line2);
+    background: var(--card);
+  }
+
+  .connect-app-shell-content > .portal-screen-panel {
+    border-radius: 0.875rem;
+  }
+
+  .connect-mobile-navigation-backdrop {
+    position: fixed;
+    z-index: 120;
+    inset: 0;
+    display: flex;
+    background: rgba(20, 20, 20, .42);
+  }
+
+  .connect-mobile-navigation-drawer {
+    display: flex;
+    width: min(88vw, 20rem);
+    max-width: calc(100vw - 1.75rem);
+    min-height: 0;
+    flex-direction: column;
+    overflow-y: auto;
+    border-right: 1px solid var(--line);
+    background: var(--card);
+    padding:
+      max(1rem, env(safe-area-inset-top))
+      0.75rem
+      max(1rem, env(safe-area-inset-bottom));
+    box-shadow: var(--portal-card-shadow-lift);
+  }
+
+  .connect-mobile-navigation-header {
+    justify-content: space-between;
+    padding-bottom: 0.875rem;
+  }
+
+  .connect-mobile-navigation-header .connect-shell-brand {
+    min-height: 2.5rem;
+    padding: 0;
+  }
+
+  .connect-mobile-navigation-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    margin-top: auto;
+    padding-top: 0.75rem;
+  }
+}
+
+/* Prototype AppLayout foundation shim ---------------------------------------
+ * The copied Connect layout owns this composition. These small bridges keep
+ * the mature notification/status portals inside its icon-first footer without
+ * altering their API, polling, or focus behavior. */
+
+.connect-foundation-shell .portal-screen-panel {
+  min-height: 0;
+}
+
+.connect-foundation-sidebar .portal-sidebar-bell {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+}
+
+.connect-foundation-sidebar .portal-sidebar-bell .portal-notification-center {
+  position: static;
+  width: auto;
+}
+
+.connect-foundation-sidebar .connect-notifications-bell.portal-sidebar-bell .portal-notification-trigger {
+  width: 2.25rem;
+  min-height: 2.25rem;
+  height: 2.25rem;
+  justify-content: center;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  padding: 0;
+}
+
+.connect-foundation-sidebar .connect-notifications-bell.portal-sidebar-bell .portal-notification-trigger:hover,
+.connect-foundation-sidebar .connect-notifications-bell.portal-sidebar-bell .portal-notification-trigger[aria-expanded="true"] {
+  border: 0;
+  background: var(--s2);
+}
+
+/* Sign-in keeps the portal's existing authentication controls, but presents
+ * them alongside the same calm, protected-workspace narrative as Connect. */
+.portal-connect-login {
+  background:
+    radial-gradient(circle at 5% 12%, color-mix(in srgb, var(--teal-soft) 72%, transparent), transparent 28rem),
+    var(--app-background);
+}
+
+.portal-connect-login-form {
+  gap: 1.5rem !important;
+}
+
+.portal-connect-login-options {
+  gap: 1.25rem !important;
+}
+
+.portal-connect-login-form :is(button, [role="button"]) {
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+}
+
+.portal-connect-login-form .portal-dashboard-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--s1) 76%, var(--card));
+  box-shadow: none;
+}
+
+.portal-connect-login-promo {
+  position: relative;
+  display: flex;
+  min-height: 100%;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 1rem;
+  background:
+    linear-gradient(155deg, #3b0708 0%, #5c0a0c 48%, #490b0c 100%);
+  color: #fff;
+  isolation: isolate;
+}
+
+.portal-connect-login-promo::before,
+.portal-connect-login-promo::after,
+.portal-connect-login-orb {
+  position: absolute;
+  z-index: -1;
+  border-radius: 999px;
+  content: "";
+  filter: blur(1px);
+}
+
+.portal-connect-login-promo::before {
+  width: 30rem;
+  height: 30rem;
+  inset: -12rem auto auto -12rem;
+  background: color-mix(in srgb, #ff6b6f 34%, transparent);
+}
+
+.portal-connect-login-promo::after {
+  width: 25rem;
+  height: 25rem;
+  right: -10rem;
+  bottom: -12rem;
+  background: color-mix(in srgb, #d0f94a 23%, transparent);
+}
+
+.portal-connect-login-orb-one {
+  width: 13rem;
+  height: 13rem;
+  top: 30%;
+  right: -5rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.portal-connect-login-orb-two {
+  width: 19rem;
+  height: 19rem;
+  bottom: 14%;
+  left: -13rem;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.portal-connect-login-promo-content {
+  display: flex;
+  width: min(100%, 38rem);
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(2rem, 5vw, 4rem) clamp(1.5rem, 4vw, 3.5rem);
+  text-align: center;
+}
+
+.portal-connect-login-promo-copy {
+  max-width: 30rem;
+}
+
+.portal-connect-login-promo-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.portal-connect-login-promo h2 {
+  margin: 1.125rem 0 0;
+  font-size: clamp(1.875rem, 3vw, 2.8rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.06;
+}
+
+.portal-connect-login-promo-copy > p {
+  margin: 0.875rem auto 0;
+  color: rgba(253, 236, 236, 0.82);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.portal-connect-login-workspace-preview {
+  width: min(100%, 31rem);
+  margin-top: clamp(1.75rem, 4vw, 2.75rem);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  border-radius: 1rem;
+  background: rgba(255, 250, 250, 0.94);
+  box-shadow: 0 1.25rem 3.5rem rgba(35, 0, 1, 0.3);
+  color: var(--fg);
+  text-align: start;
+}
+
+.portal-connect-login-preview-header,
+.portal-connect-login-preview-controls,
+.portal-connect-login-preview-title,
+.portal-connect-login-live-pill,
+.portal-connect-login-preview-caption {
+  display: flex;
+  align-items: center;
+}
+
+.portal-connect-login-preview-header {
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  padding: 0.875rem 1rem;
+}
+
+.portal-connect-login-preview-title {
+  min-width: 0;
+  gap: 0.625rem;
+}
+
+.portal-connect-login-preview-mark {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 0.625rem;
+  background: var(--teal-soft);
+  color: var(--teal-hover);
+}
+
+.portal-connect-login-preview-title div {
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.portal-connect-login-preview-title span:not(.portal-connect-login-preview-mark) {
+  color: var(--fg3);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.portal-connect-login-preview-title strong {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-connect-login-live-pill {
+  flex: 0 0 auto;
+  gap: 0.375rem;
+  border-radius: 999px;
+  background: var(--success-soft);
+  padding: 0.25rem 0.5rem;
+  color: var(--success);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.portal-connect-login-live-pill > span {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.portal-connect-login-preview-stage {
+  position: relative;
+  min-height: 13rem;
+  padding: 0.75rem;
+  background:
+    radial-gradient(circle at 50% 12%, rgba(255, 107, 111, 0.35), transparent 45%),
+    linear-gradient(145deg, #3d1314, #290c0d);
+}
+
+.portal-connect-login-stage-grid {
+  display: grid;
+  height: 10.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.1875rem;
+  overflow: hidden;
+  border-radius: 0.625rem;
+}
+
+.portal-connect-login-stage-grid span {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(250, 226, 227, 0.3), transparent 23%),
+    linear-gradient(135deg, rgba(255, 224, 225, 0.22), rgba(70, 12, 13, 0.62));
+}
+
+.portal-connect-login-stage-grid span:nth-child(2),
+.portal-connect-login-stage-grid span:nth-child(3) {
+  background:
+    radial-gradient(circle at 44% 30%, rgba(208, 249, 74, 0.34), transparent 19%),
+    linear-gradient(135deg, rgba(102, 33, 35, 0.88), rgba(44, 11, 12, 0.78));
+}
+
+.portal-connect-login-preview-caption {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  left: 1.25rem;
+  gap: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0.625rem;
+  background: rgba(24, 6, 6, 0.74);
+  padding: 0.5rem 0.625rem;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  backdrop-filter: blur(0.5rem);
+}
+
+.portal-connect-login-preview-caption svg {
+  color: #d0f94a;
+}
+
+.portal-connect-login-preview-controls {
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 0.75rem;
+}
+
+.portal-connect-login-preview-controls span {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 0.625rem;
+  background: var(--s1);
+  color: var(--fg2);
+}
+
+.portal-connect-login-capabilities {
+  width: min(100%, 34rem);
+  margin-top: 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1rem;
+  backdrop-filter: blur(1rem);
+}
+
+.portal-connect-login-capabilities-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.portal-connect-login-capabilities-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 0.875rem;
+}
+
+.portal-connect-login-capabilities-grid > div {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 0 0.5rem;
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.portal-connect-login-capabilities-grid > div + div {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.portal-connect-login-capabilities-grid svg {
+  color: #d0f94a;
+}
+
+.portal-connect-login-promo-tagline {
+  margin: 1.25rem 0 0;
+  color: rgba(253, 236, 236, 0.72);
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+/* Meeting room: Jitsi keeps control of the actual stage. The surrounding room
+ * chrome adopts Connect's compact titlebar, action, and contextual-card rhythm. */
+.portal-connect-room-screen .portal-screen-panel {
+  border-color: color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.portal-connect-room-screen .portal-screen-topbar {
+  min-height: 4rem;
+  height: 4rem;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  padding-inline: 1.5rem 4.875rem;
+}
+
+.portal-connect-room-topbar-brand,
+.portal-connect-meeting-notes-topbar > span:first-child {
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.portal-connect-room-main {
+  max-width: 90rem;
+  padding: 1.5rem 1.625rem 3.5rem;
+}
+
+.portal-connect-room-titlebar {
+  align-items: center;
+  margin-bottom: 1rem;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  box-shadow: var(--portal-card-shadow);
+  padding: 1rem 1.125rem;
+}
+
+.portal-connect-room-titlebar .portal-room-meta {
+  margin-bottom: 0.625rem;
+}
+
+.portal-connect-room-titlebar h1 {
+  font-size: clamp(1.5rem, 2vw, 1.875rem) !important;
+  letter-spacing: -0.04em !important;
+}
+
+.portal-connect-room-titlebar .portal-room-actions > * {
+  box-shadow: none;
+}
+
+.portal-connect-room-screen .portal-room-stage-shell {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1.125rem;
+  background: var(--gray-950);
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.portal-connect-room-screen .portal-room-stage-shell .portal-call-stage-shell {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.portal-connect-room-status-strip {
+  gap: 0.75rem !important;
+}
+
+.portal-connect-room-status-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1rem;
+  box-shadow: var(--portal-card-shadow);
+  padding: 0.875rem;
+}
+
+.portal-connect-room-status-card .portal-room-status-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--teal-soft) 72%, var(--s1));
+  color: var(--teal-hover);
+}
+
+.portal-connect-room-side-panel {
+  gap: 0.75rem;
+}
+
+.portal-connect-room-side-panel .portal-room-side-tabs {
+  gap: 0.25rem;
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--s1) 82%, var(--card));
+  padding: 0.25rem;
+}
+
+.portal-connect-room-side-panel .portal-room-side-tabs button {
+  min-height: 2.5rem;
+  border-radius: 0.625rem;
+  color: var(--fg3);
+  font-size: 0.6875rem;
+}
+
+.portal-connect-room-side-panel .portal-room-side-tabs button[data-active="true"] {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--portal-card-shadow);
+}
+
+.portal-connect-room-side-panel .portal-room-side-content > * {
+  border-radius: 1rem;
+}
+
+/* Meeting notes preserve their live transcript, chat, exports, and templates.
+ * These rules only organize those existing controls into the Connect summary hierarchy. */
+.portal-connect-meeting-notes-screen .portal-screen-panel {
+  border-color: color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.portal-connect-meeting-notes-screen .portal-screen-topbar {
+  min-height: 4rem;
+  height: 4rem;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  padding-inline: 1.5rem 4.875rem;
+}
+
+.portal-connect-meeting-notes-topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.portal-connect-meeting-notes-topbar > span:nth-child(2) {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 0.625rem;
+  color: var(--fg2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.portal-connect-meeting-notes-main {
+  max-width: 72rem !important;
+  padding: 1.75rem 1.625rem 3.75rem;
+}
+
+.portal-connect-meeting-notes-back-link {
+  min-height: 2.25rem;
+  border-radius: 0.625rem;
+  padding-inline: 0.25rem;
+}
+
+.portal-connect-meeting-notes-header {
+  margin-bottom: 1.25rem !important;
+}
+
+.portal-connect-meeting-notes-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--s1) 82%, var(--card));
+  padding: 0.25rem;
+  scrollbar-width: thin;
+}
+
+.portal-connect-meeting-notes-tabs a {
+  flex: 0 0 auto;
+  border-radius: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  color: var(--fg3);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.portal-connect-meeting-notes-tabs a:hover {
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--portal-card-shadow);
+}
+
+.portal-connect-meeting-notes-tabs a:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.portal-connect-meeting-notes-card[id] {
+  scroll-margin-top: 1.25rem;
+}
+
+.portal-connect-meeting-notes-header h1 {
+  font-size: clamp(1.625rem, 2.3vw, 2rem) !important;
+  letter-spacing: -0.04em !important;
+}
+
+.portal-connect-meeting-notes-actions {
+  gap: 0.625rem !important;
+}
+
+.portal-connect-meeting-notes-actions :is(button, a) {
+  min-height: 2.5rem;
+  border-radius: 0.75rem !important;
+  box-shadow: none !important;
+}
+
+.portal-connect-meeting-notes-template-button {
+  max-width: min(100%, 16rem);
+}
+
+.portal-connect-meeting-notes-grid {
+  gap: 1rem;
+}
+
+.portal-connect-meeting-notes-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent) !important;
+  border-radius: 1rem !important;
+  box-shadow: var(--portal-card-shadow) !important;
+}
+
+.portal-connect-meeting-notes-summary {
+  box-shadow: var(--portal-card-shadow-lift) !important;
+}
+
+.portal-connect-meeting-notes-summary > div:first-child {
+  height: 0.25rem !important;
+  background: linear-gradient(90deg, #d0f94a, var(--teal-solid)) !important;
+}
+
+.portal-connect-meeting-notes-card [role="listbox"] {
+  border-radius: 0.875rem !important;
+}
+
+.portal-connect-meeting-notes-card .portal-transcript-line {
+  border-radius: 0.75rem;
+  padding: 0.25rem;
+  transition: background-color 0.15s ease;
+}
+
+.portal-connect-meeting-notes-card .portal-transcript-line:hover {
+  background: color-mix(in srgb, var(--teal-soft) 44%, transparent);
+}
+
+.portal-connect-meeting-notes-aside > section,
+.portal-connect-meeting-notes-aside > [data-testid="meeting-chat-panel"] {
+  border-radius: 1rem;
+}
+
+.portal-connect-meeting-notes-trust-card {
+  border-color: color-mix(in srgb, var(--teal) 18%, var(--line)) !important;
+  border-radius: 0.875rem !important;
+  background: color-mix(in srgb, var(--teal-soft) 48%, var(--card)) !important;
+}
+
+@media (max-width: 768px) {
+  .portal-connect-login-promo {
+    min-height: 0;
+  }
+
+  .portal-connect-room-screen .portal-screen-topbar,
+  .portal-connect-meeting-notes-screen .portal-screen-topbar {
+    padding-inline: 1rem;
+  }
+
+  .portal-connect-room-main,
+  .portal-connect-meeting-notes-main {
+    padding: 1.125rem 1rem 2.5rem;
+  }
+
+  .portal-connect-room-titlebar {
+    padding: 0.875rem;
+  }
+
+  .portal-connect-meeting-notes-header {
+    gap: 1rem !important;
+  }
+}
+
+/* The live room follows the prototype's full-viewport meeting composition: a
+ * compact header, a dark framed stage, a floating control dock, and a card
+ * collaboration panel. Jitsi remains the stage owner. */
+.portal-connect-live-room {
+  background: var(--bg);
+}
+
+.portal-connect-live-room > header {
+  position: relative;
+  z-index: 4;
+}
+
+.portal-connect-live-room .portal-room-grid {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
+  max-width: none;
+  padding: 0;
+}
+
+.portal-connect-live-room .portal-room-stage-column {
+  min-width: 0;
+}
+
+.portal-connect-live-room .portal-room-stage-shell {
+  aspect-ratio: auto;
+  min-height: min(42rem, calc(100dvh - 15rem));
+}
+
+.portal-connect-live-room .portal-room-stage-shell .portal-call-stage-shell {
+  min-height: inherit;
+}
+
+.portal-connect-live-room .portal-room-stage-column > .flex:has(> .rounded-full) {
+  position: relative;
+  z-index: 2;
+  margin-top: -1.35rem;
+  padding-bottom: 0.5rem;
+}
+
+.portal-connect-live-room .portal-room-stage-column > .flex:has(> .rounded-full) > div {
+  scrollbar-width: none;
+}
+
+.portal-connect-live-room .portal-room-stage-column > .flex:has(> .rounded-full) > div::-webkit-scrollbar {
+  display: none;
+}
+
+.portal-connect-live-room .portal-room-stage-column > .flex:has(> .rounded-full) :is(button, a, [role="button"]) {
+  min-height: 44px;
+}
+
+.portal-connect-live-room .portal-room-side-panel {
+  gap: 0;
+  /* Matching min and max pins the panel to one size. With only a min-height,
+     a growing transcript stretched the whole chain instead of scrolling, so
+     the card kept getting taller as captions arrived. */
+  min-height: min(42rem, calc(100dvh - 10rem));
+  max-height: min(42rem, calc(100dvh - 10rem));
+}
+
+.portal-connect-live-room .portal-room-side-tabs {
+  justify-content: flex-start;
+  scrollbar-width: none;
+}
+
+.portal-connect-live-room .portal-room-side-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.portal-connect-live-room .portal-room-side-tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--fg2);
+}
+
+.portal-connect-live-room .portal-room-side-tabs button:hover {
+  background: var(--s1);
+  color: var(--fg);
+}
+
+.portal-connect-live-room .portal-room-side-tabs button[data-active="true"] {
+  background: var(--teal-soft);
+  color: var(--teal-hover);
+  box-shadow: none;
+}
+
+.portal-connect-live-room .portal-room-side-content {
+  background: var(--card);
+}
+
+/* The side content was a content-sized grid, so each tab's card stopped at its
+ * natural height and left dead space below it — the transcript filled only the
+ * top half and the meeting-chat composer floated mid-panel. Fill the panel and
+ * let each tab own its internal scrolling. */
+.portal-connect-live-room .portal-room-side-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.portal-connect-live-room .portal-room-side-content > * {
+  min-height: 0;
+  flex: 1;
+}
+
+.portal-connect-live-room .portal-room-side-content .portal-room-detail-card {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.portal-connect-live-room .portal-room-side-content .portal-room-transcript-scroll {
+  min-height: 0;
+  flex: 1;
+  max-height: none;
+}
+
+.portal-connect-live-room .portal-room-mobile-tabs button {
+  min-height: 44px;
+}
+
+.portal-connect-live-room .portal-room-ai-status,
+.portal-connect-live-room .portal-room-detail-stack {
+  padding-inline: 0.25rem;
+}
+
+.portal-connect-live-room .portal-connect-admission-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1rem;
+  box-shadow: var(--portal-card-shadow);
+}
+
+.portal-connect-live-room .portal-connect-admission-card button {
+  min-height: 44px;
+  border-radius: 0.75rem !important;
+}
+
+.portal-connect-ended-screen .portal-screen-panel {
+  border-color: color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.portal-connect-ended-topbar {
+  min-height: 4rem;
+  border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+}
+
+.portal-connect-ended-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+.portal-connect-ended-card .portal-meeting-ended-link {
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+}
+
+.portal-connect-agent-consent-page {
+  background:
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--teal) 12%, transparent), transparent 34%),
+    var(--bg);
+}
+
+.portal-connect-agent-consent-card {
+  border-color: color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 1.25rem;
+  box-shadow: var(--portal-card-shadow-lift);
+}
+
+@media (max-width: 960px) {
+  .portal-connect-live-room .portal-room-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .portal-connect-live-room .portal-room-side-panel {
+    min-height: 0;
+    /* Stacked under the stage, the panel sizes to its content instead. */
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .portal-connect-live-room .portal-room-stage-shell {
+    min-height: 24rem;
+  }
+}
+
+/* Chat timeline column ------------------------------------------------------
+ * Keep chat bubbles centred while allowing the scroll viewport to span the
+ * full width of the chat body. */
+
+.chat-message-viewport {
+  max-width: none !important;
+}
+
+.chat-message-viewport [role="log"] {
+  padding-inline: 0;
+}
+
+.chat-message-column {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 850px;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+/* Login promotional artwork -------------------------------------------------
+ * Preserve the login panel typography and supporting content on shorter
+ * desktop viewports by scaling only the central meeting artwork. */
+
+@media (min-width: 64rem) and (max-height: 68.75rem) {
+  .connect-promo-artwork {
+    zoom: 0.8;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 56.25rem) {
+  .connect-promo-artwork {
+    zoom: 0.7;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 47.5rem) {
+  .connect-promo-artwork {
+    zoom: 0.6;
+  }
+}
+
+/* Foundation's AIMessage header puts the sender name and timestamp in one row.
+   On a short bubble they collide, so guarantee a gap and keep the timestamp
+   from being squeezed. */
+[data-slot="ai-message-header"] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+[data-slot="ai-message-header"] time {
+  flex-shrink: 0;
+}
+
+/* Solid primary button labels, pinned per theme.
+   Tailwind emits `.text-primary-foreground` inside `@layer utilities`, and any
+   unlayered rule beats a layered one no matter how specific, so a stray
+   unlayered colour rule could repaint the label. These rules are unlayered and
+   attribute+class specific, so they win.
+   Light mode: white on #D92D33 (4.8:1) and on hover #B91F25 (6.4:1).
+   Dark mode: --primary is the brighter #FF474C, where white is only 3.36:1, so
+   the label uses Foundation's dark --primary-foreground (#000, 6.3:1). See
+   docs/BRAND.md. */
+[data-slot="button"].bg-primary,
+[data-slot="button"].bg-primary:hover,
+[data-slot="button"].bg-primary:focus-visible {
+  color: #fff;
+}
+
+.dark [data-slot="button"].bg-primary,
+.dark [data-slot="button"].bg-primary:hover,
+.dark [data-slot="button"].bg-primary:focus-visible {
+  color: var(--primary-foreground);
+}
+
+/* Icons inherit the label colour so they cannot drift from it. */
+[data-slot="button"].bg-primary svg {
+  color: currentColor;
+}

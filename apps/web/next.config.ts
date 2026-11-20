@@ -1,0 +1,40 @@
+import type { NextConfig } from "next";
+
+function devOriginHost(value: string | undefined) {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return value;
+  }
+}
+
+const allowedDevOrigins = Array.from(
+  new Set(
+    [
+      "127.0.0.1",
+      devOriginHost(process.env.OPENMEET_LAN_IP),
+      devOriginHost(process.env.OPENMEET_PORTAL_URL),
+      devOriginHost(process.env.NEXT_PUBLIC_PORTAL_URL),
+    ].filter((value): value is string => Boolean(value)),
+  ),
+);
+
+const nextConfig: NextConfig = {
+  allowedDevOrigins,
+  devIndicators: false,
+  async redirects() {
+    return [
+      {
+        destination: "/chat",
+        permanent: true,
+        source: "/messages",
+      },
+    ];
+  },
+};
+
+export default nextConfig;

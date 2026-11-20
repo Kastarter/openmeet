@@ -1,0 +1,147 @@
+import {
+  DEFAULT_MEETING_DURATION_MINUTES,
+  MEETING_MUTATION_TRANSACTION_OPTIONS,
+  createMeetingWithInvites,
+  prepareMeetingCreation,
+} from "@/lib/meeting-creation";
+import { MessagingError, messagingNotFound } from "@/lib/messaging/errors";
+import {
+  handleMessagingApi,
+  messagingJson,
+  objectInput,
+  readMessagingJson,
+  stringInput,
+} from "@/lib/messaging/http";
+import {
+  createMessagingCall,
+  messagingCallMarkdownLink,
+} from "@/lib/messaging/meeting-bridge.mjs";
+import {
+  listMessagingRooms,
+  sendMessagingMessage,
+} from "@/lib/messaging/service";
+import { prisma } from "@/lib/prisma";
+import { RATE_LIMIT_POLICIES, refundRateLimit } from "@/lib/rate-limit";
+import {
+  deleteSearchDocumentBestEffort,
+  projectMeetingSearchDocumentBestEffort,
+} from "@/lib/search/projection";
+
+export const runtime = "nodejs";
+
+interface RoomCallRouteContext {
+  params: Promise<{ roomId: string }>;
+}
+
+export async function POST(request: Request, context: RoomCallRouteContext) {
+  return handleMessagingApi(async (user) => {
+    const { roomId } = await context.params;
+    const body = objectInput(await readMessagingJson(request));
+    const mode = stringInput(body, "mode", { max: 5 });
+    if (mode !== "audio" && mode !== "video") {
+      throw new MessagingError(
+        "mode must be audio or video.",
+        400,
+        "invalid_arguments",
+      );
+    }
+
+    const { rooms } = await listMessagingRooms(user);
+    const room = rooms.find((candidate) => candidate.id === roomId);
+    if (!room) {
+      throw messagingNotFound("Conversation not found.");
+    }
+
+    const title =
+      room.kind === "direct"
+        ? `Call with ${room.displayName}`
+        : `#${room.displayName} call`;
+    const prepared = await prepareMeetingCreation({
+      defaultNotesTemplate: user.defaultNotesTemplate,
+      organizerId: user.id,
+    });
+    const meetingPath = `/m/${prepared.slug}${mode === "audio" ? "?audio=1" : ""}`;
+    const meetingMessage = messagingCallMarkdownLink(meetingPath, mode);
+    const { meeting, sentMessage } = await createMessagingCall({
+      activateInstantMeeting: (createdMeeting) =>
+        prisma.$transaction(async (transaction) => {
+          await transaction.meeting.update({
+            data: { cancelledAt: null },
+            where: { id: createdMeeting.id },
+          });
+          await projectMeetingSearchDocumentBestEffort(
+            transaction,
+            createdMeeting.id,
+          );
+        }, MEETING_MUTATION_TRANSACTION_OPTIONS),
+      cleanupInstantMeeting: (createdMeeting) =>
+        prisma.$transaction(async (transaction) => {
+          await deleteSearchDocumentBestEffort(
+            transaction,
+            "meeting",
+            createdMeeting.id,
+          );
+          await transaction.meeting.delete({
+            where: { id: createdMeeting.id },
+          });
+          await refundRateLimit({
+            ...RATE_LIMIT_POLICIES.meetingCreation,
+            client: transaction,
+            now: createdMeeting.createdAt,
+            userId: user.id,
+          });
+        }, MEETING_MUTATION_TRANSACTION_OPTIONS),
+      createInstantMeeting: () =>
+        prisma.$transaction(
+          async (transaction) => {
+            const createdMeeting = await createMeetingWithInvites(transaction, {
+              agenda: null,
+              durationMinutes: DEFAULT_MEETING_DURATION_MINUTES,
+              notesTemplate: prepared.notesTemplate,
+              organizerId: user.id,
+              participants: [],
+              scheduledAt: null,
+              scheduledTimeZone: null,
+              slug: prepared.slug,
+              title,
+            });
+            // Until the room message is durably accepted, the new slug must not
+            // be a joinable bearer capability. Cleanup normally deletes this
+            // provisional row; cancellation is the fail-closed fallback.
+            const provisionalMeeting = await transaction.meeting.update({
+              data: { cancelledAt: createdMeeting.createdAt },
+              where: { id: createdMeeting.id },
+            });
+            await projectMeetingSearchDocumentBestEffort(
+              transaction,
+              createdMeeting.id,
+            );
+            return provisionalMeeting;
+          },
+          MEETING_MUTATION_TRANSACTION_OPTIONS,
+        ),
+      sendMeetingMessage: () => {
+        // sendMessagingMessage performs the authoritative fresh membership
+        // check immediately before Rocket.Chat publication.
+        return sendMessagingMessage(user, roomId, meetingMessage);
+      },
+    });
+
+    return messagingJson(
+      {
+        data: {
+          meeting: {
+            href: meetingPath,
+            id: meeting.id,
+            mode,
+            slug: meeting.slug,
+            title: meeting.title,
+          },
+          message: sentMessage,
+        },
+        ok: true,
+      },
+      { status: 201 },
+    );
+  }, { write: true });
+}

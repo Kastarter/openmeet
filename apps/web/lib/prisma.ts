@@ -1,0 +1,41 @@
+import "server-only";
+
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@/generated/prisma/client";
+
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+};
+
+const connectionString = process.env.DATABASE_URL;
+
+if (!connectionString) {
+  throw new Error("DATABASE_URL is required for Prisma");
+}
+
+// Cap the per-process connection pool. Each serverless function instance (and
+// the worker/captions relay) creates its own pool, so an uncapped default
+// multiplied across concurrent instances can exhaust Postgres max_connections
+// (measured: a 60-request burst reached 90/100). Keep this small — a pooler
+// (PgBouncer/managed) multiplexes these onto few real backends. Override via
+// DATABASE_POOL_MAX when running against a direct connection with headroom.
+const poolMax = (() => {
+  const raw = Number(process.env.DATABASE_POOL_MAX);
+  return Number.isInteger(raw) && raw > 0 ? raw : 3;
+})();
+
+const adapter = new PrismaPg({
+  connectionString,
+  max: poolMax,
+  options: "-c timezone=UTC",
+});
+
+export const prisma =
+  globalForPrisma.prisma ??
+  new PrismaClient({
+    adapter,
+  });
+
+if (process.env.NODE_ENV !== "production") {
+  globalForPrisma.prisma = prisma;
+}

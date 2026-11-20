@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web app checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Prisma config reads DATABASE_URL. No database runs in this job, and the
+      # suites below never connect; the value only satisfies config loading.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # The root .npmrc sets legacy-peer-deps=true, which npm ci honors.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        working-directory: apps/web
+        run: npx prisma generate
+
+      - name: Type check
+        working-directory: apps/web
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint -w apps/web
+
+      # Only suites that need no database, Rocket.Chat, or other service.
+      # Suites such as test:rate-limit and test:ai-proposals need Postgres.
+      - name: Contract tests
+        working-directory: apps/web
+        run: |
+          npm run test:captions-relay
+          npm run test:identity
+          npm run test:seed-safety
+          npm run test:meeting-integrity
+          npm run test:recording-playback
+          npm run test:worker-integrity

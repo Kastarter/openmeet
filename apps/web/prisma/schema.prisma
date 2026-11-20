@@ -1,0 +1,1213 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                      String                  @id @default(cuid())
+  email                   String                  @unique
+  emailVerified           Boolean                 @default(false)
+  name                    String
+  image                   String?
+  avatarDataUri           String?                 @db.Text
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @default(now()) @updatedAt
+  defaultNotesTemplate    String                  @default("general")
+  personalRoomSlug        String?                 @unique
+  personalRoomPasscode    String?                 @db.VarChar(64)
+  personalRoomWaitingRoom Boolean                 @default(true)
+  personalRoomRequirePasscode Boolean             @default(false)
+  jobTitle                String?                 @db.VarChar(200)
+  department              String?                 @db.VarChar(200)
+  managerName             String?                 @db.VarChar(200)
+  timeZone                String?                 @db.VarChar(100)
+  recordingDefaultEnabled Boolean                 @default(true)
+  aiNotesDefaultEnabled   Boolean                 @default(true)
+  emailNotificationsEnabled Boolean               @default(true)
+  preferredLanguage       String                  @default("en")
+  calendarWorkingHours    Json?
+  deactivatedAt           DateTime?               @db.Timestamptz(3)
+  sessions                Session[]
+  accounts                Account[]
+  memberships             Membership[]
+  externalIdentities      ExternalIdentity[]
+  messagingIdentity       MessagingIdentity?
+  messagingRoomListMemberships MessagingRoomListMembership[]
+  messagingRoomLists      MessagingRoomList[]
+  messagingRoomPreferences MessagingRoomPreference[]
+  meetings                Meeting[]
+  meetingAttachments      MeetingAttachment[]
+  meetingAdmissionRequests MeetingAdmissionRequest[] @relation("MeetingAdmissionRequester")
+  meetingAdmissionDecisions MeetingAdmissionRequest[] @relation("MeetingAdmissionDecider")
+  meetingFeedback         MeetingFeedback[]
+  notes                   MeetingNote[]
+  editedEnhancedNotes     EnhancedNotes[]         @relation("EnhancedNotesEditor")
+  customNotesTemplates    CustomNotesTemplate[]
+  ownedCalendarEvents     CalendarEvent[]         @relation("CalendarEventOwner")
+  calendarEventAttendees  CalendarEventAttendee[]
+  calendarEventShares     CalendarEventAcl[]
+  createdAgentClients     AgentOAuthClient[]      @relation("AgentClientCreator")
+  agentGrants             AgentGrant[]            @relation("AgentDelegatedUser")
+  meetingChatMessages     MeetingChatMessage[]
+  notifications           Notification[]
+  orgAdminActionsAsActor  OrgAdminAudit[]         @relation("OrgAdminAuditActor")
+  orgAdminActionsAsTarget OrgAdminAudit[]         @relation("OrgAdminAuditTarget")
+  searchDocuments         SearchDocument[]
+  meetingBackgrounds      MeetingBackground[]
+  aiConversations         AiConversation[]
+  aiConversationTurns     AiConversationTurn[]
+  aiDrafts                AiDraft[]
+  aiProposals             AiProposal[]
+  aiChatAttachments       AiChatAttachment[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+}
+
+model Organization {
+  id             String          @id @default(cuid())
+  name           String
+  slug           String          @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+  memberships    Membership[]
+  calendarEvents CalendarEvent[]
+  agentGrants    AgentGrant[]
+  agentAuditLogs AgentAuditLog[]
+  orgAdminAudits OrgAdminAudit[]
+  searchDocuments SearchDocument[]
+  meetingMessagingRooms Meeting[]       @relation("MeetingMessagingRoomOrganization")
+  aiConversations AiConversation[]
+  aiDrafts        AiDraft[]
+  aiProposals     AiProposal[]
+}
+
+enum SearchDocumentKind {
+  meeting
+  note
+  event
+  action_item
+}
+
+model SearchDocument {
+  id                String             @id @default(cuid())
+  kind              SearchDocumentKind
+  sourceId          String
+  organizationId    String
+  ownerId           String
+  allowedUserEmails String[]           @default([])
+  title             String
+  body              String             @db.Text
+  projectionVersion BigInt             @default(0)
+  updatedAt         DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, sourceId])
+  @@index([organizationId, kind, updatedAt(sort: Desc)])
+  @@index([ownerId])
+}
+
+model SearchProjectionOutbox {
+  id        String             @id @default(cuid())
+  sequence  BigInt             @unique @default(autoincrement())
+  kind      SearchDocumentKind
+  sourceId  String
+  operation String             @db.VarChar(16)
+  payload   Json?
+  attempts  Int                @default(0)
+  lastError String?            @db.VarChar(120)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([kind, sourceId, sequence])
+}
+
+enum MembershipRole {
+  member
+  admin
+}
+
+model Membership {
+  id             String         @id @default(cuid())
+  organizationId String
+  userId         String
+  role           MembershipRole @default(member)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model OrgAdminAudit {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorUserId    String
+  targetUserId   String
+  action         String
+  meta           Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User         @relation("OrgAdminAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  target       User         @relation("OrgAdminAuditTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([targetUserId, createdAt])
+}
+
+model ExternalIdentity {
+  id        String   @id @default(cuid())
+  provider  String
+  tid       String
+  oid       String
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, tid, oid])
+  @@unique([provider, userId])
+  @@index([userId])
+}
+
+model MessagingIdentity {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  rcUserId   String   @unique
+  rcUsername String   @unique
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MessagingRoomPreference {
+  id             String    @id @default(cuid())
+  userId         String
+  roomId         String    @db.VarChar(200)
+  pinned         Boolean   @default(false)
+  favorited      Boolean   @default(false)
+  markedUnreadAt DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roomId])
+  @@index([userId, pinned, favorited, updatedAt(sort: Desc)])
+}
+
+model MessagingRoomList {
+  id          String                         @id @default(cuid())
+  userId      String
+  name        String                         @db.VarChar(80)
+  createdAt   DateTime                       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                       @default(now()) @updatedAt @db.Timestamptz(3)
+
+  memberships MessagingRoomListMembership[]
+  user        User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model MessagingRoomListMembership {
+  userId    String
+  roomId    String             @db.VarChar(200)
+  listId    String
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+
+  list MessagingRoomList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  user User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roomId, listId])
+  @@index([listId, userId])
+}
+
+enum CalendarEventVisibility {
+  private
+  org_busy
+  org_details
+}
+
+enum CalendarEventAttendeeStatus {
+  invited
+  accepted
+  declined
+}
+
+enum CalendarEventRsvpStatus {
+  accepted
+  declined
+  tentative
+}
+
+enum AttendeeOptionality {
+  required
+  optional
+}
+
+enum CalendarRecurrenceFrequency {
+  daily
+  weekly
+  monthly
+}
+
+enum CalendarEventPermission {
+  view
+  edit
+}
+
+model CalendarEvent {
+  id                     String                       @id @default(cuid())
+  organizationId         String
+  ownerId                String
+  meetingId              String?                      @unique
+  title                  String
+  description            String?
+  startsAt               DateTime                     @db.Timestamptz(3)
+  endsAt                 DateTime                     @db.Timestamptz(3)
+  allDay                 Boolean                      @default(false)
+  scheduledTimeZone      String?
+  location               String?
+  recurrenceRule         String?
+  recurrenceFreq         CalendarRecurrenceFrequency?
+  recurrenceInterval     Int                          @default(1)
+  recurrenceByWeekday    Json?
+  recurrenceUntil        DateTime?                    @db.Timestamptz(3)
+  recurrenceCount        Int?
+  recurrenceParentId     String?
+  recurrenceInstanceDate DateTime?                    @db.Timestamptz(3)
+  cancelledAt            DateTime?                    @db.Timestamptz(3)
+  visibility             CalendarEventVisibility      @default(private)
+  createdAt              DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime                     @default(now()) @updatedAt @db.Timestamptz(3)
+
+  organization           Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner                  User                     @relation("CalendarEventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  meeting                Meeting?                 @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  recurrenceParent       CalendarEvent?           @relation("CalendarEventRecurrenceExceptions", fields: [recurrenceParentId], references: [id], onDelete: Cascade)
+  recurrenceExceptions   CalendarEvent[]          @relation("CalendarEventRecurrenceExceptions")
+  attendees              CalendarEventAttendee[]
+  acl                    CalendarEventAcl[]
+  emailOutbox              MeetingEmailOutbox[]
+
+  @@index([organizationId, startsAt, endsAt])
+  @@index([organizationId, recurrenceFreq, startsAt])
+  @@index([ownerId, startsAt])
+  @@unique([recurrenceParentId, recurrenceInstanceDate])
+}
+
+model CalendarEventAttendee {
+  id          String                       @id @default(cuid())
+  eventId     String
+  userId      String?
+  email       String
+  optionality AttendeeOptionality          @default(required)
+  status      CalendarEventAttendeeStatus  @default(invited)
+  rsvpStatus  CalendarEventRsvpStatus?
+  respondedAt DateTime?                     @db.Timestamptz(3)
+  createdAt   DateTime                      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                      @default(now()) @updatedAt @db.Timestamptz(3)
+
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, email])
+  @@index([userId, status])
+  @@index([userId, rsvpStatus])
+  @@index([eventId])
+}
+
+model CalendarEventAcl {
+  id         String                  @id @default(cuid())
+  eventId    String
+  userId     String
+  permission CalendarEventPermission @default(view)
+  createdAt  DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime                @default(now()) @updatedAt @db.Timestamptz(3)
+
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId, permission])
+}
+
+model AgentOAuthClient {
+  id           String    @id @default(cuid())
+  clientId     String    @unique
+  name         String
+  redirectUris String[]
+  createdById  String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  revokedAt    DateTime? @db.Timestamptz(3)
+
+  createdBy User?           @relation("AgentClientCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  grants    AgentGrant[]
+  auditLogs AgentAuditLog[]
+
+  @@index([createdById, createdAt])
+  @@index([revokedAt])
+}
+
+model AgentGrant {
+  id              String    @id @default(cuid())
+  agentClientId   String
+  organizationId  String
+  delegatedUserId String
+  scopes          String[]
+  grantedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+
+  agentClient        AgentOAuthClient         @relation(fields: [agentClientId], references: [id], onDelete: Cascade)
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  delegatedUser      User                     @relation("AgentDelegatedUser", fields: [delegatedUserId], references: [id], onDelete: Cascade)
+  authorizationCodes AgentAuthorizationCode[]
+  accessTokens       AgentAccessToken[]
+  confirmations      AgentWriteConfirmation[]
+  idempotencyKeys    AgentIdempotencyRecord[]
+  auditLogs          AgentAuditLog[]
+
+  @@unique([agentClientId, delegatedUserId])
+  @@index([organizationId, delegatedUserId])
+  @@index([delegatedUserId, revokedAt])
+}
+
+model AgentAuthorizationCode {
+  id            String    @id @default(cuid())
+  grantId       String
+  codeHash      String    @unique
+  redirectUri   String
+  scopes        String[]
+  codeChallenge String
+  resource      String
+  expiresAt     DateTime  @db.Timestamptz(3)
+  usedAt        DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+
+  grant AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId, expiresAt])
+  @@index([expiresAt])
+}
+
+model AgentAccessToken {
+  id               String    @id @default(cuid())
+  grantId          String
+  accessTokenHash  String    @unique
+  refreshTokenHash String?   @unique
+  scopes           String[]
+  resource         String
+  expiresAt        DateTime  @db.Timestamptz(3)
+  refreshExpiresAt DateTime? @db.Timestamptz(3)
+  lastUsedAt       DateTime? @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  grant AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId, revokedAt, expiresAt])
+  @@index([refreshExpiresAt])
+}
+
+model AgentWriteConfirmation {
+  id         String    @id @default(cuid())
+  grantId    String
+  tool       String
+  argsHash   String
+  tokenHash  String    @unique
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  grant AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId, tool, expiresAt])
+  @@index([expiresAt])
+}
+
+model AgentIdempotencyRecord {
+  id          String   @id @default(cuid())
+  grantId     String
+  tool        String
+  keyHash     String
+  requestHash String
+  status      String
+  response    Json?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  grant AgentGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@unique([grantId, tool, keyHash])
+  @@index([grantId, createdAt])
+}
+
+model AgentAuditLog {
+  id                 String    @id @default(cuid())
+  agentClientId      String
+  grantId            String?
+  organizationId     String
+  delegatedUserId    String
+  tool               String
+  transport          String
+  outcome            String
+  argsHash           String
+  idempotencyKeyHash String?
+  errorCode          String?
+  durationMs         Int?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt        DateTime? @db.Timestamptz(3)
+
+  agentClient  AgentOAuthClient @relation(fields: [agentClientId], references: [id], onDelete: Restrict)
+  grant        AgentGrant?      @relation(fields: [grantId], references: [id], onDelete: SetNull)
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([delegatedUserId, createdAt])
+  @@index([agentClientId, createdAt])
+  @@index([organizationId, createdAt])
+  @@index([grantId])
+}
+
+model RateLimitCounter {
+  scope       String
+  keyHash     String
+  windowStart DateTime @db.Timestamptz(3)
+  count       Int
+  expiresAt   DateTime @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([scope, keyHash])
+  @@index([expiresAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String    @db.VarChar(64)
+  title     String    @db.VarChar(160)
+  body      String    @db.VarChar(500)
+  href      String    @db.VarChar(1000)
+  readAt    DateTime? @db.Timestamptz(3)
+  emailedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  meta      Json?
+  dedupeKey String?   @unique @db.VarChar(255)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+}
+
+model Meeting {
+  id                String    @id @default(cuid())
+  slug              String    @unique
+  title             String
+  agenda            String?   @db.Text
+  organizerId       String
+  scheduledAt       DateTime? @db.Timestamptz(3)
+  scheduledTimeZone String?
+  cancelledAt       DateTime? @db.Timestamptz(3)
+  endedAt           DateTime? @db.Timestamptz(3)
+  lastActiveAt      DateTime? @db.Timestamptz(3)
+  meetingType       MeetingType @default(regular)
+  lobbyEnabled      Boolean   @default(false)
+  passcode          String?   @db.VarChar(64)
+  passcodeRequired  Boolean   @default(false)
+  shortLinkId       String?   @unique @db.VarChar(32)
+  durationMinutes   Int       @default(30)
+  editVersion       Int?      @default(0)
+  messagingRoomId              String?       @unique @db.VarChar(200)
+  messagingRoomOrganizationId  String?       @db.Text
+  notesTemplate     String    @default("general")
+  createdAt         DateTime  @default(now())
+
+  organizer               User                     @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  messagingRoomOrganization Organization?          @relation("MeetingMessagingRoomOrganization", fields: [messagingRoomOrganizationId], references: [id], onDelete: SetNull)
+  attachments             MeetingAttachment[]
+  invites                 MeetingInvite[]
+  notes                   MeetingNote[]
+  recordings              Recording[]
+  transcript              Transcript?
+  transcriptEpochs        CaptionTranscriptEpoch[]
+  enhancedNotes           EnhancedNotes?
+  aiGenerationJobs        AiGenerationJob[]
+  emailOutbox             MeetingEmailOutbox[]
+  actionItems             ActionItem[]
+  actionItemMergeArchives ActionItemMergeArchive[]
+  calendarEvent           CalendarEvent?
+  chatMessages            MeetingChatMessage[]
+  feedback                MeetingFeedback[]
+  admissionRequests       MeetingAdmissionRequest[]
+  webinarRegistrations    WebinarRegistration[]
+  webinarQuestions        WebinarQuestion[]
+
+  @@index([organizerId])
+  @@index([scheduledAt])
+  @@index([messagingRoomOrganizationId])
+}
+
+enum MeetingType {
+  regular
+  webinar
+}
+
+enum MeetingAdmissionStatus {
+  waiting
+  admitted
+  denied
+}
+
+model MeetingAdmissionRequest {
+  id            String                 @id @default(cuid())
+  meetingId     String
+  requestedById String
+  status        MeetingAdmissionStatus @default(waiting)
+  decidedById   String?
+  requestedAt   DateTime               @default(now()) @db.Timestamptz(3)
+  decidedAt     DateTime?              @db.Timestamptz(3)
+
+  meeting     Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  requestedBy User    @relation("MeetingAdmissionRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  decidedBy   User?   @relation("MeetingAdmissionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, status, requestedAt])
+  @@index([requestedById])
+  @@index([decidedById])
+}
+
+model MeetingFeedback {
+  id               String   @id @default(cuid())
+  meetingId        String
+  userId           String
+  rating           Int
+  comment          String?  @db.Text
+  supportRequested Boolean  @default(false)
+  diagnostics      Json?
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@index([meetingId, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model MeetingAttachment {
+  id           String   @id @default(cuid())
+  meetingId    String
+  uploadedById String
+  filename     String   @db.VarChar(255)
+  contentType  String   @db.VarChar(255)
+  sizeBytes    BigInt
+  storageKey   String   @unique @db.VarChar(512)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  meeting    Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([uploadedById])
+}
+
+model MeetingBackground {
+  id            String   @id @default(cuid())
+  userId        String
+  prompt        String   @db.Text
+  revisedPrompt String?  @db.Text
+  provider      String   @db.VarChar(120)
+  contentType   String   @db.VarChar(255)
+  sizeBytes     BigInt
+  storageKey    String   @unique @db.VarChar(512)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+enum MeetingChatRole {
+  user
+  assistant
+}
+
+enum MeetingChatStatus {
+  complete
+  streaming
+  aborted
+  failed
+}
+
+model MeetingChatMessage {
+  id        String            @id @default(cuid())
+  meetingId String
+  userId    String
+  role      MeetingChatRole
+  content   String            @db.Text
+  status    MeetingChatStatus
+  error     String?           @db.VarChar(64)
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, userId, createdAt])
+}
+
+enum ActionItemSource {
+  ai
+  manual
+}
+
+model ActionItem {
+  id             String           @id @default(cuid())
+  meetingId      String
+  text           String
+  normalizedText String
+  sourceHash     String?
+  owner          String?
+  due            String?
+  done           Boolean          @default(false)
+  source         ActionItemSource @default(ai)
+  userEditedAt   DateTime?
+  dismissedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @default(now()) @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, normalizedText])
+  @@unique([meetingId, sourceHash])
+  @@index([done, due])
+  @@index([meetingId])
+  @@index([meetingId, dismissedAt])
+}
+
+model ActionItemMergeArchive {
+  id            String   @id
+  winnerId      String
+  meetingId     String
+  collisionKey  String
+  collisionType String
+  original      Json
+  archivedAt    DateTime @default(now())
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([winnerId])
+}
+
+model CustomNotesTemplate {
+  id          String   @id @default(cuid())
+  ownerId     String
+  slug        String
+  title       String
+  description String   @default("")
+  sections    Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, slug])
+  @@index([ownerId])
+}
+
+model Transcript {
+  id        String   @id @default(cuid())
+  meetingId String   @unique
+  text      String
+  segments  Json?
+  provider  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  revision  Int      @default(1)
+  digest    String   @default("")
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model CaptionTranscriptEpoch {
+  id            String   @id
+  meetingId     String
+  digest        String
+  firstSequence Int      @default(0)
+  lastSequence  Int      @default(0)
+  segments      Json
+  text          String
+  finalizedAt   DateTime
+  createdAt     DateTime @default(now())
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, digest])
+  @@index([meetingId, finalizedAt])
+}
+
+enum EnhancedNotesStatus {
+  pending
+  running
+  done
+  failed
+}
+
+enum AiGenerationStatus {
+  queued
+  running
+  succeeded
+  failed
+  superseded
+}
+
+model EnhancedNotes {
+  id                  String              @id @default(cuid())
+  meetingId           String              @unique
+  contentMd           String
+  summaryMd           String
+  actionItems         Json
+  provider            String
+  template            String              @default("general")
+  language            String?
+  status              EnhancedNotesStatus @default(pending)
+  error               String?
+  editedAt            DateTime?
+  editedById          String?
+  generationId        String?
+  generationStartedAt DateTime?
+  sourceRevision      Int                 @default(0)
+  sourceDigest        String              @default("")
+  version             Int                 @default(0)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  meeting  Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  editedBy User?   @relation("EnhancedNotesEditor", fields: [editedById], references: [id], onDelete: SetNull)
+
+  @@index([editedById])
+}
+
+model AiGenerationJob {
+  id                 String             @id @default(cuid())
+  meetingId          String
+  transcriptRevision Int
+  transcriptDigest   String
+  notesTemplate      String
+  contextDigest      String?
+  templateDigest     String?
+  roughNotesDigest   String?
+  preferredLanguage  String             @default("en")
+  triggerKey         String?            @unique
+  status             AiGenerationStatus @default(queued)
+  attempts           Int                @default(0)
+  runAfter           DateTime           @default(now())
+  leaseOwner         String?            @unique
+  leaseExpiresAt     DateTime?
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  error              String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @default(now()) @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@index([status, leaseExpiresAt])
+  @@index([meetingId, createdAt])
+}
+
+enum MeetingInviteRsvpStatus {
+  accepted
+  declined
+  tentative
+}
+
+model MeetingInvite {
+  id          String                   @id @default(cuid())
+  meetingId   String
+  email       String
+  name        String?
+  isCoHost    Boolean                  @default(false)
+  optionality AttendeeOptionality      @default(required)
+  status      String                   @default("invited")
+  token       String                   @unique
+  rsvpStatus  MeetingInviteRsvpStatus?
+  respondedAt DateTime?                @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, email])
+  @@index([email])
+  @@index([meetingId])
+  @@index([meetingId, rsvpStatus])
+}
+
+model MeetingEmailOutbox {
+  id             String    @id @default(cuid())
+  sequence       BigInt    @unique @default(autoincrement())
+  meetingId      String?
+  calendarEventId String?
+  kind           String
+  payload        Json
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  availableAt    DateTime  @default(now())
+  leaseOwner     String?   @unique
+  leaseExpiresAt DateTime?
+  providerHandoffAt DateTime?
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  meeting       Meeting?       @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  calendarEvent CalendarEvent? @relation(fields: [calendarEventId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+  @@index([meetingId, sequence])
+  @@index([calendarEventId, sequence])
+}
+
+model MeetingNote {
+  id        String   @id @default(cuid())
+  meetingId String
+  userId    String
+  contentMd String   @default("")
+  updatedAt DateTime @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@index([userId])
+}
+
+enum RecordingStatus {
+  uploaded
+  ingesting
+}
+
+model Recording {
+  id              String          @id @default(cuid())
+  meetingId       String
+  objectKey       String          @unique
+  sizeBytes       BigInt
+  durationSeconds Int?
+  createdAt       DateTime        @default(now())
+  status          RecordingStatus @default(ingesting)
+  passwordHash    String?         @db.VarChar(200)
+  deletedAt       DateTime?       @db.Timestamptz(3)
+  failedAt        DateTime?       @db.Timestamptz(3)
+  failureReason   String?         @db.Text
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([meetingId])
+}
+
+// ---------------------------------------------------------------------------
+// Webinar registration and audience Q&A. Registration is email-keyed per meeting
+// so an unauthenticated registrant can be recognised on join; questions carry an
+// optional portal user id because attendees may be link-only guests.
+// ---------------------------------------------------------------------------
+
+model WebinarRegistration {
+  id           String   @id @default(cuid())
+  meetingId    String
+  name         String   @db.VarChar(200)
+  email        String   @db.VarChar(320)
+  registeredAt DateTime @default(now()) @db.Timestamptz(3)
+  attended     Boolean  @default(false)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, email])
+  @@index([meetingId, registeredAt])
+}
+
+model WebinarQuestion {
+  id           String    @id @default(cuid())
+  meetingId    String
+  authorName   String    @db.VarChar(200)
+  authorUserId String?
+  content      String    @db.Text
+  upvotes      Int       @default(0)
+  answeredAt   DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+
+  meeting Meeting               @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  votes   WebinarQuestionVote[]
+
+  @@index([meetingId, createdAt])
+  @@index([meetingId, upvotes(sort: Desc)])
+}
+
+model WebinarQuestionVote {
+  id         String   @id @default(cuid())
+  questionId String
+  userId     String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  question WebinarQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, userId])
+  @@index([questionId])
+}
+
+// ---------------------------------------------------------------------------
+// OpenMeet AI assistant: multi-conversation threads, drafts, and confirm-before-act
+// proposals. Rocket.Chat remains the chat transport and render surface; Postgres
+// is canonical for conversation identity, cross-conversation recall, and every
+// artifact the assistant produces.
+// ---------------------------------------------------------------------------
+
+model AiConversation {
+  id             String    @id @default(cuid())
+  userId         String
+  organizationId String
+  title          String    @db.VarChar(160)
+  titleSetByUser Boolean   @default(false)
+  rcRoomName     String    @unique @db.VarChar(200)
+  rcRoomId       String?   @db.VarChar(200)
+  lastMessageAt  DateTime? @db.Timestamptz(3)
+  archivedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  attachments AiChatAttachment[]
+  proposals   AiProposal[]
+  turns       AiConversationTurn[]
+
+  @@index([userId, archivedAt, lastMessageAt(sort: Desc)])
+  @@index([organizationId, updatedAt(sort: Desc)])
+}
+
+enum AiConversationTurnRole {
+  assistant
+  user
+}
+
+/// Mirror of every assistant/user turn. Rocket.Chat owns rendering; this table
+/// exists so the assistant can recall what was said in the user's OTHER threads
+/// without fanning out N REST calls per question.
+model AiConversationTurn {
+  id             String                 @id @default(cuid())
+  conversationId String
+  userId         String
+  role           AiConversationTurnRole
+  content        String                 @db.Text
+  rcMessageId    String?                @db.VarChar(200)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, rcMessageId])
+  @@index([conversationId, createdAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+enum AiDraftKind {
+  agenda
+  email
+  message
+  note
+}
+
+enum AiDraftStatus {
+  discarded
+  draft
+  sent
+}
+
+/// A draft is the assistant's scratchpad and the anchor for cross-conversation
+/// reference. Saying "make it shorter" in another thread resolves to a row here.
+model AiDraft {
+  id                       String        @id @default(cuid())
+  userId                   String
+  organizationId           String
+  kind                     AiDraftKind
+  status                   AiDraftStatus @default(draft)
+  title                    String        @db.VarChar(200)
+  subject                  String?       @db.VarChar(300)
+  body                     String        @db.Text
+  recipients               Json?
+  version                  Int           @default(1)
+  createdInConversationId  String?
+  lastEditedConversationId String?
+  sentAt                   DateTime?     @db.Timestamptz(3)
+  createdAt                DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  attachments AiChatAttachment[]
+  proposals   AiProposal[]
+  revisions   AiDraftRevision[]
+
+  @@index([userId, status, updatedAt(sort: Desc)])
+  @@index([organizationId, updatedAt(sort: Desc)])
+}
+
+/// Every version of a draft, so "undo that" and "go back to the shorter one"
+/// are answerable and every edit is attributable to the thread that made it.
+model AiDraftRevision {
+  id             String   @id @default(cuid())
+  draftId        String
+  version        Int
+  title          String   @db.VarChar(200)
+  subject        String?  @db.VarChar(300)
+  body           String   @db.Text
+  recipients     Json?
+  changeSummary  String?  @db.VarChar(300)
+  conversationId String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  draft AiDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@unique([draftId, version])
+  @@index([draftId, createdAt])
+}
+
+enum AiProposalKind {
+  create_action_item
+  schedule_meeting
+  send_email
+  send_message
+}
+
+enum AiProposalStatus {
+  discarded
+  executed
+  executing
+  expired
+  failed
+  pending
+}
+
+/// The assistant never acts. It writes a proposal with a frozen payload; the
+/// employee confirms with one tap and only then does the payload execute.
+model AiProposal {
+  id             String           @id @default(cuid())
+  userId         String
+  organizationId String
+  conversationId String
+  draftId        String?
+  kind           AiProposalKind
+  status         AiProposalStatus @default(pending)
+  title          String           @db.VarChar(200)
+  summary        String           @db.VarChar(500)
+  payload        Json
+  preview        Json
+  idempotencyKey String           @unique @db.VarChar(120)
+  resultRef      Json?
+  error          String?          @db.VarChar(300)
+  expiresAt      DateTime         @db.Timestamptz(3)
+  confirmedAt    DateTime?        @db.Timestamptz(3)
+  executedAt     DateTime?        @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  draft        AiDraft?       @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  attachments AiChatAttachment[]
+
+  @@index([userId, status, createdAt(sort: Desc)])
+  @@index([conversationId, createdAt])
+}
+
+enum AiChatAttachmentKind {
+  draft
+  proposal
+}
+
+/// Binds a proposal or draft card to the assistant message that produced it, so
+/// cards re-render in place after a reload instead of living in component state.
+model AiChatAttachment {
+  id             String               @id @default(cuid())
+  userId         String
+  conversationId String
+  rcMessageId    String               @db.VarChar(200)
+  kind           AiChatAttachmentKind
+  proposalId     String?
+  draftId        String?
+  draftVersion   Int?
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  draft        AiDraft?       @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  proposal     AiProposal?    @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([rcMessageId, kind, proposalId, draftId])
+  @@index([conversationId, createdAt])
+}

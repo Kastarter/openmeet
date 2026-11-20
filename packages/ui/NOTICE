@@ -1,0 +1,59 @@
+Humain Foundation UI
+Copyright 2024-2026 Humain
+
+This product includes software developed by Humain (https://humain.com).
+
+This software is a UI component library created and maintained by the
+Humain engineering team. If you use or distribute this software, or any
+derivative works, you must include this NOTICE file in accordance with
+the Apache License, Version 2.0.
+
+Modifications
+-------------
+
+This copy is a modified version of Humain Foundation UI, vendored in the
+OpenMeet project as @openmeet/ui. Changes made by OpenMeet contributors,
+2026:
+
+- Renamed the package from @humain-foundation/ui to @openmeet/ui.
+- Rebranded user-visible and documentation strings from Humain to OpenMeet.
+- Changed the brand color tokens from the teal family to a red family
+  built from #FF474C (see docs/BRAND.md in the OpenMeet repository), and
+  restyled the destructive Button so it is distinct from the primary one.
+- Removed the upstream logo glyphs (symbol and wordmarks) from the BrandIcon
+  data. The OpenMeet "mark" glyph is the only brand icon left, and the
+  AuthPageLayout aside defaults to it.
+- Replaced upstream product names and company email addresses in
+  placeholders, JSDoc and console messages with generic text.
+- Removed source maps, the bundled AI skills, and the Storybook
+  configuration from the distributed package.
+
+Modified files (each carries a short modification notice at the top, except
+package.json, which cannot hold comments):
+
+  package.json
+  README.md
+  NOTICE
+  src/tokens.css
+  src/one.css
+  dist/styles.css
+  dist/index59.js        (BrandIcon)
+  dist/index91.js        (DatePicker JSDoc)
+  dist/index140.js       (AIInput placeholder)
+  dist/index147.js       (AIEmptyState JSDoc)
+  dist/index181.js       (InlineCTA placeholder)
+  dist/index208.js       (AppSidebar)
+  dist/index210.js       (AuthPageLayout)
+  dist/index214.js       (LoginPage)
+  dist/index218.js       (VerifyEmailPage placeholder)
+  dist/wc/_shared.js, dist/wc-react/_shared.js
+  dist/wc/AIInput.js, dist/wc-react/AIInput.js
+  dist/wc/BrandIcon.js, dist/wc-react/BrandIcon.js
+  dist/wc/hf-app-sidebar.js, dist/wc-react/hf-app-sidebar.js
+  dist/wc/hf-inline-cta.js, dist/wc-react/hf-inline-cta.js
+  dist/components/molecules/data/BrandIcon/BrandIcon.d.ts
+  dist/components/molecules/data/DatePicker/DatePicker.d.ts
+  dist/components/organisms/ai/AIEmptyState/AIEmptyState.d.ts
+  dist/components/organisms/menus/DropdownMenu/DropdownMenu.d.ts
+  dist/components/templates/AppSidebar/AppSidebar.d.ts
+  dist/components/ui/separator.d.ts

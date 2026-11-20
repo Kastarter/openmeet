@@ -1,0 +1,48 @@
+OpenMeet
+Copyright 2026 OpenMeet contributors
+
+OpenMeet is licensed under the GNU Affero General Public License, version 3
+only (AGPL-3.0-only). See the LICENSE file for the full text.
+
+-------------------------------------------------------------------------------
+Third-party code included in this repository
+-------------------------------------------------------------------------------
+
+packages/ui (@openmeet/ui)
+  A modified fork of Humain Foundation UI.
+  Copyright 2024-2026 Humain
+  Licensed under the Apache License, Version 2.0.
+  OpenMeet contributors changed the package name, brand colors, and brand
+  assets. See packages/ui/NOTICE and packages/ui/LICENSE.
+
+-------------------------------------------------------------------------------
+Major third-party software used by OpenMeet
+-------------------------------------------------------------------------------
+
+The following projects are installed from npm or crates.io, or run as
+separate containers. They are not vendored in this repository. Each keeps its
+own license, which ships with the installed package or image.
+
+Bundled into the web app build (apps/web):
+  Next.js                     MIT
+  React, React DOM            MIT
+  Prisma                      Apache-2.0
+  Better Auth                 MIT
+  Tailwind CSS                MIT
+  Lucide (lucide-react)       ISC
+  Mermaid                     MIT
+  Zod                         MIT
+  react-markdown, remark-gfm  MIT
+  Model Context Protocol SDK  MIT
+  Socket.IO client            MIT
+  Inter font (@fontsource-variable/inter)  SIL Open Font License 1.1
+
+Bundled into the desktop app (apps/desktop):
+  Tauri                       MIT or Apache-2.0
+
+Run as separate services by the development and deployment setup:
+  PostgreSQL                  PostgreSQL License
+  MinIO                       AGPL-3.0
+  Mailpit                     MIT
+  Rocket.Chat                 MIT
+  MongoDB Community Server    SSPL-1.0
