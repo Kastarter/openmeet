@@ -71,6 +71,9 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 - Fonts fall back to system UI fonts when `--font-inter` is absent. Do not use `next/font/google`; offline and sandboxed builds cannot fetch it.
 - Touch targets are at least 44px. Check new pages at 1440px and 390px wide with no horizontal overflow.
 - Use the library `Tabs` for tablists so roving focus and tab/panel linkage work.
+- Form dialogs use `Dialog.Popup size="form" layout="sectioned"` (fixed header and footer, scrolling body, bottom sheet under 640px) with `PropertyRow`, `DateTimeRangeField`, `TimeZonePicker`, `SegmentedControl`, `TokenInput`, `FileDropzone` and `Disclosure`. Field focus is neutral (`fieldFocusClasses`); only errors are red, because brand red and error red are nearly the same hue.
+- `--card` is translucent in dark mode. Opaque overlays use `bg-dialog`; picker panels over a dialog use `bg-dialog-raised`.
+- Form dialog rows: control text starts 12px inside the control column (ghost fields keep `px-3`, no negative margins); an end time never silently rolls to the next day; put `Dialog.SubmitHint` in the footer (sectioned dialogs submit their form on Cmd/Ctrl+Enter); dialogs opened outside `Dialog.Trigger` pass `finalFocus` back to the opener.
 
 ## Architecture
 

@@ -654,14 +654,24 @@ a:not([data-slot="button"]) {
 }
 
 
-.meeting-attendee-availability {
-  background: var(--s1);
-  border: 1px solid var(--line2);
-  border-radius: var(--r-md);
+/* Availability and common-time: one quiet strip under Attendees (see .meeting-attendee-insights). */
+.meeting-attendee-insights {
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  border-radius: 10px;
   display: grid;
-  gap: 10px;
+  font-size: 13px;
   min-width: 0;
-  padding: 12px;
+}
+
+.meeting-attendee-insights > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.meeting-attendee-availability {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
 }
 
 .meeting-attendee-availability-header {
@@ -679,28 +689,14 @@ a:not([data-slot="button"]) {
 }
 
 .meeting-attendee-availability-header strong {
-  color: var(--fg);
-  font-size: 12.5px;
-  font-weight: 750;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .meeting-attendee-availability-header > div > span {
-  color: var(--fg3);
-  font-size: 10.5px;
-}
-
-.meeting-attendee-availability-zone {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--fg2);
-  flex: 0 1 auto;
-  font-size: 10px;
-  max-width: 48%;
-  overflow: hidden;
-  padding: 4px 7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 
 .meeting-attendee-availability-state {
@@ -903,24 +899,16 @@ a:not([data-slot="button"]) {
 }
 
 .meeting-attendee-availability-unknown {
-  background: var(--card);
-  border: 1px dashed var(--line2);
-  border-radius: var(--r-sm);
-  display: grid;
-  gap: 3px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
   min-width: 0;
-  padding: 9px 10px;
+  overflow-wrap: anywhere;
 }
 
 .meeting-attendee-availability-unknown strong {
-  color: var(--fg2);
-  font-size: 11.5px;
-}
-
-.meeting-attendee-availability-unknown > span {
-  color: var(--fg3);
-  font-size: 10.5px;
-  line-height: 1.45;
+  color: var(--muted-foreground);
+  font-weight: 500;
 }
 
 .meeting-attendee-availability-unknown ul {
@@ -940,17 +928,14 @@ a:not([data-slot="button"]) {
 }
 
 .meeting-common-slots {
-  background: var(--card);
-  border: 1px solid var(--line2);
-  border-radius: var(--r-md);
   display: grid;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  padding: 12px;
+  padding: 6px 6px 6px 12px;
 }
 
 .meeting-common-slots-header {
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   gap: 12px;
   justify-content: space-between;
@@ -964,35 +949,15 @@ a:not([data-slot="button"]) {
 }
 
 .meeting-common-slots-header strong {
-  color: var(--fg);
-  font-size: 12.5px;
-  font-weight: 750;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .meeting-common-slots-header span {
-  color: var(--fg3);
-  font-size: 10.5px;
-  line-height: 1.45;
-}
-
-.meeting-common-slots-header > button,
-.meeting-common-slots-error button {
-  background: var(--teal);
-  border: 1px solid var(--teal);
-  border-radius: var(--r-sm);
-  color: var(--teal-on);
-  cursor: pointer;
-  flex: 0 0 auto;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 750;
-  min-height: 44px;
-  padding: 8px 12px;
-}
-
-.meeting-common-slots-header > button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .meeting-common-slots-state {
@@ -1056,12 +1021,6 @@ a:not([data-slot="button"]) {
   font-size: 10.5px;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-.meeting-common-slots-error button {
-  background: var(--card);
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
-  color: var(--danger);
 }
 
 .meeting-common-slots-list {
@@ -1414,16 +1373,8 @@ a:not([data-slot="button"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .meeting-attendee-availability {
-    padding: 10px;
-  }
-
   .meeting-attendee-availability-header {
     flex-wrap: wrap;
-  }
-
-  .meeting-attendee-availability-zone {
-    max-width: 100%;
   }
 
   .meeting-attendee-availability-error {
@@ -1435,16 +1386,18 @@ a:not([data-slot="button"]) {
     align-self: flex-start;
   }
 
-  .meeting-common-slots-header,
   .meeting-common-slots-error,
   .meeting-common-slots-list > button {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .meeting-common-slots-header > button,
   .meeting-common-slots-error button {
     width: 100%;
+  }
+
+  .meeting-common-slots-header > div > span {
+    display: none;
   }
 
   .portal-settings-working-hours-times {

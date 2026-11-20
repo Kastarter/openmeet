@@ -4,9 +4,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -18,20 +19,37 @@ import {
   CalendarNavigation,
   CalendarSearch,
   CalendarTitle,
+  Checkbox,
+  DatePickerButton,
+  DateTimeRangeField,
   Dialog,
+  Disclosure,
+  Input,
+  PropertyRow,
+  SegmentedControl,
   SelectItem,
   SelectPopup,
   SelectRoot,
   SelectTrigger,
   SelectValue,
+  Switch,
+  Textarea,
+  TimePicker,
+  TimeZonePicker,
+  TokenInput,
   cn,
+  joinDateTimeLocal,
+  scrollToFirstError,
+  splitDateTimeLocal,
   toast,
   type CalendarEvent as FoundationCalendarEvent,
   type CalendarViewType,
   type EventColor,
 } from "@openmeet/ui";
 import {
-  CalendarPlus,
+  AlignLeft,
+  CircleAlert,
+  CircleCheck,
   Clock3,
   ExternalLink,
   LoaderCircle,
@@ -39,14 +57,18 @@ import {
   MapPin,
   MessageSquare,
   RefreshCw,
+  Eye,
+  Globe,
   Repeat2,
+  Share2,
   Sparkles,
   Trash2,
+  Type,
   UserRound,
+  UsersRound,
   Video,
-  X,
 } from "lucide-react";
-import { EmailChipsInput } from "@/components/email-chips-input";
+import { isValidEmailToken, splitEmailTokens } from "@/lib/invite-ux";
 import {
   buildMeetingCreateRequest,
   createMeetingFormDraft,
@@ -54,13 +76,13 @@ import {
   MeetingFormValidationError,
   postMeetingCreateRequest,
   resolveWallClockInstant,
-  TimeZoneField,
   uploadMeetingAttachments,
   type MeetingFormDraft,
   type MeetingFormErrors,
 } from "@/components/meeting-form/meeting-form";
 import type { CurrentUser } from "@/lib/auth";
 import type {
+  AttendeeOptionality,
   CalendarAttendeeRsvp,
   CalendarAttendeeStatusSummary,
   CalendarDirectoryUser,
@@ -158,22 +180,27 @@ interface FreeBusyResponse {
 const COPY = {
   addEvent: "Add event",
   attendees: "Attendees",
-  attendeesHint:
-    "Type an email and press Enter, or paste a list separated by commas, spaces, semicolons, or new lines.",
+  allDay: "All day",
+  attendeesHint: "Press Enter after each email, or paste a list.",
   busy: "Busy",
   cancel: "Cancel",
   create: "Create event",
   createHeading: "New event",
+  createSubtitle: "Add the basics now. You can edit details later.",
   creating: "Creating…",
   delete: "Delete event",
   description: "Description",
+  descriptionPlaceholder: "Add a description",
   details: "Event details",
   editShare: "Can edit",
   end: "End",
   eventTitle: "Event title",
+  eventTitlePlaceholder: "Event title",
   location: "Location",
+  locationPlaceholder: "Add a room or link",
   loadError: "The calendar could not be loaded.",
-  makeMeeting: "Make this an OpenMeet meeting",
+  makeMeeting: "Add OpenMeet video meeting",
+  moreOptions: "More options",
   noTeamOverlay: "No availability overlay",
   owner: "Organizer",
   recurrence: "Recurrence rule",
@@ -181,15 +208,26 @@ const COPY = {
   searchEvents: "Search events",
   share: "Explicit sharing",
   shareHint:
-    "Share visibility with colleagues without inviting them — they see details; others see only a busy block.",
+    "Colleagues you pick see the details without an invite. Others see a busy block.",
+  sharePermission: "Share permission",
   start: "Start",
   teamAvailability: "Team availability",
+  timeZone: "Time zone",
   viewShare: "View only",
   visibility: "Visibility",
   visibilityBusy: "Organization: show busy time",
   visibilityDetails: "Organization: show details",
   visibilityPrivate: "Private: owner, attendees, and shares",
+  when: "When",
 } as const;
+
+type CreateErrorField = "end" | "recurrence" | "start" | null;
+
+const VISIBILITY_SUMMARY: Record<CalendarEventVisibility, string> = {
+  org_busy: "Busy to organization",
+  org_details: "Details to organization",
+  private: "Private",
+};
 
 const WEEKDAYS = [
   { label: "Sun", value: 0 },
@@ -202,7 +240,7 @@ const WEEKDAYS = [
 ] as const;
 
 /** Shared presentation for the Foundation selects inside the event dialog. */
-const FIELD_SELECT_TRIGGER_CLASS = "w-full";
+const FIELD_SELECT_TRIGGER_CLASS = "w-full text-base max-sm:h-11 sm:text-sm";
 const FIELD_SELECT_POPUP_CLASS =
   "max-h-72 overflow-y-auto rounded-xl border border-border p-1 shadow-sm";
 const FIELD_SELECT_ITEM_CLASS = "rounded-lg text-sm";
@@ -532,6 +570,12 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
   const [displayView, setDisplayView] = useState<CalendarDisplayView>("week");
   const [createDraft, setCreateDraft] = useState<CreateDraft | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createErrorField, setCreateErrorField] = useState<CreateErrorField>(null);
+  const createFormRef = useRef<HTMLFormElement>(null);
+  // Element to focus again when the create dialog closes (it opens from plain buttons and the grid).
+  const createReturnFocusRef = useRef<HTMLElement | null>(null);
+  const eventTitleRef = useRef<HTMLHeadingElement>(null);
+  const [editTimeError, setEditTimeError] = useState<string | null>(null);
   const [meetingFormErrors, setMeetingFormErrors] = useState<MeetingFormErrors>({});
   const [creating, setCreating] = useState(false);
   const [deleteScope, setDeleteScope] = useState<CalendarMutationScope>("occurrence");
@@ -553,6 +597,36 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
   );
   const selectedTeamMember = teamMembers.find((member) => member.id === teamUserId);
   const selectedTeamMemberName = selectedTeamMember?.name ?? null;
+
+  /** "More options" opens on its own while sharing or visibility differ from the defaults. */
+  const createOptionsChanged = Boolean(
+    createDraft &&
+      (createDraft.visibility !== "private" ||
+        createDraft.shareUserIds.length > 0 ||
+        createDraft.sharePermission !== "view"),
+  );
+  // Only non-default values: a fresh dialog shows no summary.
+  const createOptionsSummary = createDraft
+    ? [
+        createDraft.visibility === "private" ? null : VISIBILITY_SUMMARY[createDraft.visibility],
+        createDraft.shareUserIds.length > 0
+          ? `Shared with ${createDraft.shareUserIds.length}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : undefined;
+
+  // Bring the first inline error into view after a failed submit.
+  useEffect(() => {
+    if (!createError && Object.keys(meetingFormErrors).length === 0) {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      scrollToFirstError(createFormRef.current);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [createError, createErrorField, meetingFormErrors]);
 
   /** Foundation only knows month/week/day; list borrows the week window. */
   const foundationView: CalendarViewType =
@@ -717,9 +791,23 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       }));
   }, [displayView, filteredFeedEvents, visibleRange.end, visibleRange.start]);
 
-  function openCreate(info?: { allDay?: boolean; end: Date; start: Date }) {
+  function clearCreateErrors() {
     setCreateError(null);
+    setCreateErrorField(null);
     setMeetingFormErrors({});
+  }
+
+  /** Shows a create error inline under the field it belongs to, or in the form banner. */
+  function failCreate(message: string, field: CreateErrorField = null) {
+    setCreateError(message);
+    setCreateErrorField(field);
+  }
+
+  function openCreate(info?: { allDay?: boolean; end: Date; start: Date }) {
+    const active = document.activeElement;
+    createReturnFocusRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    clearCreateErrors();
     setCreateDraft(
       info
         ? defaultDraft(browserTimeZone, info.start, info.end, info.allDay ?? false)
@@ -733,8 +821,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       return;
     }
 
-    setCreateError(null);
-    setMeetingFormErrors({});
+    clearCreateErrors();
 
     if (createDraft.makeMeeting) {
       let request;
@@ -799,8 +886,9 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
         createDraft.scheduledTimeZone,
       );
     } catch {
-      setCreateError(
+      failCreate(
         "Choose a valid start in this time zone. Times skipped or repeated by daylight saving time are not supported.",
+        "start",
       );
       return;
     }
@@ -810,14 +898,15 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
         createDraft.scheduledTimeZone,
       );
     } catch {
-      setCreateError(
+      failCreate(
         "Choose a valid end in this time zone. Times skipped or repeated by daylight saving time are not supported.",
+        "end",
       );
       return;
     }
 
     if (Date.parse(endsAt) <= Date.parse(startsAt)) {
-      setCreateError("End must be after start.");
+      failCreate("End must be after start.", "end");
       return;
     }
 
@@ -831,7 +920,10 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
           createDraft.scheduledTimeZone,
         );
       } catch {
-        setCreateError("Choose a valid recurrence end date in the selected time zone.");
+        failCreate(
+          "Choose a valid recurrence end date in the selected time zone.",
+          "recurrence",
+        );
         return;
       }
     }
@@ -840,14 +932,14 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       createDraft.recurrenceFreq &&
       (!Number.isInteger(recurrenceInterval) || recurrenceInterval < 1)
     ) {
-      setCreateError("Recurrence interval must be a whole number of at least 1.");
+      failCreate("Recurrence interval must be a whole number of at least 1.", "recurrence");
       return;
     }
     if (
       createDraft.recurrenceFreq === "weekly" &&
       createDraft.recurrenceByWeekday.length === 0
     ) {
-      setCreateError("Choose at least one weekday for a weekly event.");
+      failCreate("Choose at least one weekday for a weekly event.", "recurrence");
       return;
     }
     if (
@@ -855,7 +947,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       createDraft.recurrenceEndMode === "count" &&
       (!Number.isInteger(recurrenceCount) || recurrenceCount < 1)
     ) {
-      setCreateError("Occurrence count must be a whole number of at least 1.");
+      failCreate("Occurrence count must be a whole number of at least 1.", "recurrence");
       return;
     }
 
@@ -909,7 +1001,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       refetch();
       toast.success("Event created.");
     } catch (error) {
-      setCreateError(error instanceof Error ? error.message : "Calendar request failed.");
+      failCreate(error instanceof Error ? error.message : "Calendar request failed.");
     } finally {
       setCreating(false);
     }
@@ -1032,11 +1124,6 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
     }
   }
 
-  function changeShareUsers(event: ChangeEvent<HTMLSelectElement>) {
-    const shareUserIds = Array.from(event.target.selectedOptions, (option) => option.value);
-    setCreateDraft((current) => (current ? { ...current, shareUserIds } : current));
-  }
-
   function openEventDetails(eventId: string) {
     const feed = feedById.get(eventId);
     if (!feed) {
@@ -1050,6 +1137,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
     setEditDraft(
       selected.editable && selected.kind === "calendar" ? editableDraft(selected) : null,
     );
+    setEditTimeError(null);
     setSelectedEvent(selected);
   }
 
@@ -1069,9 +1157,13 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
         !Number.isFinite(editedEnd.getTime()) ||
         editedEnd.getTime() <= editedStart.getTime()
       ) {
-        toast.error("End must be after start.");
+        const form = event.currentTarget;
+        setEditTimeError("End must be after start.");
+        // Wait for the error to render, then bring it into view.
+        requestAnimationFrame(() => scrollToFirstError(form));
         return;
       }
+      setEditTimeError(null);
 
       startsAt = editedStart;
       endsAt = editedEnd;
@@ -1434,536 +1526,330 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
         }}
       >
         <Dialog.Popup
-          className="max-h-[calc(100dvh-2rem)] grid-rows-[minmax(0,1fr)] sm:max-w-[calc(100vw-2rem)] lg:max-w-[60rem]"
-          size="xl"
+          finalFocus={() =>
+            createReturnFocusRef.current?.isConnected ? createReturnFocusRef.current : true
+          }
+          layout="sectioned"
+          size="form"
         >
           {createDraft ? (
             <form
-              className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-4"
+              className="flex min-h-0 flex-1 flex-col"
               onSubmit={(event) => void createEvent(event)}
+              ref={createFormRef}
             >
               <Dialog.Header>
-                <div>
+                <Dialog.HeaderContent>
                   <Dialog.Title>{COPY.createHeading}</Dialog.Title>
-                  <Dialog.Description>
-                    Set the basics now — you can edit details and invite more people
-                    later.
-                  </Dialog.Description>
-                </div>
+                  <Dialog.Description>{COPY.createSubtitle}</Dialog.Description>
+                </Dialog.HeaderContent>
               </Dialog.Header>
-              <Dialog.Body className="@container min-h-0 overflow-y-auto">
-                <div className="portal-calendar-create-fields grid items-start gap-3 @[40rem]:grid-cols-2 @[40rem]:gap-x-5">
-                  <label className="portal-calendar-meeting-toggle col-span-full">
-                    <input
-                      checked={createDraft.makeMeeting}
+              <Dialog.Body className="gap-0">
+
+                {createDraft.makeMeeting ? (
+                  <div className="min-w-0">
+                    <MeetingForm
+                      afterTitle={
+                        <MakeMeetingRow
+                          checked={createDraft.makeMeeting}
+                          disabled={creating}
+                          onCheckedChange={(makeMeeting) => {
+                            setCreateDraft({ ...createDraft, makeMeeting });
+                            clearCreateErrors();
+                          }}
+                        />
+                      }
+                      currentUserId={user.id}
+                      directory={directory}
                       disabled={creating}
-                      onChange={(event) => {
-                        setCreateDraft({
-                          ...createDraft,
-                          makeMeeting: event.target.checked,
-                        });
-                        setCreateError(null);
+                      draft={createDraft}
+                      errors={meetingFormErrors}
+                      idPrefix="calendar-meeting"
+                      onChange={(meetingDraft) => {
+                        setCreateDraft({ ...createDraft, ...meetingDraft });
                         setMeetingFormErrors({});
                       }}
-                      type="checkbox"
                     />
-                    <span className="portal-calendar-meeting-toggle-icon">
-                      <Video aria-hidden="true" size={17} />
-                    </span>
-                    <span>
-                      <strong>{COPY.makeMeeting}</strong>
-                      <small>
-                        Uses the same meeting fields and invitation path as Dashboard and
-                        Meetings.
-                      </small>
-                    </span>
-                  </label>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <Input
+                      appearance="headline"
+                      aria-label={COPY.eventTitle}
+                      className="min-h-11"
+                      autoFocus
+                      disabled={creating}
+                      maxLength={200}
+                      onChange={(event) =>
+                        setCreateDraft({ ...createDraft, title: event.target.value })
+                      }
+                      placeholder={COPY.eventTitlePlaceholder}
+                      required
+                      value={createDraft.title}
+                    />
 
-                  {createDraft.makeMeeting ? (
-                    <div className="col-span-full min-w-0">
-                      <MeetingForm
-                        currentUserId={user.id}
-                        directory={directory}
+                    <div className="mt-2 flex flex-col">
+                      <MakeMeetingRow
+                        checked={createDraft.makeMeeting}
                         disabled={creating}
-                        draft={createDraft}
-                        errors={meetingFormErrors}
-                        idPrefix="calendar-meeting"
-                        onChange={(meetingDraft) => {
-                          setCreateDraft({ ...createDraft, ...meetingDraft });
-                          setMeetingFormErrors({});
+                        onCheckedChange={(makeMeeting) => {
+                          setCreateDraft({ ...createDraft, makeMeeting });
+                          clearCreateErrors();
                         }}
                       />
-                    </div>
-                  ) : (
-                    <>
-                      <label className="portal-calendar-field portal-calendar-field-wide">
-                        <span>{COPY.eventTitle}</span>
-                        <input
-                          autoFocus
-                          maxLength={200}
-                          onChange={(event) =>
-                            setCreateDraft({ ...createDraft, title: event.target.value })
-                          }
-                          placeholder="e.g. Planning review"
-                          required
-                          value={createDraft.title}
-                        />
-                      </label>
-
-                      <label className="portal-calendar-field">
-                        <span>{COPY.start}</span>
-                        <input
-                          onChange={(event) =>
-                            setCreateDraft({ ...createDraft, start: event.target.value })
-                          }
-                          required
-                          type="datetime-local"
-                          value={createDraft.start}
-                        />
-                      </label>
-                      <label className="portal-calendar-field">
-                        <span>{COPY.end}</span>
-                        <input
-                          onChange={(event) =>
-                            setCreateDraft({ ...createDraft, end: event.target.value })
-                          }
-                          required
-                          type="datetime-local"
-                          value={createDraft.end}
-                        />
-                      </label>
-
-                      <TimeZoneField
-                        disabled={creating}
-                        id="calendar-event-scheduledTimeZone"
-                        onChange={(scheduledTimeZone) =>
-                          setCreateDraft({ ...createDraft, scheduledTimeZone })
+                      <PropertyRow
+                        controlId={false}
+                        error={
+                          createErrorField === "start" || createErrorField === "end"
+                            ? createError
+                            : undefined
                         }
-                        value={createDraft.scheduledTimeZone}
+                        icon={<Clock3 />}
+                        label={COPY.when}
+                      >
+                        {(controlProps) => (
+                          <DateTimeRangeField
+                            accessory={
+                              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground sm:min-h-9">
+                                <Switch
+                                  checked={createDraft.allDay}
+                                  disabled={creating}
+                                  onCheckedChange={(allDay) =>
+                                    setCreateDraft({ ...createDraft, allDay })
+                                  }
+                                  size="sm"
+                                />
+                                {COPY.allDay}
+                              </label>
+                            }
+                            allDay={createDraft.allDay}
+                            describedBy={controlProps["aria-describedby"]}
+                            disabled={creating}
+                            endInvalid={createErrorField === "end"}
+                            locale={displayLocale(false)}
+                            onChange={({ start, end }) => {
+                              setCreateDraft({ ...createDraft, end, start });
+                              if (createErrorField === "start" || createErrorField === "end") {
+                                clearCreateErrors();
+                              }
+                            }}
+                            startInvalid={createErrorField === "start"}
+                            value={{ end: createDraft.end, start: createDraft.start }}
+                          />
+                        )}
+                      </PropertyRow>
+
+                      <PropertyRow icon={<Globe />} label={COPY.timeZone}>
+                        {(controlProps) => (
+                          <TimeZonePicker
+                            {...controlProps}
+                            aria-label={COPY.timeZone}
+                            disabled={creating}
+                            onChange={(scheduledTimeZone) =>
+                              setCreateDraft({ ...createDraft, scheduledTimeZone })
+                            }
+                            referenceDate={wallClockDate(createDraft.start)}
+                            value={createDraft.scheduledTimeZone}
+                          />
+                        )}
+                      </PropertyRow>
+
+                      <RecurrenceRow
+                        disabled={creating}
+                        draft={createDraft}
+                        error={createErrorField === "recurrence" ? createError : undefined}
+                        onChange={(patch) => {
+                          setCreateDraft({ ...createDraft, ...patch });
+                          if (createErrorField === "recurrence") {
+                            clearCreateErrors();
+                          }
+                        }}
                       />
 
-                      <label className="portal-calendar-check-row @[40rem]:mt-6 @[40rem]:min-h-10">
-                        <input
-                          checked={createDraft.allDay}
-                          onChange={(event) =>
-                            setCreateDraft({
-                              ...createDraft,
-                              allDay: event.target.checked,
-                            })
-                          }
-                          type="checkbox"
-                        />
-                        <span>All day</span>
-                      </label>
+                      <PropertyRow
+                        description={COPY.attendeesHint}
+                        icon={<UsersRound />}
+                        label={COPY.attendees}
+                      >
+                        {(controlProps) => (
+                          <AttendeeTokens
+                            describedBy={controlProps["aria-describedby"]}
+                            disabled={creating}
+                            id={controlProps.id}
+                            onChange={(attendeeEmails, optionalAttendeeEmails) =>
+                              setCreateDraft({
+                                ...createDraft,
+                                attendeeEmails,
+                                optionalAttendeeEmails,
+                              })
+                            }
+                            optionalEmails={createDraft.optionalAttendeeEmails}
+                            value={createDraft.attendeeEmails}
+                          />
+                        )}
+                      </PropertyRow>
 
-                      <label className="portal-calendar-field">
-                        <span>{COPY.location}</span>
-                        <input
-                          maxLength={500}
-                          onChange={(event) =>
-                            setCreateDraft({
-                              ...createDraft,
-                              location: event.target.value,
-                            })
-                          }
-                          placeholder="Room or link"
-                          value={createDraft.location}
-                        />
-                      </label>
-                      <div className="portal-calendar-field">
-                        <span>{COPY.visibility}</span>
-                        <SelectRoot
-                          onValueChange={(value) =>
-                            setCreateDraft({
-                              ...createDraft,
-                              visibility: value as CalendarEventVisibility,
-                            })
-                          }
-                          value={createDraft.visibility}
-                        >
-                          <SelectTrigger
-                            aria-label={COPY.visibility}
-                            className={FIELD_SELECT_TRIGGER_CLASS}
-                            shape="rounded"
-                            size="lg"
-                          >
-                            <SelectValue>
-                              {optionLabel(VISIBILITY_OPTIONS, createDraft.visibility)}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectPopup
-                            align="start"
-                            className={FIELD_SELECT_POPUP_CLASS}
-                            sideOffset={4}
-                          >
-                            {VISIBILITY_OPTIONS.map((option) => (
-                              <SelectItem
-                                className={FIELD_SELECT_ITEM_CLASS}
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectPopup>
-                        </SelectRoot>
-                      </div>
+                      <PropertyRow icon={<MapPin />} label={COPY.location}>
+                        {(controlProps) => (
+                          <Input
+                            {...controlProps}
+                            appearance="ghost"
+                            className="max-sm:h-11"
+                            disabled={creating}
+                            maxLength={500}
+                            onChange={(event) =>
+                              setCreateDraft({
+                                ...createDraft,
+                                location: event.target.value,
+                              })
+                            }
+                            placeholder={COPY.locationPlaceholder}
+                            value={createDraft.location}
+                          />
+                        )}
+                      </PropertyRow>
 
-                      <label className="portal-calendar-field portal-calendar-field-wide">
-                        <span>{COPY.description}</span>
-                        <textarea
-                          maxLength={10_000}
-                          onChange={(event) =>
-                            setCreateDraft({
-                              ...createDraft,
-                              description: event.target.value,
-                            })
-                          }
-                          rows={3}
-                          value={createDraft.description}
-                        />
-                      </label>
-
-                      <div className="portal-calendar-field portal-calendar-field-wide">
-                        <span>{COPY.attendees}</span>
-                        <EmailChipsInput
-                          describedBy="calendar-attendees-hint"
-                          label={COPY.attendees}
-                          onChange={(attendeeEmails) => {
-                            const attendeeEmailSet = new Set(
-                              attendeeEmails.map((email) => email.trim().toLowerCase()),
-                            );
-                            setCreateDraft({
-                              ...createDraft,
-                              attendeeEmails,
-                              optionalAttendeeEmails:
-                                createDraft.optionalAttendeeEmails.filter((email) =>
-                                  attendeeEmailSet.has(email.trim().toLowerCase()),
-                                ),
-                            });
-                          }}
-                          onOptionalityChange={(email, optionality) => {
-                            const normalizedEmail = email.trim().toLowerCase();
-                            const remainingOptionalAttendeeEmails =
-                              createDraft.optionalAttendeeEmails.filter(
-                                (optionalEmail) =>
-                                  optionalEmail.trim().toLowerCase() !== normalizedEmail,
-                              );
-                            setCreateDraft({
-                              ...createDraft,
-                              optionalAttendeeEmails:
-                                optionality === "optional"
-                                  ? [...remainingOptionalAttendeeEmails, email]
-                                  : remainingOptionalAttendeeEmails,
-                            });
-                          }}
-                          optionalEmails={createDraft.optionalAttendeeEmails}
-                          placeholder="name@company.com, guest@example.com"
-                          value={createDraft.attendeeEmails}
-                        />
-                        <small id="calendar-attendees-hint">{COPY.attendeesHint}</small>
-                      </div>
-
-                      <label className="portal-calendar-field">
-                        <span>{COPY.share}</span>
-                        <small>{COPY.shareHint}</small>
-                        <select
-                          aria-label={COPY.share}
-                          multiple
-                          onChange={changeShareUsers}
-                          size={Math.min(4, Math.max(2, teamMembers.length))}
-                          value={createDraft.shareUserIds}
-                        >
-                          {teamMembers.map((member) => (
-                            <option key={member.id} value={member.id}>
-                              {member.name} · {member.email}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="portal-calendar-field">
-                        <span>Share permission</span>
-                        <SelectRoot
-                          onValueChange={(value) =>
-                            setCreateDraft({
-                              ...createDraft,
-                              sharePermission: value as CalendarEventPermission,
-                            })
-                          }
-                          value={createDraft.sharePermission}
-                        >
-                          <SelectTrigger
-                            aria-label="Share permission"
-                            className={FIELD_SELECT_TRIGGER_CLASS}
-                            shape="rounded"
-                            size="lg"
-                          >
-                            <SelectValue>
-                              {optionLabel(
-                                SHARE_PERMISSION_OPTIONS,
-                                createDraft.sharePermission,
-                              )}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectPopup
-                            align="start"
-                            className={FIELD_SELECT_POPUP_CLASS}
-                            sideOffset={4}
-                          >
-                            {SHARE_PERMISSION_OPTIONS.map((option) => (
-                              <SelectItem
-                                className={FIELD_SELECT_ITEM_CLASS}
-                                key={option.value}
-                                value={option.value}
-                              >
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectPopup>
-                        </SelectRoot>
-                      </div>
-
-                      <fieldset className="portal-calendar-recurrence-fieldset col-span-full">
-                        <legend>
-                          <Repeat2 aria-hidden="true" size={16} />
-                          {COPY.recurrence}
-                        </legend>
-                        <div className="portal-calendar-form-grid">
-                          <div className="portal-calendar-field">
-                            <span>Repeats</span>
-                            <SelectRoot
-                              onValueChange={(value) =>
-                                setCreateDraft({
-                                  ...createDraft,
-                                  recurrenceFreq:
-                                    value === RECURRENCE_FREQ_NONE
-                                      ? ""
-                                      : (value as CalendarRecurrenceFrequency),
-                                })
-                              }
-                              value={createDraft.recurrenceFreq || RECURRENCE_FREQ_NONE}
-                            >
-                              <SelectTrigger
-                                aria-label="Repeats"
-                                className={FIELD_SELECT_TRIGGER_CLASS}
-                                shape="rounded"
-                                size="lg"
-                              >
-                                <SelectValue>
-                                  {optionLabel(
-                                    RECURRENCE_FREQ_OPTIONS,
-                                    createDraft.recurrenceFreq || RECURRENCE_FREQ_NONE,
-                                  )}
-                                </SelectValue>
-                              </SelectTrigger>
-                              <SelectPopup
-                                align="start"
-                                className={FIELD_SELECT_POPUP_CLASS}
-                                sideOffset={4}
-                              >
-                                {RECURRENCE_FREQ_OPTIONS.map((option) => (
-                                  <SelectItem
-                                    className={FIELD_SELECT_ITEM_CLASS}
-                                    key={option.value}
-                                    value={option.value}
-                                  >
-                                    {option.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectPopup>
-                            </SelectRoot>
-                          </div>
-                          {createDraft.recurrenceFreq ? (
-                            <label className="portal-calendar-field">
-                              <span>Repeat every</span>
-                              <span className="portal-calendar-inline-input">
-                                <input
-                                  inputMode="numeric"
-                                  min={1}
-                                  onChange={(event) =>
-                                    setCreateDraft({
-                                      ...createDraft,
-                                      recurrenceInterval: event.target.value,
-                                    })
-                                  }
-                                  required
-                                  type="number"
-                                  value={createDraft.recurrenceInterval}
-                                />
-                                <span>
-                                  {createDraft.recurrenceFreq === "daily"
-                                    ? "day(s)"
-                                    : createDraft.recurrenceFreq === "weekly"
-                                      ? "week(s)"
-                                      : "month(s)"}
-                                </span>
-                              </span>
-                            </label>
-                          ) : null}
-                        </div>
-
-                        {createDraft.recurrenceFreq === "weekly" ? (
-                          <div
-                            aria-label="Repeat on weekdays"
-                            className="portal-calendar-weekdays"
-                          >
-                            {WEEKDAYS.map((weekday) => {
-                              const selected = createDraft.recurrenceByWeekday.includes(
-                                weekday.value,
-                              );
-                              return (
-                                <button
-                                  aria-pressed={selected}
-                                  className={selected ? "is-selected" : ""}
-                                  key={weekday.value}
-                                  onClick={() =>
-                                    setCreateDraft({
-                                      ...createDraft,
-                                      recurrenceByWeekday: selected
-                                        ? createDraft.recurrenceByWeekday.filter(
-                                            (value) => value !== weekday.value,
-                                          )
-                                        : [
-                                            ...createDraft.recurrenceByWeekday,
-                                            weekday.value,
-                                          ].sort(),
-                                    })
-                                  }
-                                  type="button"
-                                >
-                                  {weekday.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-
-                        {createDraft.recurrenceFreq ? (
-                          <div className="portal-calendar-form-grid">
-                            <div className="portal-calendar-field">
-                              <span>Ends</span>
-                              <SelectRoot
-                                onValueChange={(value) =>
-                                  setCreateDraft({
-                                    ...createDraft,
-                                    recurrenceEndMode: value as
-                                      | "count"
-                                      | "never"
-                                      | "until",
-                                  })
-                                }
-                                value={createDraft.recurrenceEndMode}
-                              >
-                                <SelectTrigger
-                                  aria-label="Ends"
-                                  className={FIELD_SELECT_TRIGGER_CLASS}
-                                  shape="rounded"
-                                  size="lg"
-                                >
-                                  <SelectValue>
-                                    {optionLabel(
-                                      RECURRENCE_END_OPTIONS,
-                                      createDraft.recurrenceEndMode,
-                                    )}
-                                  </SelectValue>
-                                </SelectTrigger>
-                                <SelectPopup
-                                  align="start"
-                                  className={FIELD_SELECT_POPUP_CLASS}
-                                  sideOffset={4}
-                                >
-                                  {RECURRENCE_END_OPTIONS.map((option) => (
-                                    <SelectItem
-                                      className={FIELD_SELECT_ITEM_CLASS}
-                                      key={option.value}
-                                      value={option.value}
-                                    >
-                                      {option.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectPopup>
-                              </SelectRoot>
-                            </div>
-                            {createDraft.recurrenceEndMode === "until" ? (
-                              <label className="portal-calendar-field">
-                                <span>Last occurrence starts by</span>
-                                <input
-                                  onChange={(event) =>
-                                    setCreateDraft({
-                                      ...createDraft,
-                                      recurrenceUntil: event.target.value,
-                                    })
-                                  }
-                                  required
-                                  type="datetime-local"
-                                  value={createDraft.recurrenceUntil}
-                                />
-                              </label>
-                            ) : null}
-                            {createDraft.recurrenceEndMode === "count" ? (
-                              <label className="portal-calendar-field">
-                                <span>Occurrence count</span>
-                                <input
-                                  inputMode="numeric"
-                                  min={1}
-                                  onChange={(event) =>
-                                    setCreateDraft({
-                                      ...createDraft,
-                                      recurrenceCount: event.target.value,
-                                    })
-                                  }
-                                  required
-                                  type="number"
-                                  value={createDraft.recurrenceCount}
-                                />
-                              </label>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        <small>
-                          Recurrence is expanded server-side in UTC. Monthly events skip
-                          months without the selected day.
-                        </small>
-                      </fieldset>
-                    </>
-                  )}
-
-                  {createError ? (
-                    <div className="portal-calendar-form-error col-span-full" role="alert">
-                      {createError}
+                      <PropertyRow icon={<AlignLeft />} label={COPY.description}>
+                        {(controlProps) => (
+                          <Textarea
+                            {...controlProps}
+                            appearance="ghost"
+                            className="max-h-60"
+                            disabled={creating}
+                            maxLength={10_000}
+                            onChange={(event) =>
+                              setCreateDraft({
+                                ...createDraft,
+                                description: event.target.value,
+                              })
+                            }
+                            placeholder={COPY.descriptionPlaceholder}
+                            value={createDraft.description}
+                          />
+                        )}
+                      </PropertyRow>
                     </div>
-                  ) : null}
-                </div>
+
+                    <Disclosure
+                      className="mt-2 border-t border-border/60 pt-2"
+                      contentClassName="flex flex-col gap-1 pt-1"
+                      forceOpen={createOptionsChanged}
+                      summary={createOptionsSummary}
+                      title={COPY.moreOptions}
+                    >
+                      <PropertyRow icon={<Eye />} label={COPY.visibility}>
+                        {(controlProps) => (
+                          <SelectRoot
+                            disabled={creating}
+                            onValueChange={(value) =>
+                              setCreateDraft({
+                                ...createDraft,
+                                visibility: value as CalendarEventVisibility,
+                              })
+                            }
+                            value={createDraft.visibility}
+                          >
+                            <SelectTrigger
+                              aria-describedby={controlProps["aria-describedby"]}
+                              className={cn(FIELD_SELECT_TRIGGER_CLASS, "w-auto max-w-full min-w-0")}
+                              id={controlProps.id}
+                              shape="rounded"
+                              size="md"
+                            >
+                              <SelectValue>
+                                {optionLabel(VISIBILITY_OPTIONS, createDraft.visibility)}
+                              </SelectValue>
+                            </SelectTrigger>
+                            <SelectPopup
+                              align="start"
+                              className={FIELD_SELECT_POPUP_CLASS}
+                              sideOffset={4}
+                            >
+                              {VISIBILITY_OPTIONS.map((option) => (
+                                <SelectItem
+                                  className={FIELD_SELECT_ITEM_CLASS}
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectPopup>
+                          </SelectRoot>
+                        )}
+                      </PropertyRow>
+
+                      {/* Explicit sharing needs colleagues to pick; with none the rows add nothing. */}
+                      {teamMembers.length > 0 ? (
+                        <>
+                      <PropertyRow
+                        controlId={false}
+                        description={COPY.shareHint}
+                        icon={<Share2 />}
+                        label={COPY.share}
+                        labelVisible
+                      >
+                        {(controlProps, meta) => (
+                          <ShareUserList
+                            describedBy={controlProps["aria-describedby"]}
+                            disabled={creating}
+                            labelledBy={meta.labelId}
+                            members={teamMembers}
+                            onChange={(shareUserIds) =>
+                              setCreateDraft({ ...createDraft, shareUserIds })
+                            }
+                            value={createDraft.shareUserIds}
+                          />
+                        )}
+                      </PropertyRow>
+
+                      <PropertyRow
+                        controlId={false}
+                        icon={<LockKeyhole />}
+                        label={COPY.sharePermission}
+                      >
+                        {(_controlProps, meta) => (
+                          <SegmentedControl
+                            aria-labelledby={meta.labelId}
+                            disabled={creating}
+                            onValueChange={(sharePermission) =>
+                              setCreateDraft({ ...createDraft, sharePermission })
+                            }
+                            options={SHARE_PERMISSION_OPTIONS}
+                            value={createDraft.sharePermission}
+                          />
+                        )}
+                      </PropertyRow>
+                        </>
+                      ) : null}
+                    </Disclosure>
+                  </div>
+                )}
+
+                {createError && createErrorField === null ? (
+                  <div
+                    className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive"
+                    data-invalid=""
+                    role="alert"
+                  >
+                    <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    <span>{createError}</span>
+                  </div>
+                ) : null}
               </Dialog.Body>
-              <Dialog.Footer>
-                <Button
-                  appearance="outline"
-                  disabled={creating}
-                  onClick={() => setCreateDraft(null)}
-                  shape="rounded"
-                  size="md"
-                  type="button"
-                  variant="secondary"
-                >
+              <Dialog.Footer layout="horizontal">
+                <Dialog.SubmitHint>Create with</Dialog.SubmitHint>
+                <Dialog.Cancel appearance="ghost" className="max-sm:h-11" disabled={creating}>
                   {COPY.cancel}
-                </Button>
-                <Button
-                  appearance="solid"
+                </Dialog.Cancel>
+                <Dialog.Action
+                  className="max-sm:h-11"
                   disabled={creating}
-                  shape="rounded"
-                  size="md"
-                  startIcon={
-                    creating ? (
-                      <LoaderCircle className="size-4 animate-spin" />
-                    ) : (
-                      <CalendarPlus className="size-4" />
-                    )
-                  }
+                  loading={creating}
                   type="submit"
-                  variant="primary"
                 >
                   {creating ? COPY.creating : COPY.create}
-                </Button>
+                </Dialog.Action>
               </Dialog.Footer>
             </form>
           ) : null}
@@ -1978,17 +1864,28 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
           }
         }}
       >
-        <Dialog.Popup size="md">
+        <Dialog.Popup initialFocus={eventTitleRef} layout="sectioned" size="form">
           {selectedEvent ? (
             <>
               <Dialog.Header>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Dialog.Title>{selectedEvent.title}</Dialog.Title>
+                <Dialog.HeaderContent>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Dialog.Title
+                      ref={eventTitleRef}
+                      tabIndex={-1}
+                      className="min-w-0 text-lg leading-7 break-words group-data-[layout=sectioned]/dialog:text-lg group-data-[layout=sectioned]/dialog:leading-7">
+                      {selectedEvent.title}
+                    </Dialog.Title>
                     {selectedEvent.detailsVisibility === "busy" ? (
-                      <span className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground">
-                        <LockKeyhole className="size-3.5" />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.05] px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                        <LockKeyhole aria-hidden="true" className="size-3" />
                         {COPY.busy}
+                      </span>
+                    ) : null}
+                    {selectedEvent.meetingPath ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-soft-primary px-2 py-0.5 text-xs font-medium text-soft-primary-foreground">
+                        <Video aria-hidden="true" className="size-3" />
+                        OpenMeet
                       </span>
                     ) : null}
                   </div>
@@ -1998,335 +1895,352 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                       selectedEvent.end,
                       selectedEvent.allDay,
                     )}
-                    {selectedEvent.meetingPath ? " · OpenMeet" : ""}
                   </Dialog.Description>
-                </div>
+                </Dialog.HeaderContent>
               </Dialog.Header>
-              <Dialog.Body>
-                <div className="grid gap-5">
-                  <div className="grid gap-3 rounded-xl border border-border-subtle bg-surface-1 p-4 sm:grid-cols-2">
-                    <div>
-                      <p className="text-xs text-muted-foreground">{COPY.owner}</p>
-                      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-                        <UserRound aria-hidden="true" className="size-3.5" />
-                        {selectedEvent.ownerName ?? "—"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Your response</p>
-                      <p className="mt-1 text-sm font-medium">
-                        {selectedEvent.viewerRsvpStatus
-                          ? RSVP_LABELS[selectedEvent.viewerRsvpStatus]
-                          : selectedEvent.viewerCanRsvp
-                            ? "Awaiting response"
-                            : "Not an attendee"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">Kind</p>
-                      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-                        <Clock3 aria-hidden="true" className="size-3.5" />
-                        {selectedEvent.kind === "legacy-meeting"
-                          ? "Scheduled meeting"
-                          : selectedEvent.kind === "team-busy"
-                            ? COPY.teamAvailability
-                            : selectedEvent.meetingPath
-                              ? "OpenMeet meeting"
-                              : "Calendar event"}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">{COPY.location}</p>
-                      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
-                        <MapPin aria-hidden="true" className="size-3.5" />
-                        {selectedEvent.location ?? "—"}
-                      </p>
-                    </div>
-                    {selectedEvent.recurrenceRule ? (
-                      <div className="sm:col-span-2">
-                        <p className="text-xs text-muted-foreground">{COPY.recurrence}</p>
-                        <p className="portal-calendar-monospace mt-1 flex items-center gap-1.5 text-sm font-medium">
-                          <Repeat2 aria-hidden="true" className="size-3.5" />
-                          {selectedEvent.recurrenceRule}
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-
+              <Dialog.Body className="gap-5">
+                <dl className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2">
+                  <DetailRow icon={<UserRound />} label={COPY.owner}>
+                    {selectedEvent.ownerName ?? "Unknown"}
+                  </DetailRow>
+                  <DetailRow icon={<CircleCheck />} label="Your response">
+                    {selectedEvent.viewerRsvpStatus
+                      ? RSVP_LABELS[selectedEvent.viewerRsvpStatus]
+                      : selectedEvent.viewerCanRsvp
+                        ? "Awaiting response"
+                        : "Not an attendee"}
+                  </DetailRow>
+                  <DetailRow icon={<Clock3 />} label="Kind">
+                    {selectedEvent.kind === "legacy-meeting"
+                      ? "Scheduled meeting"
+                      : selectedEvent.kind === "team-busy"
+                        ? COPY.teamAvailability
+                        : selectedEvent.meetingPath
+                          ? "OpenMeet meeting"
+                          : "Calendar event"}
+                  </DetailRow>
+                  <DetailRow icon={<MapPin />} label={COPY.location}>
+                    {selectedEvent.location ?? (
+                      <span className="text-muted-foreground">No location</span>
+                    )}
+                  </DetailRow>
+                  {selectedEvent.recurrenceRule ? (
+                    <DetailRow className="sm:col-span-2" icon={<Repeat2 />} label={COPY.recurrence}>
+                      <span className="font-mono text-xs break-all">
+                        {selectedEvent.recurrenceRule}
+                      </span>
+                    </DetailRow>
+                  ) : null}
+                  {selectedEvent.detailsVisibility === "full" ? (
+                    <DetailRow className="sm:col-span-2" icon={<UsersRound />} label={COPY.attendees}>
+                      {selectedEvent.attendees.length > 0 ? (
+                        selectedEvent.attendees
+                          .map((attendee) => attendee.name ?? attendee.email)
+                          .join(", ")
+                      ) : (
+                        <span className="text-muted-foreground">No attendees added</span>
+                      )}
+                    </DetailRow>
+                  ) : null}
                   {selectedEvent.description ? (
-                    <div>
-                      <p className="text-sm font-semibold">{COPY.description}</p>
-                      <p className="mt-1 whitespace-pre-line text-sm text-secondary-foreground">
+                    <DetailRow className="sm:col-span-2" icon={<AlignLeft />} label={COPY.description}>
+                      <span className="whitespace-pre-line text-secondary-foreground">
                         {selectedEvent.description}
-                      </p>
+                      </span>
+                    </DetailRow>
+                  ) : null}
+                </dl>
+
+                {selectedEvent.detailsVisibility === "busy" ? (
+                  <p className="flex items-start gap-2 rounded-xl bg-foreground/[0.03] px-3 py-2.5 text-sm text-muted-foreground">
+                    <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    This time shows as busy. Its title and details are hidden.
+                  </p>
+                ) : null}
+
+                {selectedEvent.detailsVisibility === "full" ? (
+                  <section aria-labelledby="calendar-ai-prompts-title">
+                    <h3
+                      className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
+                      id="calendar-ai-prompts-title"
+                    >
+                      <Sparkles aria-hidden="true" className="size-3.5 text-primary" />
+                      Ask the assistant
+                    </h3>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {AI_PROMPT_CHIPS.map((prompt) => (
+                        <Button
+                          appearance="outline"
+                          className="rounded-full max-sm:min-h-11"
+                          key={prompt}
+                          onClick={() => openAssistantPrompt(prompt, selectedEvent)}
+                          size="sm"
+                          variant="secondary"
+                        >
+                          {prompt}
+                        </Button>
+                      ))}
                     </div>
-                  ) : null}
+                  </section>
+                ) : null}
 
-                  {selectedEvent.detailsVisibility === "busy" ? (
-                    <p className="flex items-start gap-2 rounded-xl border border-border-subtle bg-surface-1 p-3 text-sm text-muted-foreground">
-                      <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                      Visibility policy exposes this time as busy without revealing its
-                      title or details.
-                    </p>
-                  ) : null}
-
-                  {selectedEvent.detailsVisibility === "full" ? (
-                    <div>
-                      <p className="text-sm font-semibold">{COPY.attendees}</p>
-                      <p className="mt-1 text-sm text-secondary-foreground">
-                        {selectedEvent.attendees.length > 0
-                          ? selectedEvent.attendees
-                              .map((attendee) => attendee.name ?? attendee.email)
-                              .join(", ")
-                          : "No attendees added"}
-                      </p>
+                {selectedEvent.isOwner && selectedEvent.attendeeStatusSummary ? (
+                  <section
+                    aria-labelledby="calendar-attendee-status-title"
+                    className="flex flex-col gap-3"
+                  >
+                    <h3
+                      className="text-xs font-medium text-muted-foreground"
+                      id="calendar-attendee-status-title"
+                    >
+                      Attendee responses
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {(
+                        [
+                          ["Accepted", selectedEvent.attendeeStatusSummary.accepted],
+                          ["Tentative", selectedEvent.attendeeStatusSummary.tentative],
+                          ["Declined", selectedEvent.attendeeStatusSummary.declined],
+                          ["Pending", selectedEvent.attendeeStatusSummary.pending],
+                        ] as const
+                      ).map(([label, count]) => (
+                        <div
+                          className="flex flex-col rounded-xl border border-border px-3 py-2"
+                          key={label}
+                        >
+                          <span className="text-lg leading-6 font-semibold tabular-nums">
+                            {count}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{label}</span>
+                        </div>
+                      ))}
                     </div>
-                  ) : null}
+                    {selectedEvent.attendees.length ? (
+                      (["required", "optional"] as const).map((optionality) => {
+                        const attendees = selectedEvent.attendees.filter(
+                          (attendee) => attendee.optionality === optionality,
+                        );
 
-                  {selectedEvent.detailsVisibility === "full" ? (
-                    <div>
-                      <p className="flex items-center gap-2 text-sm font-semibold">
-                        <Sparkles className="size-4 text-primary" /> AI suggested prompts
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {AI_PROMPT_CHIPS.map((prompt) => (
-                          <Button
-                            appearance="outline"
-                            key={prompt}
-                            onClick={() => openAssistantPrompt(prompt, selectedEvent)}
-                            size="sm"
-                            variant="secondary"
-                          >
-                            {prompt}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
+                        if (attendees.length === 0) {
+                          return null;
+                        }
 
-                  {editDraft ? (
+                        return (
+                          <div key={optionality}>
+                            <h4 className="mb-1 text-xs text-muted-foreground">
+                              {optionality === "required"
+                                ? "Required attendees"
+                                : "Optional attendees"}
+                            </h4>
+                            <ul className="divide-y divide-border rounded-xl border border-border">
+                              {attendees.map((attendee) => (
+                                <li
+                                  className="flex min-w-0 items-center gap-3 px-3 py-2"
+                                  key={attendee.email}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="flex size-7 shrink-0 items-center justify-center rounded-full bg-soft-primary text-xs font-semibold text-soft-primary-foreground"
+                                  >
+                                    {(attendee.name ?? attendee.email).charAt(0).toUpperCase()}
+                                  </span>
+                                  <span className="flex min-w-0 flex-1 flex-col">
+                                    <span className="truncate text-sm">
+                                      {attendee.name ?? attendee.email}
+                                    </span>
+                                    {attendee.name ? (
+                                      <span className="truncate text-xs text-muted-foreground">
+                                        {attendee.email}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  <span className="shrink-0 text-xs font-medium text-muted-foreground capitalize">
+                                    {attendee.rsvpStatus ?? "pending"}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="text-sm text-muted-foreground">No attendees.</p>
+                    )}
+                  </section>
+                ) : null}
+
+                {editDraft ? (
+                  <Disclosure
+                    contentClassName="pt-1"
+                    title="Edit event"
+                  >
                     <form
-                      className="portal-calendar-edit-form"
+                      className="flex flex-col gap-1"
                       onSubmit={(event) => void saveSelectedEvent(event)}
                     >
-                      <div className="portal-calendar-edit-heading">
-                        <h4>Edit event</h4>
-                        {selectedEvent.isRecurring && selectedEvent.canEditSchedule ? (
-                          <div
-                            aria-label="Apply edit to"
-                            className="portal-calendar-edit-scope"
-                            role="radiogroup"
-                          >
-                            <label>
-                              <input
-                                checked={editScope === "occurrence"}
-                                name="calendar-edit-scope"
-                                onChange={() => setEditScope("occurrence")}
-                                type="radio"
-                              />
-                              This event only
-                            </label>
-                            <label>
-                              <input
-                                checked={editScope === "series"}
-                                name="calendar-edit-scope"
-                                onChange={() => setEditScope("series")}
-                                type="radio"
-                              />
-                              Entire series
-                            </label>
-                          </div>
-                        ) : null}
-                      </div>
+                      {selectedEvent.isRecurring && selectedEvent.canEditSchedule ? (
+                        <PropertyRow
+                          controlId={false}
+                          icon={<Repeat2 />}
+                          label="Apply edit to"
+                          labelVisible
+                        >
+                          {(_controlProps, meta) => (
+                            <SegmentedControl
+                              aria-labelledby={meta.labelId}
+                              onValueChange={setEditScope}
+                              options={MUTATION_SCOPE_OPTIONS}
+                              value={editScope}
+                            />
+                          )}
+                        </PropertyRow>
+                      ) : null}
                       {!selectedEvent.canEditSchedule ? (
-                        <p className="portal-calendar-private-note">
-                          The meeting organizer controls the title and schedule. Editors
-                          can update calendar-only location and description details.
+                        <p className="mb-1 rounded-xl bg-foreground/[0.03] px-3 py-2.5 text-sm text-muted-foreground">
+                          The meeting organizer controls the title and schedule. You can
+                          update the location and description here.
                         </p>
                       ) : null}
-                      <label className="portal-calendar-field">
-                        <span>Title</span>
-                        <input
-                          disabled={!selectedEvent.canEditSchedule}
-                          maxLength={200}
-                          onChange={(event) =>
-                            setEditDraft({ ...editDraft, title: event.target.value })
-                          }
-                          required
-                          value={editDraft.title}
-                        />
-                      </label>
-                      <div className="portal-calendar-form-grid">
-                        <label className="portal-calendar-field">
-                          <span>{COPY.start}</span>
-                          <input
+                      <PropertyRow icon={<Type />} label="Title">
+                        {(controlProps) => (
+                          <Input
+                            {...controlProps}
+                            className="max-sm:h-11"
                             disabled={!selectedEvent.canEditSchedule}
+                            maxLength={200}
                             onChange={(event) =>
-                              setEditDraft({ ...editDraft, start: event.target.value })
+                              setEditDraft({ ...editDraft, title: event.target.value })
                             }
                             required
-                            type="datetime-local"
-                            value={editDraft.start}
+                            value={editDraft.title}
                           />
-                        </label>
-                        <label className="portal-calendar-field">
-                          <span>{COPY.end}</span>
-                          <input
-                            disabled={!selectedEvent.canEditSchedule}
-                            onChange={(event) =>
-                              setEditDraft({ ...editDraft, end: event.target.value })
+                        )}
+                      </PropertyRow>
+                      <PropertyRow
+                        controlId={false}
+                        error={editTimeError ?? undefined}
+                        icon={<Clock3 />}
+                        label={COPY.when}
+                      >
+                        {(controlProps) => (
+                          <DateTimeRangeField
+                            accessory={
+                              <label
+                                className={cn(
+                                  "inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground sm:min-h-9",
+                                  !selectedEvent.canEditSchedule && "cursor-not-allowed",
+                                )}
+                              >
+                                <Switch
+                                  checked={editDraft.allDay}
+                                  disabled={!selectedEvent.canEditSchedule}
+                                  onCheckedChange={(allDay) =>
+                                    setEditDraft({ ...editDraft, allDay })
+                                  }
+                                  size="sm"
+                                />
+                                {COPY.allDay}
+                              </label>
                             }
-                            required
-                            type="datetime-local"
-                            value={editDraft.end}
+                            allDay={editDraft.allDay}
+                            describedBy={controlProps["aria-describedby"]}
+                            disabled={!selectedEvent.canEditSchedule}
+                            endInvalid={Boolean(editTimeError)}
+                            locale={displayLocale(false)}
+                            onChange={({ start, end }) => {
+                              setEditDraft({ ...editDraft, end, start });
+                              setEditTimeError(null);
+                            }}
+                            value={{ end: editDraft.end, start: editDraft.start }}
                           />
-                        </label>
-                      </div>
-                      <div className="portal-calendar-form-grid">
-                        <label className="portal-calendar-field">
-                          <span>{COPY.location}</span>
-                          <input
+                        )}
+                      </PropertyRow>
+                      <PropertyRow icon={<MapPin />} label={COPY.location}>
+                        {(controlProps) => (
+                          <Input
+                            {...controlProps}
+                            className="max-sm:h-11"
                             maxLength={500}
                             onChange={(event) =>
                               setEditDraft({ ...editDraft, location: event.target.value })
                             }
+                            placeholder={COPY.locationPlaceholder}
                             value={editDraft.location}
                           />
-                        </label>
-                        <label className="portal-calendar-check-row portal-calendar-edit-all-day">
-                          <input
-                            checked={editDraft.allDay}
-                            disabled={!selectedEvent.canEditSchedule}
+                        )}
+                      </PropertyRow>
+                      <PropertyRow icon={<AlignLeft />} label={COPY.description}>
+                        {(controlProps) => (
+                          <Textarea
+                            {...controlProps}
+                            maxLength={10_000}
                             onChange={(event) =>
-                              setEditDraft({ ...editDraft, allDay: event.target.checked })
+                              setEditDraft({
+                                ...editDraft,
+                                description: event.target.value,
+                              })
                             }
-                            type="checkbox"
+                            className="field-sizing-content max-h-60 min-h-16 resize-none"
+                            placeholder={COPY.descriptionPlaceholder}
+                            rows={2}
+                            value={editDraft.description}
                           />
-                          <span>All day</span>
-                        </label>
-                      </div>
-                      <label className="portal-calendar-field">
-                        <span>{COPY.description}</span>
-                        <textarea
-                          maxLength={10_000}
-                          onChange={(event) =>
-                            setEditDraft({
-                              ...editDraft,
-                              description: event.target.value,
-                            })
+                        )}
+                      </PropertyRow>
+                      <div className="flex justify-end pt-2">
+                        <Button
+                          appearance="outline"
+                          className="rounded-xl max-sm:h-11 max-sm:w-full"
+                          disabled={savingEdit}
+                          size="md"
+                          startIcon={
+                            savingEdit ? (
+                              <LoaderCircle className="size-4 animate-spin" />
+                            ) : null
                           }
-                          rows={2}
-                          value={editDraft.description}
-                        />
-                      </label>
-                      <button
-                        className="portal-calendar-secondary-button portal-calendar-save-edit"
-                        disabled={savingEdit}
-                        type="submit"
-                      >
-                        {savingEdit ? (
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="portal-calendar-spin"
-                            size={14}
-                          />
-                        ) : null}
-                        {selectedEvent.isRecurring && editScope === "occurrence"
-                          ? "Save this event"
-                          : selectedEvent.isRecurring
-                            ? "Save entire series"
-                            : "Save changes"}
-                      </button>
-                    </form>
-                  ) : null}
-
-                  {selectedEvent.isOwner && selectedEvent.attendeeStatusSummary ? (
-                    <section
-                      aria-labelledby="calendar-attendee-status-title"
-                      className="portal-calendar-attendee-status"
-                    >
-                      <h4 id="calendar-attendee-status-title">Attendee responses</h4>
-                      <div className="portal-calendar-status-summary">
-                        <span>Accepted {selectedEvent.attendeeStatusSummary.accepted}</span>
-                        <span>
-                          Tentative {selectedEvent.attendeeStatusSummary.tentative}
-                        </span>
-                        <span>Declined {selectedEvent.attendeeStatusSummary.declined}</span>
-                        <span>Pending {selectedEvent.attendeeStatusSummary.pending}</span>
+                          type="submit"
+                          variant="secondary"
+                        >
+                          {selectedEvent.isRecurring && editScope === "occurrence"
+                            ? "Save this event"
+                            : selectedEvent.isRecurring
+                              ? "Save entire series"
+                              : "Save changes"}
+                        </Button>
                       </div>
-                      {selectedEvent.attendees.length ? (
-                        <div>
-                          {(["required", "optional"] as const).map((optionality) => {
-                            const attendees = selectedEvent.attendees.filter(
-                              (attendee) => attendee.optionality === optionality,
-                            );
+                    </form>
+                  </Disclosure>
+                ) : null}
 
-                            if (attendees.length === 0) {
-                              return null;
-                            }
+                {selectedEvent.canDelete && selectedEvent.isRecurring ? (
+                  <div className="flex flex-col gap-2">
+                    <span
+                      className="text-xs font-medium text-muted-foreground"
+                      id="calendar-delete-scope-label"
+                    >
+                      Apply delete to
+                    </span>
+                    <SegmentedControl
+                      aria-labelledby="calendar-delete-scope-label"
+                      className="self-start"
+                      onValueChange={setDeleteScope}
+                      options={MUTATION_SCOPE_OPTIONS}
+                      value={deleteScope}
+                    />
+                  </div>
+                ) : null}
 
-                            return (
-                              <div key={optionality}>
-                                <h5>
-                                  {optionality === "required"
-                                    ? "Required attendees"
-                                    : "Optional attendees"}
-                                </h5>
-                                <ul>
-                                  {attendees.map((attendee) => (
-                                    <li key={attendee.email}>
-                                      <span>{attendee.name ?? attendee.email}</span>
-                                      {attendee.name ? <small>{attendee.email}</small> : null}
-                                      <strong>{attendee.rsvpStatus ?? "pending"}</strong>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="portal-calendar-muted">No attendees.</p>
-                      )}
-                    </section>
-                  ) : null}
-
-                  {selectedEvent.canDelete && selectedEvent.isRecurring ? (
-                    <fieldset className="portal-calendar-delete-scope">
-                      <legend>Apply delete to</legend>
-                      <label>
-                        <input
-                          checked={deleteScope === "occurrence"}
-                          name="calendar-delete-scope"
-                          onChange={() => setDeleteScope("occurrence")}
-                          type="radio"
-                        />
-                        This event only
-                      </label>
-                      <label>
-                        <input
-                          checked={deleteScope === "series"}
-                          name="calendar-delete-scope"
-                          onChange={() => setDeleteScope("series")}
-                          type="radio"
-                        />
-                        Entire series
-                      </label>
-                    </fieldset>
-                  ) : null}
-
-                  {selectedEvent.isRecurring && selectedEvent.viewerCanRsvp ? (
-                    <p className="text-sm text-muted-foreground">
-                      For recurring events, your response applies to the entire series.
-                    </p>
-                  ) : null}
-                </div>
+                {selectedEvent.isRecurring && selectedEvent.viewerCanRsvp ? (
+                  <p className="text-sm text-muted-foreground">
+                    For recurring events, your response applies to the entire series.
+                  </p>
+                ) : null}
               </Dialog.Body>
-              <Dialog.Footer className="flex-wrap">
+              <Dialog.Footer className="sm:flex-wrap" layout="horizontal">
                 {selectedEvent.canDelete && selectedEvent.kind === "calendar" ? (
                   <Button
                     appearance="ghost"
-                    className="me-auto"
+                    className="rounded-xl max-sm:h-11 sm:me-auto"
                     disabled={deleting}
                     onClick={() => void deleteSelectedEvent()}
                     shape="rounded"
@@ -2347,6 +2261,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                   <>
                     <Button
                       appearance="ghost"
+                      className="rounded-xl max-sm:h-11"
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("declined")}
                       size="md"
@@ -2356,6 +2271,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     </Button>
                     <Button
                       appearance="outline"
+                      className="rounded-xl max-sm:h-11"
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("tentative")}
                       size="md"
@@ -2365,6 +2281,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     </Button>
                     <Button
                       appearance="outline"
+                      className="rounded-xl max-sm:h-11"
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("accepted")}
                       size="md"
@@ -2377,6 +2294,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                 {selectedEvent.detailsVisibility === "full" ? (
                   <Button
                     appearance="outline"
+                    className="rounded-xl max-sm:h-11"
                     onClick={() =>
                       openAssistantPrompt("Draft talking points", selectedEvent)
                     }
@@ -2389,6 +2307,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                 ) : null}
                 {selectedEvent.meetingPath ? (
                   <Button
+                    className="rounded-xl max-sm:h-11"
                     endIcon={<ExternalLink className="size-3.5" />}
                     onClick={() => {
                       const path = selectedEvent.meetingPath;
@@ -2405,9 +2324,9 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                 ) : (
                   <Button
                     appearance="outline"
+                    className="rounded-xl max-sm:h-11"
                     onClick={() => setSelectedEvent(null)}
                     size="md"
-                    startIcon={<X className="size-4" />}
                     variant="secondary"
                   >
                     Close
@@ -2418,6 +2337,451 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
           ) : null}
         </Dialog.Popup>
       </Dialog>
+    </div>
+  );
+}
+
+/** Wall-clock "YYYY-MM-DDTHH:mm" as a Date, for time zone offsets. Falls back to now. */
+function wallClockDate(value: string) {
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : new Date();
+}
+
+const ATTENDEE_COMMIT_KEYS = ["Enter", ",", "،", "，"];
+
+/**
+ * Attendee chips with a Required/Optional menu on each chip. Parsing matches
+ * EmailChipsInput: the same separators, email check and case-insensitive dedupe.
+ */
+function AttendeeTokens({
+  describedBy,
+  disabled,
+  id,
+  onChange,
+  optionalEmails,
+  value,
+}: {
+  describedBy?: string;
+  disabled?: boolean;
+  id: string;
+  onChange: (attendeeEmails: string[], optionalAttendeeEmails: string[]) => void;
+  optionalEmails: string[];
+  value: string[];
+}) {
+  const optionalSet = new Set(optionalEmails.map((email) => email.trim().toLowerCase()));
+
+  return (
+    <TokenInput
+      aria-describedby={describedBy}
+      aria-label={COPY.attendees}
+      commitKeys={ATTENDEE_COMMIT_KEYS}
+      disabled={disabled}
+      id={id}
+      onChange={(attendeeEmails) => {
+        const attendeeEmailSet = new Set(
+          attendeeEmails.map((email) => email.trim().toLowerCase()),
+        );
+        onChange(
+          attendeeEmails,
+          optionalEmails.filter((email) =>
+            attendeeEmailSet.has(email.trim().toLowerCase()),
+          ),
+        );
+      }}
+      placeholder="Add people by email"
+      renderAddon={(email) => {
+        const normalized = email.trim().toLowerCase();
+        const optionality: AttendeeOptionality = optionalSet.has(normalized)
+          ? "optional"
+          : "required";
+        return (
+          <SelectRoot
+            disabled={disabled}
+            onValueChange={(next) => {
+              const remaining = optionalEmails.filter(
+                (optionalEmail) => optionalEmail.trim().toLowerCase() !== normalized,
+              );
+              onChange(value, next === "optional" ? [...remaining, email] : remaining);
+            }}
+            value={optionality}
+          >
+            <SelectTrigger
+              aria-label={`Attendance role for ${email}`}
+              className="h-6 min-h-0 w-auto gap-1 rounded-full border-transparent bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:bg-foreground/8 hover:text-foreground [@media(pointer:coarse)]:min-h-0 [&_svg]:size-3.5"
+              size="xs"
+            >
+              <SelectValue>{optionality === "optional" ? "Optional" : "Required"}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" className={FIELD_SELECT_POPUP_CLASS} sideOffset={4}>
+              <SelectItem className={FIELD_SELECT_ITEM_CLASS} value="required">
+                Required
+              </SelectItem>
+              <SelectItem className={FIELD_SELECT_ITEM_CLASS} value="optional">
+                Optional
+              </SelectItem>
+            </SelectPopup>
+          </SelectRoot>
+        );
+      }}
+      split={splitEmailTokens}
+      validate={isValidEmailToken}
+      value={value}
+    />
+  );
+}
+
+/** Checkbox list of colleagues for explicit sharing. Keeps directory order, like the old multi-select. */
+function ShareUserList({
+  describedBy,
+  disabled,
+  labelledBy,
+  members,
+  onChange,
+  value,
+}: {
+  describedBy?: string;
+  disabled?: boolean;
+  labelledBy: string;
+  members: CalendarDirectoryUser[];
+  onChange: (userIds: string[]) => void;
+  value: string[];
+}) {
+  if (members.length === 0) {
+    return <p className="py-2 text-sm text-muted-foreground">No colleagues to share with yet.</p>;
+  }
+
+  const selected = new Set(value);
+
+  return (
+    <div
+      aria-describedby={describedBy}
+      aria-labelledby={labelledBy}
+      className="max-h-48 overflow-y-auto rounded-xl border border-input bg-card p-1 dark:bg-white/4"
+      role="group"
+    >
+      {members.map((member) => (
+        <label
+          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-1 hover:bg-foreground/[0.04] sm:min-h-9"
+          key={member.id}
+        >
+          <Checkbox
+            checked={selected.has(member.id)}
+            disabled={disabled}
+            onCheckedChange={(checked) => {
+              const next = new Set(selected);
+              if (checked) {
+                next.add(member.id);
+              } else {
+                next.delete(member.id);
+              }
+              onChange(members.filter((candidate) => next.has(candidate.id)).map((candidate) => candidate.id));
+            }}
+          />
+          <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+            <span className="truncate text-sm text-foreground">{member.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{member.email}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+type RecurrencePatch = Partial<
+  Pick<
+    CreateDraft,
+    | "recurrenceByWeekday"
+    | "recurrenceCount"
+    | "recurrenceEndMode"
+    | "recurrenceFreq"
+    | "recurrenceInterval"
+    | "recurrenceUntil"
+  >
+>;
+
+const RECURRENCE_UNITS: Record<CalendarRecurrenceFrequency, [string, string]> = {
+  daily: ["day", "days"],
+  monthly: ["month", "months"],
+  weekly: ["week", "weeks"],
+};
+
+/** "Does not repeat" by default; expands in place with interval, weekdays and end rule. */
+/** "Add OpenMeet video meeting" as a property row: video icon, label and a switch on the right. */
+function MakeMeetingRow({
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <PropertyRow align="center" controlId={false} icon={<Video />} label={COPY.makeMeeting}>
+      <label
+        className={cn(
+          "flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl ps-3 pe-1 text-sm text-foreground transition-colors duration-150 hover:bg-foreground/[0.03] motion-reduce:transition-none sm:min-h-9",
+          disabled && "cursor-not-allowed opacity-70",
+        )}
+      >
+        <span aria-hidden="true">{COPY.makeMeeting}</span>
+        <Switch
+          aria-label={COPY.makeMeeting}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onCheckedChange}
+          size="sm"
+        />
+      </label>
+    </PropertyRow>
+  );
+}
+
+function RecurrenceRow({
+  disabled,
+  draft,
+  error,
+  onChange,
+}: {
+  disabled?: boolean;
+  draft: CreateDraft;
+  error?: string | null;
+  onChange: (patch: RecurrencePatch) => void;
+}) {
+  const freq = draft.recurrenceFreq;
+  const until = splitDateTimeLocal(draft.recurrenceUntil);
+  const startParts = splitDateTimeLocal(draft.start);
+  const unit = freq
+    ? RECURRENCE_UNITS[freq][draft.recurrenceInterval.trim() === "1" ? 0 : 1]
+    : "";
+  // A missing "On date" end is the likely cause of a recurrence error: mark that picker.
+  const untilMissing = Boolean(error) && draft.recurrenceEndMode === "until" && !until.date;
+
+  return (
+    <PropertyRow error={error ?? undefined} icon={<Repeat2 />} label="Repeats">
+      {(controlProps) => (
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <SelectRoot
+              disabled={disabled}
+              onValueChange={(value) =>
+                onChange({
+                  recurrenceFreq:
+                    value === RECURRENCE_FREQ_NONE
+                      ? ""
+                      : (value as CalendarRecurrenceFrequency),
+                })
+              }
+              value={freq || RECURRENCE_FREQ_NONE}
+            >
+              <SelectTrigger
+                aria-describedby={controlProps["aria-describedby"]}
+                aria-invalid={untilMissing ? undefined : controlProps["aria-invalid"]}
+                className="w-auto min-w-0 text-base max-sm:h-11 sm:text-sm"
+                id={controlProps.id}
+                shape="rounded"
+                size="md"
+              >
+                <SelectValue>
+                  {optionLabel(RECURRENCE_FREQ_OPTIONS, freq || RECURRENCE_FREQ_NONE)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" className={FIELD_SELECT_POPUP_CLASS} sideOffset={4}>
+                {RECURRENCE_FREQ_OPTIONS.map((option) => (
+                  <SelectItem
+                    className={FIELD_SELECT_ITEM_CLASS}
+                    key={option.value}
+                    value={option.value}
+                  >
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </SelectRoot>
+            {freq ? (
+              <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                every
+                <Input
+                  aria-label="Repeat every"
+                  className="w-14 px-1 text-center tabular-nums max-sm:h-11"
+                  disabled={disabled}
+                  inputMode="numeric"
+                  min={1}
+                  onChange={(event) => onChange({ recurrenceInterval: event.target.value })}
+                  required
+                  type="number"
+                  value={draft.recurrenceInterval}
+                />
+                {unit}
+              </label>
+            ) : null}
+          </div>
+
+          {freq === "weekly" ? (
+            <div aria-label="Repeat on weekdays" className="flex flex-wrap gap-1.5" role="group">
+              {WEEKDAYS.map((weekday) => {
+                const selected = draft.recurrenceByWeekday.includes(weekday.value);
+                return (
+                  <button
+                    aria-pressed={selected}
+                    className={cn(
+                      "inline-flex h-11 min-w-11 items-center justify-center rounded-full border px-3 text-sm font-medium outline-none transition-colors duration-150 motion-reduce:transition-none sm:h-8 sm:min-w-12",
+                      "focus-visible:ring-[3px] focus-visible:ring-foreground/10",
+                      selected
+                        ? "border-transparent bg-primary text-primary-foreground hover:bg-(--primary-hover)"
+                        : "border-input bg-card text-muted-foreground hover:bg-foreground/5 hover:text-foreground dark:bg-white/4",
+                    )}
+                    disabled={disabled}
+                    key={weekday.value}
+                    onClick={() =>
+                      onChange({
+                        recurrenceByWeekday: selected
+                          ? draft.recurrenceByWeekday.filter((value) => value !== weekday.value)
+                          : [...draft.recurrenceByWeekday, weekday.value].sort(),
+                      })
+                    }
+                    type="button"
+                  >
+                    {weekday.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {freq ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">Ends</span>
+              <SelectRoot
+                disabled={disabled}
+                onValueChange={(value) =>
+                  onChange({ recurrenceEndMode: value as "count" | "never" | "until" })
+                }
+                value={draft.recurrenceEndMode}
+              >
+                <SelectTrigger
+                  aria-label="Ends"
+                  className="w-auto min-w-36 text-base max-sm:h-11 sm:text-sm"
+                  shape="rounded"
+                  size="md"
+                >
+                  <SelectValue>
+                    {optionLabel(RECURRENCE_END_OPTIONS, draft.recurrenceEndMode)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="start" className={FIELD_SELECT_POPUP_CLASS} sideOffset={4}>
+                  {RECURRENCE_END_OPTIONS.map((option) => (
+                    <SelectItem
+                      className={FIELD_SELECT_ITEM_CLASS}
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </SelectRoot>
+              {draft.recurrenceEndMode === "until" ? (
+                <>
+                  <DatePickerButton
+                    aria-describedby={untilMissing ? controlProps["aria-describedby"] : undefined}
+                    aria-invalid={untilMissing || undefined}
+                    aria-label="Last occurrence date"
+                    disabled={disabled}
+                    locale={displayLocale(false)}
+                    min={startParts.date || undefined}
+                    onChange={(date) =>
+                      onChange({
+                        recurrenceUntil: joinDateTimeLocal(
+                          date,
+                          until.time || startParts.time || "00:00",
+                        ),
+                      })
+                    }
+                    placeholder="Pick a date"
+                    value={until.date}
+                  />
+                  <TimePicker
+                    aria-label="Last occurrence starts by"
+                    disabled={disabled}
+                    locale={displayLocale(false)}
+                    onChange={(time) =>
+                      onChange({
+                        recurrenceUntil: joinDateTimeLocal(
+                          until.date || startParts.date,
+                          time,
+                        ),
+                      })
+                    }
+                    value={until.time}
+                  />
+                </>
+              ) : null}
+              {draft.recurrenceEndMode === "count" ? (
+                <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  after
+                  <Input
+                    aria-label="Occurrence count"
+                    className="w-16 tabular-nums max-sm:h-11"
+                    disabled={disabled}
+                    inputMode="numeric"
+                    min={1}
+                    onChange={(event) => onChange({ recurrenceCount: event.target.value })}
+                    required
+                    type="number"
+                    value={draft.recurrenceCount}
+                  />
+                  times
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+
+          {freq === "monthly" ? (
+            <p className="text-xs text-muted-foreground">
+              Months without this day are skipped.
+            </p>
+          ) : null}
+        </div>
+      )}
+    </PropertyRow>
+  );
+}
+
+const MUTATION_SCOPE_OPTIONS: Array<{ label: string; value: CalendarMutationScope }> = [
+  { label: "This event only", value: "occurrence" },
+  { label: "Entire series", value: "series" },
+];
+
+/** Read-only property line in the event details dialog. */
+function DetailRow({
+  children,
+  className,
+  icon,
+  label,
+}: {
+  children: ReactNode;
+  className?: string;
+  icon: ReactNode;
+  label: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-3 py-1.5",
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className="mt-0.5 flex size-5 items-center justify-center text-muted-foreground [&_svg]:size-4"
+      >
+        {icon}
+      </span>
+      <div className="flex min-w-0 flex-col">
+        <dt className="text-xs text-muted-foreground">{label}</dt>
+        <dd className="text-sm break-words text-foreground">{children}</dd>
+      </div>
     </div>
   );
 }

@@ -41,6 +41,11 @@
   --background: #ffffff;
   --card: #ffffff;
   --popover: rgb(255 255 255 / 95%);
+  /* Opaque surface for modal dialogs and sheets. --card is translucent in dark mode. */
+  --dialog: #ffffff;
+  /* Picker panels that open over a dialog: one step lighter than --dialog in dark mode. */
+  --dialog-raised: #ffffff;
+  --dialog-shadow-ink: rgb(0 0 0 / 22%);
   --surface-1: #fafafa;
   --surface-2: #f5f5f5;
   --surface-3: #eeeeee;
@@ -146,6 +151,10 @@
   --background: #161616;
   --card: rgb(255 255 255 / 3%);
   --popover: rgb(0 0 0 / 95%);
+  --dialog: #1b1b1c;
+  --dialog-raised: #252527;
+  /* Plain black lift in dark mode; the warm shadow inks read as a red glow here. */
+  --dialog-shadow-ink: rgb(0 0 0 / 55%);
   --surface-1: #07090c;
   --surface-2: #121212;
   --surface-3: #1f1f1f;
@@ -229,6 +238,8 @@
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
+  --color-dialog: var(--dialog);
+  --color-dialog-raised: var(--dialog-raised);
   --color-popover-foreground: var(--popover-foreground);
   --color-surface-1: var(--surface-1);
   --color-surface-2: var(--surface-2);
@@ -294,6 +305,8 @@
   --shadow-lg: 0 10px 15px -3px var(--shadow-ink), 0 4px 6px -4px var(--shadow-ink);
   --shadow-xl: 0 20px 25px -5px var(--shadow-ink), 0 8px 10px -6px var(--shadow-ink);
   --shadow-2xl: 0 25px 50px -12px var(--shadow-ink-strong);
+  /* Layered lift for modal dialogs: a tight contact shadow plus a wide soft one. */
+  --shadow-dialog: 0 1px 2px var(--shadow-ink-soft), 0 8px 24px -6px var(--shadow-ink), 0 32px 72px -16px var(--dialog-shadow-ink);
 
   /* Display sizes: text-display-xs ... text-display-2xl */
   --text-display-xs: 1.5rem;

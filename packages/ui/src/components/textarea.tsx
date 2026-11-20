@@ -9,7 +9,12 @@ import {
   splitFieldProps,
   type FieldShortcutProps,
 } from "./field";
-import { inputStateClasses as inputStateMap, inputSurfaceClasses, type InputState } from "./input";
+import {
+  inputAppearanceClasses,
+  inputStateClasses as inputStateMap,
+  inputSurfaceClasses,
+  type InputState,
+} from "./input";
 
 /** Visual state of the textarea. Same values as Input. */
 export type TextareaState = InputState;
@@ -23,6 +28,8 @@ interface TextareaControlProps extends React.ComponentProps<"textarea"> {
   endIcon?: React.ReactNode;
   /** Adds a visible ring around the border. */
   hasOutline?: boolean;
+  /** "ghost" is borderless until hover or focus, for property rows. Defaults to "default". */
+  appearance?: "default" | "ghost";
 }
 
 export interface TextareaProps extends Omit<TextareaControlProps, "required">, FieldShortcutProps {}
@@ -36,6 +43,7 @@ function TextareaControl({
   startIcon,
   endIcon,
   hasOutline,
+  appearance = "default",
   ...props
 }: TextareaControlProps) {
   const textarea = (
@@ -45,10 +53,10 @@ function TextareaControl({
       className={cn(
         "flex field-sizing-content min-h-16 w-full rounded-xl px-3.5 py-1.5 text-base md:text-sm",
         inputSurfaceClasses,
-        "not-disabled:hover:border-ring/50",
-        "aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40",
         "read-only:cursor-default read-only:bg-muted disabled:read-only:border-border disabled:read-only:opacity-100",
         inputStateMap[state],
+        // Ghost fields grow with their text from one line and have no resize grip.
+        appearance === "ghost" && cn(inputAppearanceClasses.ghost, "min-h-11 resize-none px-3 py-2.5 sm:min-h-9 sm:py-2"),
         hasOutline && "border-border ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring",
         startIcon != null && "ps-10",
         endIcon != null && "pe-10",
