@@ -4,7 +4,6 @@ import { HelpCircle, TimerReset, UserRound } from "lucide-react";
 import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConnectPromotionalPanel } from "../connect-promotional-panel";
 import { ConnectLogo } from "@/components/connect/connect-logo";
 import { getCurrentUser } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/redirects";
@@ -59,7 +58,6 @@ export default async function SessionExpiredPage({
       }
       title="Your session has expired"
       description="For your security we signed you out after a period of inactivity. Sign in again to pick up where you left off."
-      aside={<ConnectPromotionalPanel />}
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-3 rounded-xl border border-border-subtle bg-card p-4 shadow-sm">

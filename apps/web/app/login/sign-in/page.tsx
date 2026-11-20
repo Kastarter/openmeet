@@ -5,7 +5,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginForm } from "../login-form";
 import { IdentityLoginOptions } from "../identity-login-options";
-import { ConnectPromotionalPanel } from "../connect-promotional-panel";
 import { ConnectLogo } from "@/components/connect/connect-logo";
 import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser } from "@/lib/auth";
 import { getEntraConfig, isDevLoginEnabled } from "@/lib/identity-config";
@@ -83,7 +82,6 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
       }
       title="Sign in to OpenMeet"
       description="Continue with your work account, or join a meeting with your name."
-      aside={<ConnectPromotionalPanel />}
     >
       <div className="flex flex-col gap-3">
         <IdentityLoginOptions
