@@ -737,8 +737,9 @@ export function WebinarsShell({ generatedAt, webinars }: WebinarsShellProps) {
                     value={form.time}
                   />
                 </Field>
-                <Field label="Duration">
+                <Field htmlFor="webinar-duration" label="Duration">
                   <Select
+                    id="webinar-duration"
                     onValueChange={(value: string) =>
                       setForm((prev) => ({ ...prev, durationMinutes: value }))
                     }

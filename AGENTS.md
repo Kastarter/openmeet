@@ -12,7 +12,7 @@ OpenMeet is a self-hostable meetings, chat, calendar, and AI notes app. The vide
 - Prisma 7 with the `prisma-client` generator. The client is generated into `apps/web/generated/prisma` and imported as `@/generated/prisma/client`. Config lives in `apps/web/prisma.config.ts`, not in `schema.prisma`.
 - PostgreSQL through `@prisma/adapter-pg`. Every connection sets `timezone=UTC`. The pool is capped per process (`DATABASE_POOL_MAX`, default 3).
 - Better Auth 1.6 with the Prisma adapter, alongside a legacy signed session cookie (`openmeet_session`) for guest, access-code, and invite-link sessions.
-- `@openmeet/ui` (`packages/ui`): a vendored, prebuilt, modified fork of an Apache-2.0 UI library (see `packages/ui/NOTICE`). Tailwind CSS 4.
+- `@openmeet/ui` (`packages/ui`): OpenMeet's component library, shipped as TypeScript source in `packages/ui/src` with no build step. AGPL-3.0-only, with parts derived from Humain Foundation UI (Apache-2.0): keep `packages/ui/NOTICE` and `LICENSE` until a clean-room rewrite passes `node scripts/check-ui-overlap.mjs --strict`. Built on Base UI, class-variance-authority and Tailwind CSS 4. Next compiles it through `transpilePackages`.
 - Rocket.Chat (separate service in `docker/messaging`) backs messaging.
 - S3-compatible storage (MinIO locally) for recordings and generated images.
 - Tauri v2 desktop shell (`apps/desktop`) that loads the web app. No second frontend.
@@ -35,7 +35,7 @@ apps/web/
   prisma/              schema.prisma and migrations
   scripts/             worker, captions relay, seeders, *.test.mjs contract tests
   e2e/                 Playwright specs
-packages/ui/           prebuilt component library and CSS
+packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
 docker/messaging/      Rocket.Chat + MongoDB compose
 scripts/               start-all.sh / stop-all.sh for the full local stack
@@ -62,14 +62,15 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 
 ### UI and CSS
 
-- `app/globals.css` imports `@openmeet/ui/styles.css` once. `tokens.css` and `theme.css` are token-only aliases, not extra required imports.
-- Layer order matters. Tailwind utilities are imported unlayered and after the Foundation and prototype stylesheets. Inside a layer they lose to the unlayered global resets and spacing utilities silently stop working.
-- The Foundation CSS is prebuilt. Arbitrary or uncommon Tailwind classes used only in this app (for example `min-w-28`, `px-5`, custom `grid-cols-[...]`) may not be emitted. Use standard utilities, an app-owned class in `app/*.css`, or an inline style.
+- `app/globals.css` imports `@openmeet/ui/styles.css` once and has `@source "../../../packages/ui/src"`, so Tailwind scans the library and the app in one compile. Every standard Tailwind utility works in app code. Design tokens and `@theme` mappings live in `packages/ui/src/styles.css`.
+- Layer order matters. Tailwind utilities are imported unlayered and after the prototype stylesheets. Inside a layer they lose to the unlayered global resets and spacing utilities silently stop working.
+- The library API is a contract: app code imports only from `@openmeet/ui`. Change a component in `packages/ui/src/components`, not by overriding its internals from app CSS.
+- `AppShellCard` (the main panel) is full-bleed with a 1px start border. Route panels inside it (`.portal-screen-panel`) drop their own radius and border.
 - Use the shared layout classes instead of ad hoc spacing: `.portal-content-container` for page gutters, `.portal-page-header` and `.portal-page-header-action` for title rows. Scroll wrappers do not add their own horizontal padding.
 - Colors come from design tokens. Follow `docs/BRAND.md`. Destructive actions must not look like primary buttons.
 - Fonts fall back to system UI fonts when `--font-inter` is absent. Do not use `next/font/google`; offline and sandboxed builds cannot fetch it.
 - Touch targets are at least 44px. Check new pages at 1440px and 390px wide with no horizontal overflow.
-- Use Foundation `Tabs` for tablists so roving focus and tab/panel linkage work.
+- Use the library `Tabs` for tablists so roving focus and tab/panel linkage work.
 
 ## Architecture
 

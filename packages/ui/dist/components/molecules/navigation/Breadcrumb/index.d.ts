@@ -1,2 +1,0 @@
-export type { BreadcrumbEllipsisProps, BreadcrumbHomeLinkProps, BreadcrumbItemProps, BreadcrumbLinkProps, BreadcrumbListProps, BreadcrumbPageProps, BreadcrumbProps, BreadcrumbSeparatorProps, } from './Breadcrumb';
-export { Breadcrumb, BreadcrumbEllipsis, BreadcrumbHomeLink, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator, breadcrumbItemVariants, } from './Breadcrumb';

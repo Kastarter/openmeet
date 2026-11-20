@@ -14,4 +14,4 @@ Report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-OpenMeet is licensed under [AGPL-3.0-only](LICENSE). `packages/ui` is a modified fork of an Apache-2.0 UI library. See [NOTICE](NOTICE) and [packages/ui/NOTICE](packages/ui/NOTICE).
+OpenMeet is licensed under [AGPL-3.0-only](LICENSE). Parts of the `packages/ui` component library are derived from an Apache-2.0 UI library. See [NOTICE](NOTICE) and [packages/ui/NOTICE](packages/ui/NOTICE).

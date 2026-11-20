@@ -492,8 +492,7 @@ function ActionItemsManager({
             >
               {showMeeting ? (
                 <Select
-                  // Foundation derives the trigger's accessible name from
-                  // `placeholder`; an `aria-label` prop would be dropped.
+                  aria-label="Meeting"
                   onValueChange={(value: string) => setSelectedMeetingId(value)}
                   placeholder="Meeting"
                   value={selectedMeetingId}

@@ -52,7 +52,7 @@ export function ConnectPromotionalPanel() {
           <h2 className="text-display-sm font-semibold leading-tight tracking-tight text-primary-foreground lg:text-display-md">
             Enhanced collaboration is now available
           </h2>
-          <p className="mt-2 text-md leading-normal text-air-100">
+          <p className="mt-2 text-md leading-normal text-brand-100">
             Meet, chat, and collaborate securely from one workspace.
           </p>
         </div>
@@ -165,7 +165,7 @@ export function ConnectPromotionalPanel() {
           </div>
         </Card>
 
-        <p className="mt-4 text-xs font-semibold tracking-wider text-air-100 [@media(max-height:950px)]:mt-3">MEET. COLLABORATE. SUCCEED.</p>
+        <p className="mt-4 text-xs font-semibold tracking-wider text-brand-100 [@media(max-height:950px)]:mt-3">MEET. COLLABORATE. SUCCEED.</p>
       </div>
     </div>
   );

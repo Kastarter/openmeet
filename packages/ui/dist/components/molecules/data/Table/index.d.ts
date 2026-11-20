@@ -1,1 +1,0 @@
-export { Table, TableBody, type TableBodyProps, TableCaption, type TableCaptionProps, TableCell, type TableCellProps, TableFooter, type TableFooterProps, TableHead, TableHeader, type TableHeaderProps, type TableHeadProps, type TableProps, TableRow, type TableRowProps, } from './Table';

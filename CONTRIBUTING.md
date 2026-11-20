@@ -16,7 +16,7 @@ OpenMeet is in the middle of a migration from Jitsi to LiveKit. Code under the J
 |---|---|
 | `apps/web` | The Next.js 16 web app: UI, API routes, Prisma schema, worker and relay scripts |
 | `apps/desktop` | Tauri v2 desktop shell that loads the web app |
-| `packages/ui` | `@openmeet/ui`, a vendored, prebuilt, modified fork of an Apache-2.0 UI library (see `packages/ui/NOTICE`) |
+| `packages/ui` | `@openmeet/ui`, OpenMeet's own component library, shipped as TypeScript source in `packages/ui/src` |
 | `docker/messaging` | Rocket.Chat and MongoDB for the messaging feature |
 | `scripts` | Helpers to start and stop the full local stack |
 
@@ -172,4 +172,4 @@ Search existing issues before you open a new one.
 
 OpenMeet is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). By submitting a contribution, you agree that it is licensed under the same terms (inbound = outbound). There is no contributor license agreement to sign.
 
-Changes to `packages/ui` stay under that package's Apache-2.0 license. See [NOTICE](NOTICE).
+`packages/ui` is distributed under AGPL-3.0-only, but parts of it are derived from Humain Foundation UI (Apache-2.0). Keep `packages/ui/NOTICE` and `packages/ui/LICENSE` with it. See [NOTICE](NOTICE) for details and for the packages it builds on.

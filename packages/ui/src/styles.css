@@ -1,0 +1,488 @@
+/*
+ * OpenMeet UI stylesheet.
+ *
+ * Import once from the app's global CSS, after Tailwind's theme:
+ *   @import "@openmeet/ui/styles.css";
+ *
+ * Layout of this file:
+ *   1. Preflight and the dark variant
+ *   2. Design tokens (:root), then dark overrides (.dark on <html>)
+ *   3. @theme inline: maps tokens to Tailwind utilities (bg-primary, rounded-lg, shadow-sm, ...)
+ *   4. Motion: keyframes plus the animate-in / animate-out helpers
+ *   5. Base element styles
+ *
+ * Colors follow docs/BRAND.md. Change a value in the token blocks and every
+ * component and utility picks it up.
+ */
+
+@import "tailwindcss/preflight.css" layer(base);
+
+/* Dark mode is class based: ThemeProvider and ThemeScript put .dark on <html>. */
+@custom-variant dark (&:is(.dark *));
+
+/* -------------------------------------------------------------------------- */
+/* 2. Design tokens                                                           */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * Only semantic roles live here. Raw color scales come from Tailwind
+ * (tailwindcss/theme.css), so bg-red-500, text-gray-950 and friends keep
+ * Tailwind's own values. Brand values come from docs/BRAND.md.
+ *
+ * Neutral text and lines are black or white at a fixed alpha, so they sit
+ * well on any surface. The alphas used: 87% body text, 60% secondary text,
+ * 42% muted text, 24% faint text; 12% inputs, 10% borders, 8% subtle lines.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --background: #ffffff;
+  --card: #ffffff;
+  --popover: rgb(255 255 255 / 95%);
+  --surface-1: #fafafa;
+  --surface-2: #f5f5f5;
+  --surface-3: #eeeeee;
+
+  /* Text */
+  --foreground: rgb(0 0 0 / 87%);
+  --card-foreground: var(--foreground);
+  --popover-foreground: rgb(0 0 0 / 60%);
+  --text-primary: rgb(0 0 0 / 87%);
+  --text-secondary: rgb(0 0 0 / 60%);
+  --text-quaternary: rgb(0 0 0 / 24%);
+
+  /* Brand (docs/BRAND.md). Light mode uses the darker reds so white text passes AA. */
+  --primary: #d92d33;
+  --primary-hover: #b91f25;
+  --primary-foreground: #ffffff;
+  --link: #c8242a;
+  --link-hover: #a81c21;
+  --ring: var(--primary);
+
+  /* Neutral roles */
+  --secondary: #ffffff;
+  --secondary-foreground: rgb(0 0 0 / 60%);
+  --muted: rgb(0 0 0 / 2%);
+  --muted-foreground: rgb(0 0 0 / 42%);
+  --accent: #f5f5f5;
+  --accent-foreground: var(--foreground);
+
+  /* Status. Danger stays the classic red so it never reads as the brand. */
+  --destructive: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --info: #0284c7;
+
+  /* Lines */
+  --border: rgb(0 0 0 / 10%);
+  --border-default: var(--border);
+  --border-subtle: rgb(0 0 0 / 8%);
+  --border-prominent: rgb(0 0 0 / 14%);
+  --input: rgb(0 0 0 / 12%);
+
+  /* Rail behind the sidebar */
+  --sidebar: rgb(0 0 0 / 2%);
+
+  /* Chart series: two brand reds, then the lime accent ramp. */
+  --chart-1: #d92d33;
+  --chart-2: #ff6b6f;
+  --chart-3: #7fae14;
+  --chart-4: #b8e636;
+  --chart-5: #e1f88a;
+
+  /* Brand ramp and the lime accent, for marks and highlights. */
+  --brand-50: #ffedee;
+  --brand-100: #ffd9da;
+  --brand-500: #ff474c;
+  --lime-accent-500: #9acc1a;
+  --lime-accent-600: #7fae14;
+  --lime-accent-800: #405e0a;
+
+  /* Soft fills: a 10% wash of the role color with a readable foreground. */
+  --soft-primary: color-mix(in srgb, var(--primary) 10%, transparent);
+  --soft-primary-foreground: var(--primary-hover);
+  --soft-destructive: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --soft-destructive-foreground: var(--destructive);
+  --soft-success: color-mix(in srgb, var(--success) 10%, transparent);
+  --soft-success-foreground: var(--success);
+  --soft-warning: color-mix(in srgb, var(--warning) 10%, transparent);
+  --soft-warning-foreground: var(--warning);
+  --soft-info: color-mix(in srgb, var(--info) 10%, transparent);
+  --soft-info-foreground: var(--info);
+  --soft-gray: rgb(71 72 87 / 10%);
+  --soft-gray-foreground: #404040;
+  --soft-secondary: rgb(244 244 245 / 10%);
+  --soft-secondary-foreground: rgb(0 0 0 / 60%);
+
+  /* Shadow inks. Light mode uses black, dark mode a faint warm tint. */
+  --shadow-ink-faint: rgb(0 0 0 / 4%);
+  --shadow-ink-soft: rgb(0 0 0 / 5%);
+  --shadow-ink: rgb(0 0 0 / 10%);
+  --shadow-ink-strong: rgb(0 0 0 / 25%);
+  --shadow-ink-legacy: rgb(0 0 0 / 20%);
+
+  /* Fonts. The app points --font-family at Inter Variable. */
+  --font-family: "Inter", system-ui, sans-serif;
+  --font-family-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Stacking. Components read these through z-(--z-popover) and friends. */
+  --z-base: 0;
+  --z-sidebar: 30;
+  --z-overlay: 50;
+  --z-modal: 50;
+  --z-popover: 50;
+  --z-tooltip: 60;
+
+  /* Motion */
+  --easing-smooth: cubic-bezier(0.25, 1, 0.5, 1);
+  --easing-decelerate: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #161616;
+  --card: rgb(255 255 255 / 3%);
+  --popover: rgb(0 0 0 / 95%);
+  --surface-1: #07090c;
+  --surface-2: #121212;
+  --surface-3: #1f1f1f;
+
+  --foreground: rgb(255 255 255 / 87%);
+  --card-foreground: #ffffff;
+  --popover-foreground: rgb(255 255 255 / 60%);
+
+  /* Black text on #FF474C is 6.3:1, white only 3.4:1. */
+  --primary: #ff474c;
+  --primary-hover: #ff6b6f;
+  --primary-foreground: #000000;
+  --link: var(--primary);
+  --link-hover: var(--primary-hover);
+
+  --secondary: #404040;
+  --secondary-foreground: rgb(255 255 255 / 60%);
+  --muted: rgb(255 255 255 / 2%);
+  --muted-foreground: rgb(255 255 255 / 42%);
+  --accent: #262626;
+  --accent-foreground: #f5f5f5;
+
+  --destructive: #ef4444;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --info: #0ea5e9;
+
+  --border: rgb(255 255 255 / 10%);
+  --border-subtle: rgb(255 255 255 / 8%);
+  --border-prominent: rgb(255 255 255 / 14%);
+  --input: rgb(255 255 255 / 12%);
+
+  --sidebar: #18181d;
+
+  --soft-primary-foreground: #ffb3b5;
+  --soft-gray: rgb(71 72 87 / 20%);
+  --soft-gray-foreground: #fafafa;
+  --soft-secondary-foreground: rgb(255 255 255 / 60%);
+
+  --shadow-ink-faint: rgb(246 110 96 / 4%);
+  --shadow-ink-soft: rgb(246 110 96 / 3%);
+  --shadow-ink: rgb(246 110 96 / 5%);
+  --shadow-ink-strong: rgb(246 110 96 / 13%);
+}
+
+/* Page canvas: a soft vertical wash with two faint brand glows. */
+:root {
+  --app-background:
+    radial-gradient(ellipse 34% 20% at 20% 100%, color-mix(in oklch, var(--primary) 16%, transparent) 0%, transparent 60%),
+    radial-gradient(ellipse 24% 14% at 80% 20%, color-mix(in oklch, var(--primary) 10%, transparent) 0%, transparent 52%),
+    linear-gradient(180deg, var(--surface-1) 0%, color-mix(in oklch, var(--surface-2) 92%, var(--primary) 8%) 100%);
+}
+
+.dark {
+  --app-background:
+    radial-gradient(ellipse 36% 22% at 20% 100%, color-mix(in oklch, var(--primary) 22%, transparent) 0%, transparent 62%),
+    radial-gradient(ellipse 26% 16% at 80% 20%, color-mix(in oklch, var(--primary) 14%, transparent) 0%, transparent 54%),
+    linear-gradient(180deg, var(--surface-1) 0%, var(--background) 100%);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 3. Tailwind theme                                                          */
+/* -------------------------------------------------------------------------- */
+
+/*
+ * "inline" makes utilities reference the runtime variables directly, so the
+ * .dark overrides above apply without a rebuild. Radii use Tailwind's
+ * defaults (2, 4, 6, 8, 12, 16, 24, 32px), so none are redefined here.
+ */
+@theme inline {
+  --font-sans: var(--font-family);
+  --font-mono: var(--font-family-mono);
+  --default-font-family: var(--font-family);
+  --default-mono-font-family: var(--font-family-mono);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-quaternary: var(--text-quaternary);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
+  --color-border: var(--border);
+  --color-border-default: var(--border-default);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-prominent: var(--border-prominent);
+  --color-input: var(--input);
+  --color-sidebar: var(--sidebar);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-500: var(--brand-500);
+  --color-lime-accent-500: var(--lime-accent-500);
+  --color-lime-accent-600: var(--lime-accent-600);
+  --color-lime-accent-800: var(--lime-accent-800);
+
+  --color-soft-primary: var(--soft-primary);
+  --color-soft-primary-foreground: var(--soft-primary-foreground);
+  --color-soft-destructive: var(--soft-destructive);
+  --color-soft-destructive-foreground: var(--soft-destructive-foreground);
+  --color-soft-success: var(--soft-success);
+  --color-soft-success-foreground: var(--soft-success-foreground);
+  --color-soft-warning: var(--soft-warning);
+  --color-soft-warning-foreground: var(--soft-warning-foreground);
+  --color-soft-info: var(--soft-info);
+  --color-soft-info-foreground: var(--soft-info-foreground);
+  --color-soft-gray: var(--soft-gray);
+  --color-soft-gray-foreground: var(--soft-gray-foreground);
+  --color-soft-secondary: var(--soft-secondary);
+  --color-soft-secondary-foreground: var(--soft-secondary-foreground);
+
+  /* Elevation, lightest to heaviest. Inks retint for dark mode. */
+  --shadow-xs: 0 1px 3px var(--shadow-ink-soft), 0 1px 2px -1px var(--shadow-ink-soft);
+  --shadow-sm: 0 1px 2px var(--shadow-ink-soft), 0 4px 6px -3px var(--shadow-ink);
+  --shadow-md: 0 4px 6px -1px var(--shadow-ink), 0 2px 4px -2px var(--shadow-ink);
+  --shadow-lg: 0 10px 15px -3px var(--shadow-ink), 0 4px 6px -4px var(--shadow-ink);
+  --shadow-xl: 0 20px 25px -5px var(--shadow-ink), 0 8px 10px -6px var(--shadow-ink);
+  --shadow-2xl: 0 25px 50px -12px var(--shadow-ink-strong);
+
+  /* Display sizes: text-display-xs ... text-display-2xl */
+  --text-display-xs: 1.5rem;
+  --text-display-xs--line-height: 2rem;
+  --text-display-sm: 1.875rem;
+  --text-display-sm--line-height: 2.25rem;
+  --text-display-md: 2.25rem;
+  --text-display-md--line-height: 2.5rem;
+  --text-display-lg: 3rem;
+  --text-display-lg--line-height: 2.5rem;
+  --text-display-xl: 3.75rem;
+  --text-display-xl--line-height: 2.5rem;
+  --text-display-2xl: 4.5rem;
+  --text-display-2xl--line-height: 2.5rem;
+
+  --ease-smooth: var(--easing-smooth);
+  --ease-decelerate: var(--easing-decelerate);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 4. Motion                                                                  */
+/* -------------------------------------------------------------------------- */
+
+@theme {
+  --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+  --animate-shimmer: shimmer 2s linear infinite;
+  --animate-scale-in: scale-in 0.2s var(--easing-smooth) both;
+
+  @keyframes caret-blink {
+    0%, 70%, 100% { opacity: 1; }
+    20%, 50% { opacity: 0; }
+  }
+
+  @keyframes shimmer {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+
+  @keyframes scale-in {
+    from { opacity: 0; transform: scale(0.5); }
+    to { opacity: 1; transform: scale(1); }
+  }
+}
+
+/*
+ * Enter and exit helpers for popups. Combine a direction with a modifier:
+ *   data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95
+ *   data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95
+ *   data-[side=bottom]:slide-in-from-top-2
+ * Duration and easing come from duration-* and ease-* when set.
+ * The start and end values live in non-inheriting properties so a parent's
+ * settings never leak into a child popup.
+ */
+@property --om-in-opacity { syntax: "*"; inherits: false; initial-value: 1; }
+@property --om-in-scale { syntax: "*"; inherits: false; initial-value: 1; }
+@property --om-in-x { syntax: "*"; inherits: false; initial-value: 0px; }
+@property --om-in-y { syntax: "*"; inherits: false; initial-value: 0px; }
+@property --om-out-opacity { syntax: "*"; inherits: false; initial-value: 1; }
+@property --om-out-scale { syntax: "*"; inherits: false; initial-value: 1; }
+@property --om-out-x { syntax: "*"; inherits: false; initial-value: 0px; }
+@property --om-out-y { syntax: "*"; inherits: false; initial-value: 0px; }
+
+@keyframes om-in {
+  from {
+    opacity: var(--om-in-opacity);
+    transform: translate3d(var(--om-in-x), var(--om-in-y), 0) scale(var(--om-in-scale));
+  }
+}
+
+@keyframes om-out {
+  to {
+    opacity: var(--om-out-opacity);
+    transform: translate3d(var(--om-out-x), var(--om-out-y), 0) scale(var(--om-out-scale));
+  }
+}
+
+@utility animate-in {
+  animation: om-in var(--tw-duration, 150ms) var(--tw-ease, ease) both;
+}
+
+@utility animate-out {
+  animation: om-out var(--tw-duration, 150ms) var(--tw-ease, ease) both;
+}
+
+@utility fade-in {
+  --om-in-opacity: 0;
+}
+@utility fade-in-* {
+  --om-in-opacity: calc(--value(integer) * 1%);
+}
+@utility fade-out {
+  --om-out-opacity: 0;
+}
+@utility fade-out-* {
+  --om-out-opacity: calc(--value(integer) * 1%);
+}
+@utility zoom-in-* {
+  --om-in-scale: calc(--value(integer) * 1%);
+}
+@utility zoom-out-* {
+  --om-out-scale: calc(--value(integer) * 1%);
+}
+@utility slide-in-from-top-* {
+  --om-in-y: calc(--value(number) * var(--spacing) * -1);
+}
+@utility slide-in-from-bottom-* {
+  --om-in-y: calc(--value(number) * var(--spacing));
+}
+@utility slide-in-from-left-* {
+  --om-in-x: calc(--value(number) * var(--spacing) * -1);
+}
+@utility slide-in-from-right-* {
+  --om-in-x: calc(--value(number) * var(--spacing));
+}
+@utility slide-out-to-top-* {
+  --om-out-y: calc(--value(number) * var(--spacing) * -1);
+}
+@utility slide-out-to-bottom-* {
+  --om-out-y: calc(--value(number) * var(--spacing));
+}
+@utility slide-out-to-left-* {
+  --om-out-x: calc(--value(number) * var(--spacing) * -1);
+}
+@utility slide-out-to-right-* {
+  --om-out-x: calc(--value(number) * var(--spacing));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .animate-out {
+    animation-duration: 1ms;
+  }
+}
+
+/* Page backgrounds: bg-app for full pages, bg-app-shell for the shell frame. */
+@utility bg-app {
+  background: var(--app-background);
+}
+@utility bg-app-shell {
+  background: var(--app-shell-background, var(--app-background));
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. Base element styles                                                     */
+/* -------------------------------------------------------------------------- */
+
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border);
+    outline-color: var(--border);
+    caret-color: var(--primary);
+    accent-color: var(--primary);
+  }
+
+  body {
+    color: var(--foreground);
+    font-kerning: normal;
+  }
+
+  /* Quiet scrollbars: thin, border colored, and the WebKit thumb only shows on hover. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 4px solid transparent;
+    border-radius: 9999px;
+    background: padding-box content-box;
+  }
+
+  :hover > ::-webkit-scrollbar-thumb,
+  :hover::-webkit-scrollbar-thumb {
+    background: var(--border);
+  }
+
+  :hover > ::-webkit-scrollbar-thumb:hover,
+  :hover::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-foreground);
+  }
+}

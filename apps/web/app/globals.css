@@ -3,14 +3,14 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "@openmeet/ui/styles.css";
 /* Utilities are imported UNLAYERED and after the legacy stylesheets: inside a
-   layer they lose to the unlayered global resets in the Foundation/prototype
+   layer they lose to the unlayered global resets in the prototype
    CSS (e.g. universal padding/margin zeroing), which silently disabled
    spacing utilities in Connect markup. */
 @import "tailwindcss/utilities.css";
 @import "./prototype.css";
 @import "./connect.css";
 
-@source "../../../packages/ui/dist";
+@source "../../../packages/ui/src";
 
 :root {
   --font-inter: "Inter Variable"; /* provided by @fontsource-variable/inter, imported in app/layout.tsx */
@@ -20,8 +20,8 @@
   --portal-content-gutter: clamp(1rem, 2vw, 2rem);
   --portal-content-max-width: 72rem;
   --portal-app-canvas: var(--surface-2);
-  --portal-card-shadow: 0 var(--shadow-sm-1-offset-y) var(--shadow-sm-1-blur-radius) var(--shadow-sm-1-spread-radius) var(--shadow-sm-1-color), 0 var(--shadow-sm-2-offset-y) var(--shadow-sm-2-blur-radius) var(--shadow-sm-2-spread-radius) var(--shadow-sm-2-color);
-  --portal-card-shadow-lift: 0 var(--shadow-elevated-1-offset-y) var(--shadow-elevated-1-blur-radius) var(--shadow-elevated-1-spread-radius) var(--shadow-elevated-1-color), 0 var(--shadow-soft-1-offset-y) var(--shadow-soft-1-blur-radius) var(--shadow-soft-1-spread-radius) var(--shadow-soft-1-color);
+  --portal-card-shadow: 0 1px 2px var(--shadow-ink-soft), 0 4px 6px -3px var(--shadow-ink);
+  --portal-card-shadow-lift: 0 8px 16px var(--shadow-ink), 0 2px 4px var(--shadow-ink-faint);
 }
 
 @supports (background: color-mix(in srgb, white, black)) {
@@ -65,6 +65,14 @@ body {
 a:not([data-slot="button"]) {
   color: inherit;
   text-decoration: none;
+}
+
+/* The main panel (AppShellCard) is full-bleed. A route panel inside it drops
+   its own rounded frame so the content runs edge to edge. */
+[data-slot="app-shell-card"] .portal-screen-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* Company calendar --------------------------------------------------------- */
@@ -1549,13 +1557,13 @@ a:not([data-slot="button"]) {
 
 .portal-ai-topbar {
   height: 0.1875rem;
-  background: linear-gradient(90deg, var(--oasis-600), var(--air-500));
+  background: linear-gradient(90deg, var(--lime-accent-600), var(--brand-500));
 }
 
 .portal-badge-oasis {
-  border-color: color-mix(in srgb, var(--oasis-600) 28%, transparent);
-  background: color-mix(in srgb, var(--oasis-500) 14%, transparent);
-  color: var(--oasis-800);
+  border-color: color-mix(in srgb, var(--lime-accent-600) 28%, transparent);
+  background: color-mix(in srgb, var(--lime-accent-500) 14%, transparent);
+  color: var(--lime-accent-800);
 }
 
 .portal-pulse-dot {
@@ -1563,7 +1571,7 @@ a:not([data-slot="button"]) {
   display: inline-flex;
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: var(--border-radius-full);
+  border-radius: 9999px;
   background: currentColor;
 }
 
@@ -2276,7 +2284,7 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
 }
 
 .portal-call-stage-shell {
-  background: var(--air-50);
+  background: var(--brand-50);
 }
 
 @supports (background: color-mix(in srgb, white, black)) {
@@ -2286,7 +2294,7 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
 }
 
 .portal-waiting-stage {
-  background: var(--air-50);
+  background: var(--brand-50);
 }
 
 @supports (background: color-mix(in srgb, white, black)) {
@@ -2294,7 +2302,7 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
     background:
       radial-gradient(
         circle at 50% 34%,
-        color-mix(in srgb, var(--air-500) 30%, transparent) 0%,
+        color-mix(in srgb, var(--brand-500) 30%, transparent) 0%,
         color-mix(in srgb, var(--app-background) 84%, var(--primary)) 42%,
         color-mix(in srgb, var(--surface-1) 92%, var(--primary)) 100%
       );
@@ -2318,7 +2326,7 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   inline-size: 18rem;
   aspect-ratio: 1;
   border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
-  border-radius: var(--border-radius-full);
+  border-radius: 9999px;
   transform: translate(-50%, -50%);
   animation: portal-waiting-ring 5s ease-in-out infinite;
 }
@@ -6632,6 +6640,13 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   color: var(--fg3);
   font-size: 13px;
   line-height: 1.6;
+}
+
+/* The full-bleed panel is wider on phones; keep the old line length. */
+@media (max-width: 767px) {
+  .portal-messaging-unavailable p {
+    max-width: 16rem;
+  }
 }
 
 .portal-messaging-spin {
