@@ -7,11 +7,8 @@ import { useState } from "react";
 import type { MessagingAiConversationDto } from "@/lib/messaging/contracts";
 
 /**
- * Connect renders a sticky prompt pill at the bottom of Home. In the Connect
- * prototype it fed the "Plan with AI" planner; OpenMeet deliberately does
- * not ship that planner, so the same affordance is wired to the assistant we
- * actually have: submitting opens an OpenMeet AI thread in Chat seeded with the
- * typed prompt.
+ * The prompt box at the top of Home. Submitting opens an OpenMeet AI thread
+ * in Chat seeded with the typed prompt.
  */
 
 interface PromptSuggestion {
@@ -156,7 +153,18 @@ export function AiPromptBar() {
   }
 
   return (
-    <div className="flex w-full max-w-xl flex-col items-center gap-2">
+    <div className="flex w-full max-w-2xl flex-col items-center gap-3">
+      <AIInput
+        className="w-full rounded-full shadow-lg"
+        disabled={submitting}
+        onChange={setDraft}
+        onSubmit={(message) => void startConversation(message)}
+        placeholder={
+          submitting ? "Opening OpenMeet AI…" : "Ask OpenMeet AI anything…"
+        }
+        value={draft}
+        variant="compact"
+      />
       <div className="flex flex-wrap justify-center gap-1.5">
         {PROMPT_SUGGESTIONS.map((suggestion) => (
           <Button
@@ -172,17 +180,6 @@ export function AiPromptBar() {
           </Button>
         ))}
       </div>
-      <AIInput
-        className="rounded-full shadow-lg"
-        disabled={submitting}
-        onChange={setDraft}
-        onSubmit={(message) => void startConversation(message)}
-        placeholder={
-          submitting ? "Opening OpenMeet AI…" : "Ask OpenMeet AI anything…"
-        }
-        value={draft}
-        variant="compact"
-      />
     </div>
   );
 }

@@ -49,7 +49,6 @@ import {
 import { CopyLinkButton } from "@/components/copy-link-button";
 import { AiPromptBar } from "@/components/connect/home/ai-prompt-bar";
 import { ContinueMeetingCard } from "@/components/connect/home/continue-meeting-card";
-import { DailyBriefHero } from "@/components/connect/home/daily-brief-hero";
 import { RecentChatsCard } from "@/components/connect/home/recent-chats-card";
 import { UpcomingMeetingsCard } from "@/components/connect/home/upcoming-meetings-card";
 import { UpNextMeetingCard } from "@/components/connect/home/up-next-meeting-card";
@@ -3525,10 +3524,6 @@ export function DashboardShell({
     ],
     [currentLiveMeetings, currentPastMeetings, currentUpcomingMeetings],
   );
-  const participantCount = meetings.reduce(
-    (total, meeting) => total + meeting.invites.length,
-    0,
-  );
   const nextMeeting =
     currentLiveMeetings[0] ?? currentUpcomingMeetings[0] ?? null;
   const timeZone = useBrowserTimeZone();
@@ -3539,32 +3534,6 @@ export function DashboardShell({
     ...currentUpcomingMeetings,
   ];
   const briefMeeting = nextMeeting;
-  const briefInsights = [
-    briefMeeting
-      ? `${briefMeeting.title} ${currentLiveMeetings.some((meeting) => meeting.id === briefMeeting.id) ? "is live now" : `starts ${formatRelativeDate(getMeetingTime(briefMeeting), nowIso)}`}`
-      : "No meetings are scheduled yet today",
-    latestReadyNotes
-      ? `${latestReadyNotes.title} has an AI summary ready to review`
-      : "Your latest meeting notes will appear here when they are ready",
-    participantCount > 0
-      ? `${participantCount} participant${participantCount === 1 ? " is" : "s are"} included across your meetings`
-      : "Invite participants when you schedule your next conversation",
-  ];
-  const briefSummary = {
-    actions: latestReadyNotes
-      ? `${latestReadyNotes.actionItemCount} action${latestReadyNotes.actionItemCount === 1 ? "" : "s"} captured`
-      : "No actions waiting",
-    decisions: latestReadyNotes
-      ? "Latest summary ready"
-      : "No summary updates yet",
-    headline: latestReadyNotes ? "Summary updated" : "Workspace ready",
-    transcript: latestNotes?.transcriptCreatedAt
-      ? "Live transcript ready"
-      : latestReadyNotes
-        ? "AI summary ready"
-        : "Notes will appear here",
-  };
-
   return (
     <>
       <PageChrome
@@ -3625,37 +3594,20 @@ export function DashboardShell({
         <HomeContentBoundary onRetry={retryLoad} resetKey={generatedAt}>
         {reloading ? <HomeLoadingSkeleton /> : (
         <>
-        <DailyBriefHero
-          actions={
-            <>
-              <form action={startMeetingNowAction}>
-                <input name="source" type="hidden" value="dashboard" />
-                <Button size="md" startIcon={<Sparkles className="size-4" />} type="submit">Start now</Button>
-              </form>
-              <JoinMeetingDialog
-                trigger={
-                  <Button size="md" appearance="solid" variant="secondary">
-                    Join with a link
-                  </Button>
-                }
-              />
-              <ScheduleMeetingDialog
-                currentUserId={currentUserId}
-                directory={directory}
-                generatedAt={generatedAt}
-                scheduleError={scheduleError}
-                source="dashboard"
-                trigger={
-                  <Button size="md" className="text-white hover:bg-white/10" appearance="ghost" variant="secondary">
-                    Schedule
-                  </Button>
-                }
-              />
-            </>
-          }
-          insights={briefInsights}
-          summary={briefSummary}
-        />
+        <section
+          aria-label="Ask OpenMeet AI"
+          className="home-responsive-container mx-auto flex w-full max-w-[1240px] flex-col items-center px-4 pb-6 pt-14 text-center sm:px-5 sm:pt-20 lg:px-6 xl:px-8"
+        >
+          <h1 className="text-[28px] font-semibold tracking-tight text-foreground sm:text-[32px]">
+            What can I help you with?
+          </h1>
+          <p className="mt-2 max-w-xl text-sm text-secondary-foreground">
+            Prepare for a meeting, catch up on conversations, or draft a follow-up.
+          </p>
+          <div className="mt-6 flex w-full justify-center">
+            <AiPromptBar />
+          </div>
+        </section>
 
         <div className="bg-accent">
           <div className="home-responsive-container mx-auto w-full max-w-[1240px] px-4 py-8 sm:px-5 lg:px-6 xl:px-8 xl:pb-10">
@@ -3747,12 +3699,6 @@ export function DashboardShell({
 
             <HomeActionFeed cards={actionFeed} generatedAt={generatedAt} limit={3} />
 
-            {/* Connect anchors the prompt pill to the bottom of the Home
-                scroll area. Ours opens an OpenMeet AI thread rather than the
-                planner Connect used, which Meet does not ship. */}
-            <div className="sticky bottom-4 z-10 mt-9 flex justify-center">
-              <AiPromptBar />
-            </div>
           </div>
         </div>
         </>
