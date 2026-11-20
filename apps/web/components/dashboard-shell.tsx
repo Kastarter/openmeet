@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import {
   Dialog,
   DropdownMenu,
   EmptyState,
+  Input,
   Skeleton,
   Tabs,
   cn,
@@ -35,6 +37,7 @@ import {
   CheckCircle2,
   Clock3,
   FileText,
+  Link as LinkIcon,
   ListChecks,
   RefreshCw,
   RotateCw,
@@ -491,22 +494,19 @@ export function StartMeetingButton({
 function ScheduleMeetingSubmitButton({
   className,
   pending,
-  style,
 }: {
   className?: string;
   pending: boolean;
-  style?: CSSProperties;
 }) {
   return (
-    <button
-      className={className}
+    <Button
+      className={cn("rounded-xl", className)}
       disabled={pending}
-      style={style ?? modalPrimaryStyle}
+      loading={pending}
       type="submit"
     >
-      <CalendarSvg />
       {pending ? "Scheduling" : "Schedule meeting"}
-    </button>
+    </Button>
   );
 }
 
@@ -527,65 +527,6 @@ function CancelMeetingButton({ title }: { title: string }) {
     </Button>
   );
 }
-
-const modalOverlayStyle: CSSProperties = {
-  background: "rgba(20,20,20,.42)",
-  display: "grid",
-  inset: 0,
-  padding: "20px",
-  placeItems: "center",
-  position: "fixed",
-  zIndex: 60,
-};
-
-const modalFooterStyle: CSSProperties = {
-  alignItems: "center",
-  display: "flex",
-  gap: "9px",
-  justifyContent: "flex-end",
-  padding: "20px 24px",
-};
-
-const modalCancelStyle: CSSProperties = {
-  background: "transparent",
-  border: "none",
-  borderRadius: "var(--r-md)",
-  color: "var(--fg2)",
-  cursor: "pointer",
-  fontSize: "13px",
-  fontWeight: 600,
-  height: "40px",
-  padding: "0 15px",
-};
-
-const modalPrimaryStyle: CSSProperties = {
-  alignItems: "center",
-  background: "var(--teal)",
-  border: "none",
-  borderRadius: "var(--r-md)",
-  color: "var(--teal-on)",
-  cursor: "pointer",
-  display: "inline-flex",
-  fontSize: "13px",
-  fontWeight: 600,
-  gap: "7px",
-  height: "40px",
-  padding: "0 18px",
-};
-
-const modalInputStyle: CSSProperties = {
-  background: "var(--s1)",
-  border: "1px solid var(--line2)",
-  borderRadius: "var(--r-md)",
-  color: "var(--fg)",
-  fontSize: "13.5px",
-  fontWeight: 500,
-  height: "42px",
-  marginTop: "6px",
-  outline: "none",
-  padding: "0 12px",
-  width: "100%",
-};
 
 const launcherPrimaryStyle: CSSProperties = {
   alignItems: "center",
@@ -816,6 +757,23 @@ function RawCopyLinkButton({
   );
 }
 
+/**
+ * Remembers the element that had focus when a dialog opened, so focus can go
+ * back to it on close. The dialogs open from plain buttons and menus outside
+ * Dialog.Trigger, so Base UI has no trigger to return to.
+ */
+function useReturnFocus(open: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest("[data-slot=dialog-popup]")) {
+      ref.current = active;
+    }
+  }, [open]);
+  return ref;
+}
+
 export function JoinMeetingDialog({
   className,
   hideTrigger = false,
@@ -836,6 +794,7 @@ export function JoinMeetingDialog({
   const [internalOpen, setInternalOpen] = useState(false);
   const [value, setValue] = useState("");
   const open = controlledOpen ?? internalOpen;
+  const returnFocusRef = useReturnFocus(open);
 
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) {
@@ -891,47 +850,31 @@ export function JoinMeetingDialog({
         Join with a link
       </button>}
       <Dialog open={open} onOpenChange={setOpen}>
-          <Dialog.Popup
-            className="gap-0 p-0 sm:max-w-[460px]"
-            showCloseButton={false}
-            style={{
-              background: "var(--card)",
-              borderRadius: "var(--r-lg)",
-              boxShadow: "0 20px 60px rgba(0,0,0,.28)",
-              overflow: "hidden",
-            }}
-          >
-            <form onSubmit={handleSubmit}>
-              <div style={{ padding: "22px 24px 4px" }}>
-                <div
-                  style={{
-                    background: "var(--teal-soft)",
-                    borderRadius: "var(--r-md)",
-                    display: "grid",
-                    height: "40px",
-                    marginBottom: "14px",
-                    placeItems: "center",
-                    width: "40px",
-                  }}
-                >
-                  <LinkSvg size={20} />
-                </div>
-                <Dialog.Title style={{ fontSize: "17px", fontWeight: 700 }}>
-                  Join with a link
-                </Dialog.Title>
-                <Dialog.Description
-                  style={{
-                    color: "var(--fg2)",
-                    fontSize: "13.5px",
-                    lineHeight: 1.55,
-                    marginTop: "8px",
-                  }}
-                >
+        <Dialog.Popup
+          finalFocus={() =>
+            returnFocusRef.current?.isConnected ? returnFocusRef.current : true
+          }
+          layout="sectioned"
+          size="md"
+        >
+          <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={handleSubmit}>
+            <Dialog.Header>
+              <Dialog.HeaderContent>
+                <Dialog.Title>Join with a link</Dialog.Title>
+                <Dialog.Description>
                   Paste an OpenMeet link or enter the room code.
                 </Dialog.Description>
-                <input
+              </Dialog.HeaderContent>
+            </Dialog.Header>
+            <Dialog.Body>
+              <div className="flex flex-col gap-1.5" data-invalid={error ? "" : undefined}>
+                <Input
+                  aria-describedby={error ? "join-meeting-error" : undefined}
+                  aria-invalid={error ? true : undefined}
                   aria-label="Meeting link or code"
                   autoComplete="off"
+                  autoFocus
+                  className="h-11 font-mono text-sm sm:h-10"
                   name="meetingLink"
                   onChange={(event) => {
                     setValue(event.currentTarget.value);
@@ -939,45 +882,31 @@ export function JoinMeetingDialog({
                   }}
                   placeholder="https://meet.openmeet.local/m/focused-sync-1234"
                   required
-                  style={{
-                    ...modalInputStyle,
-                    fontFamily: "'IBM Plex Mono',monospace",
-                    fontWeight: undefined,
-                    height: "44px",
-                    marginTop: "14px",
-                    padding: "0 14px",
-                  }}
+                  spellCheck={false}
+                  startIcon={<LinkIcon className="size-4" />}
+                  state={error ? "destructive" : "default"}
                   type="text"
                   value={value}
                 />
                 {error ? (
                   <p
+                    className="text-sm leading-5 text-destructive"
+                    id="join-meeting-error"
                     role="alert"
-                    style={{
-                      color: "var(--danger)",
-                      fontSize: "12px",
-                      marginTop: "8px",
-                    }}
                   >
                     {error}
                   </p>
                 ) : null}
               </div>
-              <div style={modalFooterStyle}>
-                <button
-                  onClick={() => setOpen(false)}
-                  style={modalCancelStyle}
-                  type="button"
-                >
-                  Cancel
-                </button>
-                <button style={modalPrimaryStyle} type="submit">
-                  <VideoSvg size={16} />
-                  Join meeting
-                </button>
-              </div>
-            </form>
-          </Dialog.Popup>
+            </Dialog.Body>
+            <Dialog.Footer layout="horizontal">
+              <Dialog.Cancel appearance="ghost">Cancel</Dialog.Cancel>
+              <Dialog.Action type="submit">
+                Join meeting
+              </Dialog.Action>
+            </Dialog.Footer>
+          </form>
+        </Dialog.Popup>
       </Dialog>
     </>
   );
@@ -1024,6 +953,7 @@ export function ScheduleMeetingDialog({
   const router = useRouter();
 
   const open = controlledOpen ?? internalOpen;
+  const returnFocusRef = useReturnFocus(open);
 
   function setOpen(next: boolean) {
     if (controlledOpen === undefined) {
@@ -1157,86 +1087,68 @@ export function ScheduleMeetingDialog({
         <CalendarPlusSvg size={18} />
         {triggerLabel}
       </button>}
-      {open ? (
-        <div style={modalOverlayStyle}>
+      <Dialog
+        disablePointerDismissal
+        onOpenChange={(next) => {
+          if (!next) {
+            closeDialog();
+          }
+        }}
+        open={open}
+      >
+        <Dialog.Popup
+          finalFocus={() =>
+            returnFocusRef.current?.isConnected ? returnFocusRef.current : true
+          }
+          layout="sectioned"
+          size="form"
+        >
           <form
-            aria-describedby="schedule-meeting-description"
-            aria-modal="true"
+            className="flex min-h-0 flex-1 flex-col"
             data-launcher-source={source}
             onSubmit={(event) => void scheduleMeeting(event)}
-            role="dialog"
-            style={{
-              background: "var(--card)",
-              borderRadius: "var(--r-lg)",
-              boxShadow: "0 20px 60px rgba(0,0,0,.28)",
-              maxHeight: "calc(100dvh - 40px)",
-              maxWidth: "720px",
-              overflowY: "auto",
-              width: "100%",
-            }}
           >
-            <div style={{ padding: "22px 24px 4px" }}>
-              <div
-                style={{
-                  background: "var(--teal-soft)",
-                  borderRadius: "var(--r-md)",
-                  display: "grid",
-                  height: "40px",
-                  marginBottom: "14px",
-                  placeItems: "center",
-                  width: "40px",
-                }}
-              >
-                <CalendarSvg size={20} stroke="var(--teal)" />
-              </div>
-              <h3 style={{ fontSize: "17px", fontWeight: 700 }}>
-                Schedule a meeting
-              </h3>
-              <p
-                id="schedule-meeting-description"
-                style={{
-                  color: "var(--fg2)",
-                  fontSize: "13.5px",
-                  lineHeight: 1.55,
-                  marginTop: "8px",
-                }}
-              >
-                Create a future room and send invitations.
-              </p>
+            <Dialog.Header>
+              <Dialog.HeaderContent>
+                <Dialog.Title>Schedule a meeting</Dialog.Title>
+                <Dialog.Description id="schedule-meeting-description">
+                  Create a future room and send invitations.
+                </Dialog.Description>
+              </Dialog.HeaderContent>
+            </Dialog.Header>
+            <Dialog.Body>
               {draft ? (
-                <div style={{ marginTop: "16px" }}>
-                  <MeetingForm
-                    currentUserId={currentUserId}
-                    directory={directory}
-                    disabled={submitting}
-                    draft={draft}
-                    errors={formErrors}
-                    idPrefix={`schedule-${source}-${formId}`}
-                    onChange={(nextDraft) => {
-                      setDraft(nextDraft);
-                      setFormErrors({});
-                    }}
-                  />
-                </div>
+                <MeetingForm
+                  currentUserId={currentUserId}
+                  directory={directory}
+                  disabled={submitting}
+                  draft={draft}
+                  errors={formErrors}
+                  idPrefix={`schedule-${source}-${formId}`}
+                  onChange={(nextDraft) => {
+                    setDraft(nextDraft);
+                    setFormErrors({});
+                  }}
+                />
               ) : null}
-            </div>
-            <div style={modalFooterStyle}>
-              <button
+            </Dialog.Body>
+            <Dialog.Footer layout="horizontal">
+              <Dialog.SubmitHint>Invitations go out when you schedule.</Dialog.SubmitHint>
+              <Button
+                appearance="ghost"
+                className="rounded-xl text-muted-foreground hover:text-foreground"
                 disabled={submitting}
                 onClick={closeDialog}
-                style={modalCancelStyle}
                 type="button"
+                variant="secondary"
               >
                 Cancel
-              </button>
-              <ScheduleMeetingSubmitButton
-                pending={submitting}
-                style={modalPrimaryStyle}
-              />
-            </div>
+              </Button>
+              <ScheduleMeetingSubmitButton pending={submitting} />
+            </Dialog.Footer>
           </form>
-        </div>
-      ) : null}
+        </Dialog.Popup>
+      </Dialog>
     </>
   );
 }

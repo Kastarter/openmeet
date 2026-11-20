@@ -1,6 +1,6 @@
 "use client";
 
-import { toast } from "@openmeet/ui";
+import { Button, Dialog, toast } from "@openmeet/ui";
 import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -37,36 +37,6 @@ function browserTimeZone() {
   }
 }
 
-const overlayStyle: CSSProperties = {
-  background: "rgba(20,20,20,.48)",
-  display: "grid",
-  inset: 0,
-  padding: "20px",
-  placeItems: "center",
-  position: "fixed",
-  zIndex: 80,
-};
-
-const dialogStyle: CSSProperties = {
-  background: "var(--card)",
-  border: "1px solid var(--line)",
-  borderRadius: "var(--r-lg)",
-  boxShadow: "0 20px 60px rgba(0,0,0,.28)",
-  maxHeight: "calc(100dvh - 40px)",
-  maxWidth: "720px",
-  overflowY: "auto",
-  width: "100%",
-};
-
-const footerStyle: CSSProperties = {
-  alignItems: "center",
-  borderTop: "1px solid var(--line)",
-  display: "flex",
-  gap: "10px",
-  justifyContent: "flex-end",
-  padding: "16px 24px",
-};
-
 const secondaryButtonStyle: CSSProperties = {
   alignItems: "center",
   background: "var(--card)",
@@ -79,13 +49,6 @@ const secondaryButtonStyle: CSSProperties = {
   fontWeight: 600,
   height: "40px",
   padding: "0 16px",
-};
-
-const primaryButtonStyle: CSSProperties = {
-  ...secondaryButtonStyle,
-  background: "var(--teal)",
-  borderColor: "var(--teal)",
-  color: "var(--teal-on)",
 };
 
 interface CalendarEventsResponse {
@@ -177,6 +140,19 @@ export function EditMeetingDialog({
       openDialog();
     }
   }, [editSession, isControlled, open]);
+
+  // The form is disabled while recurrence details load, so the title cannot take
+  // autofocus on open. Move focus to it once the fields become editable.
+  const formReady = Boolean(open && editSession && !recurrenceLoading);
+  useEffect(() => {
+    if (!formReady) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`edit-meeting-${id}-title`)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [formReady, id]);
 
   function openDialog() {
     const meetingScheduledAt = meeting.scheduledAt;
@@ -364,30 +340,34 @@ export function EditMeetingDialog({
           {triggerLabel}
         </button>
       ) : null}
-      {open && editSession ? (
-        <div style={overlayStyle}>
-          <form
-            aria-describedby={`edit-meeting-${id}-description`}
-            aria-modal="true"
-            onSubmit={(event) => void submit(event)}
-            role="dialog"
-            style={dialogStyle}
-          >
-            <div style={{ padding: "22px 24px 6px" }}>
-              <h2 style={{ fontSize: "18px", fontWeight: 700 }}>Edit meeting</h2>
-              <p
-                id={`edit-meeting-${id}-description`}
-                style={{
-                  color: "var(--fg2)",
-                  fontSize: "13.5px",
-                  lineHeight: 1.55,
-                  marginTop: "7px",
-                }}
-              >
-                Update the schedule and invitation list. Existing responses are
-                preserved for people who remain invited.
-              </p>
-              <div style={{ marginTop: "18px" }}>
+      <Dialog
+        disablePointerDismissal
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            closeDialog();
+          }
+        }}
+        open={Boolean(open && editSession)}
+      >
+        <Dialog.Popup
+          initialFocus={false}
+          layout="sectioned"
+          size="form"
+        >
+          {editSession ? (
+            <form
+              className="flex min-h-0 flex-1 flex-col"
+              onSubmit={(event) => void submit(event)}
+            >
+              <Dialog.Header>
+                <Dialog.HeaderContent>
+                  <Dialog.Title>Edit meeting</Dialog.Title>
+                  <Dialog.Description id={`edit-meeting-${id}-description`}>
+                    People who stay invited keep their responses.
+                  </Dialog.Description>
+                </Dialog.HeaderContent>
+              </Dialog.Header>
+              <Dialog.Body>
                 <MeetingForm
                   currentUserId={currentUserId}
                   directory={directory}
@@ -404,28 +384,41 @@ export function EditMeetingDialog({
                     setErrors({});
                   }}
                 />
-              </div>
-            </div>
-            <div style={footerStyle}>
-              <button
-                disabled={submitting}
-                onClick={closeDialog}
-                style={secondaryButtonStyle}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                disabled={recurrenceLoadError || recurrenceLoading || submitting}
-                style={primaryButtonStyle}
-                type="submit"
-              >
-                {recurrenceLoading ? "Loading..." : submitting ? "Saving..." : "Save changes"}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
+              </Dialog.Body>
+              <Dialog.Footer layout="horizontal">
+                {recurrenceLoading ? (
+                  <p
+                    aria-live="polite"
+                    className="text-xs text-muted-foreground sm:me-auto"
+                  >
+                    Loading meeting details…
+                  </p>
+                ) : (
+                  <Dialog.SubmitHint>Save with</Dialog.SubmitHint>
+                )}
+                <Button
+                  appearance="ghost"
+                  className="rounded-xl text-muted-foreground hover:text-foreground"
+                  disabled={submitting}
+                  onClick={closeDialog}
+                  type="button"
+                  variant="secondary"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="rounded-xl"
+                  disabled={recurrenceLoadError || recurrenceLoading || submitting}
+                  loading={submitting}
+                  type="submit"
+                >
+                  {recurrenceLoading ? "Loading..." : submitting ? "Saving..." : "Save changes"}
+                </Button>
+              </Dialog.Footer>
+            </form>
+          ) : null}
+        </Dialog.Popup>
+      </Dialog>
     </>
   );
 }

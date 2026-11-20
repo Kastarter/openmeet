@@ -12,10 +12,15 @@ import { Button, type ButtonProps } from "./button";
    so every modal surface fades and scales the same way. */
 
 export const overlayBackdropClass =
-  "fixed inset-0 isolate z-50 backdrop-blur-xs transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
+  "fixed inset-0 isolate z-50 bg-black/15 backdrop-blur-[2px] transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-150 motion-reduce:transition-none dark:bg-black/45";
 
+// Enter: 160ms ease-out from 97% scale. Exit is a touch faster so closing feels snappy.
 export const overlayPopupMotionClass =
-  "transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0 motion-reduce:transition-none";
+  "transition-[opacity,scale,translate] duration-160 ease-[cubic-bezier(0.22,1,0.36,1)] data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-120 motion-reduce:transition-none";
+
+// Bottom sheet motion under 640px for the sectioned layout: slide up instead of scaling.
+const sheetMotionClass =
+  "max-sm:duration-240 max-sm:ease-[cubic-bezier(0.32,0.72,0,1)] max-sm:data-starting-style:scale-100 max-sm:data-starting-style:opacity-100 max-sm:data-starting-style:translate-y-full max-sm:data-ending-style:scale-100 max-sm:data-ending-style:opacity-100 max-sm:data-ending-style:translate-y-full max-sm:data-ending-style:duration-200";
 
 type StringClassName = { className?: string };
 
@@ -100,7 +105,7 @@ const DialogViewport = React.forwardRef<HTMLDivElement, DialogViewportProps>(
 
 export const dialogPopupVariants = cva(
   // A column that never grows past the viewport. Dialog.Body scrolls when content is tall.
-  "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-card p-6 text-sm text-card-foreground shadow-lg outline-none",
+  "group/dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-dialog text-sm text-card-foreground shadow-(--shadow-dialog) outline-none",
   {
     variants: {
       size: {
@@ -108,10 +113,19 @@ export const dialogPopupVariants = cva(
         md: "overflow-hidden sm:max-w-[500px]",
         lg: "overflow-hidden sm:max-w-[560px]",
         xl: "overflow-hidden sm:max-w-[640px]",
+        form: "overflow-hidden sm:max-w-[640px]",
         full: "overflow-hidden sm:max-w-[calc(100vw-2rem)]",
       },
+      layout: {
+        // Original layout: one padded column with gaps between header, body and footer.
+        padded: "gap-4 p-6",
+        // Edge to edge sections: sticky header and footer with their own padding,
+        // only Dialog.Body scrolls. Becomes a bottom sheet under 640px.
+        sectioned:
+          "gap-0 p-0 max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[calc(100dvh-0.75rem)] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0",
+      },
     },
-    defaultVariants: { size: "sm" },
+    defaultVariants: { size: "sm", layout: "padded" },
   },
 );
 
@@ -125,6 +139,13 @@ export interface DialogPopupProps
   hideCloseButton?: boolean;
   /** false skips auto focus, a ref focuses that element. */
   initialFocus?: boolean | React.RefObject<HTMLElement | null>;
+  /**
+   * "padded" (default) is the original single padded column. "sectioned" gives
+   * Dialog.Header, Dialog.Body and Dialog.Footer their own padding, keeps the
+   * header and footer fixed while the body scrolls, and turns the dialog into a
+   * bottom sheet under 640px. Use it with size="form" (640px) for form dialogs.
+   */
+  layout?: "padded" | "sectioned";
   /** Turns off both the animation and the backdrop blur. */
   disableEffects?: boolean;
   disableAnimation?: boolean;
@@ -135,6 +156,7 @@ function DialogPopup({
   className,
   children,
   size,
+  layout = "padded",
   showCloseButton = true,
   hideCloseButton = false,
   disableEffects,
@@ -145,19 +167,51 @@ function DialogPopup({
   const noMotion = disableAnimation ?? disableEffects;
   const noBlur = disableBackdropBlur ?? disableEffects;
   const withClose = showCloseButton && !hideCloseButton;
+  const { onKeyDown } = props;
+
+  // Sectioned form dialogs submit their form with Cmd+Enter or Ctrl+Enter.
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    onKeyDown?.(event as Parameters<NonNullable<typeof onKeyDown>>[0]);
+    if (
+      layout !== "sectioned" ||
+      event.defaultPrevented ||
+      event.key !== "Enter" ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.nativeEvent.isComposing
+    ) {
+      return;
+    }
+    // The first form that is not inside a collapsed section.
+    const form = Array.from(event.currentTarget.querySelectorAll("form")).find(
+      (candidate) => !candidate.closest("[hidden]"),
+    );
+    if (!form) return;
+    event.preventDefault();
+    // Respect a disabled submit button (saving, still loading).
+    const submitter = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (submitter?.disabled) return;
+    form.requestSubmit(submitter ?? undefined);
+  };
 
   return (
     <DialogPortal>
       <DialogBackdrop disableAnimation={noMotion} disableBackdropBlur={noBlur} />
       <Base.Popup
         data-slot="dialog-popup"
+        data-layout={layout}
         className={cn(
-          dialogPopupVariants({ size }),
+          dialogPopupVariants({ size, layout }),
           !noMotion && overlayPopupMotionClass,
+          !noMotion && layout === "sectioned" && sheetMotionClass,
           className,
         )}
         {...props}
+        onKeyDown={handleKeyDown}
       >
+        {layout === "sectioned" ? (
+          // Grabber so the phone layout reads as a sheet.
+          <div aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border sm:hidden" />
+        ) : null}
         {children}
         {withClose ? (
           <Base.Close
@@ -168,7 +222,12 @@ function DialogPopup({
                 variant="secondary"
                 size="icon-sm"
                 aria-label="Close"
-                className="absolute end-2 top-2"
+                className={cn(
+                  "absolute end-2 top-2 text-muted-foreground hover:text-foreground",
+                  // 32px button with an invisible 44px hit area.
+                  "after:absolute after:-inset-1.5 after:content-['']",
+                  layout === "sectioned" && "end-3 top-3 sm:end-4 sm:top-4",
+                )}
               />
             }
           >
@@ -257,6 +316,10 @@ function DialogHeader({
         dialogHeaderVariants({ layout: resolved }),
         divider && "border-b border-border",
         (divider || paddingBottom) && "pb-4",
+        // Sectioned dialogs: fixed header strip. Leaves room for the close button.
+        "group-data-[layout=sectioned]/dialog:shrink-0 group-data-[layout=sectioned]/dialog:gap-3 group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:pt-3 group-data-[layout=sectioned]/dialog:pe-14 group-data-[layout=sectioned]/dialog:pb-4 sm:group-data-[layout=sectioned]/dialog:px-6 sm:group-data-[layout=sectioned]/dialog:pt-5 sm:group-data-[layout=sectioned]/dialog:pe-16",
+        // A hairline appears under the fixed header once the body scrolls under it.
+        "group-data-[layout=sectioned]/dialog:border-b group-data-[layout=sectioned]/dialog:border-transparent group-data-[layout=sectioned]/dialog:transition-[border-color] group-data-[layout=sectioned]/dialog:duration-150 group-data-[scrolled]/dialog:border-border motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -283,13 +346,19 @@ function DialogHeaderContent({ className, ...props }: DialogHeaderContentProps) 
 
 /* Title and description */
 
-export type DialogTitleProps = React.HTMLAttributes<HTMLHeadingElement>;
+export type DialogTitleProps = React.HTMLAttributes<HTMLHeadingElement> & {
+  ref?: React.Ref<HTMLHeadingElement>;
+};
 
 function DialogTitle({ className, ...props }: DialogTitleProps) {
   return (
     <Base.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-7 font-semibold text-foreground", className)}
+      className={cn(
+        "text-lg leading-7 font-semibold text-foreground",
+        "group-data-[layout=sectioned]/dialog:text-base group-data-[layout=sectioned]/dialog:leading-6 group-data-[layout=sectioned]/dialog:tracking-tight",
+        className,
+      )}
       {...props}
     />
   );
@@ -301,7 +370,11 @@ function DialogDescription({ className, ...props }: DialogDescriptionProps) {
   return (
     <Base.Description
       data-slot="dialog-description"
-      className={cn("text-sm leading-5 text-secondary-foreground", className)}
+      className={cn(
+        "text-sm leading-5 text-secondary-foreground",
+        "group-data-[layout=sectioned]/dialog:text-muted-foreground max-sm:group-data-[layout=sectioned]/dialog:line-clamp-1",
+        className,
+      )}
       {...props}
     />
   );
@@ -311,12 +384,24 @@ function DialogDescription({ className, ...props }: DialogDescriptionProps) {
 
 export type DialogBodyProps = React.HTMLAttributes<HTMLDivElement>;
 
-function DialogBody({ className, ...props }: DialogBodyProps) {
+function DialogBody({ className, onScroll, ...props }: DialogBodyProps) {
   // The negative margin and matching padding keep focus rings visible inside the scroll area.
   return (
     <div
       data-slot="dialog-body"
-      className={cn("-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1", className)}
+      onScroll={(event) => {
+        onScroll?.(event);
+        // Lets the sectioned header draw its hairline while content sits under it.
+        event.currentTarget
+          .closest<HTMLElement>("[data-slot=dialog-popup]")
+          ?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 0);
+      }}
+      className={cn(
+        "-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1",
+        // Sectioned dialogs: the only scrolling region, padded edge to edge.
+        "group-data-[layout=sectioned]/dialog:m-0 group-data-[layout=sectioned]/dialog:flex-1 group-data-[layout=sectioned]/dialog:overscroll-contain group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:pt-2 group-data-[layout=sectioned]/dialog:pb-5 sm:group-data-[layout=sectioned]/dialog:px-6",
+        className,
+      )}
       {...props}
     />
   );
@@ -353,6 +438,10 @@ function DialogFooter({ className, layout, divider = false, ...props }: DialogFo
       className={cn(
         dialogFooterVariants({ layout: resolved }),
         divider && "border-t border-border pt-4",
+        // Sectioned dialogs: fixed footer strip with a hairline and safe-area padding.
+        "group-data-[layout=sectioned]/dialog:shrink-0 group-data-[layout=sectioned]/dialog:border-t group-data-[layout=sectioned]/dialog:border-border group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:py-3 group-data-[layout=sectioned]/dialog:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:group-data-[layout=sectioned]/dialog:px-6 sm:group-data-[layout=sectioned]/dialog:py-4",
+        // 44px footer buttons on phones.
+        "max-sm:group-data-[layout=sectioned]/dialog:[&>button]:min-h-11",
         className,
       )}
       {...props}
@@ -405,7 +494,11 @@ const DialogCancel = React.forwardRef<HTMLButtonElement, DialogCancelProps>(
             variant={variant}
             size={size}
             shape={shape}
-            className={cn("rounded-xl", className)}
+            className={cn(
+              "rounded-xl",
+              appearance === "ghost" && "text-muted-foreground hover:text-foreground",
+              className,
+            )}
           />
         }
         {...props}
@@ -413,6 +506,41 @@ const DialogCancel = React.forwardRef<HTMLButtonElement, DialogCancelProps>(
     );
   },
 );
+
+/* Submit shortcut hint */
+
+const subscribeNoop = () => () => {};
+const isApplePlatform = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+
+export interface DialogSubmitHintProps extends React.HTMLAttributes<HTMLParagraphElement> {
+  /** Text before the shortcut, such as "Invitations go out when you schedule." */
+  children?: React.ReactNode;
+}
+
+const kbdClass =
+  "inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border bg-foreground/[0.04] px-1 font-sans text-[11px] leading-none font-medium text-muted-foreground dark:bg-white/6";
+
+/**
+ * Quiet footer hint at the start of a sectioned dialog footer, with the
+ * Cmd+Enter (Ctrl+Enter) shortcut that submits the dialog's form. Hidden on phones.
+ */
+function DialogSubmitHint({ className, children, ...props }: DialogSubmitHintProps) {
+  const apple = React.useSyncExternalStore(subscribeNoop, isApplePlatform, () => true);
+  return (
+    <p
+      data-slot="dialog-submit-hint"
+      className={cn("me-auto hidden min-w-0 items-center gap-2 text-xs text-muted-foreground sm:flex", className)}
+      {...props}
+    >
+      {children ? <span className="min-w-0 truncate">{children}</span> : null}
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <span className="sr-only">{apple ? "Command Enter submits." : "Control Enter submits."}</span>
+        <kbd aria-hidden="true" className={kbdClass}>{apple ? "⌘" : "Ctrl"}</kbd>
+        <kbd aria-hidden="true" className={kbdClass}>↵</kbd>
+      </span>
+    </p>
+  );
+}
 
 /* Compound export */
 
@@ -433,6 +561,7 @@ export const Dialog = Object.assign(DialogRoot, {
   Description: DialogDescription,
   Close: DialogClose,
   Icon: DialogIcon,
+  SubmitHint: DialogSubmitHint,
 });
 
 export {
@@ -449,6 +578,7 @@ export {
   DialogPopup,
   DialogPortal,
   DialogRoot,
+  DialogSubmitHint,
   DialogTitle,
   DialogTrigger,
   DialogViewport,

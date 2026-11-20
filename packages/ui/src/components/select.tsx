@@ -12,6 +12,7 @@ import {
   splitFieldProps,
   type FieldShortcutProps,
 } from "./field";
+import { fieldFocusClasses, fieldInvalidClasses } from "./input";
 
 /*
  * Two ways to use Select:
@@ -47,7 +48,7 @@ const shapeClasses: Record<SelectShape, string> = {
 const triggerStateClasses: Record<TriggerState, string> = {
   default: "border-input",
   success: "border-success",
-  error: "border-destructive focus-visible:ring-destructive/20",
+  error: "border-destructive ring-[3px] ring-destructive/15 focus-visible:border-destructive focus-visible:ring-destructive/25",
 };
 
 const toBase = (value: string | undefined) =>
@@ -186,7 +187,9 @@ function SelectTrigger({
       className={cn(
         "group/select flex w-full items-center justify-between gap-1.5 border bg-background text-foreground shadow-xs outline-none",
         "transition-[color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none",
-        "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        fieldFocusClasses,
+        fieldInvalidClasses,
+        "data-[popup-open]:border-foreground/30 data-[popup-open]:ring-[3px] data-[popup-open]:ring-foreground/[0.07] dark:data-[popup-open]:border-foreground/40 dark:data-[popup-open]:ring-foreground/10",
         "disabled:cursor-not-allowed disabled:opacity-50 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
         "*:data-[slot=select-value]:flex *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5",
         "*:data-[slot=select-value]:truncate",
@@ -200,7 +203,7 @@ function SelectTrigger({
       {children}
       <BaseSelect.Icon
         render={
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out group-data-[popup-open]/select:rotate-180 motion-reduce:transition-none" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground/80 transition-transform duration-200 ease-out group-data-[popup-open]/select:rotate-180 motion-reduce:transition-none" />
         }
       />
     </BaseSelect.Trigger>

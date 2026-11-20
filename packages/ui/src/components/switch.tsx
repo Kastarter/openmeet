@@ -123,6 +123,7 @@ function Switch({
   const showThumbIcon = Boolean(withIcon || thumbIconOn || thumbIconOff);
   const descriptionId = React.useId();
   const errorId = React.useId();
+  const labelId = React.useId();
   const invalid = Boolean(error) || field?.state === "destructive";
 
   // Merge the caller's ids with ours. Applied after the prop spread so it is not overwritten.
@@ -156,6 +157,11 @@ function Switch({
         className,
       )}
       {...props}
+      // Name the switch by its label only. The description is read through aria-describedby,
+      // so letting the wrapping <label> name it would read the description twice.
+      aria-labelledby={
+        props["aria-labelledby"] ?? (label && !props["aria-label"] ? labelId : undefined)
+      }
       aria-describedby={describedBy}
     >
       {showOnOff ? (
@@ -235,7 +241,7 @@ function Switch({
         {label || description ? (
           <span className="flex flex-col gap-0.5">
             {label ? (
-              <span className="text-sm leading-none font-medium text-foreground peer-data-[disabled]:opacity-70">
+              <span id={labelId} className="text-sm leading-none font-medium text-foreground peer-data-[disabled]:opacity-70">
                 {label}
               </span>
             ) : null}

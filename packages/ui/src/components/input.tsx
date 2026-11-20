@@ -15,19 +15,59 @@ export type InputSize = "xs" | "sm" | "md" | "lg";
 export type InputShape = "rounded" | "round";
 export type InputState = "default" | "success" | "destructive";
 
+/**
+ * Calm, neutral focus treatment for form fields. The brand red is too close to
+ * the error red, so a focused field uses a foreground tint instead and never
+ * reads as invalid. Apply to any field-like control (inputs, pickers, triggers).
+ */
+export const fieldFocusClasses =
+  "focus-visible:border-foreground/30 focus-visible:ring-[3px] focus-visible:ring-foreground/[0.07] " +
+  "dark:focus-visible:border-foreground/40 dark:focus-visible:ring-foreground/10";
+
+/** Same as fieldFocusClasses, for wrappers that hold the focused element (token inputs, dropzones). */
+export const fieldFocusWithinClasses =
+  "focus-within:border-foreground/30 focus-within:ring-[3px] focus-within:ring-foreground/[0.07] " +
+  "dark:focus-within:border-foreground/40 dark:focus-within:ring-foreground/10";
+
+/** Solid red border and soft red ring for aria-invalid controls, kept while focused. */
+export const fieldInvalidClasses =
+  "aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/15 " +
+  "aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-destructive/25";
+
+/** Card colored field surface with a 1px border. Shared by Input, Textarea and the pickers. */
+export const fieldSurfaceClasses =
+  "border border-input bg-card text-foreground shadow-xs outline-none dark:bg-white/4 " +
+  "transition-[color,background-color,border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none " +
+  "not-disabled:hover:border-foreground/20";
+
 // Shared by Input and Textarea so both controls read the same.
 export const inputSurfaceClasses =
-  "border border-input bg-white text-foreground shadow-xs outline-none dark:bg-white/4 " +
-  "transition-[color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none " +
-  "placeholder:text-muted-foreground " +
-  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 " +
+  `${fieldSurfaceClasses} placeholder:text-muted-foreground ${fieldFocusClasses} ${fieldInvalidClasses} ` +
   "disabled:cursor-not-allowed disabled:opacity-50";
 
 const inputStateMap: Record<InputState, string> = {
   default: "",
-  success: "border-success ring-[3px] ring-success/20",
-  destructive: "border-destructive ring-[3px] ring-destructive/20",
+  success: "border-success ring-[3px] ring-success/20 focus-visible:border-success focus-visible:ring-success/25",
+  destructive:
+    "border-destructive ring-[3px] ring-destructive/15 focus-visible:border-destructive focus-visible:ring-destructive/25 not-disabled:hover:border-destructive",
 };
+
+/**
+ * Field looks beyond the default bordered box.
+ * - ghost: borderless until hover or focus, for dense property rows.
+ * - headline: large borderless title input (about 20px, semibold), such as "Meeting title".
+ */
+const appearanceClasses = {
+  ghost:
+    "border-transparent bg-transparent shadow-none dark:bg-transparent not-disabled:hover:border-input not-disabled:hover:bg-card dark:not-disabled:hover:bg-white/4 focus-visible:bg-card dark:focus-visible:bg-white/4",
+  headline:
+    "h-auto rounded-lg border-transparent bg-transparent px-0 py-1 text-xl leading-8 font-semibold tracking-tight shadow-none md:text-xl dark:bg-transparent " +
+    "not-disabled:hover:border-transparent placeholder:font-semibold placeholder:text-muted-foreground/70 " +
+    "focus-visible:border-transparent focus-visible:ring-0 dark:focus-visible:border-transparent " +
+    // Invalid: a 2px red underline, not a box.
+    "aria-invalid:rounded-none aria-invalid:border-transparent aria-invalid:ring-0 aria-invalid:shadow-[inset_0_-2px_0_var(--destructive)] aria-invalid:placeholder:text-destructive/70 " +
+    "aria-invalid:focus-visible:border-transparent aria-invalid:focus-visible:ring-0",
+} as const;
 
 // md stays 16px below the md breakpoint so iOS does not zoom on focus.
 const sizeClasses: Record<InputSize, string> = {
@@ -69,8 +109,11 @@ interface InputControlProps extends Omit<React.ComponentProps<"input">, "size"> 
   endAddon?: React.ReactNode;
   /** Adds a visible ring around the border. */
   hasOutline?: boolean;
-  /** "ai" adds a soft brand glow around the input. */
-  appearance?: "default" | "ai";
+  /**
+   * "ai" adds a soft brand glow. "ghost" is borderless until hover or focus.
+   * "headline" is a large borderless title field.
+   */
+  appearance?: "default" | "ai" | "ghost" | "headline";
   /** Pulses the ai glow. Implied while loading. */
   animated?: boolean;
   /** Shows a spinner at the inline end. */
@@ -113,12 +156,17 @@ function InputControl({
     sizeClasses[size],
     shapeClasses[shape],
     inputStateMap[state],
+    appearance === "ghost" && appearanceClasses.ghost,
+    appearance === "headline" && appearanceClasses.headline,
+    appearance === "headline" && state === "destructive" && "border-transparent ring-0 placeholder:text-destructive/70",
     hasOutline && "border-border ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring",
     isAi && state === "default" && "border-primary/40",
     hasStart && "ps-11",
     hasEnd && "pe-11",
     startAddon != null && "rounded-s-none",
     endAddon != null && "rounded-e-none",
+    // Fill a taller wrapper (for example h-11 on phones) when icons or addons wrap the input.
+    decorated && "min-h-full",
     !decorated && className,
   );
 
@@ -188,6 +236,7 @@ function Input(props: InputProps) {
 Input.displayName = "Input";
 
 export {
+  appearanceClasses as inputAppearanceClasses,
   Input,
   iconSizeClasses as inputIconSizeClasses,
   shapeClasses as inputShapeClasses,
