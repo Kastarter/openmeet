@@ -5,7 +5,6 @@ import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { IdentityLoginOptions } from "../identity-login-options";
-import { ConnectPromotionalPanel } from "../connect-promotional-panel";
 import { ConnectLogo } from "@/components/connect/connect-logo";
 import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser } from "@/lib/auth";
 import { getEntraConfig } from "@/lib/identity-config";
@@ -77,7 +76,6 @@ export default async function SsoPage({ searchParams }: SsoPageProps) {
           ? "You'll be handed off to your organization's Microsoft identity provider, then returned here."
           : "This workspace has no organization identity provider configured, so there is nothing to hand off to."
       }
-      aside={<ConnectPromotionalPanel />}
     >
       <div className="flex flex-col gap-3">
         {showEntra ? (

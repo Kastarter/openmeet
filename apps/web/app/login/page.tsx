@@ -4,7 +4,6 @@ import { HelpCircle, UserRound } from "lucide-react";
 import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ConnectPromotionalPanel } from "./connect-promotional-panel";
 import { ConnectLogo } from "@/components/connect/connect-logo";
 import { getCurrentUser } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/redirects";
@@ -93,7 +92,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       }
       title="Meet securely. Collaborate effortlessly."
       description="Sign in to start or join meetings and conversations."
-      aside={<ConnectPromotionalPanel />}
     >
       <div className="flex flex-col gap-3">
         <AuthLinkButton
