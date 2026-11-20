@@ -4,7 +4,8 @@
   "license": "AGPL-3.0-only",
   "workspaces": [
     "apps/web",
-    "packages/ui"
+    "packages/ui",
+    "packages/ui-new"
   ],
   "engines": {
     "node": ">=22"
