@@ -1,0 +1,521 @@
+import "server-only";
+
+import type { CurrentUser } from "@/lib/auth";
+import {
+  hashAgentSecret,
+  issueAgentSecret,
+  verifyPkceS256,
+} from "@/lib/agent-gateway/crypto";
+import { AgentGatewayError } from "@/lib/agent-gateway/errors";
+import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
+import {
+  normalizeAgentScopes,
+  serializeAgentScopes,
+  type AgentScope,
+} from "@/lib/agent-gateway/scopes";
+import type { ReturnTypeOfAgentGatewayUrls } from "@/lib/agent-gateway/types";
+import { isDevLoginEnabled } from "@/lib/identity-config";
+import { prisma } from "@/lib/prisma";
+
+const AUTHORIZATION_CODE_TTL_MS = 5 * 60_000;
+const ACCESS_TOKEN_TTL_MS = 60 * 60_000;
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
+const PKCE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43,128}$/;
+const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
+
+export type AgentAuthorizationQuery = Record<
+  string,
+  string | string[] | undefined
+>;
+
+export interface AgentAuthorizationRequest {
+  client: {
+    clientId: string;
+    databaseId: string;
+    name: string;
+  };
+  codeChallenge: string;
+  redirectUri: string;
+  resource: string;
+  scopes: AgentScope[];
+  state: string | null;
+}
+
+function queryValue(query: AgentAuthorizationQuery, key: string) {
+  const value = query[key];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function requiredFormValue(form: URLSearchParams, key: string, maximum = 4_096) {
+  const value = form.get(key)?.trim() ?? "";
+
+  if (!value || value.length > maximum) {
+    throw new AgentGatewayError(`${key} is required.`, 400, "invalid_request");
+  }
+
+  return value;
+}
+
+function appendOAuthResult(
+  redirectUri: string,
+  values: Record<string, string | null | undefined>,
+) {
+  const url = new URL(redirectUri);
+  for (const [key, value] of Object.entries(values)) {
+    if (value != null) {
+      url.searchParams.set(key, value);
+    }
+  }
+  return url.toString();
+}
+
+function oauthInvalidGrant(message = "The authorization grant is invalid or expired.") {
+  return new AgentGatewayError(message, 400, "invalid_grant");
+}
+
+function hasEligibleIdentity(identities: Array<{ provider: string }>) {
+  return identities.some(
+    ({ provider }) =>
+      provider === "microsoft" || (provider === "dev" && isDevLoginEnabled()),
+  );
+}
+
+function scopesFromRequest(rawScope: string | undefined) {
+  try {
+    return normalizeAgentScopes(rawScope);
+  } catch {
+    throw new AgentGatewayError(
+      "One or more requested scopes are not supported.",
+      400,
+      "invalid_scope",
+    );
+  }
+}
+
+export async function resolveAgentAuthorizationRequest(
+  query: AgentAuthorizationQuery,
+  urls: ReturnTypeOfAgentGatewayUrls,
+): Promise<AgentAuthorizationRequest> {
+  const clientId = queryValue(query, "client_id")?.trim() ?? "";
+  const redirectUri = queryValue(query, "redirect_uri")?.trim() ?? "";
+  const responseType = queryValue(query, "response_type")?.trim() ?? "";
+  const codeChallenge = queryValue(query, "code_challenge")?.trim() ?? "";
+  const codeChallengeMethod =
+    queryValue(query, "code_challenge_method")?.trim() ?? "";
+  const state = queryValue(query, "state") ?? null;
+  const prompt = queryValue(query, "prompt")?.trim() ?? "";
+  const resource = queryValue(query, "resource")?.trim() || urls.resource;
+
+  if (!clientId || !redirectUri) {
+    throw new AgentGatewayError(
+      "client_id and redirect_uri are required.",
+      400,
+      "invalid_request",
+    );
+  }
+
+  const client = await prisma.agentOAuthClient.findUnique({
+    select: {
+      clientId: true,
+      id: true,
+      name: true,
+      redirectUris: true,
+      revokedAt: true,
+    },
+    where: { clientId },
+  });
+
+  if (!client || client.revokedAt) {
+    throw new AgentGatewayError("OAuth client is not active.", 400, "invalid_client");
+  }
+
+  if (!client.redirectUris.includes(redirectUri)) {
+    throw new AgentGatewayError(
+      "redirect_uri is not registered for this client.",
+      400,
+      "invalid_request",
+    );
+  }
+
+  if (responseType !== "code") {
+    throw new AgentGatewayError(
+      "Only the authorization code response type is supported.",
+      400,
+      "unsupported_response_type",
+    );
+  }
+
+  if (codeChallengeMethod !== "S256" || !PKCE_CHALLENGE_PATTERN.test(codeChallenge)) {
+    throw new AgentGatewayError(
+      "A valid S256 PKCE code challenge is required.",
+      400,
+      "invalid_request",
+    );
+  }
+
+  if (state && state.length > 2_048) {
+    throw new AgentGatewayError("state is too long.", 400, "invalid_request");
+  }
+
+  if (prompt === "none") {
+    throw new AgentGatewayError(
+      "Interactive employee consent is required.",
+      400,
+      "interaction_required",
+    );
+  }
+
+  if (resource !== urls.resource) {
+    throw new AgentGatewayError(
+      "The requested resource is not this OpenMeet gateway.",
+      400,
+      "invalid_target",
+    );
+  }
+
+  return {
+    client: { clientId: client.clientId, databaseId: client.id, name: client.name },
+    codeChallenge,
+    redirectUri,
+    resource,
+    scopes: scopesFromRequest(queryValue(query, "scope")),
+    state,
+  };
+}
+
+export async function approveAgentAuthorization({
+  query,
+  urls,
+  user,
+}: {
+  query: AgentAuthorizationQuery;
+  urls: ReturnTypeOfAgentGatewayUrls;
+  user: CurrentUser;
+}) {
+  const [request, eligibility] = await Promise.all([
+    resolveAgentAuthorizationRequest(query, urls),
+    requireAgentEligibleIdentity(user),
+  ]);
+  const rawCode = issueAgentSecret("code");
+  const now = new Date();
+
+  await prisma.$transaction(async (transaction) => {
+    await transaction.agentAuthorizationCode.deleteMany({
+      where: { expiresAt: { lte: now } },
+    });
+
+    const grant = await transaction.agentGrant.upsert({
+      create: {
+        agentClientId: request.client.databaseId,
+        delegatedUserId: user.id,
+        organizationId: eligibility.membership.organizationId,
+        scopes: request.scopes,
+      },
+      update: {
+        grantedAt: now,
+        organizationId: eligibility.membership.organizationId,
+        revokedAt: null,
+        scopes: request.scopes,
+      },
+      where: {
+        agentClientId_delegatedUserId: {
+          agentClientId: request.client.databaseId,
+          delegatedUserId: user.id,
+        },
+      },
+    });
+
+    await transaction.agentAccessToken.updateMany({
+      data: { revokedAt: now },
+      where: { grantId: grant.id, revokedAt: null },
+    });
+    await transaction.agentWriteConfirmation.updateMany({
+      data: { consumedAt: now },
+      where: { consumedAt: null, grantId: grant.id },
+    });
+    await transaction.agentAuthorizationCode.updateMany({
+      data: { usedAt: now },
+      where: { grantId: grant.id, usedAt: null },
+    });
+    await transaction.agentAuthorizationCode.create({
+      data: {
+        codeChallenge: request.codeChallenge,
+        codeHash: hashAgentSecret(rawCode),
+        expiresAt: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS),
+        grantId: grant.id,
+        redirectUri: request.redirectUri,
+        resource: request.resource,
+        scopes: request.scopes,
+      },
+    });
+  });
+
+  return appendOAuthResult(request.redirectUri, {
+    code: rawCode,
+    state: request.state,
+  });
+}
+
+export async function denyAgentAuthorization({
+  query,
+  urls,
+}: {
+  query: AgentAuthorizationQuery;
+  urls: ReturnTypeOfAgentGatewayUrls;
+}) {
+  const request = await resolveAgentAuthorizationRequest(query, urls);
+  return appendOAuthResult(request.redirectUri, {
+    error: "access_denied",
+    error_description: "The employee declined this delegation request.",
+    state: request.state,
+  });
+}
+
+function tokenResponse({
+  accessToken,
+  refreshToken,
+  resource,
+  scopes,
+}: {
+  accessToken: string;
+  refreshToken: string | null;
+  resource: string;
+  scopes: string[];
+}) {
+  return {
+    access_token: accessToken,
+    expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1_000),
+    ...(refreshToken ? { refresh_token: refreshToken } : {}),
+    resource,
+    scope: serializeAgentScopes(scopes),
+    token_type: "Bearer",
+  };
+}
+
+async function exchangeAuthorizationCode(
+  form: URLSearchParams,
+  urls: ReturnTypeOfAgentGatewayUrls,
+) {
+  const clientId = requiredFormValue(form, "client_id", 200);
+  const rawCode = requiredFormValue(form, "code");
+  const redirectUri = requiredFormValue(form, "redirect_uri");
+  const verifier = requiredFormValue(form, "code_verifier", 256);
+
+  if (!PKCE_VERIFIER_PATTERN.test(verifier)) {
+    throw oauthInvalidGrant("The PKCE code verifier is invalid.");
+  }
+
+  const authorizationCode = await prisma.agentAuthorizationCode.findUnique({
+    include: {
+      grant: {
+        include: {
+          agentClient: true,
+          delegatedUser: {
+            select: {
+              deactivatedAt: true,
+              externalIdentities: { select: { provider: true } },
+              memberships: { select: { organizationId: true } },
+            },
+          },
+        },
+      },
+    },
+    where: { codeHash: hashAgentSecret(rawCode) },
+  });
+  const now = new Date();
+
+  if (
+    !authorizationCode ||
+    authorizationCode.usedAt ||
+    authorizationCode.expiresAt <= now ||
+    authorizationCode.redirectUri !== redirectUri ||
+    authorizationCode.resource !== urls.resource ||
+    authorizationCode.grant.agentClient.clientId !== clientId ||
+    authorizationCode.grant.agentClient.revokedAt ||
+    authorizationCode.grant.revokedAt ||
+    authorizationCode.grant.delegatedUser.deactivatedAt ||
+    !authorizationCode.grant.delegatedUser.memberships.some(
+      (membership) =>
+        membership.organizationId === authorizationCode.grant.organizationId,
+    ) ||
+    !hasEligibleIdentity(authorizationCode.grant.delegatedUser.externalIdentities) ||
+    !verifyPkceS256(verifier, authorizationCode.codeChallenge)
+  ) {
+    throw oauthInvalidGrant();
+  }
+
+  const currentGrantScopes = new Set(authorizationCode.grant.scopes);
+  const scopes = authorizationCode.scopes.filter((scope) =>
+    currentGrantScopes.has(scope),
+  );
+
+  if (scopes.length === 0) {
+    throw oauthInvalidGrant();
+  }
+
+  const accessToken = issueAgentSecret("ac");
+  const refreshToken = scopes.includes("offline_access")
+    ? issueAgentSecret("rf")
+    : null;
+
+  await prisma.$transaction(async (transaction) => {
+    const consumed = await transaction.agentAuthorizationCode.updateMany({
+      data: { usedAt: now },
+      where: {
+        expiresAt: { gt: now },
+        id: authorizationCode.id,
+        usedAt: null,
+      },
+    });
+
+    if (consumed.count !== 1) {
+      throw oauthInvalidGrant();
+    }
+
+    await transaction.agentAccessToken.create({
+      data: {
+        accessTokenHash: hashAgentSecret(accessToken),
+        expiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_MS),
+        grantId: authorizationCode.grantId,
+        refreshExpiresAt: refreshToken
+          ? new Date(now.getTime() + REFRESH_TOKEN_TTL_MS)
+          : null,
+        refreshTokenHash: refreshToken ? hashAgentSecret(refreshToken) : null,
+        resource: authorizationCode.resource,
+        scopes,
+      },
+    });
+  });
+
+  return tokenResponse({
+    accessToken,
+    refreshToken,
+    resource: authorizationCode.resource,
+    scopes,
+  });
+}
+
+async function exchangeRefreshToken(
+  form: URLSearchParams,
+  urls: ReturnTypeOfAgentGatewayUrls,
+) {
+  const clientId = requiredFormValue(form, "client_id", 200);
+  const rawRefreshToken = requiredFormValue(form, "refresh_token");
+  const storedToken = await prisma.agentAccessToken.findUnique({
+    include: {
+      grant: {
+        include: {
+          agentClient: true,
+          delegatedUser: {
+            select: {
+              deactivatedAt: true,
+              externalIdentities: { select: { provider: true } },
+              memberships: { select: { organizationId: true } },
+            },
+          },
+        },
+      },
+    },
+    where: { refreshTokenHash: hashAgentSecret(rawRefreshToken) },
+  });
+  const now = new Date();
+
+  if (
+    !storedToken ||
+    storedToken.revokedAt ||
+    !storedToken.refreshExpiresAt ||
+    storedToken.refreshExpiresAt <= now ||
+    storedToken.resource !== urls.resource ||
+    storedToken.grant.agentClient.clientId !== clientId ||
+    storedToken.grant.agentClient.revokedAt ||
+    storedToken.grant.revokedAt ||
+    storedToken.grant.delegatedUser.deactivatedAt ||
+    !storedToken.grant.delegatedUser.memberships.some(
+      (membership) => membership.organizationId === storedToken.grant.organizationId,
+    ) ||
+    !hasEligibleIdentity(storedToken.grant.delegatedUser.externalIdentities)
+  ) {
+    throw oauthInvalidGrant();
+  }
+
+  const currentGrantScopes = new Set(storedToken.grant.scopes);
+  const scopes = storedToken.scopes.filter((scope) => currentGrantScopes.has(scope));
+
+  if (!scopes.includes("offline_access")) {
+    throw oauthInvalidGrant();
+  }
+
+  const accessToken = issueAgentSecret("ac");
+  const refreshToken = issueAgentSecret("rf");
+
+  await prisma.$transaction(async (transaction) => {
+    const rotated = await transaction.agentAccessToken.updateMany({
+      data: { revokedAt: now },
+      where: { id: storedToken.id, revokedAt: null },
+    });
+
+    if (rotated.count !== 1) {
+      throw oauthInvalidGrant();
+    }
+
+    await transaction.agentAccessToken.create({
+      data: {
+        accessTokenHash: hashAgentSecret(accessToken),
+        expiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_MS),
+        grantId: storedToken.grantId,
+        refreshExpiresAt: new Date(now.getTime() + REFRESH_TOKEN_TTL_MS),
+        refreshTokenHash: hashAgentSecret(refreshToken),
+        resource: storedToken.resource,
+        scopes,
+      },
+    });
+  });
+
+  return tokenResponse({
+    accessToken,
+    refreshToken,
+    resource: storedToken.resource,
+    scopes,
+  });
+}
+
+export async function exchangeAgentOAuthToken(
+  form: URLSearchParams,
+  urls: ReturnTypeOfAgentGatewayUrls,
+) {
+  const grantType = requiredFormValue(form, "grant_type", 100);
+
+  if (grantType === "authorization_code") {
+    return exchangeAuthorizationCode(form, urls);
+  }
+
+  if (grantType === "refresh_token") {
+    return exchangeRefreshToken(form, urls);
+  }
+
+  throw new AgentGatewayError(
+    "Only authorization_code and refresh_token grants are supported.",
+    400,
+    "unsupported_grant_type",
+  );
+}
+
+export async function revokeAgentOAuthToken(form: URLSearchParams) {
+  const clientId = requiredFormValue(form, "client_id", 200);
+  const rawToken = requiredFormValue(form, "token");
+  const hash = hashAgentSecret(rawToken);
+  const token = await prisma.agentAccessToken.findFirst({
+    select: { id: true },
+    where: {
+      grant: { agentClient: { clientId } },
+      OR: [{ accessTokenHash: hash }, { refreshTokenHash: hash }],
+    },
+  });
+
+  if (token) {
+    await prisma.agentAccessToken.updateMany({
+      data: { revokedAt: new Date() },
+      where: { id: token.id, revokedAt: null },
+    });
+  }
+}

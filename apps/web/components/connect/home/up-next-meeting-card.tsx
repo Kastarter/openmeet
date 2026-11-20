@@ -1,0 +1,80 @@
+"use client";
+
+import { Avatar, AvatarGroup, Badge, Button, Card, DropdownMenu } from "@openmeet/ui";
+import { Calendar, Check, CircleEllipsis, FileText, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { MeetingSummary } from "@/lib/meeting-summaries";
+
+function formatMeetingTime(meeting: MeetingSummary) {
+  const date = new Date(meeting.scheduledAt ?? meeting.createdAt);
+  const end = new Date(date.getTime() + meeting.durationMinutes * 60_000);
+  const formatter = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${formatter.format(date)}–${formatter.format(end)}`;
+}
+
+function formatCountdown(meeting: MeetingSummary, nowIso: string) {
+  if (meeting.endedAt) return "MEETING ENDED";
+  const startsAt = new Date(meeting.scheduledAt ?? meeting.createdAt).getTime();
+  const minutes = Math.ceil((startsAt - new Date(nowIso).getTime()) / 60_000);
+  if (minutes <= 0) return "LIVE NOW";
+  if (minutes < 60) return `STARTS IN ${minutes} MIN`;
+  return `STARTS IN ${Math.ceil(minutes / 60)} HR`;
+}
+
+export function UpNextMeetingCard({
+  meeting,
+  nowIso,
+}: {
+  meeting: MeetingSummary;
+  nowIso: string;
+}) {
+  const router = useRouter();
+  const host = meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet";
+
+  return (
+    <Card className="gap-0 overflow-hidden rounded-xl" padding="none">
+      <Card.Content padding="none" className="flex flex-col p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-secondary-foreground">Up next</p>
+          <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary"><Sparkles className="size-3.5" aria-hidden="true" />{formatCountdown(meeting, nowIso)}</span>
+        </div>
+
+        <h2 className="mt-3 text-xl font-semibold tracking-tight text-foreground">{meeting.title}</h2>
+        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting)} · {host}</p>
+
+        <AvatarGroup className="mt-4" size="md" max={4} aria-label={`${meeting.invites.length} meeting participants`}>
+          {meeting.invites.map((invite) => (
+            <Avatar key={invite.id} alt={invite.name || invite.email} fallback={invite.name || invite.email} />
+          ))}
+        </AvatarGroup>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Badge variant="soft" color={meeting.agenda ? "success" : "secondary"} size="sm"><Check className="mr-1 size-3" aria-hidden="true" />{meeting.agenda ? "Agenda ready" : "Agenda pending"}</Badge>
+          <Badge variant="soft" color="secondary" size="sm">{meeting.aiActionItemCount} open actions</Badge>
+          <Badge variant="soft" color="secondary" size="sm">{meeting.recordingCount} related files</Badge>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <Button size="md" nativeButton={false} render={<Link href={`/m/${meeting.slug}`} />}>Join meeting</Button>
+          <Button size="md" appearance="outline" variant="secondary" nativeButton={false} render={<Link href={`/m/${meeting.slug}/notes`} />}>Open brief</Button>
+          <DropdownMenu.Simple trigger={<Button appearance="ghost" variant="secondary" size="icon" aria-label={`More ${meeting.title} options`}><CircleEllipsis className="size-5" /></Button>}>
+            <DropdownMenu.Popup align="end" width="sm">
+              <DropdownMenu.Items>
+                <DropdownMenu.Item icon={<FileText className="size-4" />} onClick={() => router.push(`/m/${meeting.slug}`)}>
+                  View meeting details
+                </DropdownMenu.Item>
+                <DropdownMenu.Item icon={<Calendar className="size-4" />} onClick={() => router.push("/meetings")}>
+                  Reschedule
+                </DropdownMenu.Item>
+              </DropdownMenu.Items>
+            </DropdownMenu.Popup>
+          </DropdownMenu.Simple>
+        </div>
+      </Card.Content>
+    </Card>
+  );
+}

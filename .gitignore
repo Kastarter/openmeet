@@ -1,0 +1,65 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Build output and generated clients
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+portal/generated/
+apps/web/generated/
+
+# Environment and local secrets
+.env*
+!.env.example
+!.env.*.example
+!env.example
+portal/.env.local
+*.pem
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# OS/editor metadata
+.DS_Store
+
+# Playwright output and browser caches
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+**/.cache/ms-playwright/
+portal/e2e/artifacts/
+apps/web/e2e/artifacts/
+proof/*.png
+
+# Runtime/generated local infra
+infra/recordings/
+infra/jitsi-config/
+docker/jitsi-legacy/jitsi-config/
+
+# Local clone of upstream docker-jitsi-meet.
+# Keep this out of the parent repo because it has its own .git directory and
+# the local .env contains generated credentials. See docker/jitsi-legacy/SETUP.md.
+infra/docker-jitsi-meet/
+infra/recordings-quarantine/
+.claude/worktrees/
+
+# Desktop (Tauri) build output
+apps/desktop/src-tauri/target/
+
+# Local Docker volume data (compose files use named volumes; these catch bind mounts)
+docker/**/data/
+docker/**/volumes/

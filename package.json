@@ -1,0 +1,22 @@
+{
+  "name": "openmeet",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "workspaces": [
+    "apps/web",
+    "packages/ui"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "lint": "npm run lint -w apps/web",
+    "typecheck": "npm exec -w apps/web -- tsc --noEmit"
+  },
+  "overrides": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  }
+}

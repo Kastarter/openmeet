@@ -1,0 +1,571 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  getServerAnchoredNow,
+  getMeetingLifecycleStatus,
+  isMeetingUpcoming,
+  MEETING_EXPIRY_GRACE_MINUTES,
+  splitMeetingLifecycleGroups,
+} from "../lib/meeting-lifecycle.mjs";
+import {
+  getMeetingHeartbeatDelay,
+  MEETING_HEARTBEAT_INTERVAL_MS,
+  MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS,
+  MEETING_HEARTBEAT_RETRY_MAX_MS,
+} from "../lib/meeting-heartbeat.mjs";
+
+const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+const files = {
+  auth: "lib/auth.ts",
+  callSession: "components/call-session-provider.tsx",
+  dashboard: "components/dashboard-shell.tsx",
+  emailOutbox: "lib/meeting-email-outbox.ts",
+  endedState: "components/meeting-ended-state.tsx",
+  heartbeatPolicy: "lib/meeting-heartbeat.mjs",
+  lifecycle: "lib/meeting-lifecycle.mjs",
+  meetingPage: "app/m/[slug]/page.tsx",
+  meetingsShell: "components/meetings-shell.tsx",
+  notesPage: "app/m/[slug]/notes/page.tsx",
+  searchProjection: "lib/search/projection.ts",
+  statusRoute: "app/api/meetings/[id]/status/route.ts",
+  summaries: "lib/meeting-summaries.ts",
+};
+const sources = Object.fromEntries(
+  await Promise.all(
+    Object.entries(files).map(async ([name, relativePath]) => [
+      name,
+      await readFile(path.join(portalRoot, relativePath), "utf8"),
+    ]),
+  ),
+);
+
+const now = new Date("2026-07-29T10:00:00.000Z");
+
+function meeting(overrides = {}) {
+  return {
+    cancelledAt: null,
+    createdAt: "2026-07-29T09:30:00.000Z",
+    durationMinutes: 30,
+    endedAt: null,
+    lastActiveAt: null,
+    scheduledAt: "2026-07-29T09:45:00.000Z",
+    ...overrides,
+  };
+}
+
+function section(source, start, end) {
+  const startIndex = source.indexOf(start);
+  const endIndex = source.indexOf(end, startIndex + start.length);
+
+  assert.notEqual(startIndex, -1, `Missing source section: ${start}`);
+  assert.notEqual(endIndex, -1, `Missing source section terminator: ${end}`);
+  return source.slice(startIndex, endIndex);
+}
+
+test("meeting lifecycle truth table covers upcoming, live, ended, expired, cancelled, and instant rooms", () => {
+  assert.equal(MEETING_EXPIRY_GRACE_MINUTES, 15);
+
+  const cases = [
+    {
+      expected: "upcoming",
+      label: "upcoming",
+      value: meeting({ scheduledAt: "2026-07-29T10:30:00.000Z" }),
+    },
+    {
+      expected: "live",
+      label: "live",
+      value: meeting(),
+    },
+    {
+      expected: "ended",
+      label: "ended",
+      value: meeting({ endedAt: "2026-07-29T09:55:00.000Z" }),
+    },
+    {
+      expected: "expired",
+      label: "expired",
+      value: meeting({ scheduledAt: "2026-07-29T09:00:00.000Z" }),
+    },
+    {
+      expected: "cancelled",
+      label: "cancelled",
+      value: meeting({ cancelledAt: "2026-07-29T09:55:00.000Z" }),
+    },
+    {
+      expected: "live",
+      label: "instant",
+      value: meeting({
+        createdAt: "2026-07-29T09:30:00.000Z",
+        scheduledAt: null,
+      }),
+    },
+  ];
+
+  for (const { expected, label, value } of cases) {
+    assert.equal(getMeetingLifecycleStatus(value, now), expected, label);
+  }
+});
+
+test("expiry uses the scheduled duration plus the fifteen-minute grace", () => {
+  const value = meeting({
+    durationMinutes: 30,
+    scheduledAt: "2026-07-29T09:15:00.000Z",
+  });
+
+  assert.equal(
+    getMeetingLifecycleStatus(value, new Date("2026-07-29T10:00:00.000Z")),
+    "live",
+  );
+  assert.equal(
+    getMeetingLifecycleStatus(value, new Date("2026-07-29T10:00:00.001Z")),
+    "expired",
+  );
+
+  const longMeeting = meeting({
+    durationMinutes: 240,
+    scheduledAt: "2026-07-29T07:00:00.000Z",
+  });
+  assert.equal(
+    getMeetingLifecycleStatus(
+      longMeeting,
+      new Date("2026-07-29T11:15:00.000Z"),
+    ),
+    "live",
+    "the configured duration is honored before applying grace",
+  );
+
+  const recentlyActive = meeting({
+    durationMinutes: 30,
+    lastActiveAt: "2026-07-29T10:14:00.000Z",
+    scheduledAt: "2026-07-29T09:15:00.000Z",
+  });
+  assert.equal(
+    getMeetingLifecycleStatus(
+      recentlyActive,
+      new Date("2026-07-29T10:15:00.000Z"),
+    ),
+    "live",
+    "recent room activity extends a meeting beyond its planned window",
+  );
+  assert.equal(
+    getMeetingLifecycleStatus(
+      recentlyActive,
+      new Date("2026-07-29T10:29:00.001Z"),
+    ),
+    "expired",
+    "stale activity cannot keep a room live indefinitely",
+  );
+});
+
+test("upcoming classification excludes instant rooms and closed meetings", () => {
+  assert.equal(
+    isMeetingUpcoming(
+      meeting({ createdAt: "2026-07-29T09:30:00.000Z", scheduledAt: null }),
+      now,
+    ),
+    false,
+  );
+  assert.equal(isMeetingUpcoming(meeting(), now), true);
+  assert.equal(
+    isMeetingUpcoming(
+      meeting({ scheduledAt: "2026-07-29T10:30:00.000Z" }),
+      now,
+    ),
+    true,
+  );
+  assert.equal(
+    isMeetingUpcoming(
+      meeting({ endedAt: "2026-07-29T09:55:00.000Z" }),
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    isMeetingUpcoming(
+      meeting({ scheduledAt: "2026-07-29T09:00:00.000Z" }),
+      now,
+    ),
+    false,
+  );
+
+  assert.match(sources.summaries, /endedAt: string \| null/);
+  assert.match(
+    sources.summaries,
+    /splitMeetingLifecycleGroups\(summaries, now\)/,
+    "server classification shares the client-safe lifecycle grouping helper",
+  );
+  assert.match(
+    sources.lifecycle,
+    /return status !== "live" && status !== "upcoming"/,
+    "expired instant meetings enter history",
+  );
+  assert.match(
+    sources.summaries,
+    /\.\.\.liveMeetings\.filter\(\(meeting\) => meeting\.scheduledAt === null\),\s*\.\.\.upcomingMeetings,\s*\.\.\.pastMeetings/,
+    "live instant meetings remain available outside the upcoming collection",
+  );
+  assert.match(
+    sources.dashboard,
+    /currentLiveMeetings\[0\] \?\? currentUpcomingMeetings\[0\] \?\? null/,
+  );
+  assert.match(
+    sources.meetingsShell,
+    /const filteredUpcomingMeetings = filterMeetings\(upcomingMeetings\)/,
+    "the Meetings upcoming tab derives only from the scheduled upcoming collection",
+  );
+});
+
+test("ended page data path covers participants, link holders, signed-out users, and nonexistent slugs", () => {
+  const page = section(
+    sources.meetingPage,
+    "export default async function MeetingPage",
+    "  const visibleRecordingRows",
+  );
+  const auth = section(
+    sources.auth,
+    "export async function requireCurrentUser",
+    "\nasync function setSessionCookie",
+  );
+
+  assert.match(
+    page,
+    /requireCurrentUser\(\{ allowInviteScopeForSlug: slug \}\)/,
+    "authenticated link holders retain the same live-room capability",
+  );
+  assert.match(
+    auth,
+    /if \(!user\) \{\s*redirect\("\/login"\)/,
+    "signed-out users remain hidden behind authentication",
+  );
+  assert.match(
+    page,
+    /if \(!meeting\) \{\s*notFound\(\)/,
+    "nonexistent slugs keep the true 404 path",
+  );
+  assert.ok(
+    page.indexOf("if (!meeting)") < page.indexOf("const isParticipant"),
+    "existence is resolved before participant capabilities",
+  );
+  assert.doesNotMatch(
+    page,
+    /if \(!isParticipant\)[\s\S]*notFound\(\)/,
+    "authenticated non-participant link holders are not converted to 404",
+  );
+  assert.match(
+    page,
+    /lifecycleStatus === "cancelled"[\s\S]*lifecycleStatus === "ended"[\s\S]*lifecycleStatus === "expired"/,
+  );
+  assert.match(page, /canViewNotes=\{isParticipant\}/);
+  assert.match(
+    page,
+    /canMessageHost=\{user\.sessionScope !== "invite" && !isOrganizer\}/,
+  );
+  assert.match(sources.endedState, /Back to dashboard/);
+  assert.match(sources.endedState, /Message the host/);
+  assert.match(sources.endedState, /status: "cancelled" \| "ended"/);
+  assert.match(
+    sources.endedState,
+    /\{canViewNotes \? \([\s\S]*?View meeting notes[\s\S]*?\) : null\}/,
+  );
+  assert.doesNotMatch(
+    sources.endedState,
+    /enhancedNotes|transcript|recording|organizerId|organizerName|invite/i,
+    "the closed-room component receives no participant-only meeting data",
+  );
+  assert.match(
+    sources.notesPage,
+    /AND: \[\{ slug \}, visibleMeetingWhereForUser\(user\)\]/,
+    "the notes page remains participant-scoped",
+  );
+  assert.match(sources.notesPage, /recordings=\{recordings\}/);
+  assert.match(sources.notesPage, /transcript=\{\{/);
+});
+
+test("active calls extend expiry without reminder or search projection regressions", () => {
+  assert.match(
+    sources.callSession,
+    /if \(!hasJoined \|\| !sessionMeetingId \|\| !sessionRoomName\)/,
+    "heartbeats start only after the persistent Jitsi session has joined",
+  );
+  assert.match(
+    sources.callSession,
+    /MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS[\s\S]*?method: "POST"/,
+  );
+  assert.match(sources.statusRoute, /SET "lastActiveAt" = \$\{now\}/);
+  assert.doesNotMatch(
+    sources.statusRoute,
+    /projectMeetingSearchDocument/,
+    "activity-only writes do not churn or delete search documents",
+  );
+  assert.match(
+    sources.emailOutbox,
+    /getMeetingLifecycleStatus\(job\.meeting\) !== "upcoming"/,
+    "a delayed starting-soon job is skipped once its meeting is no longer upcoming",
+  );
+  assert.doesNotMatch(
+    sources.searchProjection,
+    /getMeetingLifecycleStatus|lastActiveAt/,
+    "derived expiry does not suppress historical meeting search results",
+  );
+});
+
+test("personal rooms revive after idle expiry for owners and link holders without replacing history", () => {
+  const original = meeting({
+    createdAt: "2026-07-29T09:00:00.000Z",
+    durationMinutes: 30,
+    lastActiveAt: "2026-07-29T09:45:00.000Z",
+    scheduledAt: null,
+  });
+  const revisitAt = new Date("2026-07-29T10:00:00.001Z");
+
+  assert.equal(
+    getMeetingLifecycleStatus(original, revisitAt),
+    "expired",
+    "the reusable row is past max(createdAt + 45m, lastActiveAt + 15m)",
+  );
+
+  const revived = {
+    ...original,
+    createdAt: revisitAt.toISOString(),
+    lastActiveAt: null,
+  };
+  for (const actor of ["owner", "signed-in link holder"]) {
+    assert.equal(
+      getMeetingLifecycleStatus(revived, revisitAt),
+      "live",
+      `${actor} resolves the revived stable room`,
+    );
+  }
+
+  const revival = section(
+    sources.meetingPage,
+    "async function reviveExpiredPersonalRoomMeeting",
+    "\nexport async function generateMetadata",
+  );
+  assert.match(
+    sources.meetingPage,
+    /organizer: \{\s*select: \{[\s\S]*?personalRoomSlug: true/,
+    "link holders identify the room through its organizer's stable alias",
+  );
+  assert.match(
+    revival,
+    /meeting\.slug !== meeting\.organizer\.personalRoomSlug[\s\S]*?getMeetingLifecycleStatus\(meeting\) !== "expired"/,
+  );
+  assert.match(
+    revival,
+    /UPDATE "Meeting" AS meeting[\s\S]*?SET[\s\S]*?"createdAt" = \$\{now\},[\s\S]*?"lastActiveAt" = NULL/,
+  );
+  assert.match(
+    revival,
+    /organizer\."personalRoomSlug" = meeting\."slug"/,
+    "the atomic reset is restricted to the organizer's personal-room alias",
+  );
+  assert.doesNotMatch(
+    revival,
+    /SET[\s\S]*?"(?:endedAt|cancelledAt)" = NULL/,
+    "explicit host end and cancellation remain terminal",
+  );
+  assert.match(
+    sources.meetingPage,
+    /initialMeeting\s*\?\s*await reviveExpiredPersonalRoomMeeting\(initialMeeting, user\)/,
+  );
+});
+
+test("heartbeat failures use response-aware bounded jittered retries inside the lifecycle grace", () => {
+  const outcomes = [
+    { ok: true, status: 200 },
+    { ok: false, status: 401 },
+    { ok: false, status: 503 },
+    new TypeError("network failed"),
+  ];
+  let consecutiveFailures = 0;
+  let elapsedSinceSuccess = 0;
+  const delays = outcomes.map((outcome) => {
+    if (!(outcome instanceof Error) && outcome.ok) {
+      consecutiveFailures = 0;
+    } else {
+      consecutiveFailures += 1;
+    }
+
+    const delay = getMeetingHeartbeatDelay(consecutiveFailures, 0.5);
+    if (consecutiveFailures > 0) {
+      elapsedSinceSuccess += delay;
+    }
+    return delay;
+  });
+
+  assert.equal(delays[0], MEETING_HEARTBEAT_INTERVAL_MS);
+  for (const delay of delays.slice(1)) {
+    assert.ok(delay > 0);
+    assert.ok(delay <= MEETING_HEARTBEAT_RETRY_MAX_MS);
+    assert.ok(
+      delay < MEETING_EXPIRY_GRACE_MINUTES * 60 * 1_000,
+      "each failed delivery retries before the activity grace can elapse",
+    );
+  }
+  assert.ok(
+    elapsedSinceSuccess < MEETING_EXPIRY_GRACE_MINUTES * 60 * 1_000,
+    "401, 5xx, and rejection retries all occur within the same grace window",
+  );
+  assert.ok(
+    MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS
+      < MEETING_EXPIRY_GRACE_MINUTES * 60 * 1_000,
+  );
+  assert.match(sources.callSession, /if \(!response\.ok\) \{/);
+  assert.match(
+    sources.callSession,
+    /controller\.abort\(\)[\s\S]*?MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS/,
+  );
+  assert.match(
+    sources.callSession,
+    /getMeetingHeartbeatDelay\(delivered \? 0 : consecutiveFailures\)/,
+  );
+  assert.match(
+    sources.heartbeatPolicy,
+    /randomValue = Math\.random\(\)[\s\S]*?jitterWindow/,
+    "retry backoff includes bounded jitter",
+  );
+});
+
+test("late heartbeats cannot resurrect a meeting that is already derived-expired", () => {
+  const expiredMeeting = meeting({
+    scheduledAt: "2026-07-29T09:00:00.000Z",
+  });
+  const originalLastActiveAt = expiredMeeting.lastActiveAt;
+
+  assert.equal(getMeetingLifecycleStatus(expiredMeeting, now), "expired");
+  if (getMeetingLifecycleStatus(expiredMeeting, now) !== "expired") {
+    expiredMeeting.lastActiveAt = now.toISOString();
+  }
+  assert.equal(
+    expiredMeeting.lastActiveAt,
+    originalLastActiveAt,
+    "a stale heartbeat leaves lastActiveAt unchanged",
+  );
+
+  const post = section(
+    sources.statusRoute,
+    "export async function POST",
+    "\n  return NextResponse.json(\n    { endedAt: null }",
+  );
+  assert.match(post, /const now = new Date\(\)/);
+  assert.match(post, /prisma\.\$executeRaw`[\s\S]*?UPDATE "Meeting" AS meeting/);
+  assert.match(post, /AND \$\{now\} <= GREATEST\(/);
+  assert.match(
+    post,
+    /COALESCE\(meeting\."scheduledAt", meeting\."createdAt"\)[\s\S]*?meeting\."durationMinutes" \+ \$\{MEETING_EXPIRY_GRACE_MINUTES\}/,
+  );
+  assert.match(
+    post,
+    /meeting\."lastActiveAt"[\s\S]*?\$\{MEETING_EXPIRY_GRACE_MINUTES\} \* INTERVAL '1 minute'/,
+  );
+  assert.doesNotMatch(post, /meeting\.updateMany/);
+});
+
+test("open dashboards reclassify scheduled and instant meetings into history while visible", () => {
+  const scheduled = meeting({
+    id: "scheduled",
+    scheduledAt: "2026-07-29T10:10:00.000Z",
+  });
+  const instant = meeting({
+    createdAt: "2026-07-29T10:00:00.000Z",
+    id: "instant",
+    scheduledAt: null,
+  });
+
+  const initial = splitMeetingLifecycleGroups(
+    [scheduled, instant],
+    new Date("2026-07-29T10:00:00.000Z"),
+  );
+  assert.deepEqual(initial.upcomingMeetings.map((item) => item.id), ["scheduled"]);
+  assert.deepEqual(initial.liveMeetings.map((item) => item.id), ["instant"]);
+
+  const aged = splitMeetingLifecycleGroups(
+    [scheduled, instant],
+    new Date("2026-07-29T10:55:00.001Z"),
+  );
+  assert.deepEqual(aged.liveMeetings, []);
+  assert.deepEqual(aged.upcomingMeetings, []);
+  assert.deepEqual(
+    aged.pastMeetings.map((item) => item.id),
+    ["scheduled", "instant"],
+  );
+
+  assert.match(
+    sources.dashboard,
+    /splitMeetingLifecycleGroups\(sourceMeetings, now\)/,
+  );
+  assert.match(
+    sources.dashboard,
+    /document\.addEventListener\("visibilitychange", handleVisibilityChange\)/,
+  );
+  assert.match(
+    sources.dashboard,
+    /const todayMeetings = \[\s*\.\.\.currentLiveMeetings,\s*\.\.\.currentUpcomingMeetings,/,
+    "home surfaces derive from the reclassified live+upcoming collections",
+  );
+});
+
+test("dashboard lifecycle remains anchored to server time instead of the device wall clock", () => {
+  const anchored = getServerAnchoredNow(
+    "2026-07-29T10:00:00.000Z",
+    5_000,
+    6_250,
+  );
+  assert.equal(anchored.toISOString(), "2026-07-29T10:00:01.250Z");
+
+  const hook = section(
+    sources.dashboard,
+    "function useServerAnchoredNow",
+    "\nfunction statusColor",
+  );
+  assert.match(hook, /const initialMonotonicMs = performance\.now\(\)/);
+  assert.match(
+    hook,
+    /getServerAnchoredNow\(\s*initialIso,\s*initialMonotonicMs,\s*performance\.now\(\)/,
+  );
+  assert.doesNotMatch(
+    hook,
+    /setNow\(new Date\(\)\)/,
+    "the ticking lifecycle clock never adopts the raw device wall clock",
+  );
+  assert.match(
+    sources.dashboard,
+    /<UpNextMeetingCard meeting=\{briefMeeting\} nowIso=\{nowIso\} \/>/,
+    "the up-next card receives the server-anchored instant",
+  );
+  assert.match(
+    sources.dashboard,
+    /formatRelativeDate\(getMeetingTime\(briefMeeting\), nowIso\)/,
+    "home metadata derives from the same server-anchored instant",
+  );
+});
+
+test("meeting status route confines invite-scoped sessions to their invited slug", async () => {
+  const source = await readFile(
+    new URL("../app/api/meetings/[id]/status/route.ts", import.meta.url),
+    "utf8",
+  );
+  // Both handlers must reject invite sessions for foreign slugs before any
+  // database read, token minting, or heartbeat write.
+  const guards = source.match(/inviteScopeViolation\(user, slug\)/g) ?? [];
+  assert.equal(
+    guards.length,
+    2,
+    "GET and POST must both apply the invite-scope guard",
+  );
+  assert.match(source, /sessionScope === "invite" && user\.invitedMeetingSlug !== slug/);
+  const getBody = source.slice(source.indexOf("export async function GET"));
+  assert.ok(
+    getBody.indexOf("inviteScopeViolation") < getBody.indexOf("prisma.meeting.findFirst"),
+    "guard must run before the meeting read",
+  );
+  const postBody = source.slice(source.indexOf("export async function POST"));
+  assert.ok(
+    postBody.indexOf("inviteScopeViolation") < postBody.indexOf("$executeRaw"),
+    "guard must run before the heartbeat write",
+  );
+});

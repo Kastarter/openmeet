@@ -1,0 +1,24 @@
+/* Modified by OpenMeet contributors, 2026: rebrand. See packages/ui/NOTICE. */
+/**
+ * Optional overrides for navigation and selection states, inherited from
+ * the upstream library. Not exported in package.json and not used by
+ * apps/web. Load it after styles.css if you want it.
+ */
+
+:root {
+  --bg-nav-active: var(--air-800);
+  --text-nav-active: var(--oasis-300);
+  --bg-selected: var(--air-800);
+  --text-selected: var(--oasis-300);
+  --accent-interactive: var(--air-800);
+  --accent-interactive-foreground: var(--oasis-300);
+}
+
+.dark {
+  --bg-nav-active: var(--air-700);
+  --text-nav-active: var(--oasis-200);
+  --bg-selected: var(--air-700);
+  --text-selected: var(--oasis-200);
+  --accent-interactive: var(--air-700);
+  --accent-interactive-foreground: var(--oasis-200);
+}

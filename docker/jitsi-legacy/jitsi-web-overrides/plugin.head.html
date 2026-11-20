@@ -1,0 +1,8 @@
+<!-- OpenMeet.
+     jitsi-meet's index.html closes its head with an SSI include of
+     plugin.head.html, and ships that file empty. nginx-custom/openmeet-tiles.conf
+     points that exact URI at /config/plugin.head.html (this file), which is the
+     supported way to add markup to the Jitsi document without forking
+     jitsi-meet. It loads after css/all.css, so plain specificity is enough for
+     most of the tile overrides. -->
+<link rel="stylesheet" href="/openmeet-tiles.css">

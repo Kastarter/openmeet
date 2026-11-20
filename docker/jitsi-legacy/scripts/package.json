@@ -1,0 +1,11 @@
+{
+  "name": "openmeet-jitsi-jwt-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "make-jwt": "node make-jwt.mjs"
+  },
+  "dependencies": {
+    "jose": "^6.1.0"
+  }
+}

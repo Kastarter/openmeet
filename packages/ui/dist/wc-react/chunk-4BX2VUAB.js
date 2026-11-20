@@ -1,0 +1,10 @@
+import { n as i } from "./chunk-AGHRB4JF.js";
+function t(c, e) {
+  c.accDescr && e.setAccDescription?.(c.accDescr), c.accTitle && e.setAccTitle?.(c.accTitle), c.title && e.setDiagramTitle?.(c.title);
+}
+i(t, "populateCommonDb");
+export {
+  t
+};
+
+//# sourceMappingURL=chunk-4BX2VUAB.js.map

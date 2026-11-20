@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE "Meeting"
+ADD COLUMN "endedAt" TIMESTAMPTZ(3);
+
+COMMIT;

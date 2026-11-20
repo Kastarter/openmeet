@@ -1,0 +1,70 @@
+import {
+  handleMessagingApi,
+  integerQuery,
+  messagingJson,
+  objectInput,
+  readMessagingJson,
+  stringInput,
+} from "@/lib/messaging/http";
+import {
+  listMessagingMessagesAround,
+  listMessagingMessages,
+  createMessagingMentionNotifications,
+  sendMessagingMessage,
+} from "@/lib/messaging/service";
+
+export const runtime = "nodejs";
+
+interface RoomRouteContext {
+  params: Promise<{ roomId: string }>;
+}
+
+export async function GET(request: Request, context: RoomRouteContext) {
+  return handleMessagingApi(async (user) => {
+    const { roomId } = await context.params;
+    const url = new URL(request.url);
+    const around = url.searchParams.get("around")?.trim();
+    const count = integerQuery(url.searchParams.get("count"), around ? 51 : 50, 1, 100);
+    if (around) {
+      if (around.length > 200) {
+        return messagingJson(
+          { error: "invalid_arguments", message: "around must be a valid message ID.", ok: false },
+          { status: 400 },
+        );
+      }
+      const window = await listMessagingMessagesAround(user, roomId, around, count);
+      return messagingJson({ data: window, ok: true });
+    }
+    const offset = integerQuery(url.searchParams.get("offset"), 0, 0, 10_000);
+    const latest = url.searchParams.get("latest") ?? undefined;
+    if (
+      latest &&
+      (latest.length > 80 || !Number.isFinite(new Date(latest).getTime()))
+    ) {
+      return messagingJson(
+        { error: "invalid_arguments", message: "latest must be an ISO date.", ok: false },
+        { status: 400 },
+      );
+    }
+    const page = await listMessagingMessages(user, roomId, { count, latest, offset });
+    return messagingJson({ data: page, ok: true });
+  });
+}
+
+export async function POST(request: Request, context: RoomRouteContext) {
+  return handleMessagingApi(async (user) => {
+    const { roomId } = await context.params;
+    const body = objectInput(await readMessagingJson(request));
+    const text = stringInput(body, "text", { max: 5_000 });
+    const threadId = stringInput(body, "threadId", { max: 200, optional: true });
+    const message = await sendMessagingMessage(user, roomId, text, threadId);
+    try {
+      await createMessagingMentionNotifications(user, roomId, text, message);
+    } catch (error) {
+      // The Rocket.Chat write already succeeded. Keep the response successful and
+      // let the dedupe key make a later repair safe instead of encouraging a resend.
+      console.error("Could not create mention notifications:", error);
+    }
+    return messagingJson({ data: { message }, ok: true }, { status: 201 });
+  }, { write: true });
+}
