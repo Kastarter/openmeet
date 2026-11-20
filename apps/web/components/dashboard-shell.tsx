@@ -3604,7 +3604,7 @@ export function DashboardShell({
           </div>
         </section>
 
-        <div className="bg-accent">
+        <div>
           <div className="home-responsive-container mx-auto w-full max-w-[1240px] px-4 py-8 sm:px-5 lg:px-6 xl:px-8 xl:pb-10">
             {todayMeetings.length === 0 ? (
               <EmptyState

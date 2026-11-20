@@ -191,8 +191,10 @@
   --shadow-ink-strong: rgb(246 110 96 / 13%);
 }
 
-/* Page canvas: a soft vertical wash with two faint brand glows. */
+/* Page canvas: a soft vertical wash with two faint brand glows. The signed-in
+   shell uses a flat surface instead, so the sidebar and main panel read as one. */
 :root {
+  --app-shell-background: var(--surface-1);
   --app-background:
     radial-gradient(ellipse 34% 20% at 20% 100%, color-mix(in oklch, var(--primary) 16%, transparent) 0%, transparent 60%),
     radial-gradient(ellipse 24% 14% at 80% 20%, color-mix(in oklch, var(--primary) 10%, transparent) 0%, transparent 52%),
@@ -200,6 +202,7 @@
 }
 
 .dark {
+  --app-shell-background: var(--surface-1);
   --app-background:
     radial-gradient(ellipse 36% 22% at 20% 100%, color-mix(in oklch, var(--primary) 22%, transparent) 0%, transparent 62%),
     radial-gradient(ellipse 26% 16% at 80% 20%, color-mix(in oklch, var(--primary) 14%, transparent) 0%, transparent 54%),
