@@ -1,2 +1,0 @@
-export type { ContextMenuPopupProps, ContextMenuRootProps, ContextMenuTriggerProps, } from './ContextMenu';
-export { ContextMenu, ContextMenuCheckboxItem, ContextMenuGroup, ContextMenuItem, ContextMenuLabel, ContextMenuPopup, ContextMenuPortal, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuRoot, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubPopup, ContextMenuSubTrigger, ContextMenuTrigger, } from './ContextMenu';

@@ -20,6 +20,7 @@ import {
   Badge,
   Button,
   Card,
+  Dialog,
   DropdownMenu,
   EmptyState,
   Skeleton,
@@ -889,19 +890,15 @@ export function JoinMeetingDialog({
         <LinkSvg size={18} />
         Join with a link
       </button>}
-      {open ? (
-        <div style={modalOverlayStyle}>
-          <div
-            aria-describedby="join-meeting-description"
-            aria-modal="true"
-            role="dialog"
+      <Dialog open={open} onOpenChange={setOpen}>
+          <Dialog.Popup
+            className="gap-0 p-0 sm:max-w-[460px]"
+            showCloseButton={false}
             style={{
               background: "var(--card)",
               borderRadius: "var(--r-lg)",
               boxShadow: "0 20px 60px rgba(0,0,0,.28)",
-              maxWidth: "460px",
               overflow: "hidden",
-              width: "100%",
             }}
           >
             <form onSubmit={handleSubmit}>
@@ -919,11 +916,10 @@ export function JoinMeetingDialog({
                 >
                   <LinkSvg size={20} />
                 </div>
-                <h3 style={{ fontSize: "17px", fontWeight: 700 }}>
+                <Dialog.Title style={{ fontSize: "17px", fontWeight: 700 }}>
                   Join with a link
-                </h3>
-                <p
-                  id="join-meeting-description"
+                </Dialog.Title>
+                <Dialog.Description
                   style={{
                     color: "var(--fg2)",
                     fontSize: "13.5px",
@@ -932,7 +928,7 @@ export function JoinMeetingDialog({
                   }}
                 >
                   Paste an OpenMeet link or enter the room code.
-                </p>
+                </Dialog.Description>
                 <input
                   aria-label="Meeting link or code"
                   autoComplete="off"
@@ -981,9 +977,8 @@ export function JoinMeetingDialog({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      ) : null}
+          </Dialog.Popup>
+      </Dialog>
     </>
   );
 }

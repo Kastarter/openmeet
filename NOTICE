@@ -9,11 +9,26 @@ Third-party code included in this repository
 -------------------------------------------------------------------------------
 
 packages/ui (@openmeet/ui)
-  A modified fork of Humain Foundation UI.
-  Copyright 2024-2026 Humain
-  Licensed under the Apache License, Version 2.0.
-  OpenMeet contributors changed the package name, brand colors, and brand
-  assets. See packages/ui/NOTICE and packages/ui/LICENSE.
+  OpenMeet's UI component library, written as TypeScript source and
+  distributed under AGPL-3.0-only. Parts of it are derived from Humain
+  Foundation UI, which OpenMeet previously vendored in compiled form:
+    Humain Foundation UI
+    Copyright 2024-2026 Humain
+    Licensed under the Apache License, Version 2.0.
+  See packages/ui/NOTICE for the attribution and the list of changes, and
+  packages/ui/LICENSE for the Apache License text.
+
+  The library is built on these third-party packages, installed from npm and
+  not vendored:
+    Base UI (@base-ui/react)                  MIT
+    shadcn/ui (component patterns followed)   MIT
+    sonner                                    MIT
+    Lucide (lucide-react)                     ISC
+    Recharts                                  MIT
+    react-markdown, remark-gfm                MIT
+    class-variance-authority, clsx,
+    tailwind-merge                            Apache-2.0, MIT, MIT
+    react-day-picker, date-fns                MIT
 
 -------------------------------------------------------------------------------
 Major third-party software used by OpenMeet

@@ -2,8 +2,8 @@
 
 import {
   CommandMenu,
-  CommandMenuGroupHeader,
   CommandMenuItem,
+  CommandMenuSection,
 } from "@openmeet/ui";
 import {
   CalendarDays,
@@ -24,7 +24,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useRef,
   useState,
   type ReactNode,
@@ -136,13 +135,7 @@ function CommandSection({
   children: ReactNode;
   label: string;
 }) {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="px-2 py-1">
-      <CommandMenuGroupHeader id={headingId}>{label}</CommandMenuGroupHeader>
-      <div className="flex flex-col">{children}</div>
-    </section>
-  );
+  return <CommandMenuSection heading={label}>{children}</CommandMenuSection>;
 }
 
 function CommandSectionDivider() {
@@ -150,7 +143,7 @@ function CommandSectionDivider() {
 }
 
 /**
- * Foundation's CommandMenu owns its search text internally and exposes no
+ * The library's CommandMenu owns its search text internally and exposes no
  * value/onValueChange prop, so the debounced content search reads the rendered
  * input instead. `input` covers typing and paste; `click` covers the built-in
  * clear button, which resets the value without emitting an input event. The

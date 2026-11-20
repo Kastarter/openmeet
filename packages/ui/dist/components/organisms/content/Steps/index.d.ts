@@ -1,1 +1,0 @@
-export { type StepData, type StepStatus, Steps, StepsItem, type StepsItemProps, type StepsProps, StepsSubtext, type StepsSubtextProps, stepConnectorVariants, stepIndicatorVariants, stepLabelVariants, stepSubtextVariants, } from './Steps';

@@ -1816,7 +1816,7 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
   border-radius: 1.125rem;
-  background: var(--gray-950);
+  background: #030712;
   box-shadow: var(--portal-card-shadow-lift);
 }
 

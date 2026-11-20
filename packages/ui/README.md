@@ -1,69 +1,57 @@
 # @openmeet/ui
 
-React component library used by the OpenMeet web app (`apps/web`).
+OpenMeet's React component library, distributed under AGPL-3.0-only. Parts of it are derived from Humain Foundation UI (Apache-2.0); see `NOTICE` and `LICENSE` in this folder. `node scripts/check-ui-overlap.mjs` measures how much still overlaps with that library. It is built on:
 
-It is a fork of Humain Foundation UI, licensed under Apache-2.0. This folder holds a vendored, prebuilt copy of that library: the compiled `dist/` output plus the design tokens in `src/`. The component source, Storybook, tests and build scripts are not part of this fork, so there is no build step here. Changes are made directly to the files in `dist/` and `src/tokens.css`.
+- [Base UI](https://base-ui.com) (`@base-ui/react`) for behavior, focus handling and ARIA
+- Tailwind CSS 4 for styling, with `class-variance-authority`, `clsx` and `tailwind-merge` (`cn`)
+- `sonner` for toasts and `lucide-react` for icons
 
-The package is private and is not published to npm.
-
-## What is in here
-
-| Path | Contents |
-|------|----------|
-| `dist/index.js`, `dist/index*.js` | React components (ES modules) |
-| `dist/**/*.d.ts` | TypeScript declarations |
-| `dist/styles.css` | Compiled Tailwind CSS v4 output, including all tokens. This is what `apps/web` imports. |
-| `dist/wc/`, `dist/wc-react/` | Web Component builds of the same components (not used by `apps/web`) |
-| `src/tokens.css` | Design tokens only, as CSS custom properties |
-| `src/one.css` | Optional navigation and selection overrides from upstream. Not exported, not used. |
-
-## Usage
-
-`apps/web` imports the components and the compiled stylesheet:
+The package ships TypeScript source. There is no build step: Next.js compiles it through `transpilePackages`.
 
 ```tsx
-import { Button, ThemeProvider } from "@openmeet/ui";
+import { Button, toast } from "@openmeet/ui";
 ```
 
 ```css
+/* app/globals.css */
+@import "tailwindcss/theme.css" layer(theme);
 @import "@openmeet/ui/styles.css";
+@import "tailwindcss/utilities.css";
+@source "../../../packages/ui/src";
 ```
-
-The package also exports `@openmeet/ui/tokens.css` (and the alias `@openmeet/ui/theme.css`) for apps that run their own Tailwind v4 build and only want the variables.
 
 ## Theming
 
-All colors are CSS custom properties. Light mode values live on `:root` and dark mode values on `.dark`. Components read semantic tokens such as `--primary`, `--primary-hover`, `--primary-foreground`, `--ring`, `--soft-primary`, `--destructive` and `--soft-destructive`.
+`src/styles.css` holds every design token.
 
-The brand family:
+- `:root` has the light values and `.dark` has the dark overrides. Brand colors follow `docs/BRAND.md`.
+- `@theme inline` maps tokens to Tailwind utilities such as `bg-primary`, `text-muted-foreground`, `bg-soft-success`, `rounded-lg`, `shadow-sm` and `ease-smooth`. Because the mapping is inline, a utility reads the live CSS variable, so dark mode needs no extra classes.
+- The `dark:` variant matches `.dark` on `<html>`, not the OS media query.
 
-| Token | Light | Dark |
-|-------|-------|------|
-| `--primary` | `#d92d33` | `#ff474c` |
-| `--primary-hover` | `#b91f25` | `#ff6b6f` |
-| `--soft-primary` | `#d92d3319` | `#ff474c19` |
-| `--ring` | `#d92d3380` | `#d92d3380` |
-| `--chart-1` | `#d92d33` | `#d92d33` |
-| `--custom-tw-gradient-from` / `-to` | `#ff474c` / `#d92d33` | same |
-| `--opacity-primary-*` | `#d92d33` + alpha | `#ff474c` + alpha |
-| `--air-50` to `--air-950` | red scale, `--air-500` is `#ff474c` | |
+Dark mode is class based:
 
-`--openmeet-air` and `--openmeet-aqua` are the two raw brand colors. `--openmeet-brand` and `--openmeet-brand-strong` are clearer aliases for them. The Tailwind palette scales (`--teal-*`, `--red-*` and so on) are the stock Tailwind values and are not brand colors.
+```tsx
+<html suppressHydrationWarning>
+  <head>
+    <ThemeScript defaultTheme="light" storageKey="openmeet-theme" />
+  </head>
+  <body>
+    <ThemeProvider defaultTheme="light" storageKey="openmeet-theme">{children}</ThemeProvider>
+  </body>
+</html>
+```
 
-The destructive `Button` is styled as a soft outline at rest and fills solid on hover, so it does not look like the red primary button. That override is the last rule in `dist/styles.css`.
+`ThemeScript` sets the class before first paint, so the page never flashes. `ThemeProvider` saves the choice in localStorage under `openmeet-theme` (the key OpenMeet has always used) and stays in sync across tabs. Leave out `defaultTheme` to follow the OS setting. Read or change the theme with `useTheme()`, or with `useThemeOptional()` when the component may render outside a provider.
 
-## Changing brand colors
+To change a color, edit its value in `styles.css`. Do not hard-code hex values in components.
 
-The rules for the brand palette are in `docs/BRAND.md` at the repository root.
+## Adding a component
 
-1. Change the values in `src/tokens.css`.
-2. Make the same change in `dist/styles.css`. It is minified, so search for the old hex value (for example `--primary:#d92d33`) and replace it. Both the `:root` block and the `.dark` block define most tokens.
-3. Keep the two files in sync. `apps/web` only loads `dist/styles.css`.
+1. Create `src/components/<name>.tsx`. Add `"use client"` if it uses hooks, context or event handlers.
+2. Wrap the matching Base UI primitive when one exists. Style it with token utilities only, and put variants in `cva`.
+3. Accept `className` and merge it with `cn(...)` last, so callers can override.
+4. Keep focus-visible rings (`focus-visible:ring-2 focus-visible:ring-ring`) and 44px touch targets on controls people tap.
+5. Add `export * from "./components/<name>";` to `src/index.ts`.
+6. Typecheck: `cd packages/ui && npx tsc --noEmit -p .`
 
-For one-off overrides in the app, redefine the variables in `apps/web/app/globals.css` after the `@import` instead of editing this package.
-
-## License and attribution
-
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-
-The original library is Humain Foundation UI, copyright 2024-2026 Humain. The NOTICE file keeps the original attribution and lists the changes OpenMeet contributors made in this fork.
+For popup motion, use Base UI's `data-starting-style` and `data-ending-style` with transitions, or the helpers in `styles.css` (`animate-in`, `fade-in-0`, `zoom-in-95`, `slide-in-from-top-2` and their `out` counterparts).

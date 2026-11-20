@@ -25,6 +25,7 @@ const allowedDevOrigins = Array.from(
 
 const nextConfig: NextConfig = {
   allowedDevOrigins,
+  transpilePackages: ["@openmeet/ui"],
   devIndicators: false,
   async redirects() {
     return [

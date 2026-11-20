@@ -46,7 +46,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1079.0",
     "@better-auth/prisma-adapter": "^1.6.23",
     "@fontsource-variable/inter": "^5.2.8",
-    "@openmeet/ui": "2.1.46",
+    "@openmeet/ui": "0.1.0",
     "@modelcontextprotocol/sdk": "1.26.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",

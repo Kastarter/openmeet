@@ -233,6 +233,7 @@ export function NotificationsBell() {
     >
       <Popover.Popup
         align="end"
+        aria-label="Notifications"
         className="w-[380px] gap-0 border-0 bg-transparent p-0 shadow-none ring-0"
         side="right"
         sideOffset={8}

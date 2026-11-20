@@ -280,7 +280,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
         <NavAccountMenuSection>
           <NavAccountMenuThemeSwitch
             checked={isDark}
-            label={isDark ? "Dark mode" : "Light mode"}
+            label="Dark mode"
             onCheckedChange={(checked) => themeContext?.setTheme(checked ? "dark" : "light")}
             size="sm"
             variant="theme-switch"

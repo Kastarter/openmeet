@@ -41,12 +41,12 @@
   --teal-hover: var(--primary-hover);
   --teal-solid: var(--primary);
   --teal-soft: var(--soft-primary);
-  --teal-line: var(--opacity-primary-30);
+  --teal-line: color-mix(in srgb, var(--primary) 30%, transparent);
   /* White on dark --primary (#FF474C) is 3.36:1; black is 6.3:1. See docs/BRAND.md. */
   --teal-on: var(--primary-foreground);
   --fg: var(--foreground);
-  --fg2: var(--opacity-black-75);
-  --fg3: var(--opacity-black-60);
+  --fg2: rgb(255 255 255 / 75%);
+  --fg3: rgb(255 255 255 / 60%);
   --bg: var(--surface-2);
   --s1: var(--muted);
   --s2: var(--accent);
@@ -58,8 +58,8 @@
   --danger-soft: var(--soft-destructive);
   /* White on dark --destructive (#ef4444) is 3.76:1; black is 5.58:1. */
   --danger-on: var(--primary-foreground);
-  --sh: 0 1px 2px var(--shadow-default), 0 1px 3px var(--shadow-default);
-  --sh-lift: 0 6px 22px var(--shadow-default), 0 2px 6px var(--shadow-default);
+  --sh: 0 1px 2px var(--shadow-ink-legacy), 0 1px 3px var(--shadow-ink-legacy);
+  --sh-lift: 0 6px 22px var(--shadow-ink-legacy), 0 2px 6px var(--shadow-ink-legacy);
 }
 
 /* Phase 2 agent gateway */

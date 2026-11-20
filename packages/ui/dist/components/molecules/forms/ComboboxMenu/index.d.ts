@@ -1,2 +1,0 @@
-export type { ComboboxContentProps, ComboboxGroup as ComboboxGroupType, ComboboxGroupProps, ComboboxHeaderProps, ComboboxItemProps, ComboboxMenuProps, ComboboxOption, ComboboxRootProps, ComboboxTriggerProps, } from './ComboboxMenu';
-export { ComboboxContent, ComboboxGroup, ComboboxHeader, ComboboxItem, ComboboxMenu, ComboboxRoot, ComboboxSeparator, ComboboxShortcut, ComboboxTrigger, comboboxContentVariants, comboboxTriggerVariants, } from './ComboboxMenu';

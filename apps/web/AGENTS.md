@@ -7,7 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 # Notes for coding agents
 
 - The app is Next.js 16 with the App Router. `proxy.ts` replaces `middleware.ts`.
-- UI comes from the vendored `@openmeet/ui` package (`packages/ui`), which ships prebuilt CSS. Arbitrary Tailwind classes used only in this app may not be emitted, so prefer standard utilities, app-owned classes in `app/`, or inline styles.
+- UI comes from `@openmeet/ui` (`packages/ui/src`), OpenMeet's library shipped as source. Tailwind scans it and the app together, so any standard or arbitrary utility is emitted.
 - Data lives in Postgres through Prisma (`prisma/schema.prisma`). Add a migration for every schema change.
 - Server logic lives in `lib/`. Route handlers and server actions should stay thin.
 - Contract tests are plain Node tests in `scripts/*.test.mjs`; browser tests are Playwright specs in `e2e/`.

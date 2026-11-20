@@ -102,7 +102,7 @@ function DeviceField({
       {options.length === 0 ? (
         <p className="text-sm text-muted-foreground">No device detected.</p>
       ) : (
-        <Select onValueChange={onChange} value={value || options[0].deviceId}>
+        <Select aria-label={label} onValueChange={onChange} value={value || options[0].deviceId}>
           {options.map((option) => (
             <SelectItem key={option.deviceId} value={option.deviceId}>
               {option.label}
