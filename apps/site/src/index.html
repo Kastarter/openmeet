@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenMeet: chat, meetings and AI on your own server</title>
+  <meta name="description" content="OpenMeet is an open-source workspace for chat, video meetings, calendar and AI. Install it on your own server with one command.">
+  <meta name="theme-color" content="#FF474C">
+  <meta property="og:title" content="OpenMeet">
+  <meta property="og:description" content="Chat, meetings, calendar and AI for your team, on your own server.">
+  <meta property="og:image" content="images/hero-chat.png">
+  <link rel="icon" href="images/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script>
+    // Apply the saved theme before first paint, so there is no flash.
+    try {
+      var saved = localStorage.getItem("openmeet-site-theme");
+      if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="OpenMeet home">
+        <img src="images/logo.svg" width="28" height="28" alt="">
+        <span>OpenMeet</span>
+      </a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#features">Features</a>
+        <a href="#self-host">Self-host</a>
+        <a href="#desktop">Desktop</a>
+        <a href="#open-source">Open source</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-button" type="button" id="theme-toggle" aria-label="Switch to dark theme">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <a class="button button-secondary button-small" href="https://github.com/Kastarter/openmeet">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="gh"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap">
+        <p class="eyebrow">Open source · AGPL-3.0</p>
+        <h1>Chat, meetings and AI for your team, on your own server.</h1>
+        <p class="lede">OpenMeet puts channels, video calls, a shared calendar and meeting notes in one app. It runs on a Linux machine you control, and its AI works with the model you choose.</p>
+        <div class="cta-row">
+          <a class="button button-primary" href="#self-host">Install in one command</a>
+          <a class="button button-secondary" href="https://github.com/Kastarter/openmeet">View the code</a>
+        </div>
+        <figure class="hero-shot">
+          <img src="images/hero-chat.png" width="1440" height="900" alt="OpenMeet chat: a channel about a product launch with a thread open on the right">
+        </figure>
+      </div>
+    </section>
+
+    <section class="facts" aria-label="At a glance">
+      <div class="wrap facts-grid">
+        <div><strong>One install</strong><span>Web app, chat, video, storage and HTTPS on a single VM</span></div>
+        <div><strong>Your data</strong><span>Messages, transcripts and notes stay in your database</span></div>
+        <div><strong>Any model</strong><span>Amazon Bedrock or any OpenAI-compatible server</span></div>
+        <div><strong>No seat limits</strong><span>Every feature in the open-source build</span></div>
+      </div>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title" class="section-title">What your team gets</h2>
+
+        <article class="feature">
+          <div class="feature-text">
+            <p class="eyebrow">Chat</p>
+            <h3>Channels, DMs and threads that stay readable</h3>
+            <p>Messages from one person group together, threads open beside the channel, and reactions, mentions and pins work the way people expect. Click any file to preview it, from PDFs and slides to spreadsheets and video, without downloading it first.</p>
+          </div>
+          <figure class="feature-media">
+            <img src="images/chat-thread.gif" width="960" height="600" loading="lazy" alt="Replying in a thread in the launch channel">
+          </figure>
+        </article>
+
+        <article class="feature reverse">
+          <div class="feature-text">
+            <p class="eyebrow">Meetings</p>
+            <h3>Live captions that translate as people speak</h3>
+            <p>Turn on captions and every person picks what to read and what to hear. When a colleague speaks Arabic, you read English captions and hear an English voice, and they hear you in Arabic. The full transcript is saved with speaker names.</p>
+          </div>
+          <figure class="feature-media">
+            <img src="images/meeting-captions.gif" width="960" height="600" loading="lazy" alt="A call where Arabic speech appears as English captions">
+          </figure>
+        </article>
+
+        <article class="feature">
+          <div class="feature-text">
+            <p class="eyebrow">Notes</p>
+            <h3>Notes are ready when the call ends</h3>
+            <p>OpenMeet writes a summary, decisions, risks and action items with owners from the transcript. During the call, ask the meeting what was said and get an answer that points to the line it came from.</p>
+          </div>
+          <figure class="feature-media">
+            <img src="images/notes.png" width="1440" height="900" loading="lazy" alt="Meeting notes with a summary, decisions and a speaker timeline">
+          </figure>
+        </article>
+
+        <article class="feature reverse">
+          <div class="feature-text">
+            <p class="eyebrow">OpenMeet AI</p>
+            <h3>An assistant that has read the same things you have</h3>
+            <p>Ask from the home screen and the answer opens as a thread. OpenMeet AI searches your chats, meetings, notes and calendar, drafts follow-ups and finds meeting times. It asks before it sends anything on your behalf.</p>
+          </div>
+          <figure class="feature-media">
+            <img src="images/openmeet-ai.png" width="1440" height="900" loading="lazy" alt="OpenMeet AI listing what blocks a launch, with sources from chat and notes">
+          </figure>
+        </article>
+
+        <article class="feature">
+          <div class="feature-text">
+            <p class="eyebrow">Agents</p>
+            <h3>Build agents, or plug in your own</h3>
+            <p>Write instructions, pick tools and test an agent in a chat before you publish it, with no code. Connect MCP servers, or run your own agent behind a signed webhook and reply through the API. People approve what an agent can read before it uses their data, and every call is logged.</p>
+          </div>
+          <figure class="feature-media">
+            <img src="images/agent-in-chat.png" width="1440" height="900" loading="lazy" alt="A launch assistant agent answering a mention in a channel">
+          </figure>
+        </article>
+
+        <div class="cards">
+          <figure class="card">
+            <img src="images/calendar.png" width="1440" height="900" loading="lazy" alt="Week view of the calendar">
+            <figcaption><strong>Calendar</strong> Recurring events, team availability and suggested times, each with a meeting link.</figcaption>
+          </figure>
+          <figure class="card">
+            <img src="images/file-preview.png" width="1440" height="900" loading="lazy" alt="Full-screen file preview">
+            <figcaption><strong>File preview</strong> Office files are converted on your server, so documents never leave it.</figcaption>
+          </figure>
+          <figure class="card">
+            <img src="images/chat-dark.png" width="1440" height="900" loading="lazy" alt="Chat in the dark theme">
+            <figcaption><strong>Light and dark</strong> Every screen works in both themes and on a phone.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="self-host" id="self-host" aria-labelledby="self-host-title">
+      <div class="wrap self-host-grid">
+        <div>
+          <h2 id="self-host-title" class="section-title">Self-host in one command</h2>
+          <p>You need a Linux VM with Docker, 2 vCPUs and 4 GB of memory, and a domain that points at it. The installer generates every secret, starts the stack with automatic HTTPS, and prints your sign-in link and team access code.</p>
+          <ol class="steps">
+            <li>Point a DNS record at your server.</li>
+            <li>Run the installer with your domain and email.</li>
+            <li>Open the link it prints and invite your team.</li>
+          </ol>
+          <p class="small">Run it again with <code>--upgrade</code> to update. The <a href="https://github.com/Kastarter/openmeet/blob/main/docs/deploy.md">deploy guide</a> covers ports, backups, Docker Compose by hand and other platforms.</p>
+        </div>
+        <div class="terminal" role="group" aria-label="Install command">
+          <div class="terminal-bar">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <button type="button" class="copy" data-copy="install-cmd">Copy</button>
+          </div>
+          <pre><code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/install.sh \
+  | bash -s -- --domain meet.example.com --email admin@example.com</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="desktop" id="desktop" aria-labelledby="desktop-title">
+      <div class="wrap desktop-grid">
+        <figure class="desktop-shot">
+          <img src="images/desktop-setup.png" width="1280" height="840" loading="lazy" alt="The desktop app asking for the server address">
+        </figure>
+        <div>
+          <h2 id="desktop-title" class="section-title">Desktop app</h2>
+          <p>A small native app for macOS, Windows and Linux. Enter your server address once, then get native notifications, an unread badge and meeting links that open straight in the app. IT can set the server for everyone with a managed config file.</p>
+          <div class="downloads">
+            <a class="download" href="https://github.com/Kastarter/openmeet/releases/latest"><strong>macOS</strong><span>Apple silicon and Intel, .dmg</span></a>
+            <a class="download" href="https://github.com/Kastarter/openmeet/releases/latest"><strong>Windows</strong><span>.msi or .exe installer</span></a>
+            <a class="download" href="https://github.com/Kastarter/openmeet/releases/latest"><strong>Linux</strong><span>AppImage or .deb</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="open-source" id="open-source" aria-labelledby="oss-title">
+      <div class="wrap oss">
+        <h2 id="oss-title" class="section-title">Open source, AGPL-3.0</h2>
+        <p>The code that runs your workspace is public, and so is every change to it. You can read it, run it, change it and host it for others. If you offer a modified version over a network, the AGPL asks you to share those changes too.</p>
+        <div class="cta-row center">
+          <a class="button button-primary" href="https://github.com/Kastarter/openmeet">Star on GitHub</a>
+          <a class="button button-secondary" href="https://github.com/Kastarter/openmeet/blob/main/CONTRIBUTING.md">Contribute</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span class="brand small-brand"><img src="images/logo.svg" width="20" height="20" alt=""> OpenMeet</span>
+      <nav aria-label="Footer">
+        <a href="https://github.com/Kastarter/openmeet">GitHub</a>
+        <a href="https://github.com/Kastarter/openmeet/blob/main/docs/deploy.md">Deploy guide</a>
+        <a href="https://github.com/Kastarter/openmeet/releases">Releases</a>
+        <a href="https://github.com/Kastarter/openmeet/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/Kastarter/openmeet/blob/main/LICENSE">License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>
