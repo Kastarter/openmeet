@@ -62,6 +62,14 @@ import {
   RateLimitExceededError,
 } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import {
+  listAgentConversationsInputSchema,
+  postAgentMessageInputSchema,
+  readAgentConversationInputSchema,
+  runListAgentConversations,
+  runPostAgentMessage,
+  runReadAgentConversation,
+} from "@/lib/agents/conversation-tools";
 
 const READ_LIMIT = { limit: 120, windowMs: 60_000 } as const;
 const WRITE_LIMIT = { limit: 30, windowMs: 60_000 } as const;
@@ -391,6 +399,14 @@ export const AGENT_TOOL_DEFINITIONS = {
     title: "List action items",
     write: false,
   },
+  list_agent_conversations: {
+    description:
+      "For a registered OpenMeet agent: list the channels and direct messages the agent has been added to.",
+    inputSchema: listAgentConversationsInputSchema,
+    scope: "agent-conversations:read",
+    title: "List agent conversations",
+    write: false,
+  },
   list_meetings: {
     description:
       "List upcoming, past, or all meetings where the delegated employee is organizer or invitee.",
@@ -413,6 +429,22 @@ export const AGENT_TOOL_DEFINITIONS = {
     inputSchema: listOrgDirectoryInputSchema,
     scope: "people:read",
     title: "List organization directory",
+    write: false,
+  },
+  post_agent_message: {
+    description:
+      "For a registered OpenMeet agent: post a message as the agent in a conversation it has been added to, optionally as a thread reply. Use this to answer an event delivered to your webhook.",
+    inputSchema: postAgentMessageInputSchema,
+    scope: "agent-conversations:write",
+    title: "Post as agent",
+    write: true,
+  },
+  read_agent_conversation: {
+    description:
+      "For a registered OpenMeet agent: read recent messages, or one thread, in a conversation the agent has been added to.",
+    inputSchema: readAgentConversationInputSchema,
+    scope: "agent-conversations:read",
+    title: "Read agent conversation",
     write: false,
   },
   rsvp_calendar_event: {
@@ -1669,8 +1701,14 @@ async function runTool(
       return runGetMeetingNotes(input, principal);
     case "list_action_items":
       return runListActionItems(input, principal);
+    case "list_agent_conversations":
+      return runListAgentConversations(input, principal);
     case "list_meetings":
       return runListMeetings(input, principal);
+    case "post_agent_message":
+      return runPostAgentMessage(input, principal);
+    case "read_agent_conversation":
+      return runReadAgentConversation(input, principal);
     case "list_notifications":
       return runListNotifications(input, principal, dependencies);
     case "list_org_directory":

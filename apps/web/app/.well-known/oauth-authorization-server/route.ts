@@ -15,7 +15,7 @@ export function GET(request: Request) {
     {
       authorization_endpoint: urls.authorizationEndpoint,
       code_challenge_methods_supported: ["S256"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
+      grant_types_supported: ["authorization_code", "refresh_token", "client_credentials"],
       issuer: urls.issuer,
       registration_endpoint: urls.registrationEndpoint,
       revocation_endpoint: urls.revocationEndpoint,
@@ -23,7 +23,7 @@ export function GET(request: Request) {
       response_types_supported: ["code"],
       scopes_supported: AGENT_SCOPES,
       token_endpoint: urls.tokenEndpoint,
-      token_endpoint_auth_methods_supported: ["none"],
+      token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
       revocation_endpoint_auth_methods_supported: ["none"],
     },
     { headers: AGENT_METADATA_CORS_HEADERS },

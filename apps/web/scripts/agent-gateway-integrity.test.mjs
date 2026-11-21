@@ -74,8 +74,22 @@ test("the scope registry rejects unknown or overbroad delegation", () => {
     "calendar:write",
     "action-items:write",
     "messages:write",
+    "agent-conversations:read",
+    "agent-conversations:write",
     "offline_access",
   ]));
+});
+
+test("the agents migration admits the agent conversation scopes and audit transports", async () => {
+  const sql = await source(
+    "prisma/migrations/20261120230200_agent_conversation_scopes/migration.sql",
+  );
+  assert.equal([...sql.matchAll(/cardinality\("scopes"\) BETWEEN 1 AND 14/g)].length, 3);
+  assert.equal([...sql.matchAll(/'agent-conversations:write'/g)].length, 3);
+  const audit = await source(
+    "prisma/migrations/20261120230300_agent_audit_transports/migration.sql",
+  );
+  assert.match(audit, /'mcp', 'rest', 'agent', 'webhook'/);
 });
 
 test("agent test scripts preserve externally supplied Node heap caps", async () => {
