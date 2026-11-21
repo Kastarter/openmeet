@@ -52,6 +52,7 @@ model User {
   calendarEventShares     CalendarEventAcl[]
   createdAgentClients     AgentOAuthClient[]      @relation("AgentClientCreator")
   agentGrants             AgentGrant[]            @relation("AgentDelegatedUser")
+  createdAgents           Agent[]                 @relation("AgentCreator")
   meetingChatMessages     MeetingChatMessage[]
   notifications           Notification[]
   orgAdminActionsAsActor  OrgAdminAudit[]         @relation("OrgAdminAuditActor")
@@ -122,6 +123,7 @@ model Organization {
   calendarEvents CalendarEvent[]
   agentGrants    AgentGrant[]
   agentAuditLogs AgentAuditLog[]
+  agents         Agent[]
   orgAdminAudits OrgAdminAudit[]
   searchDocuments SearchDocument[]
   meetingMessagingRooms Meeting[]       @relation("MeetingMessagingRoomOrganization")
@@ -399,10 +401,13 @@ model AgentOAuthClient {
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
   revokedAt    DateTime? @db.Timestamptz(3)
+  /// Set only for confidential clients created for a registered agent (client_credentials).
+  clientSecretHash String?
 
   createdBy User?           @relation("AgentClientCreator", fields: [createdById], references: [id], onDelete: SetNull)
   grants    AgentGrant[]
   auditLogs AgentAuditLog[]
+  agent     Agent?
 
   @@index([createdById, createdAt])
   @@index([revokedAt])
@@ -1231,4 +1236,119 @@ model AiChatAttachment {
 
   @@unique([rcMessageId, kind, proposalId, draftId])
   @@index([conversationId, createdAt])
+}
+
+/// A workspace agent: a no-code agent run by OpenMeet, or an external agent
+/// reached through a signed webhook. Each agent posts as its own Rocket.Chat bot user.
+model Agent {
+  id             String    @id @default(cuid())
+  organizationId String
+  createdById    String?
+  /// "nocode" | "webhook"
+  kind           String
+  name           String
+  description    String    @default("")
+  instructions   String    @default("") @db.Text
+  avatarDataUri  String?   @db.Text
+  avatarColor    String    @default("red")
+  /// "quality" | "fast"
+  modelTier      String    @default("quality")
+  /// OpenMeet tool ids the agent may call (see lib/agents/tools.ts).
+  tools          String[]
+  /// "private" (only the creator can add or message it) | "workspace"
+  visibility     String    @default("private")
+  /// "draft" | "published"
+  status         String    @default("draft")
+  botRcUserId    String?   @unique
+  botRcUsername  String?   @unique
+  oauthClientId  String?   @unique
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  archivedAt     DateTime? @db.Timestamptz(3)
+
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy      User?                 @relation("AgentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  oauthClient    AgentOAuthClient?     @relation(fields: [oauthClientId], references: [id], onDelete: SetNull)
+  installs       AgentInstall[]
+  knowledgeFiles AgentKnowledgeFile[]
+  mcpConnections AgentMcpConnection[]
+  webhook        AgentWebhook?
+
+  @@index([organizationId, archivedAt])
+  @@index([createdById])
+}
+
+/// An agent added to a Rocket.Chat room (channel, group or the DM with its bot).
+model AgentInstall {
+  id            String   @id @default(cuid())
+  agentId       String
+  roomId        String
+  /// "channel" | "private" | "direct"
+  roomKind      String
+  roomName      String   @default("")
+  installedById String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, roomId])
+  @@index([roomId])
+}
+
+model AgentKnowledgeFile {
+  id          String   @id @default(cuid())
+  agentId     String
+  fileName    String
+  contentType String
+  sizeBytes   Int
+  /// Extracted plain text, capped on upload.
+  text        String   @db.Text
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, createdAt])
+}
+
+/// A remote MCP server whose tools an agent can call.
+model AgentMcpConnection {
+  id              String    @id @default(cuid())
+  agentId         String
+  name            String
+  url             String
+  /// "streamable-http" | "sse"
+  transport       String    @default("streamable-http")
+  /// "none" | "bearer" | "oauth-client-credentials"
+  authType        String    @default("none")
+  /// Encrypted JSON with the bearer token or OAuth client credentials.
+  authSecret      String?   @db.Text
+  oauthTokenUrl   String?
+  oauthClientId   String?
+  oauthScope      String?
+  /// Tool list from the last successful listTools call.
+  toolsCache      Json?
+  lastCheckedAt   DateTime? @db.Timestamptz(3)
+  lastError       String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+/// Where OpenMeet sends signed events for an external (webhook) agent.
+model AgentWebhook {
+  id              String    @id @default(cuid())
+  agentId         String    @unique
+  url             String
+  /// Encrypted HMAC signing secret; shown once at creation.
+  signingSecret   String    @db.Text
+  lastDeliveryAt  DateTime? @db.Timestamptz(3)
+  lastStatus      Int?
+  lastError       String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
 }
