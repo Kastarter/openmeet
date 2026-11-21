@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Starts the local dev stack: Postgres, MinIO, Mailpit, the web app, the
-# captions relay, and the notes worker.
-#
-# TODO(livekit): the Jitsi parts of this script (JITSI_DIR, PUBLIC_URL and
-# JVB_ADVERTISE_IPS syncing, whiteboard and Jibri overlays) are legacy and will
-# be replaced when the video layer moves to LiveKit.
+# Starts the local dev stack: Postgres, MinIO, Mailpit, LiveKit, the web app,
+# the captions relay, and the notes worker.
 #
 # Configuration (all optional):
 #   OPENMEET_LAN_IP     Serve over HTTPS on this LAN address so other devices
 #                       can join. Unset means localhost only.
-#   OPENMEET_JITSI_DIR  Path to a docker-jitsi-meet checkout with a .env file.
 #   OPENMEET_SEED_DEMO  Set to 1 to load demo fixtures.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL_DIR="${ROOT_DIR}/apps/web"
-JITSI_DIR="${OPENMEET_JITSI_DIR:-${ROOT_DIR}/infra/docker-jitsi-meet}"
-JITSI_ENV="${JITSI_DIR}/.env"
 PID_FILE="${PORTAL_DIR}/.next/openmeet-dev.pid"
 LOG_FILE="${PORTAL_DIR}/.next/openmeet-dev.log"
 CAPTIONS_PID_FILE="${PORTAL_DIR}/.next/openmeet-captions.pid"
@@ -28,7 +21,6 @@ CAPTIONS_FINALIZE_SECRET_FILE="${CAPTIONS_FINALIZE_SECRET_FILE:-${PORTAL_DIR}/.n
 PORTAL_PORT="${PORTAL_PORT:-3000}"
 LAN_IP="${OPENMEET_LAN_IP:-}"
 PORTAL_ORIGIN="${OPENMEET_PORTAL_URL:-${NEXT_PUBLIC_PORTAL_URL:-http://localhost:3000}}"
-JITSI_ORIGIN="${JITSI_URL:-${NEXT_PUBLIC_JITSI_URL:-https://localhost:8443}}"
 CAPTIONS_WS_PORT="${CAPTIONS_WS_PORT:-8790}"
 CAPTIONS_WS_SCHEME="ws"
 PORTAL_DEV_SCHEME="http"
@@ -40,7 +32,6 @@ if [[ -n "${LAN_IP}" ]]; then
   PORTAL_DEV_SCHEME="https"
   CAPTIONS_WS_SCHEME="wss"
   PORTAL_ORIGIN="${OPENMEET_PORTAL_URL:-${NEXT_PUBLIC_PORTAL_URL:-https://${LAN_IP}:3000}}"
-  JITSI_ORIGIN="${JITSI_URL:-${NEXT_PUBLIC_JITSI_URL:-https://${LAN_IP}:8443}}"
 fi
 
 CAPTIONS_WS_URL="${NEXT_PUBLIC_CAPTIONS_WS_URL:-${CAPTIONS_WS_SCHEME}://${LAN_IP:-localhost}:${CAPTIONS_WS_PORT}}"
@@ -282,10 +273,6 @@ start_portal_dev() {
         OPENMEET_PORTAL_URL="${PORTAL_ORIGIN}" \
         NEXT_PUBLIC_PORTAL_URL="${PORTAL_ORIGIN}" \
         NEXT_PUBLIC_CAPTIONS_WS_URL="${CAPTIONS_WS_URL}" \
-        NEXT_PUBLIC_RECORDING_AVAILABLE="${NEXT_PUBLIC_RECORDING_AVAILABLE:-true}" \
-        JITSI_URL="${JITSI_ORIGIN}" \
-        NEXT_PUBLIC_JITSI_URL="${JITSI_ORIGIN}" \
-        JITSI_JWT_SUB="${JITSI_JWT_SUB:-${JITSI_ORIGIN#https://}}" \
         OPENMEET_SMTP_HOST="${OPENMEET_SMTP_HOST:-127.0.0.1}" \
         OPENMEET_SMTP_PORT="${OPENMEET_SMTP_PORT:-1025}" \
         OPENMEET_EMAIL_FROM="${OPENMEET_EMAIL_FROM:-OpenMeet <meet@example.com>}" \
@@ -398,12 +385,15 @@ start_notes_worker() {
     AWS_REGION
     AWS_SECRET_ACCESS_KEY
     AWS_SESSION_TOKEN
+    BEDROCK_FAST_MODEL_ID
     BEDROCK_MAX_TOKENS
     BEDROCK_MODEL_ID
-    GROQ_API_KEY
-    GROQ_BASE_URL
-    GROQ_MODEL
-    MEETING_NOTES_PROVIDER
+    LLM_OPENAI_API_KEY
+    LLM_OPENAI_BASE_URL
+    LLM_OPENAI_FAST_MODEL
+    LLM_OPENAI_MODEL
+    LLM_PROVIDER
+    MEETING_NOTES_MAX_TOKENS
     SAUTECH_ASR_API_KEY
     SAUTECH_ASR_ENDPOINT
     SAUTECH_ASR_LANGUAGE
@@ -438,70 +428,19 @@ start_notes_worker() {
   )
 }
 
-require_file "${JITSI_ENV}"
-require_file "${JITSI_DIR}/docker-compose.yml"
 require_file "${PORTAL_DIR}/docker-compose.yml"
 
-"${ROOT_DIR}/docker/jitsi-legacy/scripts/apply-web-overrides.sh"
-
-# Keep Jitsi's public origin and JVB media advertise IP in sync with the
-# configured LAN IP. A stale IP here breaks video for remote devices.
-if [[ -n "${LAN_IP}" ]]; then
-  sed_inplace "s|^PUBLIC_URL=.*|PUBLIC_URL=https://${LAN_IP}:8443|" "${JITSI_ENV}" || true
-  # On Docker Desktop the LAN IP is the media address. Under Colima the container
-  # ports bind inside the VM, so the browser must be given the VM's own address
-  # (colima start --network-address) or ICE never completes. Allow an override.
-  JVB_ADVERTISE="${OPENMEET_JVB_ADVERTISE_IPS:-${LAN_IP},127.0.0.1}"
-  sed_inplace "s|^JVB_ADVERTISE_IPS=.*|JVB_ADVERTISE_IPS=${JVB_ADVERTISE}|" "${JITSI_ENV}" || true
-  printf 'Synced Jitsi PUBLIC_URL to %s, JVB_ADVERTISE_IPS to %s\n' "${LAN_IP}" "${JVB_ADVERTISE}"
-fi
-
-if [[ -f "${JITSI_DIR}/whiteboard.yml" ]]; then
-  # Let web nginx proxy /socket.io/ to the collab server on Jitsi's normal
-  # browser origin and certificate only when the local backend is available.
-  if grep -q '^#WHITEBOARD_COLLAB_SERVER_URL_BASE=' "${JITSI_ENV}"; then
-    sed_inplace \
-      's|^#WHITEBOARD_COLLAB_SERVER_URL_BASE=.*|WHITEBOARD_COLLAB_SERVER_URL_BASE=http://whiteboard.meet.jitsi|' \
-      "${JITSI_ENV}" || true
-  elif ! grep -q '^WHITEBOARD_COLLAB_SERVER_URL_BASE=' "${JITSI_ENV}"; then
-    printf '\nWHITEBOARD_COLLAB_SERVER_URL_BASE=http://whiteboard.meet.jitsi\n' >>"${JITSI_ENV}"
-  fi
-
-  docker compose \
-    --env-file "${JITSI_ENV}" \
-    -f "${JITSI_DIR}/docker-compose.yml" \
-    -f "${JITSI_DIR}/whiteboard.yml" \
-    up -d --remove-orphans web prosody jicofo jvb whiteboard
+# LiveKit (meeting video). Keys come from apps/web/.env.local; see
+# scripts/dev-services.sh, which also manages it for the lighter dev setup.
+LIVEKIT_KEY_VALUE="$(grep -E '^LIVEKIT_API_KEY=' "${PORTAL_DIR}/.env.local" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' || true)"
+LIVEKIT_SECRET_VALUE="$(grep -E '^LIVEKIT_API_SECRET=' "${PORTAL_DIR}/.env.local" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"' || true)"
+if curl -fsS -o /dev/null http://localhost:7880 2>/dev/null; then
+  printf 'LiveKit already answering on :7880\n'
+elif [[ -n "${LIVEKIT_KEY_VALUE}" && -n "${LIVEKIT_SECRET_VALUE}" ]]; then
+  LIVEKIT_KEYS="${LIVEKIT_KEY_VALUE}: ${LIVEKIT_SECRET_VALUE}" \
+    docker compose -f "${ROOT_DIR}/docker/livekit/compose.yml" up -d
 else
-  # A prior run may have enabled this in the gitignored .env. Keep the web
-  # config off when its matching backend overlay is no longer available.
-  if grep -q '^WHITEBOARD_COLLAB_SERVER_URL_BASE=' "${JITSI_ENV}"; then
-    sed_inplace \
-      's|^WHITEBOARD_COLLAB_SERVER_URL_BASE=|#WHITEBOARD_COLLAB_SERVER_URL_BASE=|' \
-      "${JITSI_ENV}" || true
-  fi
-
-  docker compose \
-    --env-file "${JITSI_ENV}" \
-    -f "${JITSI_DIR}/docker-compose.yml" \
-    up -d --remove-orphans web prosody jicofo jvb
-fi
-
-if [[ -f "${JITSI_DIR}/jibri.yml" ]]; then
-  if [[ -f "${JITSI_DIR}/whiteboard.yml" ]]; then
-    docker compose \
-      --env-file "${JITSI_ENV}" \
-      -f "${JITSI_DIR}/docker-compose.yml" \
-      -f "${JITSI_DIR}/whiteboard.yml" \
-      -f "${JITSI_DIR}/jibri.yml" \
-      up -d --remove-orphans jibri
-  else
-    docker compose \
-      --env-file "${JITSI_ENV}" \
-      -f "${JITSI_DIR}/docker-compose.yml" \
-      -f "${JITSI_DIR}/jibri.yml" \
-      up -d --remove-orphans jibri
-  fi
+  printf 'Skipping LiveKit: set LIVEKIT_API_KEY and LIVEKIT_API_SECRET in apps/web/.env.local.\n' >&2
 fi
 
 docker compose \
@@ -526,17 +465,23 @@ case "${OPENMEET_SEED_DEMO:-0}" in
 esac
 
 start_portal_dev
-start_captions_server
+# The captions relay still verifies Jitsi-era JWTs that the portal no longer
+# issues, so it would refuse every client. Opt in once LiveKit captions land.
+if [[ "${OPENMEET_START_CAPTIONS_RELAY:-0}" == "1" ]]; then
+  start_captions_server
+else
+  printf 'Skipping the captions relay (live captions are not on LiveKit yet; set OPENMEET_START_CAPTIONS_RELAY=1 to force).\n'
+fi
 start_notes_worker
 
-wait_for_url "Jitsi" "https://localhost:8443" -k
+wait_for_url "LiveKit" "http://localhost:7880"
 wait_for_url "Mailpit" "http://localhost:8025"
 wait_for_url "MinIO console" "http://localhost:9001"
 
 printf '\nOpenMeet demo stack is ready.\n'
 printf 'Portal: %s\n' "${PORTAL_ORIGIN}"
 printf 'Captions relay: %s\n' "${CAPTIONS_WS_URL}"
-printf 'Jitsi: %s\n' "${JITSI_ORIGIN}"
+printf 'LiveKit: %s\n' "${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}"
 printf 'Mailpit: http://localhost:8025\n'
 printf 'MinIO console: http://localhost:9001\n'
 printf 'Portal dev log: %s\n' "${LOG_FILE}"

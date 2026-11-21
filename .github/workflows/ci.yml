@@ -60,3 +60,4 @@ jobs:
           npm run test:meeting-integrity
           npm run test:recording-playback
           npm run test:worker-integrity
+          npm run test:call-session

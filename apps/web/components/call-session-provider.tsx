@@ -13,6 +13,19 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { RoomAudioRenderer, RoomContext } from "@livekit/components-react";
+import {
+  ConnectionQuality,
+  DisconnectReason,
+  type LocalParticipant,
+  type Participant,
+  type RemoteParticipant,
+  Room,
+  RoomEvent,
+  ScreenSharePresets,
+  VideoPresets,
+} from "livekit-client";
+import { toast } from "@openmeet/ui";
 import {
   Maximize2,
   PhoneOff,
@@ -23,6 +36,15 @@ import {
   type LiveCaptionsController,
 } from "@/components/live-captions-card";
 import {
+  HAND_RAISED_ATTRIBUTE,
+  OPENMEET_CONTROL_TOPIC,
+  parseMeetingMessage,
+  setActiveMeetingRoom,
+  setMeetingHandRaised,
+  useActiveMeetingRoom,
+} from "@/components/meeting/livekit-room";
+import { MeetingStage, type MeetingStageLayout } from "@/components/meeting/meeting-stage";
+import {
   getMeetingHeartbeatDelay,
   MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS,
 } from "@/lib/meeting-heartbeat.mjs";
@@ -31,70 +53,24 @@ import {
   type MeetingConnectionQuality,
 } from "@/lib/meeting-feedback";
 
-interface JitsiExternalApiOptions {
-  configOverwrite?: Record<string, unknown>;
-  devices?: {
-    audioInput?: string;
-    audioOutput?: string;
-    videoInput?: string;
-  };
-  height: string;
-  interfaceConfigOverwrite?: Record<string, unknown>;
-  jwt: string;
-  parentNode: HTMLElement;
-  roomName: string;
-  userInfo: {
-    displayName: string;
-    email: string;
-  };
-  width: string;
-}
-
-type JitsiExternalApiConstructor = new (
-  domain: string,
-  options: JitsiExternalApiOptions,
-) => JitsiApiInstance;
-
-declare global {
-  interface OpenMeetJitsiApi {
-    addListener?: (eventName: string, listener: (...args: unknown[]) => void) => void;
-  dispose?: () => void;
-  executeCommand?: (command: string, ...args: unknown[]) => void;
-  getConnectionStats?: () => Promise<JitsiConnectionStats | null | undefined>;
-  getNumberOfParticipants?: () => number | Promise<number>;
-  getSupportedEvents?: () => string[];
-    removeListener?: (eventName: string, listener: (...args: unknown[]) => void) => void;
-  }
-
-  interface Window {
-    __openMeetJitsiApi?: OpenMeetJitsiApi;
-    __openMeetRecordingStatus?: RecordingStatus;
-    JitsiMeetExternalAPI?: JitsiExternalApiConstructor;
-  }
-}
-
-interface JitsiApiInstance extends OpenMeetJitsiApi {
-  dispose: () => void;
+/** Device choices from the pre-join screen, by label (ids differ per origin/session). */
+export interface MeetingDeviceLabels {
+  audioInput?: string;
+  audioOutput?: string;
+  videoInput?: string;
 }
 
 export interface CallSessionConfig {
   aiNotesDefaultEnabled: boolean;
   canPublishCaptions: boolean;
   canRecord: boolean;
-  captionToken: string;
   captionSourceLanguage: "ar" | "en";
   captionTargetLanguage: "ar" | "en";
   captionUiLanguage: "ar" | "en";
-  devices: {
-    audioInput?: string;
-    audioOutput?: string;
-    videoInput?: string;
-  };
+  devices: MeetingDeviceLabels;
   displayName: string;
   email: string;
   isHost: boolean;
-  jitsiBaseUrl: string;
-  jwt: string;
   lobbyEnabled: boolean;
   meetingId: string;
   meetingPath: string;
@@ -102,6 +78,7 @@ export interface CallSessionConfig {
   noiseSuppression: boolean;
   organizerName: string;
   recordingDefaultEnabled: boolean;
+  /** The meeting slug. The LiveKit room name is derived from it on the server. */
   roomName: string;
   startWithAudioMuted: boolean;
   startWithVideoMuted: boolean;
@@ -121,47 +98,6 @@ interface EndCallOptions {
   sendHangup?: boolean;
 }
 
-interface RecordingStatusChangedEvent {
-  error?: string;
-  mode?: string;
-  on?: boolean;
-}
-
-interface JitsiConnectionStats {
-  connectionQuality?: number;
-  iceConnected?: boolean;
-}
-
-interface JitsiErrorOccurredEvent {
-  code?: unknown;
-  details?: unknown;
-  isFatal?: boolean;
-  message?: string;
-  name?: string;
-  type?: "CONFIG" | "CONNECTION" | "CONFERENCE" | string;
-}
-
-interface JitsiPeerConnectionFailureEvent {
-  isP2P?: boolean;
-  wasConnected?: boolean;
-}
-
-interface JitsiToolbarButtonClickedEvent {
-  key?: unknown;
-  preventExecution?: unknown;
-}
-
-interface JitsiParticipantEvent {
-  displayName?: unknown;
-  email?: unknown;
-  formattedDisplayName?: unknown;
-  id?: unknown;
-}
-
-interface AckResolverRef {
-  current: (() => void) | null;
-}
-
 export interface CallConnectionFailure {
   code: string;
   connectionQuality?: MeetingConnectionQuality;
@@ -175,24 +111,21 @@ export interface ParticipantPresenceNotice {
   message: string;
 }
 
-export interface JitsiLobbyParticipant {
-  email: string;
-  id: string;
-  name: string;
-}
-
 interface CallSessionContextValue {
-  answerLobbyParticipant: (participantId: string, approved: boolean) => boolean;
+  /** True while a waiting-room participant has no admission yet. */
+  awaitingAdmission: boolean;
   connectionFailure: CallConnectionFailure | null;
   connectionState: CallConnectionState;
   elapsedSeconds: number;
   endCall: (options?: EndCallOptions) => void;
   hasJoined: boolean;
   isCameraOff: boolean;
+  isHandRaised: boolean;
   isMuted: boolean;
   isPoorConnectionQuality: boolean;
+  isScreenSharing: boolean;
+  layout: MeetingStageLayout;
   liveCaptions: LiveCaptionsController;
-  lobbyKnockingParticipants: JitsiLobbyParticipant[];
   minimizeCall: () => void;
   participantCount: number;
   participantPresenceNotice: ParticipantPresenceNotice | null;
@@ -203,109 +136,43 @@ interface CallSessionContextValue {
   retrySession: () => boolean;
   returnToCall: () => void;
   session: CallSessionConfig | null;
+  setLayout: (layout: MeetingStageLayout) => void;
   setLobbyEnabled: (enabled: boolean) => boolean;
   startRecording: () => void;
   startSession: (config: CallSessionConfig) => void;
   status: CallStatus;
   toggleAudio: () => void;
-  toggleParticipantsPane: () => void;
   toggleRaiseHand: () => void;
-  toggleScreenShare: () => void;
+  toggleScreenShare: (options?: { frameRate?: number }) => void;
   toggleVideo: () => void;
-  openVirtualBackgroundDialog: () => boolean;
-  setVirtualBackground: (backgroundImage: string) => boolean;
   viewMode: CallViewMode;
 }
 
-const API_LOAD_TIMEOUT_MS = 8000;
-const AUTO_RECORDING_START_DELAY_MS = 1800;
-const RECORDING_STOP_ACK_TIMEOUT_MS = 4000;
-const HANGUP_READY_TIMEOUT_MS = 1500;
-const CONNECTION_STATS_POLL_INTERVAL_MS = 5000;
+const RECONNECT_ADMISSION_POLL_MS = 4000;
 const END_FOR_ALL_STATUS_TIMEOUT_MS = 1500;
-const JITSI_FAILURE_CODE_MAX_LENGTH = 64;
-const JITSI_FAILURE_CODE_SOURCE_MAX_LENGTH = 256;
-const JITSI_FAILURE_CODE_DISALLOWED_CHARACTERS = /[^A-Z0-9_.-]+/g;
-const JITSI_EMBED_START_FAILED = "JITSI_EMBED_START_FAILED";
-const JITSI_RUNTIME_FATAL = "JITSI_RUNTIME_FATAL";
-const JITSI_CONFERENCE_FAILED = "JITSI_CONFERENCE_FAILED";
-const JITSI_UNEXPECTED_TERMINATION = "JITSI_UNEXPECTED_TERMINATION";
+const FAILURE_CODE_MAX_LENGTH = 64;
+const FAILURE_CODE_SOURCE_MAX_LENGTH = 256;
+const FAILURE_CODE_DISALLOWED_CHARACTERS = /[^A-Z0-9_.-]+/g;
+const CALL_CONNECT_FAILED = "LIVEKIT_CONNECT_FAILED";
+const CALL_TOKEN_FAILED = "LIVEKIT_TOKEN_FAILED";
+const CALL_RUNTIME_FATAL = "LIVEKIT_RUNTIME_FATAL";
+const CALL_UNEXPECTED_TERMINATION = "LIVEKIT_UNEXPECTED_TERMINATION";
 const PARTICIPANT_PRESENCE_BURST_MS = 2400;
-// Jitsi exposes the score but no official poor/good cutoff. These are OpenMeet product thresholds.
-const POOR_CONNECTION_QUALITY_ENTER_THRESHOLD = 50;
-const POOR_CONNECTION_QUALITY_CLEAR_THRESHOLD = 65;
-const SCREEN_SHARE_DESKTOP_MIN_WIDTH = 641;
 const MINI_WIDGET_WIDTH = 360;
 const MINI_WIDGET_HEIGHT = 196;
 const MINI_WIDGET_MARGIN = 16;
-export const RECORDING_AVAILABLE =
-  process.env.NEXT_PUBLIC_RECORDING_AVAILABLE === "true";
-// The Jitsi whiteboard needs a reachable Excalidraw collab backend (see infra/SETUP.md).
-// Without it the button opens onto a dead socket, so it stays off until infra is wired.
-export const WHITEBOARD_AVAILABLE =
-  process.env.NEXT_PUBLIC_WHITEBOARD_AVAILABLE === "true";
-
-let jitsiApiScriptPromise: Promise<void> | null = null;
+/**
+ * Recording moves to LiveKit Egress, which is not wired yet. Every recording
+ * control stays hidden or disabled ("coming soon") until it is.
+ */
+export const RECORDING_AVAILABLE = false;
+/**
+ * The shared whiteboard moves to Excalidraw. Until then the whiteboard entry is
+ * disabled with a "coming soon" hint.
+ */
+export const WHITEBOARD_AVAILABLE = false;
 
 const CallSessionContext = createContext<CallSessionContextValue | null>(null);
-
-function loadJitsiApi(scriptUrl: string) {
-  if (window.JitsiMeetExternalAPI) {
-    return Promise.resolve();
-  }
-
-  if (jitsiApiScriptPromise) {
-    return jitsiApiScriptPromise;
-  }
-
-  jitsiApiScriptPromise = new Promise<void>((resolve, reject) => {
-    const existingScript = document.querySelector<HTMLScriptElement>(
-      `script[src="${scriptUrl}"]`,
-    );
-
-    if (existingScript) {
-      existingScript.remove();
-    }
-
-    const script = document.createElement("script");
-    script.async = true;
-    script.src = scriptUrl;
-    const timeoutId = window.setTimeout(() => {
-      script.remove();
-      reject(new Error("Meeting iframe API failed to load."));
-    }, API_LOAD_TIMEOUT_MS);
-
-    script.addEventListener(
-      "load",
-      () => {
-        window.clearTimeout(timeoutId);
-        if (window.JitsiMeetExternalAPI) {
-          resolve();
-        } else {
-          reject(new Error("Meeting iframe API did not initialize."));
-        }
-      },
-      { once: true },
-    );
-
-    script.addEventListener(
-      "error",
-      () => {
-        window.clearTimeout(timeoutId);
-        script.remove();
-        reject(new Error("Meeting iframe API failed to load."));
-      },
-      { once: true },
-    );
-
-    document.head.append(script);
-  }).catch((error) => {
-    jitsiApiScriptPromise = null;
-    throw error;
-  });
-
-  return jitsiApiScriptPromise;
-}
 
 export function formatElapsedSeconds(value: number) {
   const hours = Math.floor(value / 3600);
@@ -343,123 +210,20 @@ function notesPathForSession(session: Pick<CallSessionConfig, "meetingPath"> | n
   return session ? `${session.meetingPath}/notes?feedback=1` : "/";
 }
 
-function safelyDisposeJitsiApi(api: OpenMeetJitsiApi | null) {
-  try {
-    api?.dispose?.();
-  } catch {
-    // Disposing an old self-hosted Jitsi instance must not block local teardown or retry.
-  }
-}
-
-function sanitizeJitsiFailureCode(value: unknown, fallback: string) {
+function sanitizeFailureCode(value: unknown, fallback: string) {
   if (typeof value !== "string") {
     return fallback;
   }
 
   const sanitized = value
-    .slice(0, JITSI_FAILURE_CODE_SOURCE_MAX_LENGTH)
+    .slice(0, FAILURE_CODE_SOURCE_MAX_LENGTH)
     .trim()
     .toUpperCase()
-    .replace(JITSI_FAILURE_CODE_DISALLOWED_CHARACTERS, "_")
+    .replace(FAILURE_CODE_DISALLOWED_CHARACTERS, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, JITSI_FAILURE_CODE_MAX_LENGTH);
+    .slice(0, FAILURE_CODE_MAX_LENGTH);
 
   return sanitized || fallback;
-}
-
-function getJitsiFailureCode(event: unknown, fallback: string) {
-  if (!event || typeof event !== "object") {
-    return fallback;
-  }
-
-  const record = event as Record<string, unknown>;
-  for (const candidate of [record.code, record.name]) {
-    if (typeof candidate === "string" && candidate.trim()) {
-      return sanitizeJitsiFailureCode(candidate, fallback);
-    }
-  }
-
-  return fallback;
-}
-
-function getParticipantPresenceDetails(event: unknown) {
-  if (!event || typeof event !== "object") {
-    return null;
-  }
-
-  const participant = event as JitsiParticipantEvent;
-  const id = typeof participant.id === "string" ? participant.id.trim() : "";
-  const email =
-    typeof participant.email === "string" ? participant.email.trim().toLowerCase() : "";
-  const displayName = [participant.displayName, participant.formattedDisplayName].find(
-    (value): value is string => typeof value === "string" && Boolean(value.trim()),
-  );
-  const name = displayName?.trim().slice(0, 120) || email || "A participant";
-
-  return {
-    email,
-    id,
-    key: id ? `id:${id}` : email ? `email:${email}` : `name:${name.toLowerCase()}`,
-    name,
-  };
-}
-
-function getJitsiMutedState(event: unknown) {
-  if (typeof event === "boolean") {
-    return event;
-  }
-
-  if (!event || typeof event !== "object") {
-    return null;
-  }
-
-  const muted = (event as { muted?: unknown }).muted;
-  return typeof muted === "boolean" ? muted : null;
-}
-
-function getJitsiKnockingParticipant(event: unknown): JitsiLobbyParticipant | null {
-  if (!event || typeof event !== "object") {
-    return null;
-  }
-
-  const eventValue = event as { participant?: unknown };
-  const participant =
-    eventValue.participant && typeof eventValue.participant === "object"
-      ? (eventValue.participant as JitsiParticipantEvent)
-      : (event as JitsiParticipantEvent);
-  const id = typeof participant.id === "string" ? participant.id.trim().slice(0, 512) : "";
-  const email =
-    typeof participant.email === "string"
-      ? participant.email.trim().toLowerCase().slice(0, 320)
-      : "";
-  const displayName = [
-    participant.displayName,
-    participant.formattedDisplayName,
-  ].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
-  const name = displayName?.trim().slice(0, 120) || email || "Participant";
-
-  return id ? { email, id, name } : null;
-}
-
-function isLocalParticipant(
-  participant: ReturnType<typeof getParticipantPresenceDetails>,
-  {
-    displayName,
-    email,
-    userId,
-  }: Pick<CallSessionConfig, "displayName" | "email" | "userId">,
-) {
-  if (!participant) {
-    return true;
-  }
-
-  return (
-    participant.id === userId ||
-    participant.email === email.trim().toLowerCase() ||
-    (!participant.id &&
-      !participant.email &&
-      participant.name.toLowerCase() === displayName.trim().toLowerCase())
-  );
 }
 
 function formatParticipantPresenceLine(
@@ -490,9 +254,9 @@ function createConnectionFailure(
   > = {},
 ): CallConnectionFailure {
   return {
-    code: sanitizeJitsiFailureCode(
+    code: sanitizeFailureCode(
       code,
-      phase === "startup" ? JITSI_EMBED_START_FAILED : JITSI_RUNTIME_FATAL,
+      phase === "startup" ? CALL_CONNECT_FAILED : CALL_RUNTIME_FATAL,
     ),
     ...details,
     occurredAt: new Date().toISOString(),
@@ -500,87 +264,79 @@ function createConnectionFailure(
   };
 }
 
-function stopFileRecording(api: OpenMeetJitsiApi | null) {
-  if (!RECORDING_AVAILABLE) {
-    return;
-  }
-
-  api?.executeCommand?.("stopRecording", "file");
+function participantDisplayName(participant: Participant) {
+  return (participant.name || participant.identity || "A participant").trim().slice(0, 120);
 }
 
-function waitForBoundedAck(
-  ackResolverRef: AckResolverRef,
-  timeoutMs: number,
-  issueCommand: () => void,
+async function resolveDeviceIdByLabel(
+  kind: MediaDeviceKind,
+  label: string | undefined,
 ) {
-  ackResolverRef.current?.();
+  if (!label) {
+    return undefined;
+  }
 
+  try {
+    const devices = await Room.getLocalDevices(kind, false);
+    return devices.find((device) => device.label === label)?.deviceId;
+  } catch {
+    return undefined;
+  }
+}
+
+class CallTokenError extends Error {
+  constructor(readonly code: string, readonly status: number) {
+    super(code);
+    this.name = "CallTokenError";
+  }
+}
+
+interface CallGrant {
+  token: string;
+  url: string;
+}
+
+async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSignal) {
+  const response = await fetch(
+    `/api/meetings/${encodeURIComponent(meetingId)}/livekit/token`,
+    {
+      body: JSON.stringify({ slug }),
+      cache: "no-store",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      method: "POST",
+      signal,
+    },
+  );
+  const payload = (await response.json().catch(() => null)) as
+    | { error?: unknown; token?: unknown; url?: unknown }
+    | null;
+
+  if (!response.ok) {
+    throw new CallTokenError(
+      typeof payload?.error === "string" ? payload.error : CALL_TOKEN_FAILED,
+      response.status,
+    );
+  }
+
+  if (typeof payload?.token !== "string" || typeof payload.url !== "string") {
+    throw new CallTokenError(CALL_TOKEN_FAILED, response.status);
+  }
+
+  return { token: payload.token, url: payload.url } satisfies CallGrant;
+}
+
+function sleep(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
-    let timeoutId: number | null = null;
-    const settle = () => {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-
-      if (ackResolverRef.current === settle) {
-        ackResolverRef.current = null;
-      }
-
-      resolve();
-    };
-
-    ackResolverRef.current = settle;
-    timeoutId = window.setTimeout(settle, timeoutMs);
-
-    try {
-      issueCommand();
-    } catch {
-      settle();
-    }
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
   });
-}
-
-function stopFileRecordingAndWaitForAck(
-  api: OpenMeetJitsiApi | null,
-  ackResolverRef: AckResolverRef,
-) {
-  if (!RECORDING_AVAILABLE || !api?.addListener || !api.executeCommand) {
-    try {
-      stopFileRecording(api);
-    } catch {
-      // A missing event API cannot provide an acknowledgement; teardown continues.
-    }
-
-    return Promise.resolve();
-  }
-
-  return waitForBoundedAck(
-    ackResolverRef,
-    RECORDING_STOP_ACK_TIMEOUT_MS,
-    () => stopFileRecording(api),
-  );
-}
-
-function hangupAndWaitForReadyToClose(
-  api: OpenMeetJitsiApi | null,
-  ackResolverRef: AckResolverRef,
-) {
-  if (!api?.addListener || !api.executeCommand) {
-    try {
-      api?.executeCommand?.("hangup");
-    } catch {
-      // A late command failure must not prevent local teardown.
-    }
-
-    return Promise.resolve();
-  }
-
-  return waitForBoundedAck(
-    ackResolverRef,
-    HANGUP_READY_TIMEOUT_MS,
-    () => api.executeCommand?.("hangup"),
-  );
 }
 
 function hideFrameHost(host: HTMLElement) {
@@ -600,12 +356,12 @@ function getFrameHostClipElement(target: HTMLElement) {
 
 /**
  * ROOM LAYERING CONTRACT — the single documented stacking scheme for the live
- * room. The persistent Jitsi iframe host is a fixed-position sibling of the room
- * markup, and an iframe cannot be occluded by anything stacked below it, so
- * every piece of chrome that may overlap the stage MUST sit above the host.
+ * room. The persistent call host (the LiveKit stage) is a fixed-position
+ * sibling of the room markup, so every piece of chrome that may overlap the
+ * stage MUST sit above the host.
  *
- *   60  persistent iframe host, docked over the room stage
- *   69  persistent iframe host, floating inside the minimized call widget
+ *   60  persistent call host, docked over the room stage
+ *   69  persistent call host, floating inside the minimized call widget
  *   70  minimized call widget frame; live-room header bar
  *   80  in-call chrome that overlaps the stage: the overflow menu and the
  *       End-for-all confirm dialog live here
@@ -790,15 +546,19 @@ function MinimizedCallWidget({
         onPointerUp={handlePointerUp}
         ref={registerFloatingTarget}
       >
-        <div className="portal-mini-call-stage" />
+        {/* Once media is live the stage shows through; the placeholder and
+            brand mark only cover the widget while connecting. */}
+        {hasJoined ? null : <div className="portal-mini-call-stage" />}
         <div className="portal-mini-call-grip" aria-hidden="true">
           <span />
           <span />
           <span />
         </div>
-        <div className="portal-mini-call-brand" aria-hidden="true">
-          <BrandSymbol className="size-8" />
-        </div>
+        {hasJoined ? null : (
+          <div className="portal-mini-call-brand" aria-hidden="true">
+            <BrandSymbol className="size-8" />
+          </div>
+        )}
         <span className="portal-mini-call-live">
           {hasJoined
             ? "Live"
@@ -848,31 +608,25 @@ function MinimizedCallWidget({
   );
 }
 
+
 export function CallSessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const apiRef = useRef<JitsiApiInstance | null>(null);
+  const roomRef = useRef<Room | null>(null);
   const frameHostRef = useRef<HTMLDivElement | null>(null);
   const stageTargetRef = useRef<HTMLElement | null>(null);
   const floatingTargetRef = useRef<HTMLElement | null>(null);
   const endCallRef = useRef<(options?: EndCallOptions) => void>(() => undefined);
   const endCallCleanupRef = useRef(new Set<() => void>());
-  const captionAutoStartRoomRef = useRef<string | null>(null);
-  const captionConnectionKeyRef = useRef<string | null>(null);
   const captionFinalizeRef = useRef<() => void>(() => undefined);
-  const hangupReadyAckRef = useRef<(() => void) | null>(null);
   const isEndingCallRef = useRef(false);
-  const jitsiGenerationRef = useRef(0);
+  const connectGenerationRef = useRef(0);
   const localHangupRequestedRef = useRef(false);
   const normalEndForAllRef = useRef(false);
   const retryInFlightRef = useRef(false);
-  const lastAutoRecordRoomRef = useRef<string | null>(null);
   const participantPresenceNoticeIdRef = useRef(0);
-  const recordingActiveRef = useRef(false);
-  const recordingAutoStartRequestedRef = useRef(false);
-  const recordingAutoStartTimerRef = useRef<number | null>(null);
-  const recordingStopAckRef = useRef<(() => void) | null>(null);
   const recentConnectionQualityRef = useRef<MeetingConnectionQuality>("unknown");
+  const [awaitingAdmission, setAwaitingAdmission] = useState(false);
   const [connectionFailure, setConnectionFailure] =
     useState<CallConnectionFailure | null>(null);
   const [connectionState, setConnectionState] =
@@ -882,69 +636,37 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [hasStageTarget, setHasStageTarget] = useState(false);
   const [hasJoined, setHasJoined] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
+  const [isHandRaised, setIsHandRaised] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isPoorConnectionQuality, setIsPoorConnectionQuality] = useState(false);
-  const [lobbyKnockingParticipants, setLobbyKnockingParticipants] = useState<
-    JitsiLobbyParticipant[]
-  >([]);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [layout, setLayout] = useState<MeetingStageLayout>("grid");
   const [participantCount, setParticipantCount] = useState(1);
   const [participantPresenceNotice, setParticipantPresenceNotice] =
     useState<ParticipantPresenceNotice | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
-  const [recordingStatus, setRecordingStatus] = useState<RecordingStatus>("idle");
   const [session, setSession] = useState<CallSessionConfig | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [status, setStatus] = useState<CallStatus>("idle");
   const [retryGeneration, setRetryGeneration] = useState(0);
   const [targetVersion, setTargetVersion] = useState(0);
   const [viewMode, setViewMode] = useState<CallViewMode>("room");
-  const captionMeetingId = session?.meetingId;
-  const captionRoomName = session?.roomName;
-  const refreshLiveCaptionToken = useCallback(async () => {
-    if (!captionMeetingId || !captionRoomName) {
-      return null;
-    }
-
-    const response = await fetch(
-      `/api/meetings/${captionMeetingId}/status?slug=${
-        encodeURIComponent(captionRoomName)
-      }&captionToken=1`,
-      {
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      },
-    );
-
-    if (!response.ok) {
-      throw new Error(`Caption token refresh failed with ${response.status}`);
-    }
-
-    const payload: unknown = await response.json();
-    const captionToken =
-      payload && typeof payload === "object"
-        ? (payload as { captionToken?: unknown }).captionToken
-        : null;
-    return typeof captionToken === "string" && captionToken
-      ? captionToken
-      : null;
-  }, [captionMeetingId, captionRoomName]);
+  const activeRoom = useActiveMeetingRoom();
+  // Live captions move to a LiveKit-native pipeline (deferred). The relay
+  // client stays wired but unconfigured, so every captions control reports
+  // "unavailable" instead of opening a socket with no credential.
   const liveCaptions = useLiveCaptions({
-    canPublishAudio: session?.canPublishCaptions ?? false,
-    enabled: Boolean(session),
-    reconnectEnabled: hasJoined,
-    refreshToken: refreshLiveCaptionToken,
+    canPublishAudio: false,
+    enabled: false,
+    reconnectEnabled: false,
     room: session?.roomName ?? "",
     speaker: session?.displayName ?? "Participant",
     speakerId: session?.userId ?? "",
-    token: session?.captionToken,
+    token: undefined,
     translationSourceLanguage: session?.captionSourceLanguage,
     translationTargetLanguage: session?.captionTargetLanguage,
     translationUiLanguage: session?.captionUiLanguage,
   });
-  const liveCaptionsActive = liveCaptions.active;
-  const liveCaptionsAvailable = liveCaptions.available;
-  const startLiveCaptions = liveCaptions.start;
-  const liveCaptionsStatus = liveCaptions.status;
 
   useEffect(() => {
     captionFinalizeRef.current = liveCaptions.finalize;
@@ -960,22 +682,24 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     setFrameHost(node);
   }, []);
 
-  useEffect(() => {
-    if (!frameHost) {
-      return;
-    }
-
-    return () => {
-      const api = apiRef.current;
-      safelyDisposeJitsiApi(api);
-      frameHost.replaceChildren();
-      if (window.__openMeetJitsiApi === api) {
-        delete window.__openMeetJitsiApi;
-      }
-      apiRef.current = null;
-      frameHostRef.current = null;
-    };
-  }, [frameHost]);
+  const resetCallState = useCallback(() => {
+    retryInFlightRef.current = false;
+    setAwaitingAdmission(false);
+    setConnectionFailure(null);
+    setConnectionState("connected");
+    setElapsedSeconds(0);
+    setHasJoined(false);
+    setIsCameraOff(false);
+    setIsHandRaised(false);
+    setIsMuted(false);
+    setIsScreenSharing(false);
+    setParticipantCount(1);
+    setIsPoorConnectionQuality(false);
+    setParticipantPresenceNotice(null);
+    setRecordingError(null);
+    localHangupRequestedRef.current = false;
+    normalEndForAllRef.current = false;
+  }, []);
 
   const endCall = useCallback(
     (options: EndCallOptions = {}) => {
@@ -992,7 +716,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             normalEndForAll = false,
             sendHangup = true,
           } = options;
-          const api = apiRef.current;
+          const room = roomRef.current;
 
           if (normalEndForAll) {
             normalEndForAllRef.current = true;
@@ -1011,12 +735,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
 
           captionFinalizeRef.current();
 
-          if (recordingAutoStartTimerRef.current !== null) {
-            window.clearTimeout(recordingAutoStartTimerRef.current);
-            recordingAutoStartTimerRef.current = null;
-            recordingAutoStartRequestedRef.current = false;
-          }
-
           endCallCleanupRef.current.forEach((cleanup) => {
             try {
               cleanup();
@@ -1025,46 +743,19 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             }
           });
 
-          if (
-            RECORDING_AVAILABLE &&
-            (recordingActiveRef.current || recordingAutoStartRequestedRef.current)
-          ) {
-            setRecordingStatus("stopping");
-            await stopFileRecordingAndWaitForAck(api, recordingStopAckRef);
+          // Invalidate the connect loop first so its Disconnected handler and
+          // any in-flight token poll treat this as a deliberate leave.
+          connectGenerationRef.current += 1;
+          roomRef.current = null;
+          setActiveMeetingRoom(null);
+
+          try {
+            await room?.disconnect(true);
+          } catch {
+            // A failed disconnect still releases the local tracks below.
           }
 
-          if (sendHangup) {
-            await hangupAndWaitForReadyToClose(api, hangupReadyAckRef);
-          }
-
-          if (window.__openMeetJitsiApi === api) {
-            delete window.__openMeetJitsiApi;
-          }
-
-          safelyDisposeJitsiApi(api);
-          frameHostRef.current?.replaceChildren();
-          apiRef.current = null;
-          retryInFlightRef.current = false;
-          setConnectionFailure(null);
-          setConnectionState("connected");
-          setElapsedSeconds(0);
-          setHasJoined(false);
-          setIsCameraOff(false);
-          setIsMuted(false);
-          setParticipantCount(1);
-          setIsPoorConnectionQuality(false);
-          setParticipantPresenceNotice(null);
-          recordingActiveRef.current = false;
-          recordingAutoStartRequestedRef.current = false;
-          if (recordingAutoStartTimerRef.current !== null) {
-            window.clearTimeout(recordingAutoStartTimerRef.current);
-            recordingAutoStartTimerRef.current = null;
-          }
-          setRecordingError(null);
-          setRecordingStatus("idle");
-          captionAutoStartRoomRef.current = null;
-          localHangupRequestedRef.current = false;
-          normalEndForAllRef.current = false;
+          resetCallState();
           setSession(null);
           setStartedAt(null);
           setStatus("idle");
@@ -1083,7 +774,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [pathname, router, session],
+    [pathname, resetCallState, router, session],
   );
 
   const registerEndCallCleanup = useCallback((cleanup: () => void) => {
@@ -1099,55 +790,36 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   }, [endCall]);
 
   const startSession = useCallback((config: CallSessionConfig) => {
-    const recordingDefaultEnabled =
-      RECORDING_AVAILABLE && config.canRecord && config.recordingDefaultEnabled;
-    setParticipantPresenceNotice(null);
-    setParticipantCount(1);
-    setLobbyKnockingParticipants([]);
-    localHangupRequestedRef.current = false;
-    normalEndForAllRef.current = false;
-    recentConnectionQualityRef.current = "unknown";
     setSession((current) => {
       if (current?.roomName === config.roomName) {
+        // Already in this call (for example returning from Minimize): refresh
+        // the descriptive fields, but never reconnect.
         return {
           ...current,
           aiNotesDefaultEnabled: config.aiNotesDefaultEnabled,
           canPublishCaptions: config.canPublishCaptions,
           canRecord: config.canRecord,
-          captionToken: config.captionToken,
           captionSourceLanguage: config.captionSourceLanguage,
           captionTargetLanguage: config.captionTargetLanguage,
           captionUiLanguage: config.captionUiLanguage,
-          devices: config.devices,
-          displayName: config.displayName,
-          email: config.email,
           isHost: config.isHost,
           lobbyEnabled: config.lobbyEnabled,
-          meetingId: config.meetingId,
           meetingPath: config.meetingPath,
-          meetingType: config.meetingType,
-          noiseSuppression: config.noiseSuppression,
           organizerName: config.organizerName,
-          recordingDefaultEnabled,
-          startWithAudioMuted: config.startWithAudioMuted,
-          startWithVideoMuted: config.startWithVideoMuted,
           title: config.title,
-          userId: config.userId,
         };
       }
 
-      return {
-        ...config,
-        recordingDefaultEnabled,
-      };
+      setParticipantPresenceNotice(null);
+      setParticipantCount(1);
+      localHangupRequestedRef.current = false;
+      normalEndForAllRef.current = false;
+      recentConnectionQualityRef.current = "unknown";
+      setIsMuted(config.startWithAudioMuted);
+      setIsCameraOff(config.startWithVideoMuted);
+      return { ...config, recordingDefaultEnabled: false };
     });
     setStartedAt((current) => current ?? Date.now());
-    if (config.startWithAudioMuted) {
-      setIsMuted(true);
-    }
-    if (config.startWithVideoMuted) {
-      setIsCameraOff(true);
-    }
     setViewMode("room");
   }, []);
 
@@ -1192,16 +864,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       return true;
     }
 
-    const host = frameHostRef.current;
     if (
       !session ||
-      !host?.isConnected ||
+      !frameHostRef.current?.isConnected ||
       isEndingCallRef.current ||
-      !session.displayName ||
-      !session.email ||
-      !session.jitsiBaseUrl ||
-      !session.jwt ||
-      !session.meetingPath ||
+      !session.meetingId ||
       !session.roomName
     ) {
       return false;
@@ -1223,55 +890,96 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   const toggleAudio = useCallback(() => {
-    apiRef.current?.executeCommand?.("toggleAudio");
-    setIsMuted((value) => !value);
-  }, []);
+    const participant = roomRef.current?.localParticipant;
 
-  const toggleScreenShare = useCallback(() => {
-    apiRef.current?.executeCommand?.("toggleShareScreen");
-  }, []);
+    if (!participant || roomRef.current?.state !== "connected") {
+      // Before the call connects this edits the start-muted choice.
+      setIsMuted((value) => !value);
+      return;
+    }
 
-  const toggleParticipantsPane = useCallback(() => {
-    apiRef.current?.executeCommand?.("toggleParticipantsPane");
-  }, []);
-
-  const toggleRaiseHand = useCallback(() => {
-    apiRef.current?.executeCommand?.("toggleRaiseHand");
+    const next = !participant.isMicrophoneEnabled;
+    void participant.setMicrophoneEnabled(next).catch(() => {
+      toast.error("Your microphone could not be turned on. Check the browser permission.");
+    });
   }, []);
 
   const toggleVideo = useCallback(() => {
-    apiRef.current?.executeCommand?.("toggleVideo");
-    setIsCameraOff((value) => !value);
+    const participant = roomRef.current?.localParticipant;
+
+    if (!participant || roomRef.current?.state !== "connected") {
+      setIsCameraOff((value) => !value);
+      return;
+    }
+
+    const next = !participant.isCameraEnabled;
+    void participant.setCameraEnabled(next).catch(() => {
+      toast.error("Your camera could not be turned on. Check the browser permission.");
+    });
   }, []);
 
-  const openVirtualBackgroundDialog = useCallback(() => {
-    const executeCommand = apiRef.current?.executeCommand;
-    if (!executeCommand) {
-      return false;
+  const toggleScreenShare = useCallback((options: { frameRate?: number } = {}) => {
+    const participant = roomRef.current?.localParticipant;
+
+    if (!participant || roomRef.current?.state !== "connected") {
+      return;
     }
 
-    try {
-      executeCommand("toggleVirtualBackgroundDialog");
-      return true;
-    } catch {
-      return false;
-    }
+    const next = !participant.isScreenShareEnabled;
+    const frameRate = options.frameRate ?? 15;
+    void participant
+      .setScreenShareEnabled(
+        next,
+        {
+          // Tab/system audio is offered by the browser where supported.
+          audio: true,
+          contentHint: frameRate <= 5 ? "detail" : "motion",
+          resolution: { ...ScreenSharePresets.h1080fps15.resolution, frameRate },
+          selfBrowserSurface: "exclude",
+          surfaceSwitching: "include",
+          systemAudio: "include",
+        },
+        {
+          screenShareEncoding: {
+            ...ScreenSharePresets.h1080fps15.encoding,
+            maxFramerate: frameRate,
+          },
+        },
+      )
+      .catch((error: unknown) => {
+        // Cancelling the browser picker is not an error worth a toast.
+        if (error instanceof Error && error.name === "NotAllowedError") {
+          return;
+        }
+
+        toast.error("Screen sharing could not start.");
+      });
   }, []);
 
-  const setVirtualBackground = useCallback((backgroundImage: string) => {
-    const image = backgroundImage.trim();
-    const executeCommand = apiRef.current?.executeCommand;
-    if (!image || !executeCommand) {
-      return false;
+  const handMeetingId = session?.meetingId;
+  const handRoomName = session?.roomName;
+  const toggleRaiseHand = useCallback(() => {
+    const participant = roomRef.current?.localParticipant;
+
+    if (!participant || roomRef.current?.state !== "connected") {
+      return;
     }
 
-    try {
-      executeCommand("setVirtualBackground", true, image);
-      return true;
-    } catch {
-      return false;
+    if (!handMeetingId || !handRoomName) {
+      return;
     }
-  }, []);
+
+    const raised = Boolean(Number(participant.attributes[HAND_RAISED_ATTRIBUTE] ?? 0));
+    // Participants cannot write their own attributes; the portal sets it.
+    void setMeetingHandRaised(handMeetingId, {
+      raised: !raised,
+      slug: handRoomName,
+    }).then((error) => {
+      if (error) {
+        toast.error(error);
+      }
+    });
+  }, [handMeetingId, handRoomName]);
 
   const setLobbyEnabled = useCallback(
     (enabled: boolean) => {
@@ -1279,117 +987,31 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
+      // The waiting room is enforced by the token route (admission ledger),
+      // so the persisted setting is already live; this only mirrors it.
       setSession((current) =>
         current && current.isHost ? { ...current, lobbyEnabled: enabled } : current,
       );
-      sessionLobbyEnabledRef.current = enabled;
-
-      try {
-        apiRef.current?.executeCommand?.("toggleLobby", enabled);
-      } catch {
-        // The persisted setting is retried once the host joins the conference.
-      }
-
       return true;
     },
     [session?.isHost],
   );
 
-  const answerLobbyParticipant = useCallback(
-    (participantId: string, approved: boolean) => {
-      const normalizedParticipantId = participantId.trim().slice(0, 512);
-      if (!session?.isHost || !normalizedParticipantId) {
-        return false;
-      }
-
-      try {
-        const executeCommand = apiRef.current?.executeCommand;
-        if (!executeCommand) {
-          return false;
-        }
-
-        executeCommand(
-          "answerKnockingParticipant",
-          normalizedParticipantId,
-          approved,
-        );
-        setLobbyKnockingParticipants((current) =>
-          current.filter((participant) => participant.id !== normalizedParticipantId),
-        );
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [session?.isHost],
-  );
-
   const startRecording = useCallback(() => {
-    const api = apiRef.current;
-    const currentSession = session;
+    setRecordingError("Recording is coming soon.");
+  }, []);
 
-    if (
-      !RECORDING_AVAILABLE ||
-      !api ||
-      !currentSession ||
-      !currentSession.canRecord ||
-      isEndingCallRef.current ||
-      recordingActiveRef.current
-    ) {
-      return;
-    }
-
-    recordingActiveRef.current = true;
-    recordingAutoStartRequestedRef.current = true;
-    setRecordingError(null);
-    setRecordingStatus("starting");
-
-    try {
-      api.executeCommand?.("startRecording", {
-        extraMetadata: {
-          meetingSlug: currentSession.roomName,
-          roomName: currentSession.roomName,
-          source: "openmeet",
-        },
-        mode: "file",
-        shouldShare: true,
-      });
-    } catch (error) {
-      recordingActiveRef.current = false;
-      recordingAutoStartRequestedRef.current = false;
-      setRecordingStatus("failed");
-      setRecordingError(
-        error instanceof Error ? error.message : "Recording could not be started.",
-      );
-    }
-  }, [session]);
-
-  const sessionDisplayName = session?.displayName;
-  const sessionDevices = session?.devices;
-  const sessionCanRecord = session?.canRecord;
-  const sessionEmail = session?.email;
-  const sessionIsHost = session?.isHost ?? false;
-  const sessionJitsiBaseUrl = session?.jitsiBaseUrl;
-  const sessionJwt = session?.jwt;
-  const sessionLobbyEnabled = session?.lobbyEnabled ?? false;
-  const sessionLobbyEnabledRef = useRef(sessionLobbyEnabled);
   const sessionMeetingId = session?.meetingId;
-  const sessionMeetingPath = session?.meetingPath;
-  const sessionMeetingType = session?.meetingType ?? "regular";
-  const sessionNoiseSuppression = session?.noiseSuppression ?? true;
-  const sessionRecordingDefaultEnabled = session?.recordingDefaultEnabled;
   const sessionRoomName = session?.roomName;
-  const sessionStartWithAudioMuted = session?.startWithAudioMuted ?? false;
-  const sessionStartWithVideoMuted = session?.startWithVideoMuted ?? false;
+  const sessionHasDisplayName = Boolean(session?.displayName);
   const sessionUserId = session?.userId ?? "";
-  const isWebinarAttendee = sessionMeetingType === "webinar" && !sessionIsHost;
-  const sessionCaptionConnectionKey = session
-    ? `${session.roomName}\u0000${session.canPublishCaptions ? "publisher" : "subscriber"}\u0000${session.captionToken}`
-    : null;
+  // Connect-time preferences are read through a ref: changing them after the
+  // call started (for example on return from Minimize) must never reconnect.
+  const sessionRef = useRef(session);
 
   useEffect(() => {
-    sessionLobbyEnabledRef.current = sessionLobbyEnabled;
-  }, [sessionLobbyEnabled]);
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     if (!hasJoined || !sessionMeetingId || !sessionRoomName) {
@@ -1460,144 +1082,74 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     };
   }, [hasJoined, sessionMeetingId, sessionRoomName]);
 
+  // The LiveKit connection. One Room per (meeting, retry); its lifecycle
+  // events drive join state, presence, reconnect UI, and termination.
   useEffect(() => {
-    if (captionConnectionKeyRef.current === sessionCaptionConnectionKey) {
+    if (!sessionMeetingId || !sessionRoomName || !sessionHasDisplayName) {
       return;
     }
 
-    captionConnectionKeyRef.current = sessionCaptionConnectionKey;
-    captionAutoStartRoomRef.current = null;
-  }, [sessionCaptionConnectionKey]);
-
-  useEffect(() => {
-    if (!sessionRoomName) {
-      captionAutoStartRoomRef.current = null;
-      return;
-    }
-
-    if (
-      !hasJoined ||
-      captionAutoStartRoomRef.current === sessionRoomName ||
-      !liveCaptionsAvailable ||
-      liveCaptionsActive ||
-      liveCaptionsStatus !== "idle"
-    ) {
-      return;
-    }
-
-    captionAutoStartRoomRef.current = sessionRoomName;
-    startLiveCaptions();
-  }, [
-    hasJoined,
-    liveCaptionsActive,
-    liveCaptionsAvailable,
-    liveCaptionsStatus,
-    sessionRoomName,
-    startLiveCaptions,
-  ]);
-
-  useEffect(() => {
-    if (
-      !sessionDisplayName ||
-      !sessionEmail ||
-      !sessionJitsiBaseUrl ||
-      !sessionJwt ||
-      !sessionMeetingId ||
-      !sessionMeetingPath ||
-      !sessionRoomName ||
-      !frameHost
-    ) {
-      return;
-    }
-
-    let disposed = false;
-    let api: JitsiApiInstance | null = null;
-    let connectionMonitoringStopped = false;
-    let connectionStatsLoopStarted = false;
-    let connectionStatsTimerId: number | null = null;
-    let joinedCurrentApi = false;
-    let participantPresenceTimerId: number | null = null;
+    const generation = ++connectGenerationRef.current;
+    const abort = new AbortController();
+    const meetingId = sessionMeetingId;
+    const roomName = sessionRoomName;
+    const config = sessionRef.current;
+    const noiseSuppression = config?.noiseSuppression ?? true;
+    let joined = false;
     let terminalFailureRecorded = false;
     let terminationCheckInFlight = false;
-    let supportedEvents: Set<string> | null = null;
-    const connectionListeners: Array<{
-      eventName: string;
-      listener: (...args: unknown[]) => void;
-    }> = [];
-    const lifecycleListeners: Array<{
-      eventName: string;
-      listener: (...args: unknown[]) => void;
-    }> = [];
+    let participantPresenceTimerId: number | null = null;
     const participantPresence = {
       joined: new Map<string, string>(),
       left: new Map<string, string>(),
     };
-    const generation = ++jitsiGenerationRef.current;
-    const displayName = sessionDisplayName;
-    const email = sessionEmail;
-    const host = frameHost;
-    const jwt = sessionJwt;
-    const meetingPath = sessionMeetingPath;
-    const meetingId = sessionMeetingId;
-    const roomName = sessionRoomName;
-    const shouldAutoRecord =
-      RECORDING_AVAILABLE &&
-      Boolean(sessionCanRecord && sessionRecordingDefaultEnabled);
-    const jitsiUrl = sessionJitsiBaseUrl.replace(/\/+$/, "");
-    const scriptUrl = `${jitsiUrl}/external_api.js`;
-    const domain = new URL(jitsiUrl).host;
+    const room = new Room({
+      adaptiveStream: true,
+      audioCaptureDefaults: {
+        autoGainControl: true,
+        echoCancellation: true,
+        noiseSuppression,
+      },
+      disconnectOnPageLeave: true,
+      dynacast: true,
+      publishDefaults: {
+        dtx: true,
+        red: true,
+        screenShareEncoding: ScreenSharePresets.h1080fps15.encoding,
+        simulcast: true,
+        videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
+      },
+      videoCaptureDefaults: {
+        resolution: VideoPresets.h720.resolution,
+      },
+    });
+    roomRef.current = room;
 
-    const isCurrentApi = () =>
-      !disposed &&
-      jitsiGenerationRef.current === generation &&
-      api !== null &&
-      apiRef.current === api;
+    const isCurrent = () =>
+      !abort.signal.aborted &&
+      connectGenerationRef.current === generation &&
+      roomRef.current === room;
 
-    const removeListeners = (
-      listeners: Array<{
-        eventName: string;
-        listener: (...args: unknown[]) => void;
-      }>,
-    ) => {
-      const currentApi = api;
-
-      if (!currentApi?.removeListener) {
-        listeners.length = 0;
+    const syncLocalState = () => {
+      if (!isCurrent()) {
         return;
       }
 
-      listeners.splice(0).forEach(({ eventName, listener }) => {
-        try {
-          currentApi.removeListener?.(eventName, listener);
-        } catch {
-          // Listener removal is best-effort across self-hosted Jitsi versions.
-        }
-      });
+      const local: LocalParticipant = room.localParticipant;
+      setIsMuted(!local.isMicrophoneEnabled);
+      setIsCameraOff(!local.isCameraEnabled);
+      setIsScreenSharing(local.isScreenShareEnabled);
+      setIsHandRaised(Boolean(Number(local.attributes[HAND_RAISED_ATTRIBUTE] ?? 0)));
     };
 
-    const stopConnectionStatsSampling = () => {
-      connectionStatsLoopStarted = false;
-      joinedCurrentApi = false;
-
-      if (connectionStatsTimerId !== null) {
-        window.clearTimeout(connectionStatsTimerId);
-        connectionStatsTimerId = null;
+    const syncParticipantCount = () => {
+      if (isCurrent()) {
+        setParticipantCount(room.remoteParticipants.size + 1);
       }
-    };
-
-    const cleanupConnectionMonitoring = () => {
-      if (connectionMonitoringStopped) {
-        return;
-      }
-
-      connectionMonitoringStopped = true;
-      stopConnectionStatsSampling();
-      removeListeners(connectionListeners);
     };
 
     const flushParticipantPresenceNotice = () => {
       participantPresenceTimerId = null;
-
       const lines = (["joined", "left"] as const)
         .map((action) =>
           formatParticipantPresenceLine(
@@ -1610,7 +1162,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       participantPresence.joined.clear();
       participantPresence.left.clear();
 
-      if (!isCurrentApi() || lines.length === 0) {
+      if (!isCurrent() || lines.length === 0) {
         return;
       }
 
@@ -1620,181 +1172,15 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       });
     };
 
-    const addSupportedListener = (
-      eventName: string,
-      listener: (...args: unknown[]) => void,
-      listeners: Array<{
-        eventName: string;
-        listener: (...args: unknown[]) => void;
-      }>,
-    ) => {
-      const currentApi = api;
-
-      if (
-        !currentApi?.addListener ||
-        (supportedEvents !== null && !supportedEvents.has(eventName))
-      ) {
-        return;
-      }
-
-      try {
-        currentApi.addListener(eventName, listener);
-        listeners.push({ eventName, listener });
-      } catch {
-        // Unsupported listeners must never prevent the embedded call from mounting.
-      }
-    };
-
-    const markReconnecting = () => {
-      if (!isCurrentApi()) {
-        return;
-      }
-
-      setConnectionState((current) =>
-        current === "failed" ? current : "reconnecting",
-      );
-    };
-
-    const sampleConnectionStats = async () => {
-      const currentApi = api;
-
-      if (
-        connectionMonitoringStopped ||
-        !joinedCurrentApi ||
-        !isCurrentApi() ||
-        !currentApi?.getConnectionStats
-      ) {
-        return;
-      }
-
-      try {
-        const stats = await currentApi.getConnectionStats();
-
-        if (
-          connectionMonitoringStopped ||
-          !joinedCurrentApi ||
-          !isCurrentApi() ||
-          !stats
-        ) {
-          return;
-        }
-
-        if (stats.iceConnected === false) {
-          markReconnecting();
-        } else if (stats.iceConnected === true) {
-          setConnectionState((current) =>
-            current === "reconnecting" ? "connected" : current,
-          );
-        }
-
-        const quality = stats.connectionQuality;
-        if (typeof quality === "number" && Number.isFinite(quality)) {
-          const isPoor =
-            recentConnectionQualityRef.current === "poor"
-              ? quality < POOR_CONNECTION_QUALITY_CLEAR_THRESHOLD
-              : quality < POOR_CONNECTION_QUALITY_ENTER_THRESHOLD;
-          recentConnectionQualityRef.current = isPoor ? "poor" : "good";
-          setIsPoorConnectionQuality(
-            isPoor,
-          );
-        }
-      } catch {
-        // Missing or temporarily unavailable stats are a no-op.
-      } finally {
-        if (
-          !connectionMonitoringStopped &&
-          joinedCurrentApi &&
-          isCurrentApi()
-        ) {
-          connectionStatsTimerId = window.setTimeout(
-            () => void sampleConnectionStats(),
-            CONNECTION_STATS_POLL_INTERVAL_MS,
-          );
-        }
-      }
-    };
-
-    const startConnectionStatsSampling = () => {
-      if (
-        connectionStatsLoopStarted ||
-        connectionMonitoringStopped ||
-        !api?.getConnectionStats
-      ) {
-        return;
-      }
-
-      connectionStatsLoopStarted = true;
-      void sampleConnectionStats();
-    };
-
-    const markRuntimeFailure = (event: unknown, fallbackCode: string) => {
-      if (!isCurrentApi() || terminalFailureRecorded) {
-        return;
-      }
-
-      terminalFailureRecorded = true;
-      retryInFlightRef.current = false;
-      stopConnectionStatsSampling();
-      setConnectionFailure(
-        createConnectionFailure(
-          "runtime",
-          getJitsiFailureCode(event, fallbackCode),
-        ),
-      );
-      setConnectionState("failed");
-      setHasJoined(false);
-      setIsPoorConnectionQuality(false);
-      setStatus("error");
-    };
-
-    const markUnexpectedTermination = () => {
-      if (
-        !isCurrentApi() ||
-        !joinedCurrentApi ||
-        terminalFailureRecorded ||
-        isEndingCallRef.current ||
-        localHangupRequestedRef.current ||
-        normalEndForAllRef.current
-      ) {
-        return;
-      }
-
-      terminalFailureRecorded = true;
-      retryInFlightRef.current = false;
-      stopConnectionStatsSampling();
-      setConnectionFailure(
-        createConnectionFailure("termination", JITSI_UNEXPECTED_TERMINATION, {
-          connectionQuality: recentConnectionQualityRef.current,
-          recordingActive: recordingActiveRef.current,
-        }),
-      );
-      setConnectionState("failed");
-      setHasJoined(false);
-      setIsPoorConnectionQuality(false);
-      setStatus("error");
-    };
-
     const queueParticipantPresenceNotice = (
       action: "joined" | "left",
-      event: unknown,
+      participant: RemoteParticipant,
     ) => {
-      if (!joinedCurrentApi || !isCurrentApi()) {
+      if (!joined || !isCurrent() || participant.identity === sessionUserId) {
         return;
       }
 
-      const participant = getParticipantPresenceDetails(event);
-      if (
-        !participant ||
-        isLocalParticipant(participant, {
-          displayName,
-          email,
-          userId: sessionUserId,
-        })
-      ) {
-        return;
-      }
-
-      participantPresence[action].set(participant.key, participant.name);
+      participantPresence[action].set(participant.identity, participantDisplayName(participant));
 
       if (participantPresenceTimerId === null) {
         participantPresenceTimerId = window.setTimeout(
@@ -1804,66 +1190,38 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    const handleErrorOccurred = (event: unknown) => {
-      if (!isCurrentApi()) {
+    const markFailure = (
+      phase: CallConnectionFailure["phase"],
+      code: string,
+    ) => {
+      if (!isCurrent() || terminalFailureRecorded) {
         return;
       }
 
-      const errorEvent = event as JitsiErrorOccurredEvent;
-      if (
-        errorEvent.type !== "CONNECTION" &&
-        errorEvent.type !== "CONFERENCE"
-      ) {
-        return;
-      }
-
-      if (errorEvent.isFatal === true) {
-        markRuntimeFailure(errorEvent, JITSI_RUNTIME_FATAL);
-        return;
-      }
-
-      markReconnecting();
+      terminalFailureRecorded = true;
+      retryInFlightRef.current = false;
+      setConnectionFailure(
+        createConnectionFailure(
+          phase,
+          code,
+          phase === "termination"
+            ? {
+                connectionQuality: recentConnectionQualityRef.current,
+                recordingActive: false,
+              }
+            : {},
+        ),
+      );
+      setConnectionState("failed");
+      setHasJoined(false);
+      setIsPoorConnectionQuality(false);
+      setStatus("error");
     };
 
-    const handlePeerConnectionFailure = (event: unknown) => {
-      if (!isCurrentApi()) {
-        return;
-      }
-
-      const failureEvent = event as JitsiPeerConnectionFailureEvent;
+    const handleUnexpectedDisconnect = () => {
       if (
-        typeof failureEvent.isP2P !== "boolean" ||
-        typeof failureEvent.wasConnected !== "boolean"
-      ) {
-        // Older deployments can omit metadata; the documented event still signals failure.
-      }
-
-      markReconnecting();
-    };
-
-    const handleConferenceFailed = (event: unknown) => {
-      if (!isCurrentApi()) {
-        return;
-      }
-
-      markRuntimeFailure(event, JITSI_CONFERENCE_FAILED);
-    };
-
-    const handleToolbarButtonClicked = (event: unknown) => {
-      const toolbarEvent = event as JitsiToolbarButtonClickedEvent;
-
-      if (
-        toolbarEvent.key === "hangup" &&
-        toolbarEvent.preventExecution !== true
-      ) {
-        localHangupRequestedRef.current = true;
-      }
-    };
-
-    const handleVideoConferenceLeft = () => {
-      if (
-        !isCurrentApi() ||
-        !joinedCurrentApi ||
+        !isCurrent() ||
+        !joined ||
         terminalFailureRecorded ||
         terminationCheckInFlight ||
         isEndingCallRef.current ||
@@ -1904,438 +1262,289 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           terminationCheckInFlight = false;
         }
 
-        if (!isCurrentApi()) {
+        if (!isCurrent()) {
           return;
         }
 
         if (endedForAll) {
           endCallRef.current({
-            navigateTo: `${meetingPath}/notes?feedback=1`,
+            navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
             normalEndForAll: true,
+            sendHangup: false,
           });
           return;
         }
 
-        markUnexpectedTermination();
+        markFailure("termination", CALL_UNEXPECTED_TERMINATION);
       })();
     };
 
-    if (lastAutoRecordRoomRef.current !== roomName) {
-      lastAutoRecordRoomRef.current = roomName;
-      recordingAutoStartRequestedRef.current = false;
-    }
+    room
+      .on(RoomEvent.Reconnecting, () => {
+        if (isCurrent()) {
+          setConnectionState((current) => (current === "failed" ? current : "reconnecting"));
+        }
+      })
+      .on(RoomEvent.SignalReconnecting, () => {
+        if (isCurrent()) {
+          setConnectionState((current) => (current === "failed" ? current : "reconnecting"));
+        }
+      })
+      .on(RoomEvent.Reconnected, () => {
+        if (isCurrent()) {
+          setConnectionState("connected");
+        }
+      })
+      .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+        if (!isCurrent()) {
+          return;
+        }
 
-    async function mountJitsi() {
+        const meetingPath = sessionRef.current?.meetingPath ?? "";
+
+        if (reason === DisconnectReason.CLIENT_INITIATED) {
+          return;
+        }
+
+        if (reason === DisconnectReason.ROOM_DELETED) {
+          // The organizer ended the meeting for everyone.
+          endCallRef.current({
+            navigateTo: `${meetingPath}/notes?feedback=1`,
+            normalEndForAll: true,
+            sendHangup: false,
+          });
+          return;
+        }
+
+        if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+          toast.info("The host removed you from the meeting.");
+          endCallRef.current({ navigateHome: true, sendHangup: false });
+          return;
+        }
+
+        if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+          // Startup-style failure: its own copy and no Rejoin, so two tabs
+          // do not keep knocking each other out.
+          markFailure("startup", "JOINED_FROM_ANOTHER_TAB");
+          return;
+        }
+
+        if (!joined) {
+          markFailure("startup", CALL_CONNECT_FAILED);
+          return;
+        }
+
+        handleUnexpectedDisconnect();
+      })
+      .on(RoomEvent.ParticipantConnected, (participant) => {
+        queueParticipantPresenceNotice("joined", participant);
+        syncParticipantCount();
+      })
+      .on(RoomEvent.ParticipantDisconnected, (participant) => {
+        queueParticipantPresenceNotice("left", participant);
+        syncParticipantCount();
+      })
+      .on(RoomEvent.LocalTrackPublished, syncLocalState)
+      .on(RoomEvent.LocalTrackUnpublished, syncLocalState)
+      .on(RoomEvent.TrackMuted, (_publication, participant) => {
+        if (participant.isLocal) {
+          syncLocalState();
+        }
+      })
+      .on(RoomEvent.TrackUnmuted, (_publication, participant) => {
+        if (participant.isLocal) {
+          syncLocalState();
+        }
+      })
+      .on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
+        if (participant.isLocal) {
+          syncLocalState();
+        }
+      })
+      .on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+        if (!isCurrent() || !participant.isLocal || quality === ConnectionQuality.Unknown) {
+          return;
+        }
+
+        const isPoor =
+          quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost;
+        recentConnectionQualityRef.current = isPoor ? "poor" : "good";
+        setIsPoorConnectionQuality(isPoor);
+      })
+      .on(RoomEvent.MediaDevicesError, () => {
+        if (isCurrent()) {
+          toast.error("A camera or microphone could not be used. Check your devices and browser permissions.");
+        }
+      })
+      .on(RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
+        if (topic !== OPENMEET_CONTROL_TOPIC || !isCurrent()) {
+          return;
+        }
+
+        const message = parseMeetingMessage(payload);
+        const local = room.localParticipant;
+
+        if (!message || !("identity" in message) || message.identity !== local.identity) {
+          return;
+        }
+
+        // Only a host's request is honoured. `openmeet.role` is trustworthy
+        // because tokens do not grant canUpdateOwnMetadata.
+        const sender = _participant;
+        if (!sender || sender.attributes["openmeet.role"] !== "host") {
+          return;
+        }
+
+        if (message.kind === "lower-hand") {
+          // The host already lowered it through the portal; this is the notice.
+          toast.info("The host lowered your hand.");
+          return;
+        }
+
+        if (message.kind === "ask-unmute" && !local.isMicrophoneEnabled) {
+          toast.info("The host is asking you to unmute.", {
+            action: {
+              label: "Unmute",
+              onClick: () => {
+                void local.setMicrophoneEnabled(true).catch(() => undefined);
+              },
+            },
+            duration: 10_000,
+          });
+        }
+      });
+
+    async function connect() {
       setConnectionState("connected");
       setIsPoorConnectionQuality(false);
       setStatus("loading");
       setHasJoined(false);
-      host.replaceChildren();
+
+      let grant: CallGrant | null = null;
 
       try {
-        await loadJitsiApi(scriptUrl);
+        while (!abort.signal.aborted) {
+          try {
+            grant = await fetchCallGrant(meetingId, roomName, abort.signal);
+            break;
+          } catch (error) {
+            if (error instanceof CallTokenError && error.code === "admission_required") {
+              if (isCurrent()) {
+                setAwaitingAdmission(true);
+              }
 
-        if (
-          disposed ||
-          jitsiGenerationRef.current !== generation ||
-          !window.JitsiMeetExternalAPI
-        ) {
+              await sleep(RECONNECT_ADMISSION_POLL_MS, abort.signal);
+              continue;
+            }
+
+            throw error;
+          }
+        }
+
+        if (!grant || !isCurrent()) {
           return;
         }
 
-        api = new window.JitsiMeetExternalAPI(domain, {
-          configOverwrite: {
-            buttonsWithNotifyClick: ["hangup"],
-            disableInitialGUM: false,
-            disableDeepLinking: true,
-            hiddenPremeetingButtons: ["invite"],
-            noiseSuppression: sessionNoiseSuppression,
-            prejoin: {
-              enabled: false,
-            },
-            prejoinConfig: {
-              enabled: false,
-            },
-            prejoinPageEnabled: false,
-            remoteVideoMenu: {
-              disableGrantModerator: isWebinarAttendee,
-              disableKick: isWebinarAttendee,
-              disablePrivateChat: true,
-              disabled: isWebinarAttendee,
-            },
-            startWithAudioMuted: sessionStartWithAudioMuted,
-            startWithVideoMuted: sessionStartWithVideoMuted,
-            // OpenMeet owns the call controls. Keep Jitsi's stage and tiles,
-            // but suppress its toolbar so the persistent iframe has one control surface.
-            toolbarButtons: [],
-            whiteboard: {
-              enabled: WHITEBOARD_AVAILABLE && !isWebinarAttendee,
-            },
-          },
-          devices: sessionDevices,
-          height: "100%",
-          interfaceConfigOverwrite: {
-            SHOW_JITSI_WATERMARK: false,
-            SHOW_WATERMARK_FOR_GUESTS: false,
-            TOOLBAR_BUTTONS: [],
-          },
-          jwt,
-          parentNode: host,
-          roomName,
-          userInfo: {
-            displayName,
-            email,
-          },
-          width: "100%",
-        });
-        apiRef.current = api;
-        window.__openMeetJitsiApi = api;
+        setAwaitingAdmission(false);
 
-        try {
-          const discoveredEvents = api.getSupportedEvents?.();
-          supportedEvents = Array.isArray(discoveredEvents)
-            ? new Set(discoveredEvents)
-            : null;
-        } catch {
-          supportedEvents = null;
+        const devices = config?.devices ?? {};
+        const [audioInput, videoInput, audioOutput] = await Promise.all([
+          resolveDeviceIdByLabel("audioinput", devices.audioInput),
+          resolveDeviceIdByLabel("videoinput", devices.videoInput),
+          resolveDeviceIdByLabel("audiooutput", devices.audioOutput),
+        ]);
+
+        await room.connect(grant.url, grant.token, { autoSubscribe: true });
+
+        if (!isCurrent()) {
+          await room.disconnect(true).catch(() => undefined);
+          return;
         }
 
-        const handleReadyToClose = () => {
-          if (!isCurrentApi()) {
-            return;
-          }
+        joined = true;
+        retryInFlightRef.current = false;
+        setActiveMeetingRoom(room);
+        setConnectionFailure(null);
+        setConnectionState("connected");
+        setHasJoined(true);
+        setStatus("ready");
+        syncParticipantCount();
+        window.dispatchEvent(
+          new CustomEvent("openmeet:call-joined", { detail: { roomName } }),
+        );
 
-          hangupReadyAckRef.current?.();
-          if (
-            localHangupRequestedRef.current ||
-            normalEndForAllRef.current ||
-            !joinedCurrentApi
-          ) {
+        if (audioOutput) {
+          void room.switchActiveDevice("audiooutput", audioOutput).catch(() => undefined);
+        }
+
+        const canPublish = room.localParticipant.permissions?.canPublish !== false;
+        const startAudioMuted = sessionRef.current?.startWithAudioMuted ?? false;
+        const startVideoMuted = sessionRef.current?.startWithVideoMuted ?? false;
+
+        if (canPublish) {
+          await Promise.allSettled([
+            room.localParticipant.setMicrophoneEnabled(
+              !startAudioMuted,
+              {
+                autoGainControl: true,
+                deviceId: audioInput,
+                echoCancellation: true,
+                noiseSuppression,
+              },
+            ),
+            room.localParticipant.setCameraEnabled(
+              !startVideoMuted,
+              { deviceId: videoInput, resolution: VideoPresets.h720.resolution },
+            ),
+          ]);
+        }
+
+        syncLocalState();
+      } catch (error) {
+        if (!isCurrent()) {
+          return;
+        }
+
+        if (error instanceof CallTokenError) {
+          if (error.code === "ended") {
             endCallRef.current({
-              navigateTo: `${meetingPath}/notes?feedback=1`,
+              navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
+              normalEndForAll: true,
               sendHangup: false,
             });
-          }
-        };
-        addSupportedListener(
-          "readyToClose",
-          handleReadyToClose,
-          lifecycleListeners,
-        );
-        addSupportedListener(
-          "errorOccurred",
-          handleErrorOccurred,
-          connectionListeners,
-        );
-        addSupportedListener(
-          "peerConnectionFailure",
-          handlePeerConnectionFailure,
-          connectionListeners,
-        );
-        addSupportedListener(
-          "conferenceFailed",
-          handleConferenceFailed,
-          connectionListeners,
-        );
-        addSupportedListener(
-          "toolbarButtonClicked",
-          handleToolbarButtonClicked,
-          lifecycleListeners,
-        );
-        addSupportedListener(
-          "videoConferenceLeft",
-          handleVideoConferenceLeft,
-          lifecycleListeners,
-        );
-        endCallCleanupRef.current.add(cleanupConnectionMonitoring);
-
-        if (RECORDING_AVAILABLE) {
-          const handleRecordingStatusChanged = (event: unknown) => {
-            if (!isCurrentApi()) {
-              return;
-            }
-
-            const statusEvent = event as RecordingStatusChangedEvent;
-
-            if (statusEvent.mode && statusEvent.mode !== "file") {
-              return;
-            }
-
-            if (statusEvent.error) {
-              recordingStopAckRef.current?.();
-              recordingActiveRef.current = false;
-              recordingAutoStartRequestedRef.current = false;
-              setRecordingError(statusEvent.error);
-              setRecordingStatus("failed");
-              return;
-            }
-
-            recordingActiveRef.current = Boolean(statusEvent.on);
-            if (statusEvent.on === false) {
-              recordingStopAckRef.current?.();
-              recordingAutoStartRequestedRef.current = false;
-            }
-            setRecordingError(null);
-            setRecordingStatus(statusEvent.on ? "recording" : "idle");
-          };
-          addSupportedListener(
-            "recordingStatusChanged",
-            handleRecordingStatusChanged,
-            lifecycleListeners,
-          );
-        }
-
-        const syncParticipantCount = () => {
-          const getNumberOfParticipants = api?.getNumberOfParticipants;
-          if (!getNumberOfParticipants) {
-            return false;
-          }
-
-          try {
-            void Promise.resolve(getNumberOfParticipants.call(api)).then((count) => {
-              if (
-                !isCurrentApi() ||
-                typeof count !== "number" ||
-                !Number.isFinite(count)
-              ) {
-                return;
-              }
-
-              setParticipantCount(Math.max(1, Math.floor(count)));
-            });
-            return true;
-          } catch {
-            return false;
-          }
-        };
-
-        addSupportedListener(
-          "audioMuteStatusChanged",
-          (event) => {
-            if (!isCurrentApi()) {
-              return;
-            }
-
-            const muted = getJitsiMutedState(event);
-            if (muted !== null) {
-              setIsMuted(muted);
-            }
-          },
-          lifecycleListeners,
-        );
-        addSupportedListener(
-          "videoMuteStatusChanged",
-          (event) => {
-            if (!isCurrentApi()) {
-              return;
-            }
-
-            const muted = getJitsiMutedState(event);
-            if (muted !== null) {
-              setIsCameraOff(muted);
-            }
-          },
-          lifecycleListeners,
-        );
-
-        const handleVideoConferenceJoined = () => {
-          if (!isCurrentApi()) {
             return;
           }
 
-          setParticipantCount(1);
-          syncParticipantCount();
-
-          joinedCurrentApi = true;
-          terminalFailureRecorded = false;
-          retryInFlightRef.current = false;
-          setConnectionFailure(null);
-          setConnectionState("connected");
-          setIsPoorConnectionQuality(false);
-          setHasJoined(true);
-          setStatus("ready");
-          startConnectionStatsSampling();
-          window.dispatchEvent(
-            new CustomEvent("openmeet:jitsi-video-conference-joined", {
-              detail: { roomName },
-            }),
-          );
-
-          if (sessionIsHost) {
-            try {
-              api?.executeCommand?.("toggleLobby", sessionLobbyEnabledRef.current);
-            } catch {
-              // The web Security control remains available for a failed live sync.
-            }
-          }
-
-          if (
-            shouldAutoRecord &&
-            !isEndingCallRef.current &&
-            !recordingAutoStartRequestedRef.current
-          ) {
-            recordingAutoStartRequestedRef.current = true;
-            if (recordingAutoStartTimerRef.current !== null) {
-              window.clearTimeout(recordingAutoStartTimerRef.current);
-            }
-
-            recordingAutoStartTimerRef.current = window.setTimeout(() => {
-              recordingAutoStartTimerRef.current = null;
-              if (
-                disposed ||
-                apiRef.current !== api ||
-                isEndingCallRef.current ||
-                recordingActiveRef.current
-              ) {
-                if (!recordingActiveRef.current) {
-                  recordingAutoStartRequestedRef.current = false;
-                }
-                return;
-              }
-
-              recordingActiveRef.current = true;
-              setRecordingError(null);
-              setRecordingStatus("starting");
-
-              try {
-                api?.executeCommand?.("startRecording", {
-                  extraMetadata: {
-                    meetingSlug: roomName,
-                    roomName,
-                    source: "openmeet",
-                  },
-                  mode: "file",
-                  shouldShare: true,
-                });
-              } catch (error) {
-                recordingActiveRef.current = false;
-                recordingAutoStartRequestedRef.current = false;
-                setRecordingStatus("failed");
-                setRecordingError(
-                  error instanceof Error
-                    ? error.message
-                    : "Recording could not be started.",
-                );
-              }
-            }, AUTO_RECORDING_START_DELAY_MS);
-          }
-        };
-        addSupportedListener(
-          "videoConferenceJoined",
-          handleVideoConferenceJoined,
-          lifecycleListeners,
-        );
-        if (sessionIsHost) {
-          addSupportedListener(
-            "knockingParticipant",
-            (event) => {
-              if (!isCurrentApi()) {
-                return;
-              }
-
-              const participant = getJitsiKnockingParticipant(event);
-              if (!participant) {
-                return;
-              }
-
-              setLobbyKnockingParticipants((current) => {
-                const withoutDuplicate = current.filter(
-                  (candidate) => candidate.id !== participant.id,
-                );
-                return [...withoutDuplicate, participant];
-              });
-            },
-            lifecycleListeners,
-          );
+          markFailure("startup", error.code);
+          return;
         }
-        addSupportedListener(
-          "participantJoined",
-          (event) => {
-            queueParticipantPresenceNotice("joined", event);
-            if (!syncParticipantCount()) {
-              setParticipantCount((count) => count + 1);
-            }
-          },
-          lifecycleListeners,
-        );
-        addSupportedListener(
-          "participantLeft",
-          (event) => {
-            queueParticipantPresenceNotice("left", event);
-            if (!syncParticipantCount()) {
-              setParticipantCount((count) => Math.max(1, count - 1));
-            }
-          },
-          lifecycleListeners,
-        );
-        setStatus("ready");
-      } catch {
-        if (
-          !disposed &&
-          jitsiGenerationRef.current === generation
-        ) {
-          retryInFlightRef.current = false;
-          safelyDisposeJitsiApi(api);
-          if (window.__openMeetJitsiApi === api) {
-            delete window.__openMeetJitsiApi;
-          }
-          if (apiRef.current === api) {
-            apiRef.current = null;
-          }
-          host.replaceChildren();
-          setConnectionFailure(
-            createConnectionFailure("startup", JITSI_EMBED_START_FAILED),
-          );
-          setConnectionState("failed");
-          setHasJoined(false);
-          setIsPoorConnectionQuality(false);
-          setStatus("error");
-        }
+
+        markFailure("startup", CALL_CONNECT_FAILED);
       }
     }
 
-    void mountJitsi();
+    void connect();
 
     return () => {
-      disposed = true;
-      cleanupConnectionMonitoring();
-      endCallCleanupRef.current.delete(cleanupConnectionMonitoring);
-      removeListeners(lifecycleListeners);
+      abort.abort();
+
       if (participantPresenceTimerId !== null) {
         window.clearTimeout(participantPresenceTimerId);
       }
-      if (recordingAutoStartTimerRef.current !== null) {
-        window.clearTimeout(recordingAutoStartTimerRef.current);
-        recordingAutoStartTimerRef.current = null;
-        recordingAutoStartRequestedRef.current = false;
+
+      if (roomRef.current === room) {
+        roomRef.current = null;
       }
-      if (window.__openMeetJitsiApi === api) {
-        delete window.__openMeetJitsiApi;
-      }
-      safelyDisposeJitsiApi(api);
-      host.replaceChildren();
-      if (apiRef.current === api) {
-        apiRef.current = null;
-      }
+
+      room.removeAllListeners();
+      setActiveMeetingRoom(null);
+      void room.disconnect(true).catch(() => undefined);
     };
   }, [
-    frameHost,
     retryGeneration,
-    sessionCanRecord,
-    sessionDevices,
-    sessionDisplayName,
-    sessionEmail,
-    sessionIsHost,
-    sessionJitsiBaseUrl,
-    sessionJwt,
+    sessionHasDisplayName,
     sessionMeetingId,
-    sessionMeetingPath,
-    sessionMeetingType,
-    sessionNoiseSuppression,
-    sessionRecordingDefaultEnabled,
     sessionRoomName,
-    sessionStartWithAudioMuted,
-    sessionStartWithVideoMuted,
     sessionUserId,
   ]);
 
@@ -2424,24 +1633,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    if (!RECORDING_AVAILABLE) {
-      delete window.__openMeetRecordingStatus;
-      return;
-    }
-
-    window.__openMeetRecordingStatus = recordingStatus;
-    window.dispatchEvent(
-      new CustomEvent("openmeet:recording-status-changed", {
-        detail: { status: recordingStatus },
-      }),
-    );
-  }, [recordingStatus]);
-
-  useEffect(() => {
     if (!session || !startedAt) {
       return;
     }
@@ -2455,19 +1646,23 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(intervalId);
   }, [session, startedAt]);
 
+  const recordingStatus: RecordingStatus = "idle";
+
   const value = useMemo<CallSessionContextValue>(
     () => ({
-      answerLobbyParticipant,
+      awaitingAdmission,
       connectionFailure,
       connectionState,
       elapsedSeconds,
       endCall,
       hasJoined,
       isCameraOff,
+      isHandRaised,
       isMuted,
       isPoorConnectionQuality,
+      isScreenSharing,
+      layout,
       liveCaptions,
-      lobbyKnockingParticipants,
       minimizeCall,
       participantCount,
       participantPresenceNotice,
@@ -2478,31 +1673,31 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       retrySession,
       returnToCall,
       session,
+      setLayout,
       setLobbyEnabled,
       startRecording,
       startSession,
       status,
       toggleAudio,
-      toggleParticipantsPane,
       toggleRaiseHand,
       toggleScreenShare,
       toggleVideo,
-      openVirtualBackgroundDialog,
-      setVirtualBackground,
       viewMode,
     }),
     [
-      answerLobbyParticipant,
+      awaitingAdmission,
       connectionFailure,
       connectionState,
       elapsedSeconds,
       endCall,
       hasJoined,
       isCameraOff,
+      isHandRaised,
       isMuted,
       isPoorConnectionQuality,
+      isScreenSharing,
+      layout,
       liveCaptions,
-      lobbyKnockingParticipants,
       minimizeCall,
       participantCount,
       participantPresenceNotice,
@@ -2518,12 +1713,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       startSession,
       status,
       toggleAudio,
-      toggleParticipantsPane,
       toggleRaiseHand,
       toggleScreenShare,
       toggleVideo,
-      openVirtualBackgroundDialog,
-      setVirtualBackground,
       viewMode,
     ],
   );
@@ -2545,12 +1737,21 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           status={status}
         />
       ) : null}
-      <div className="portal-jitsi-frame-layer">
+      <div className="portal-call-frame-layer">
         <div
-          className="portal-jitsi-frame-host"
-          data-testid="persistent-jitsi-frame-host"
+          className="portal-call-frame-host"
+          data-testid="persistent-call-frame-host"
           ref={registerFrameHost}
-        />
+        >
+          {/* The stage lives inside the persistent host and is never
+              remounted by navigation; only the host moves. */}
+          {activeRoom ? (
+            <RoomContext.Provider value={activeRoom}>
+              <MeetingStage layout={layout} />
+              <RoomAudioRenderer />
+            </RoomContext.Provider>
+          ) : null}
+        </div>
       </div>
     </CallSessionContext.Provider>
   );

@@ -56,9 +56,8 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: WhiteboardStroke)
 }
 
 /**
- * Local sketch surface used only when this deployment has NOT enabled Jitsi's
- * own whiteboard (`NEXT_PUBLIC_WHITEBOARD_AVAILABLE`). Jitsi's whiteboard needs a
- * reachable Excalidraw collab backend; until that is wired this panel is a
+ * Local sketch surface. The shared whiteboard (Excalidraw on the LiveKit call)
+ * is not built yet, so the menu entry is disabled; this panel stays as a
  * personal scratch surface and says so, rather than pretending to be shared.
  */
 export function WhiteboardPanel({ onClose }: { onClose: () => void }) {

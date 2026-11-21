@@ -7,11 +7,10 @@ import {
 } from "@/components/webinar-live-shell";
 import { requireCurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { getJitsiBaseUrl, mintJitsiToken } from "@/lib/jitsi";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
 
-// The console must never be prerendered: role, stage, and the Jitsi token are all
+// The console must never be prerendered: role, stage, and the call token are all
 // per-viewer and time sensitive.
 export const dynamic = "force-dynamic";
 
@@ -87,17 +86,8 @@ export default async function WebinarLivePage({
     | "upcoming";
 
   const normalizedEmail = user.email.trim().toLowerCase();
-  const [jwt, questions, votes, ownRegistration, registrations] =
+  const [questions, votes, ownRegistration, registrations] =
     await Promise.all([
-      mintJitsiToken({
-        // Attendees are audience: they subscribe to captions but never publish.
-        canPublishCaptions: isHost,
-        canSubscribeCaptions: true,
-        isModerator: isHost,
-        lobbyEnabled: meeting.lobbyEnabled,
-        room: meeting.slug,
-        user,
-      }),
       prisma.webinarQuestion.findMany({
         orderBy: [{ upvotes: "desc" }, { createdAt: "asc" }],
         select: {
@@ -177,8 +167,6 @@ export default async function WebinarLivePage({
       isCoHost={isCoHost}
       isHost={isHost}
       isOrganizer={isOrganizer}
-      jitsiBaseUrl={getJitsiBaseUrl()}
-      jwt={jwt}
       meeting={{
         agenda: meeting.agenda,
         durationMinutes: meeting.durationMinutes,

@@ -2290,11 +2290,11 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   opacity: 0.7;
 }
 
-.portal-jitsi-frame-layer {
+.portal-call-frame-layer {
   display: contents;
 }
 
-.portal-jitsi-frame-host {
+.portal-call-frame-host {
   position: fixed;
   top: 0;
   left: 0;
@@ -2303,14 +2303,6 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   box-shadow: none;
   contain: layout size style;
   will-change: transform, width, height, opacity;
-}
-
-.portal-jitsi-frame-host iframe {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  border: 0 !important;
 }
 
 .portal-mini-call-widget {
@@ -2346,15 +2338,6 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   background:
     radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--teal-soft) 45%, transparent), transparent 48%),
     linear-gradient(145deg, rgba(6, 33, 29, 0.34), rgba(15, 47, 43, 0.24) 45%, rgba(7, 17, 15, 0.28));
-}
-
-.portal-mini-call-stage iframe {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  border: 0 !important;
-  pointer-events: none !important;
 }
 
 .portal-mini-call-grip {
@@ -8762,10 +8745,9 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 }
 
 /* Foundation portalled overlay layer ----------------------------------------
- * The persistent Jitsi iframe host is fixed at z-index 60 while docked over
- * the stage and 69 while floating inside the minimized call widget (see the
- * ROOM LAYERING CONTRACT in components/call-session-provider.tsx). An iframe
- * cannot be occluded by anything stacked below it.
+ * The persistent call host is fixed at z-index 60 while docked over the
+ * stage and 69 while floating inside the minimized call widget (see the
+ * ROOM LAYERING CONTRACT in components/call-session-provider.tsx).
  *
  * @openmeet/ui tops out at z-index 50 for every portalled layer — 50
  * is the largest value present in its dist/styles.css — so a Foundation
@@ -8847,7 +8829,7 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 
 /* 4. The three non-portalled Foundation tooltips. These are absolutely
  *    positioned inside their own parent, so they can never escape a stacking
- *    context and can never clear the iframe host — raising them only settles
+ *    context and can never clear the call host — raising them only settles
  *    ordering against their local siblings. Listed for completeness so the
  *    contract covers every Foundation tooltip slot. */
 [data-slot="field-tooltip"] [role="tooltip"],

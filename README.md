@@ -2,7 +2,7 @@
 
 A self-hostable, open-source alternative to Microsoft Teams: meetings, chat, calendar, and AI meeting notes.
 
-> **Status:** under active migration. The video layer is moving from Jitsi to LiveKit, and parts of the setup will change.
+> **Status:** in active development. Meetings run on LiveKit; recording, live captions, breakout rooms and the shared whiteboard are being rebuilt on it, and parts of the setup will change.
 
 ## Getting started
 

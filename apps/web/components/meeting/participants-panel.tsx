@@ -21,31 +21,34 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { runJitsiCommand } from "@/components/meeting/jitsi-api";
+import {
+  broadcastMeetingMessage,
+  moderateMeetingParticipant,
+} from "@/components/meeting/livekit-room";
 import type { MeetingRosterEntry } from "@/components/meeting/use-meeting-control-surface";
 
 /**
- * Connect's `ParticipantsPanel`, fed by REAL Jitsi participant state.
+ * Connect's `ParticipantsPanel`, fed by the live LiveKit roster.
  *
- * Connect's original is a mock over five hardcoded people. This one renders the
- * live roster the control surface builds from `participantJoined` /
- * `participantLeft` / `participantKickedOut` / `displayNameChange` /
- * `participantRoleChanged` / `participantMuted` / `raiseHandUpdated`, and every
- * host action dispatches a command this deployment's `external_api.js` actually
- * exposes (`mute-remote-participant`, `mute-everyone`, `ask-to-unmute`,
- * `grant-moderator`, `kick-participant`). Host affordances stay gated on the
- * server-derived `isHost` flag the meeting page resolves.
+ * Host actions: mute one / mute all / remove go through the host-only
+ * moderation route (LiveKit server API, re-authorized server side). "Ask to
+ * unmute" is a targeted data message the participant answers themselves.
+ * "Make co-host" is not available on LiveKit yet and is shown disabled.
  *
  * `waitingSlot` carries the real admission queue (`MeetingAdmissionPanel`), which
  * Connect renders at the top of this same panel.
  */
 export function MeetingParticipantsPanel({
   isHost,
+  meetingId,
+  meetingSlug,
   onRefresh,
   roster,
   waitingSlot,
 }: {
   isHost: boolean;
+  meetingId: string;
+  meetingSlug: string;
   onRefresh: () => void;
   roster: MeetingRosterEntry[];
   waitingSlot?: ReactNode;
@@ -62,36 +65,38 @@ export function MeetingParticipantsPanel({
 
   const anyoneElseUnmuted = roster.some((entry) => !entry.isSelf && !entry.audioMuted);
 
-  function requireCall(dispatched: boolean) {
-    if (!dispatched) {
-      toast.error("The call is not ready yet. Try again in a moment.");
+  async function moderate(
+    body:
+      | { action: "mute"; identity: string }
+      | { action: "mute-all" }
+      | { action: "remove"; identity: string },
+    success: string,
+  ) {
+    const error = await moderateMeetingParticipant(meetingId, { ...body, slug: meetingSlug });
+
+    if (error) {
+      toast.error(error);
+      return false;
     }
 
-    return dispatched;
+    toast.success(success);
+    onRefresh();
+    return true;
   }
 
   function muteEveryone() {
-    if (requireCall(runJitsiCommand("muteEveryone", "audio"))) {
-      toast.success("Everyone else was muted.");
-    }
+    void moderate({ action: "mute-all" }, "Everyone else was muted.");
   }
 
   function muteParticipant(entry: MeetingRosterEntry) {
-    if (requireCall(runJitsiCommand("muteRemoteParticipant", entry.id))) {
-      toast.success(`${entry.name} was muted.`);
-    }
+    void moderate({ action: "mute", identity: entry.id }, `${entry.name} was muted.`);
   }
 
   function askToUnmute(entry: MeetingRosterEntry) {
-    if (requireCall(runJitsiCommand("askToUnmute", entry.id))) {
+    if (broadcastMeetingMessage({ identity: entry.id, kind: "ask-unmute" }, [entry.id])) {
       toast.success(`Asked ${entry.name} to unmute.`);
-    }
-  }
-
-  function makeCoHost(entry: MeetingRosterEntry) {
-    if (requireCall(runJitsiCommand("grantModerator", entry.id))) {
-      toast.success(`${entry.name} is now a co-host.`);
-      onRefresh();
+    } else {
+      toast.error("The call is not ready yet. Try again in a moment.");
     }
   }
 
@@ -103,11 +108,10 @@ export function MeetingParticipantsPanel({
     }
 
     setRemoveTarget(null);
-
-    if (requireCall(runJitsiCommand("kickParticipant", target.id))) {
-      toast.success(`${target.name} was removed from the meeting.`);
-      onRefresh();
-    }
+    void moderate(
+      { action: "remove", identity: target.id },
+      `${target.name} was removed from the meeting.`,
+    );
   }
 
   return (
@@ -211,9 +215,10 @@ export function MeetingParticipantsPanel({
                           Ask to unmute
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
-                          disabled={entry.isModerator}
+                          disabled
                           icon={<Crown className="size-4" />}
-                          onClick={() => makeCoHost(entry)}
+                          shortcut="Soon"
+                          title="Co-host controls are coming soon"
                         >
                           Make co-host
                         </DropdownMenu.Item>

@@ -10,12 +10,12 @@ import {
 import { prisma } from "@/lib/prisma";
 
 /**
- * Recording only ever happens when the deployment enables Jibri AND the
- * organizer keeps auto-recording on, so the guest consent screen states the real
- * position instead of a blanket "this meeting may be recorded".
+ * Recording is not available until LiveKit Egress is wired, so the guest
+ * consent screen states the real position instead of a blanket "this meeting
+ * may be recorded". Keep this in step with RECORDING_AVAILABLE in
+ * components/call-session-provider.tsx.
  */
-const RECORDING_AVAILABLE =
-  process.env.NEXT_PUBLIC_RECORDING_AVAILABLE === "true";
+const RECORDING_AVAILABLE = false;
 
 export type JoinMeetingLifecycle = MeetingLifecycleStatus;
 

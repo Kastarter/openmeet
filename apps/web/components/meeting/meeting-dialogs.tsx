@@ -15,7 +15,9 @@ import {
 } from "@openmeet/ui";
 import { AppWindow, Mic, Monitor, PanelsTopLeft, Video, Volume2 } from "lucide-react";
 
-import { getJitsiControlApi, runJitsiCommand } from "@/components/meeting/jitsi-api";
+import { Room, Track } from "livekit-client";
+
+import { getActiveMeetingRoom } from "@/components/meeting/livekit-room";
 
 type ShareSource = "screen" | "tab" | "window";
 export type RecordingMode = "audio" | "full";
@@ -37,48 +39,20 @@ const EMPTY_DEVICE_LISTS: DeviceLists = {
   videoInput: [],
 };
 
-function readDeviceList(value: unknown): MediaDeviceOption[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  const options: MediaDeviceOption[] = [];
-
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object") {
-      continue;
-    }
-
-    const record = entry as { deviceId?: unknown; label?: unknown };
-    const deviceId = typeof record.deviceId === "string" ? record.deviceId : "";
-
-    if (!deviceId) {
-      continue;
-    }
-
-    options.push({
-      deviceId,
-      label: typeof record.label === "string" && record.label ? record.label : "Device",
-    });
-  }
-
-  return options;
+function toOptions(devices: MediaDeviceInfo[]): MediaDeviceOption[] {
+  return devices
+    .filter((device) => device.deviceId)
+    .map((device, index) => ({
+      deviceId: device.deviceId,
+      label: device.label || `Device ${index + 1}`,
+    }));
 }
 
-function readCurrentDeviceId(value: unknown, key: keyof DeviceLists) {
-  if (!value || typeof value !== "object") {
-    return "";
-  }
-
-  const entry = (value as Record<string, unknown>)[key];
-
-  if (!entry || typeof entry !== "object") {
-    return "";
-  }
-
-  const deviceId = (entry as { deviceId?: unknown }).deviceId;
-  return typeof deviceId === "string" ? deviceId : "";
-}
+const DEVICE_KIND: Record<keyof DeviceLists, MediaDeviceKind> = {
+  audioInput: "audioinput",
+  audioOutput: "audiooutput",
+  videoInput: "videoinput",
+};
 
 function DeviceField({
   icon,
@@ -115,9 +89,10 @@ function DeviceField({
 }
 
 /**
- * Device settings backed by the real Jitsi device APIs
- * (`getAvailableDevices` / `getCurrentDevices` / `setAudioInputDevice` and
- * friends). Changes apply to the live call immediately.
+ * Device settings for the live LiveKit call. Device switches go through
+ * `Room.switchActiveDevice`, so the published track is swapped in place.
+ * Noise suppression restarts the microphone track with new constraints; echo
+ * cancellation and auto gain stay on.
  */
 export function DeviceSettingsDialog({
   onClose,
@@ -142,26 +117,34 @@ export function DeviceSettingsDialog({
       return;
     }
 
-    const api = getJitsiControlApi();
-
-    if (!api?.getAvailableDevices) {
-      return;
-    }
-
+    const room = getActiveMeetingRoom();
     let cancelled = false;
 
-    void Promise.resolve(api.getAvailableDevices())
-      .then((available) => {
-        if (cancelled || !available || typeof available !== "object") {
+    void Promise.all([
+      Room.getLocalDevices("audioinput", false),
+      Room.getLocalDevices("audiooutput", false),
+      Room.getLocalDevices("videoinput", false),
+    ])
+      .then(([audioInput, audioOutput, videoInput]) => {
+        if (cancelled) {
           return;
         }
 
-        const record = available as Record<string, unknown>;
         setDevices({
-          audioInput: readDeviceList(record.audioInput),
-          audioOutput: readDeviceList(record.audioOutput),
-          videoInput: readDeviceList(record.videoInput),
+          audioInput: toOptions(audioInput),
+          audioOutput: toOptions(audioOutput),
+          videoInput: toOptions(videoInput),
         });
+        setSelected({
+          audioInput: room?.getActiveDevice("audioinput") ?? "",
+          audioOutput: room?.getActiveDevice("audiooutput") ?? "",
+          videoInput: room?.getActiveDevice("videoinput") ?? "",
+        });
+        const microphone = room?.localParticipant.getTrackPublication(Track.Source.Microphone);
+        const settings = microphone?.track?.mediaStreamTrack.getSettings();
+        if (typeof settings?.noiseSuppression === "boolean") {
+          setNoiseSuppression(settings.noiseSuppression);
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -169,45 +152,49 @@ export function DeviceSettingsDialog({
         }
       });
 
-    void Promise.resolve(api.getCurrentDevices?.())
-      .then((current) => {
-        if (cancelled) {
-          return;
-        }
-
-        setSelected({
-          audioInput: readCurrentDeviceId(current, "audioInput"),
-          audioOutput: readCurrentDeviceId(current, "audioOutput"),
-          videoInput: readCurrentDeviceId(current, "videoInput"),
-        });
-      })
-      .catch(() => undefined);
-
     return () => {
       cancelled = true;
     };
   }, [open]);
 
   function applyDevice(kind: keyof DeviceLists, deviceId: string) {
-    const api = getJitsiControlApi();
+    const room = getActiveMeetingRoom();
     const option = devices[kind].find((entry) => entry.deviceId === deviceId);
 
-    if (!api || !option) {
+    if (!room || !option) {
+      toast.error("The call is not ready yet. Try again in a moment.");
       return;
     }
 
     setSelected((current) => ({ ...current, [kind]: deviceId }));
-
-    const setter =
-      kind === "audioInput"
-        ? api.setAudioInputDevice
-        : kind === "audioOutput"
-          ? api.setAudioOutputDevice
-          : api.setVideoInputDevice;
-
-    void Promise.resolve(setter?.call(api, option.label, deviceId))
-      .then(() => toast.success(`${option.label} selected.`))
+    void room
+      .switchActiveDevice(DEVICE_KIND[kind], deviceId)
+      .then((switched) => {
+        if (switched === false) {
+          throw new Error("not switched");
+        }
+        toast.success(`${option.label} selected.`);
+      })
       .catch(() => toast.error("That device could not be selected."));
+  }
+
+  function applyNoiseSuppression(checked: boolean) {
+    setNoiseSuppression(checked);
+    const room = getActiveMeetingRoom();
+    const track = room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
+
+    if (!track) {
+      return;
+    }
+
+    void track
+      .restartTrack({
+        autoGainControl: true,
+        deviceId: room?.getActiveDevice("audioinput"),
+        echoCancellation: true,
+        noiseSuppression: checked,
+      })
+      .catch(() => toast.error("Noise suppression could not be changed."));
   }
 
   return (
@@ -264,10 +251,7 @@ export function DeviceSettingsDialog({
                 <Switch
                   aria-label="Noise suppression"
                   checked={noiseSuppression}
-                  onCheckedChange={(checked: boolean) => {
-                    setNoiseSuppression(checked);
-                    runJitsiCommand("setNoiseSuppressionEnabled", checked);
-                  }}
+                  onCheckedChange={applyNoiseSuppression}
                 />
               </div>
             </div>
@@ -307,7 +291,7 @@ function OptionRow({
 
 /**
  * Host meeting options. Both toggles are broadcast to every participant over the
- * Jitsi data channel, so a participant's control surface reflects the host's
+ * LiveKit data channel, so a participant's control surface reflects the host's
  * policy rather than a local-only preference.
  */
 export function MeetingOptionsDialog({
@@ -397,8 +381,8 @@ const SHARE_SOURCE_COPY: Record<ShareSource, { description: string; frameRate: n
 
 /**
  * Pre-share picker. The exact screen, window, or tab is always chosen in the
- * browser's own capture prompt — this dialog captures intent and tunes the Jitsi
- * desktop-sharing frame rate before that prompt opens.
+ * browser's own capture prompt — this dialog captures intent and tunes the
+ * capture and encoding frame rate before that prompt opens.
  */
 export function ScreenShareDialog({
   onClose,
@@ -406,7 +390,7 @@ export function ScreenShareDialog({
   open,
 }: {
   onClose: () => void;
-  onShare: () => void;
+  onShare: (options: { frameRate: number }) => void;
   open: boolean;
 }) {
   const [source, setSource] = useState<ShareSource>("screen");
@@ -459,13 +443,8 @@ export function ScreenShareDialog({
           </Dialog.Cancel>
           <Button
             onClick={() => {
-              runJitsiCommand("overwriteConfig", {
-                desktopSharingFrameRate: {
-                  max: SHARE_SOURCE_COPY[source].frameRate,
-                },
-              });
               onClose();
-              onShare();
+              onShare({ frameRate: SHARE_SOURCE_COPY[source].frameRate });
             }}
             size="md"
             variant="primary"

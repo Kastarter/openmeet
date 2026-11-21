@@ -14,6 +14,7 @@ import {
   liveCaptionReconnectDelay,
   mergeLiveCaptionSegments,
 } from "@/lib/live-captions-protocol.mjs";
+import { getActiveMeetingRoom } from "@/components/meeting/livekit-room";
 
 export type CaptionStatus =
   | "access-denied"
@@ -236,48 +237,20 @@ const DUCKED_REMOTE_VOLUME = 0.15;
 /**
  * Interpreter-style ducking: while spoken translation is on, remote
  * participants play quietly under the synthesized voice. Uses the persistent
- * Jitsi iframe API registered by the call session provider.
+ * LiveKit room registered by the call session provider.
  */
 function applyRemoteParticipantVolume(volume: number) {
-  if (typeof window === "undefined") {
+  const room = getActiveMeetingRoom();
+
+  if (!room) {
     return;
   }
 
-  const api = window.__openMeetJitsiApi as
-    | (NonNullable<Window["__openMeetJitsiApi"]> & {
-        getParticipantsInfo?: () => unknown;
-      })
-    | undefined;
-  const executeCommand = api?.executeCommand;
-
-  if (!executeCommand || typeof api?.getParticipantsInfo !== "function") {
-    return;
-  }
-
-  let participants: unknown;
-
-  try {
-    participants = api.getParticipantsInfo();
-  } catch {
-    return;
-  }
-
-  if (!Array.isArray(participants)) {
-    return;
-  }
-
-  for (const participant of participants) {
-    const participantId =
-      participant && typeof participant === "object"
-        ? (participant as { participantId?: unknown }).participantId
-        : null;
-
-    if (typeof participantId === "string" && participantId) {
-      try {
-        executeCommand("setParticipantVolume", participantId, volume);
-      } catch {
-        // The conference may still be joining; the reapply interval retries.
-      }
+  for (const participant of room.remoteParticipants.values()) {
+    try {
+      participant.setVolume(volume);
+    } catch {
+      // Tracks may still be subscribing; the reapply interval retries.
     }
   }
 }

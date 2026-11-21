@@ -2,7 +2,7 @@
 
 Guidance for coding agents and contributors working in this repository. Keep it short and current. Put durable facts here, not progress logs.
 
-OpenMeet is a self-hostable meetings, chat, calendar, and AI notes app. The video layer is migrating from Jitsi to LiveKit, and the AI provider integrations will be replaced. Do not invest in Jitsi-specific code or provider internals without an issue that asks for it.
+OpenMeet is a self-hostable meetings, chat, calendar, and AI notes app. Meetings run on LiveKit, LLM calls go through one provider interface (Amazon Bedrock by default), and voice mode uses a pluggable voice-agent provider.
 
 ## Stack
 
@@ -14,6 +14,9 @@ OpenMeet is a self-hostable meetings, chat, calendar, and AI notes app. The vide
 - Better Auth 1.6 with the Prisma adapter, alongside a legacy signed session cookie (`openmeet_session`) for guest, access-code, and invite-link sessions.
 - `@openmeet/ui` (`packages/ui`): OpenMeet's component library, shipped as TypeScript source in `packages/ui/src` with no build step. AGPL-3.0-only, with parts derived from Humain Foundation UI (Apache-2.0): keep `packages/ui/NOTICE` and `LICENSE` until a clean-room rewrite passes `node scripts/check-ui-overlap.mjs --strict`. Built on Base UI, class-variance-authority and Tailwind CSS 4. Next compiles it through `transpilePackages`.
 - Rocket.Chat (separate service in `docker/messaging`) backs messaging.
+- LiveKit (`livekit-client`, `@livekit/components-react` hooks, `livekit-server-sdk`) carries meeting audio and video. Local dev runs `livekit-server` from `docker/livekit`.
+- LLMs: `lib/ai/llm` provider interface; Amazon Bedrock (`@aws-sdk/client-bedrock-runtime`, Converse API) by default, or any OpenAI-compatible server.
+- Voice mode: `lib/voice` provider interface; HUMAIN's hosted LiveKit voice agent is the one implementation.
 - S3-compatible storage (MinIO locally) for recordings and generated images.
 - Tauri v2 desktop shell (`apps/desktop`) that loads the web app. No second frontend.
 
@@ -31,14 +34,15 @@ apps/web/
     notifications/     notification ledger and contracts
     org-admin/         roles, lifecycle, audit
     search/            search projection and queries
-    ai/                notes pipeline, templates, retry policy
+    ai/                notes pipeline, templates, retry policy; llm/ provider interface
   prisma/              schema.prisma and migrations
   scripts/             worker, captions relay, seeders, *.test.mjs contract tests
   e2e/                 Playwright specs
 packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
 docker/messaging/      Rocket.Chat + MongoDB compose
-scripts/               start-all.sh / stop-all.sh for the full local stack
+docker/livekit/        local LiveKit server config + compose (dev only)
+scripts/               start-all.sh / stop-all.sh for the full local stack; dev-services.sh for Postgres, Rocket.Chat, LiveKit
 ```
 
 ## Conventions
@@ -74,6 +78,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 - Form dialogs use `Dialog.Popup size="form" layout="sectioned"` (fixed header and footer, scrolling body, bottom sheet under 640px) with `PropertyRow`, `DateTimeRangeField`, `TimeZonePicker`, `SegmentedControl`, `TokenInput`, `FileDropzone` and `Disclosure`. Field focus is neutral (`fieldFocusClasses`); only errors are red, because brand red and error red are nearly the same hue.
 - `--card` is translucent in dark mode. Opaque overlays use `bg-dialog`; picker panels over a dialog use `bg-dialog-raised`.
 - Form dialog rows: control text starts 12px inside the control column (ghost fields keep `px-3`, no negative margins); an end time never silently rolls to the next day; put `Dialog.SubmitHint` in the footer (sectioned dialogs submit their form on Cmd/Ctrl+Enter); dialogs opened outside `Dialog.Trigger` pass `finalFocus` back to the opener.
+- `Dialog.Body` is a dialog's only scroller. It sets edge fades and header/footer hairlines itself (`data-overflow-*`, `data-scrolled`, `data-scroll-more`). Do not nest a `max-h-* overflow-y-auto` list inside it. Popups use `overflow-clip`, not `overflow-hidden`, so `scrollIntoView` cannot shift the header.
 
 ## Architecture
 
@@ -90,6 +95,13 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 
 - Meeting lifecycle is derived at read time from `scheduledAt ?? createdAt`, duration, explicit end or cancellation, and a 15-minute grace period. A heartbeat from an active call extends it.
 - The call surface is one persistent element owned by `CallSessionProvider`, positioned over the room, focus, or minimized target with CSS. Never re-parent or remount it on navigation; that drops the call.
+- Video is LiveKit. `CallSessionProvider` owns the one `Room` and renders `MeetingStage` (our own tiles via `@livekit/components-react` hooks, no stock LiveKit styles) plus `RoomAudioRenderer` inside the persistent host. Other code reaches the room through `components/meeting/livekit-room.ts` (`getActiveMeetingRoom`, `useMeetingRoomEvent`, `broadcastMeetingMessage`); never open a second connection.
+- Tokens come only from `POST /api/meetings/[id]/livekit/token` (never minted in a page). `lib/meeting-call-access.ts` decides access: bearer id+slug, invite scope, organizer or webinar co-host = host (`roomAdmin`), webinar attendee cannot publish, and with the waiting room on a non-host gets 403 `admission_required` until admitted (the client polls). Identity is the user id, so a second tab replaces the first (`DUPLICATE_IDENTITY`, shown as "Meeting open somewhere else" with no Retry). Tokens live 10 minutes (the server refreshes connected clients). The LiveKit server must run with `room.auto_create: false`; the token route calls `ensureMeetingRoom` after the access check, so an old token cannot recreate an ended room.
+- Tokens never grant `canUpdateOwnMetadata`: name, metadata and attributes (`openmeet.role`, `openmeet.handRaisedAt`) come only from the token or the server API. Raise/lower hand goes through `POST /api/meetings/[id]/livekit/hand` (`updateParticipant`); a host may only lower someone else's hand.
+- Host moderation (mute, mute all, remove) goes through `/api/meetings/[id]/livekit/moderation`, re-authorized server side. Ending a meeting deletes the LiveKit room; clients treat `ROOM_DELETED` as ended for all. Reactions, host options, ask-to-unmute and the lower-hand notice are reliable data packets on topic `openmeet.control`. Options, ask-to-unmute and lower-hand are honoured only from senders whose `openmeet.role` attribute is `host`; that is trustworthy only because participants cannot write their own attributes.
+- Waiting room: a non-host knocks with `POST /api/meetings/[id]/admission?slug=<slug>`; the slug lets link-only guests (not invitees) knock, as the old Jitsi lobby allowed. The host's queue lists every waiting request.
+- Not on LiveKit yet, shown as "coming soon": recording (Egress), live captions, breakout rooms, whiteboard, make co-host. `window.__openMeetLiveKitRoom` exists only in non-production builds, for e2e.
+- In-meeting chat stays on the Rocket.Chat meeting room, not LiveKit data. Connect-time preferences (devices by label, start muted) are read through a ref; changing them must never reconnect the room.
 - Email goes through a transactional outbox (one job per parent), with stable provider idempotency keys and ICS attachments. Delivery rechecks recipient preferences. SMTP is optional; without it, sharing falls back to copy-link.
 - Notifications use a user-scoped ledger with dedupe keys and portal-relative hrefs. The parent operation commits first; a notification failure is logged and never fails the parent.
 
@@ -113,6 +125,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 - Message text renders through one allowlisted GFM renderer. Raw HTML is escaped. Only `http:`, `https:`, `mailto:`, and same-origin relative links are allowed.
 - Files are served only through an authenticated portal proxy that rebinds file to message to room, forces unsafe MIME types to download, and sets `nosniff`. Uploads are size, type, and magic-byte checked.
 - `_updatedAt` is not an edit marker. Only an explicit `editedAt` shows a message as edited.
+- AI room reconcile (`ensureAiConversationRooms`) runs once per user at a time per process, and adopts an existing room on `error-duplicate-channel-name`; overlapping first loads used to fail. Membership system messages (`uj`, `ul`, ...) render as words, not the internal `om_…` username.
 - Rocket.Chat quirks: `im.create` needs `username` or a comma-separated `usernames` string; `rooms.saveNotification` partially applies before failing if you send audio or unread-alert fields; EJSON dates need normalizing.
 
 ### Agent gateway
@@ -122,6 +135,13 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 - Generated agent secrets and client ids use the `om_` prefix. Token validation also accepts the legacy `hm_` prefix.
 - Scopes are resource-first (`calendar:write`, `people:read`, ...). Writes support a dry run and require explicit confirmation plus an idempotency key.
 
+### LLM provider
+
+- Every LLM text call (notes, assistant, meeting chat, Brain advisor, caption translation) goes through `lib/ai/llm` (`getLlmProvider()`, `generateText`, `generateJson`). Call sites never import a vendor SDK.
+- `LLM_PROVIDER=bedrock` (default, Converse/ConverseStream, standard AWS credential chain) or `openai-compatible` (`LLM_OPENAI_*`). Tiers: `quality` (`BEDROCK_MODEL_ID`) and `fast` (`BEDROCK_FAST_MODEL_ID`, used for caption translation).
+- `sdkRetries` defaults to 0 so callers own retry policy. Current Claude models on Bedrock reject `temperature`; leave it unset there. A request without `tools` flattens earlier tool turns to text, because Converse rejects tool blocks without a tool config.
+- The Bedrock runtime client speaks HTTP/2; tests stub it with `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` pointing at a `node:http2` server, not by mocking `fetch`.
+
 ### In-app AI assistant
 
 - Lives in `lib/messaging/ai-*.ts`: conversations, memory, versioned drafts with compare-and-swap, proposals, and attachments.
@@ -129,15 +149,29 @@ scripts/               start-all.sh / stop-all.sh for the full local stack
 - Tool results are model-influenced input. An id in a tool result is not proof of ownership; recheck before binding.
 - No tool performs an outward-facing action directly. Proposals produce a card the user must confirm. This confirm gate, not the prompt, bounds prompt injection.
 
+### Voice mode ("Talk to OpenMeet AI")
+
+- `POST /api/voice/session` mints a LiveKit token for a fresh room with the provider's agent dispatched; `GET` returns only `{available}` so the mic button hides when unconfigured. Provider code sits behind `lib/voice/provider.ts` (`VOICE_PROVIDER`, default `humain`).
+- HUMAIN token API: the body must include `agentName` or no agent joins (`name` and participant attributes are ignored). `roomMetadata.voice`, `tts_mode` and `system_prompt` are honoured; the agent echoes `{requested, effective: {..., ignored_metadata}}` into room metadata, so check it there when adding keys. The service returns an `https` URL; clients need `wss`.
+- The voice agent runs on the provider side with its own LLM and has no OpenMeet tools or data. `lib/voice/persona.ts` tells it to call itself OpenMeet AI and never name the vendor or model. It speaks Arabic or English and publishes `lk.transcription` text streams for both sides and `lk.agent.state` as a participant attribute.
+- `e2e/voice-mode.spec.ts` drives a real session with Chrome's fake mic (`VOICE_E2E_WAV`).
+
 ### Background processes
 
-- `scripts/worker.mjs` processes recordings and generates notes. `scripts/captions-server.mjs` is the live captions relay. Both run outside the Next.js server.
+- `scripts/worker.mjs` processes recordings and generates notes. `scripts/captions-server.mjs` is the live captions relay. Both run outside the Next.js server. The relay still verifies Jitsi-style JWTs and the portal no longer issues them, so captions are off until the LiveKit captions pipeline lands; `start-all.sh` skips the relay unless `OPENMEET_START_CAPTIONS_RELAY=1`.
 - The relay and portal share `CAPTIONS_FINALIZE_SECRET`, which must stay server-only. Deploy the relay before the portal when the protocol changes.
 
 ## Known issues
 
 Verified against the current tree. Remove an entry when you fix it.
 
+- Background blur and virtual backgrounds are not applied in calls yet (planned with `@livekit/track-processors` once its MediaPipe assets are self-hosted); the background library only stores images.
+- Removing a participant does not ban them; the token route will issue a new token if they reopen the link, and a token they already hold works until it expires (10 minutes).
+- Not rebuilt on LiveKit yet: recording (LiveKit Egress; the worker still reads `JIBRI_RECORDINGS_DIR` / `JIBRI_FFMPEG_IMAGE`), live captions (relay expects Jitsi-era tokens), breakout rooms, the shared whiteboard, and make co-host.
+- Rocket.Chat presence: a user's own status often shows "Offline", because the portal talks to Rocket.Chat over REST and holds no realtime session that counts as online.
+- Reaction tooltips ("Reacted by") still list Rocket.Chat usernames (`om_…`), not display names.
+- The voice agent cannot see OpenMeet data, voice sessions are not saved, and there is no server-side session length cap besides the provider token expiry.
+- The voice session rate limit is a fixed window (10 per 10 minutes), so up to about 20 can start across a window boundary.
 - `npx tsc --noEmit` reports one error in `apps/web/lib/better-auth.ts` from Better Auth version drift.
 - `npm run lint` passes, but `eslint.config.mjs` downgrades `react-hooks/set-state-in-effect`, `react-hooks/immutability` and `react-hooks/refs` to warnings. About 28 existing sites need refactoring before those rules go back to errors.
 - `scripts/global-search-contract.test.mjs` and `scripts/notifications-contract.test.mjs` (not wired to npm scripts) still read the removed `components/portal-sidebar.tsx` and fail. jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.

@@ -6,7 +6,6 @@ import { MeetingRoomShell } from "@/components/meeting-room-shell";
 import type { AiActionItem, AiNotesPayload } from "@/components/ai-notes-section";
 import { getCurrentUser, requireCurrentUser, type CurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { getJitsiBaseUrl, mintJitsiToken } from "@/lib/jitsi";
 import {
   getMeetingLifecycleStatus,
   MEETING_EXPIRY_GRACE_MINUTES,
@@ -388,15 +387,10 @@ export default async function MeetingPage({
         uploadedByName: attachment.uploadedBy.name,
       }))
     : [];
-  const [jwt, note, customTemplateOptions] = await Promise.all([
-    mintJitsiToken({
-      canPublishCaptions: isParticipant,
-      canSubscribeCaptions: true,
-      isModerator: isHost,
-      lobbyEnabled: meeting.lobbyEnabled,
-      room: meeting.slug,
-      user,
-    }),
+  // The LiveKit token is not minted here: the call surface asks
+  // /api/meetings/[id]/livekit/token on connect, so the waiting room can hold
+  // a participant without the page ever holding a usable call credential.
+  const [note, customTemplateOptions] = await Promise.all([
     prisma.meetingNote.findUnique({
       select: {
         contentMd: true,
@@ -462,8 +456,6 @@ export default async function MeetingPage({
       canPublishCaptions={isParticipant}
       isHost={isHost}
       isOrganizer={isOrganizer}
-      jitsiBaseUrl={getJitsiBaseUrl()}
-      jwt={jwt}
       meeting={{
         agenda: meeting.agenda,
         admissionStatus: meeting.admissionRequests[0]?.status ?? null,

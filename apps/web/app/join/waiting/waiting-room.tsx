@@ -74,7 +74,7 @@ export function WaitingRoom({
 
       try {
         const response = await fetch(
-          `/api/meetings/${encodeURIComponent(meetingId)}/admission`,
+          `/api/meetings/${encodeURIComponent(meetingId)}/admission?slug=${encodeURIComponent(slug)}`,
           {
             headers: { Accept: "application/json" },
             method: "POST",
@@ -122,8 +122,8 @@ export function WaitingRoom({
 
         if (response.status === 404) {
           // A link-only participant is not on the invite list, so the portal
-          // admission ledger has nothing to hold. The room's own Jitsi lobby is
-          // the host's admission surface for them.
+          // admission ledger has nothing to hold for them. Known gap: with the
+          // waiting room on, the LiveKit token route has no way to admit them.
           setStage("unavailable");
           return;
         }
@@ -169,7 +169,7 @@ export function WaitingRoom({
     async function poll() {
       try {
         const [admission, status] = await Promise.all([
-          fetch(`/api/meetings/${encodeURIComponent(meetingId)}/admission`, {
+          fetch(`/api/meetings/${encodeURIComponent(meetingId)}/admission?slug=${encodeURIComponent(slug)}`, {
             cache: "no-store",
             headers: { Accept: "application/json" },
             signal: controller.signal,

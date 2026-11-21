@@ -17,8 +17,8 @@ import {
   formatElapsedSeconds,
   useCallSession,
   type CallConnectionFailure,
+  type MeetingDeviceLabels,
 } from "@/components/call-session-provider";
-import type { JitsiDeviceLabels } from "@/components/connect/meeting-prejoin";
 import {
   BrandLogo,
   BrandSymbol,
@@ -32,18 +32,16 @@ import {
 } from "@/lib/meeting-feedback";
 import { SUPPORT_EMAIL } from "@/lib/support-contact";
 
-interface JitsiMeetingEmbedProps {
+interface MeetingCallEmbedProps {
   aiNotesDefaultEnabled: boolean;
   canPublishCaptions: boolean;
   canRecord: boolean;
   captionUiLanguage: "ar" | "en";
   className?: string;
-  devices: JitsiDeviceLabels;
+  devices: MeetingDeviceLabels;
   displayName: string;
   email: string;
   isHost: boolean;
-  jitsiBaseUrl: string;
-  jwt: string;
   lobbyEnabled: boolean;
   meetingId: string;
   meetingPath: string;
@@ -60,10 +58,6 @@ interface JitsiMeetingEmbedProps {
 
 const CALL_FRAME_MIN_HEIGHT = "clamp(420px, calc(100dvh - 220px), 720px)";
 const MEETING_SUPPORT_SLUG_MAX_LENGTH = 128;
-
-function getScriptUrl(jitsiBaseUrl: string) {
-  return `${jitsiBaseUrl.replace(/\/+$/, "")}/external_api.js`;
-}
 
 function getBoundedMeetingSlug(meetingSlug: string) {
   return meetingSlug
@@ -89,7 +83,23 @@ function getMeetingSupportMailto(
   )}&body=${encodeURIComponent(body)}`;
 }
 
+function startupFailureCopy(code: string) {
+  switch (code) {
+    case "ADMISSION_DENIED":
+      return "The host declined your request to join this meeting.";
+    case "VIDEO_UNAVAILABLE":
+      return "Video calls are not configured on this server. Ask your administrator to set up LiveKit.";
+    case "NOT_FOUND":
+      return "This meeting link is not valid for your account.";
+    case "JOINED_FROM_ANOTHER_TAB":
+      return "You joined this meeting from another tab or device. Continue there, or close it and reload this page.";
+    default:
+      return "The meeting server could not be reached. Check your connection, then retry.";
+  }
+}
+
 function WaitingStage({
+  awaitingAdmission,
   displayName,
   elapsedSeconds,
   hasJoined,
@@ -101,6 +111,7 @@ function WaitingStage({
   onToggleVideo,
   status,
 }: {
+  awaitingAdmission: boolean;
   displayName: string;
   elapsedSeconds: number;
   hasJoined: boolean;
@@ -124,8 +135,12 @@ function WaitingStage({
       <div className="portal-waiting-ring portal-waiting-ring-one" aria-hidden="true" />
       <div className="portal-waiting-ring portal-waiting-ring-two" aria-hidden="true" />
       <div className="relative z-10 grid max-w-lg justify-items-center gap-5">
-        <Badge color={status === "loading" ? "primary" : "success"} size="sm" variant="dot">
-          {status === "loading" ? "Connecting" : "Ready"}
+        <Badge
+          color={awaitingAdmission ? "warning" : status === "loading" ? "primary" : "success"}
+          size="sm"
+          variant="dot"
+        >
+          {awaitingAdmission ? "Waiting room" : status === "loading" ? "Connecting" : "Ready"}
         </Badge>
         <div className="portal-waiting-mark grid place-items-center rounded-full border border-border-subtle bg-card">
           <BrandSymbol className="size-10" />
@@ -134,10 +149,12 @@ function WaitingStage({
           <BrandLogo className="portal-waiting-logo" />
           <div className="grid gap-2">
             <h2 className="text-2xl font-semibold tracking-normal text-foreground">
-              Waiting for others
+              {awaitingAdmission ? "Waiting for the host" : "Joining the call"}
             </h2>
             <p className="max-w-md text-sm leading-6 text-secondary-foreground">
-              {displayName} is in the room. Share the meeting link while media connects.
+              {awaitingAdmission
+                ? `${displayName}, the host will let you in shortly. You will join automatically.`
+                : `${displayName}, your audio and video are connecting.`}
             </p>
           </div>
           <p className="text-xs font-semibold uppercase tracking-wide text-secondary-foreground">
@@ -188,7 +205,7 @@ function WaitingStage({
   );
 }
 
-export function JitsiMeetingEmbed({
+export function MeetingCallEmbed({
   aiNotesDefaultEnabled,
   canPublishCaptions,
   canRecord,
@@ -198,8 +215,6 @@ export function JitsiMeetingEmbed({
   displayName,
   email,
   isHost,
-  jitsiBaseUrl,
-  jwt,
   lobbyEnabled,
   meetingId,
   meetingPath,
@@ -212,13 +227,14 @@ export function JitsiMeetingEmbed({
   startWithVideoMuted,
   title,
   userId,
-}: JitsiMeetingEmbedProps) {
+}: MeetingCallEmbedProps) {
   const stageTargetCleanupRef = useRef<(() => void) | null>(null);
   const reportedTerminationEventRef = useRef<string | null>(null);
   const [reportError, setReportError] = useState("");
   const [reportSubmitted, setReportSubmitted] = useState(false);
   const [isReporting, setIsReporting] = useState(false);
   const {
+    awaitingAdmission,
     connectionFailure,
     elapsedSeconds,
     endCall,
@@ -232,7 +248,6 @@ export function JitsiMeetingEmbed({
     toggleAudio,
     toggleVideo,
   } = useCallSession();
-  const scriptUrl = useMemo(() => getScriptUrl(jitsiBaseUrl), [jitsiBaseUrl]);
   const boundedMeetingSlug = useMemo(
     () => getBoundedMeetingSlug(roomName),
     [roomName],
@@ -344,7 +359,6 @@ export function JitsiMeetingEmbed({
       aiNotesDefaultEnabled,
       canRecord,
       canPublishCaptions,
-      captionToken: jwt,
       captionSourceLanguage: captionUiLanguage === "ar" ? "en" : "ar",
       captionTargetLanguage: captionUiLanguage,
       captionUiLanguage,
@@ -352,8 +366,6 @@ export function JitsiMeetingEmbed({
       displayName,
       email,
       isHost,
-      jitsiBaseUrl,
-      jwt,
       lobbyEnabled,
       meetingId,
       meetingPath,
@@ -376,8 +388,6 @@ export function JitsiMeetingEmbed({
     displayName,
     email,
     isHost,
-    jitsiBaseUrl,
-    jwt,
     lobbyEnabled,
     meetingId,
     meetingPath,
@@ -404,6 +414,8 @@ export function JitsiMeetingEmbed({
   if (connectionFailure) {
     const isRuntimeFailure = connectionFailure.phase === "runtime";
     const isUnexpectedTermination = connectionFailure.phase === "termination";
+    // Retrying here would knock the other tab out, which then offers the same.
+    const isJoinedElsewhere = connectionFailure.code === "JOINED_FROM_ANOTHER_TAB";
 
     return (
       <div
@@ -413,7 +425,7 @@ export function JitsiMeetingEmbed({
           "portal-call-stage-shell flex h-full items-center justify-center rounded-lg border border-border-subtle p-6",
           className,
         )}
-        data-testid="jitsi-embed"
+        data-testid="meeting-call-embed"
         role="alert"
         style={{ minHeight: CALL_FRAME_MIN_HEIGHT }}
       >
@@ -427,14 +439,16 @@ export function JitsiMeetingEmbed({
                 ? "Meeting quit unexpectedly"
                 : isRuntimeFailure
                   ? "Meeting connection lost"
-                  : "Approve meeting access"}
+                  : isJoinedElsewhere
+                    ? "Meeting open somewhere else"
+                    : "Could not join the call"}
             </h2>
             <p className="text-sm leading-6 text-secondary-foreground">
               {isUnexpectedTermination
                 ? "The call ended before you chose to leave. Rejoin to continue, or send a report so we can investigate."
                 : isRuntimeFailure
                   ? "Meeting audio and video stopped. Retry to reconnect without leaving this room."
-                  : "We could not start meeting media. Approve access, return here, then retry."}
+                  : startupFailureCopy(connectionFailure.code)}
             </p>
           </div>
           {isUnexpectedTermination ? (
@@ -486,25 +500,16 @@ export function JitsiMeetingEmbed({
             </>
           ) : (
             <div className="flex flex-wrap justify-center gap-2">
-              <Button
-                disabled={status === "loading"}
-                onClick={handleRetry}
-                startIcon={<RefreshCw className="size-4" />}
-                type="button"
-              >
-                Retry
-              </Button>
-              {!isRuntimeFailure ? (
+              {isJoinedElsewhere ? null : (
                 <Button
-                  appearance="outline"
-                  nativeButton={false}
-                  render={<a href={scriptUrl} rel="noreferrer" target="_blank" />}
-                  startIcon={<ShieldAlert className="size-4" />}
-                  variant="secondary"
+                  disabled={status === "loading"}
+                  onClick={handleRetry}
+                  startIcon={<RefreshCw className="size-4" />}
+                  type="button"
                 >
-                  Approve access
+                  Retry
                 </Button>
-              ) : null}
+              )}
               {supportMailto ? (
                 <Button
                   appearance="outline"
@@ -535,23 +540,6 @@ export function JitsiMeetingEmbed({
                 <dt className="font-medium text-foreground">Occurred at</dt>
                 <dd className="break-all">{connectionFailure.occurredAt}</dd>
               </div>
-              {!isRuntimeFailure ? (
-                <div>
-                  <dt className="font-medium text-foreground">
-                    Admin approval URL
-                  </dt>
-                  <dd className="break-all">
-                    <a
-                      className="text-primary underline underline-offset-2"
-                      href={scriptUrl}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      {scriptUrl}
-                    </a>
-                  </dd>
-                </div>
-              ) : null}
             </dl>
           </details>
         </div>
@@ -562,13 +550,14 @@ export function JitsiMeetingEmbed({
   return (
     <div
       className={cn(
-        "portal-call-stage-shell relative h-full overflow-hidden rounded-lg border border-border-subtle [&_iframe]:!absolute [&_iframe]:!inset-0 [&_iframe]:!h-full [&_iframe]:!w-full [&_iframe]:!border-0",
+        "portal-call-stage-shell relative h-full overflow-hidden rounded-lg border border-border-subtle",
         className,
       )}
-      data-testid="jitsi-embed"
+      data-testid="meeting-call-embed"
       style={{ minHeight: CALL_FRAME_MIN_HEIGHT }}
     >
       <WaitingStage
+        awaitingAdmission={awaitingAdmission}
         displayName={displayName}
         elapsedSeconds={elapsedSeconds}
         hasJoined={hasJoined}

@@ -34,7 +34,7 @@ export function JoinPrejoin({
 
   function handleJoin(settings: MeetingPrejoinSettings) {
     // A host is never held in their own waiting room; everyone else asks for
-    // admission through the real admission model before the room mounts Jitsi.
+    // admission through the real admission model before the room connects the call.
     if (lobbyEnabled && !isHost) {
       router.push(`/join/waiting?meeting=${encodeURIComponent(slug)}`);
       return;

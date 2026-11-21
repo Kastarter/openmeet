@@ -18,8 +18,8 @@ function waitedLabel(raisedAt: number) {
 /**
  * Connect's `HandRaiseQueuePanel`, fed by real raise-hand events.
  *
- * Order comes from Jitsi's `raiseHandUpdated` payload, which carries the raise
- * timestamp, so the queue matches speaking order rather than roster order.
+ * Order comes from each participant's `openmeet.handRaisedAt` attribute (the
+ * raise timestamp), so the queue matches speaking order rather than roster order.
  */
 export function RaisedHandsPanel({
   isHost,
@@ -82,12 +82,6 @@ export function RaisedHandsPanel({
         )}
       </div>
 
-      {isHost && raisedHands.some((entry) => !entry.isSelf) ? (
-        <p className="shrink-0 border-t border-border-subtle px-4 py-3 text-xs text-muted-foreground">
-          Lowering someone else&rsquo;s hand clears them from this queue for you. Jitsi
-          only lets a participant clear their own raised hand for everyone.
-        </p>
-      ) : null}
     </div>
   );
 }

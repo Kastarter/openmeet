@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { closeMeetingRoom } from "@/lib/livekit";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
@@ -27,6 +28,7 @@ export async function POST(
     select: {
       endedAt: true,
       organizerId: true,
+      slug: true,
     },
     where: visibleMeetingByIdWhere(user, id),
   });
@@ -77,6 +79,12 @@ export async function POST(
 
     return NextResponse.json({ endedAt: meeting.endedAt.toISOString() });
   }
+
+  // Disconnect everyone still in the call. The DB row is already ended, so a
+  // LiveKit failure is logged, not returned: clients also poll meeting status.
+  await closeMeetingRoom(visibleMeeting.slug).catch((error: unknown) => {
+    console.error("LiveKit room close failed after ending meeting", error);
+  });
 
   return NextResponse.json({ endedAt: endedAt.toISOString() });
 }

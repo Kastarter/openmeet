@@ -6,6 +6,7 @@ import {
   parseLobbyEnabled,
   type MeetingAdmissionStatus,
 } from "@/lib/meeting-admission";
+import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
@@ -76,9 +77,33 @@ function isWaitingRequestConflict(error: unknown) {
   );
 }
 
+function requestSlug(request: Request) {
+  const slug = new URL(request.url).searchParams.get("slug")?.trim() ?? "";
+  return slug && slug.length <= 200 ? slug : null;
+}
+
+/**
+ * Organizers and invitees see the meeting by id. Anyone else who holds the
+ * room link (`/m/[slug]` is a bearer capability) passes the slug too, so a
+ * link-only guest can knock on the waiting room, as the Jitsi lobby allowed.
+ * Invite-scoped sessions stay bound to their own meeting.
+ */
+function meetingLookupWhere(
+  meetingId: string,
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  slug: string | null,
+) {
+  if (slug && (user.sessionScope !== "invite" || user.invitedMeetingSlug === slug)) {
+    return { id: meetingId, slug };
+  }
+
+  return visibleMeetingByIdWhere(user, meetingId);
+}
+
 async function getVisibleMeeting(
   meetingId: string,
   user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  slug: string | null = null,
 ) {
   return prisma.meeting.findFirst({
     select: {
@@ -90,7 +115,9 @@ async function getVisibleMeeting(
       invites: {
         select: { isCoHost: true },
         take: 1,
-        where: { email: user.email },
+        where: slug
+          ? rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug })
+          : { email: user.email },
       },
       lobbyEnabled: true,
       lastActiveAt: true,
@@ -99,7 +126,7 @@ async function getVisibleMeeting(
       scheduledAt: true,
       slug: true,
     },
-    where: visibleMeetingByIdWhere(user, meetingId),
+    where: meetingLookupWhere(meetingId, user, slug),
   });
 }
 
@@ -124,7 +151,7 @@ function serializeAdmission(
 }
 
 export async function GET(
-  _request: Request,
+  httpRequest: Request,
   { params }: MeetingAdmissionRouteContext,
 ) {
   const user = await getCurrentUser();
@@ -137,7 +164,7 @@ export async function GET(
     return jsonError("Meeting not found", 404);
   }
 
-  const meeting = await getVisibleMeeting(meetingId, user);
+  const meeting = await getVisibleMeeting(meetingId, user, requestSlug(httpRequest));
   if (!meeting) {
     return jsonError("Meeting not found", 404);
   }
@@ -211,7 +238,7 @@ export async function POST(
     return jsonError("Meeting not found", 404);
   }
 
-  const meeting = await getVisibleMeeting(meetingId, user);
+  const meeting = await getVisibleMeeting(meetingId, user, requestSlug(request));
   if (!meeting) {
     return jsonError("Meeting not found", 404);
   }

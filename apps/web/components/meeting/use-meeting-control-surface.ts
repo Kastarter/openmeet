@@ -2,18 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { RoomEvent, Track, type Participant, type Room } from "livekit-client";
+import { toast } from "@openmeet/ui";
+
 import {
   broadcastMeetingMessage,
-  getJitsiControlApi,
+  getActiveMeetingRoom,
+  OPENMEET_CONTROL_TOPIC,
   parseMeetingMessage,
-  readParticipantId,
-  readString,
-  runJitsiCommand,
-  useJitsiEvent,
-} from "@/components/meeting/jitsi-api";
+  readHandRaisedAt,
+  readParticipantProfile,
+  setMeetingHandRaised,
+  useActiveMeetingRoom,
+  useMeetingRoomEvent,
+} from "@/components/meeting/livekit-room";
 
 export type MeetingControlDialog =
-  | "breakouts"
   | "devices"
   | "options"
   | "recording-start"
@@ -97,51 +101,33 @@ const REACTION_LIFETIME_MS = 2200;
 const MAX_VISIBLE_REACTIONS = 12;
 const REACTION_LANES = 5;
 
-interface RoomsInfoParticipant {
-  displayName?: unknown;
-  id?: unknown;
-  role?: unknown;
+function toRosterEntry(participant: Participant): MeetingRosterEntry {
+  const microphone = participant.getTrackPublication(Track.Source.Microphone);
+
+  return {
+    audioMuted: !microphone || microphone.isMuted,
+    handRaisedAt: readHandRaisedAt(participant),
+    id: participant.identity,
+    isModerator: readParticipantProfile(participant).isHost,
+    isSelf: participant.isLocal,
+    name: participant.name || participant.identity || "Participant",
+  };
 }
 
-function readRoomsInfoParticipants(value: unknown): RoomsInfoParticipant[] {
-  if (!value || typeof value !== "object") {
-    return [];
+function buildRoster(room: Room | null): Record<string, MeetingRosterEntry> {
+  if (!room) {
+    return {};
   }
 
-  const rooms = (value as { rooms?: unknown }).rooms;
-  const list = Array.isArray(rooms)
-    ? rooms
-    : rooms && typeof rooms === "object"
-      ? Object.values(rooms as Record<string, unknown>)
-      : [];
+  const next: Record<string, MeetingRosterEntry> = {};
 
-  const participants: RoomsInfoParticipant[] = [];
-
-  for (const room of list) {
-    if (!room || typeof room !== "object") {
-      continue;
-    }
-
-    const record = room as { isMainRoom?: unknown; participants?: unknown };
-
-    if (record.isMainRoom === false) {
-      continue;
-    }
-
-    const roomParticipants = Array.isArray(record.participants)
-      ? record.participants
-      : record.participants && typeof record.participants === "object"
-        ? Object.values(record.participants as Record<string, unknown>)
-        : [];
-
-    for (const participant of roomParticipants) {
-      if (participant && typeof participant === "object") {
-        participants.push(participant as RoomsInfoParticipant);
-      }
+  for (const participant of [room.localParticipant, ...room.remoteParticipants.values()]) {
+    if (participant.identity) {
+      next[participant.identity] = toRosterEntry(participant);
     }
   }
 
-  return participants;
+  return next;
 }
 
 export interface MeetingControlSurface {
@@ -166,14 +152,15 @@ export interface MeetingControlSurface {
 export function useMeetingControlSurface({
   enabled,
   isHost,
-  selfEmail,
-  selfName,
+  meetingId,
+  meetingSlug,
 }: {
   enabled: boolean;
   isHost: boolean;
-  selfEmail: string;
-  selfName: string;
+  meetingId: string;
+  meetingSlug: string;
 }): MeetingControlSurface {
+  const room = useActiveMeetingRoom();
   const [rosterById, setRosterById] = useState<Record<string, MeetingRosterEntry>>({});
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [activeDialog, setActiveDialog] = useState<MeetingControlDialog | null>(null);
@@ -195,160 +182,34 @@ export function useMeetingControlSurface({
     isHostRef.current = isHost;
   });
 
-  const normalizedSelfEmail = selfEmail.trim().toLowerCase();
-  const normalizedSelfName = selfName.trim().toLowerCase();
-
   const refreshRoster = useCallback(() => {
-    const api = getJitsiControlApi();
+    setRosterById(buildRoster(getActiveMeetingRoom()));
+  }, []);
 
-    if (!api?.getParticipantsInfo) {
-      return;
-    }
-
-    let rawParticipants: ReturnType<NonNullable<typeof api.getParticipantsInfo>>;
-
-    try {
-      rawParticipants = api.getParticipantsInfo() ?? [];
-    } catch {
-      return;
-    }
-
-    const next: Record<string, MeetingRosterEntry> = {};
-
-    for (const raw of rawParticipants) {
-      const id = readString(raw.participantId);
-
-      if (!id) {
-        continue;
-      }
-
-      const email = readString(raw.email).toLowerCase();
-      const name =
-        readString(raw.displayName) ||
-        readString(raw.formattedDisplayName) ||
-        "Participant";
-      const previous = rosterRef.current[id];
-
-      next[id] = {
-        audioMuted: previous?.audioMuted ?? false,
-        handRaisedAt: previous?.handRaisedAt ?? null,
-        id,
-        isModerator: previous?.isModerator ?? false,
-        isSelf:
-          (Boolean(normalizedSelfEmail) && email === normalizedSelfEmail) ||
-          (!email && name.trim().toLowerCase() === normalizedSelfName),
-        name,
-      };
-    }
-
-    setRosterById(next);
-
-    if (!api.getRoomsInfo) {
-      return;
-    }
-
-    void Promise.resolve(api.getRoomsInfo())
-      .then((info) => {
-        const roles = readRoomsInfoParticipants(info);
-
-        if (!roles.length) {
-          return;
-        }
-
-        setRosterById((current) => {
-          const merged = { ...current };
-          let changed = false;
-
-          for (const participant of roles) {
-            const id = readString(participant.id);
-            const entry = id ? merged[id] : undefined;
-
-            if (!entry) {
-              continue;
-            }
-
-            const isModerator = readString(participant.role) === "moderator";
-
-            if (entry.isModerator !== isModerator) {
-              merged[id] = { ...entry, isModerator };
-              changed = true;
-            }
-          }
-
-          return changed ? merged : current;
-        });
-      })
-      .catch(() => undefined);
-  }, [normalizedSelfEmail, normalizedSelfName]);
+  const live = enabled && Boolean(room);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!live) {
       return;
     }
 
-    // Deferred: the iframe API populates its participant map right after the
-    // join event, so an immediate read can return only the local participant.
-    const timeoutId = window.setTimeout(refreshRoster, 250);
-
+    // Deferred one tick so the first read sees participants already in the room.
+    const timeoutId = window.setTimeout(refreshRoster, 0);
     return () => window.clearTimeout(timeoutId);
-  }, [enabled, refreshRoster]);
+  }, [live, refreshRoster, room]);
 
-  useJitsiEvent("participantJoined", refreshRoster, enabled);
-  useJitsiEvent("participantLeft", refreshRoster, enabled);
-  useJitsiEvent("participantKickedOut", refreshRoster, enabled);
-  useJitsiEvent("displayNameChange", refreshRoster, enabled);
-  useJitsiEvent("participantRoleChanged", refreshRoster, enabled);
-
-  useJitsiEvent(
-    "participantMuted",
-    (event) => {
-      const id = readParticipantId(event);
-
-      if (!id) {
-        return;
-      }
-
-      setRosterById((current) => {
-        const entry = current[id];
-        return entry ? { ...current, [id]: { ...entry, audioMuted: true } } : current;
-      });
-    },
-    enabled,
-  );
-
-  useJitsiEvent(
-    "raiseHandUpdated",
-    (event) => {
-      const id = readParticipantId(event);
-
-      if (!id || !event || typeof event !== "object") {
-        return;
-      }
-
-      const raw = (event as { handRaised?: unknown }).handRaised;
-      const raisedAt =
-        typeof raw === "number" && raw > 0
-          ? raw
-          : raw === true
-            ? Date.now()
-            : null;
-
-      setRosterById((current) => {
-        const entry = current[id];
-
-        if (!entry) {
-          return current;
-        }
-
-        if (entry.handRaisedAt === raisedAt) {
-          return current;
-        }
-
-        return { ...current, [id]: { ...entry, handRaisedAt: raisedAt } };
-      });
-    },
-    enabled,
-  );
+  // Every event that can change a roster row rebuilds it from the Room, which
+  // is the single source of truth (no event-payload bookkeeping).
+  useMeetingRoomEvent(RoomEvent.ParticipantConnected, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.ParticipantDisconnected, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.ParticipantNameChanged, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.ParticipantAttributesChanged, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.TrackMuted, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.TrackUnmuted, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.TrackPublished, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.TrackUnpublished, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.LocalTrackPublished, refreshRoster, live);
+  useMeetingRoomEvent(RoomEvent.LocalTrackUnpublished, refreshRoster, live);
 
   const pushReaction = useCallback((emoji: string, name: string) => {
     const id = ++reactionIdRef.current;
@@ -364,18 +225,14 @@ export function useMeetingControlSurface({
     }, REACTION_LIFETIME_MS);
   }, []);
 
-  useJitsiEvent(
-    "endpointTextMessageReceived",
-    (event) => {
-      if (!event || typeof event !== "object") {
+  useMeetingRoomEvent(
+    RoomEvent.DataReceived,
+    (payload, participant, _kind, topic) => {
+      if (topic !== OPENMEET_CONTROL_TOPIC || !participant) {
         return;
       }
 
-      const record = event as {
-        eventData?: { text?: unknown };
-        senderInfo?: { id?: unknown };
-      };
-      const message = parseMeetingMessage(record.eventData?.text);
+      const message = parseMeetingMessage(payload);
 
       if (!message) {
         return;
@@ -386,31 +243,35 @@ export function useMeetingControlSurface({
           return;
         }
 
-        const senderId = readString(record.senderInfo?.id);
-        pushReaction(message.emoji, rosterRef.current[senderId]?.name ?? "Participant");
+        pushReaction(message.emoji, participant.name || "Participant");
         return;
       }
 
-      if (message.kind === "options" && !isHostRef.current) {
+      const senderIsHost = readParticipantProfile(participant).isHost;
+
+      if (message.kind === "options" && !isHostRef.current && senderIsHost) {
         setAllowReactionsState(message.allowReactions);
         setAllowChatState(message.allowChat);
         return;
       }
 
       if (message.kind === "options-request" && isHostRef.current) {
-        broadcastMeetingMessage({
-          allowChat: allowChatRef.current,
-          allowReactions: allowReactionsRef.current,
-          kind: "options",
-        });
+        broadcastMeetingMessage(
+          {
+            allowChat: allowChatRef.current,
+            allowReactions: allowReactionsRef.current,
+            kind: "options",
+          },
+          [participant.identity],
+        );
       }
     },
-    enabled,
+    live,
   );
 
   // Late joiners ask the host for the current policy instead of assuming defaults.
   useEffect(() => {
-    if (!enabled || isHost) {
+    if (!live || isHost) {
       return;
     }
 
@@ -419,7 +280,7 @@ export function useMeetingControlSurface({
     }, 1200);
 
     return () => window.clearTimeout(timeoutId);
-  }, [enabled, isHost]);
+  }, [isHost, live]);
 
   const sendReaction = useCallback(
     (emoji: string) => {
@@ -435,7 +296,6 @@ export function useMeetingControlSurface({
 
   const setAllowReactions = useCallback((allowed: boolean) => {
     setAllowReactionsState(allowed);
-    runJitsiCommand("overwriteConfig", { disableReactions: !allowed });
     broadcastMeetingMessage({
       allowChat: allowChatRef.current,
       allowReactions: allowed,
@@ -456,32 +316,44 @@ export function useMeetingControlSurface({
     (participantId: string) => {
       const entry = rosterRef.current[participantId];
 
-      if (entry?.isSelf) {
-        runJitsiCommand("toggleRaiseHand");
+      if (!entry?.isSelf && !isHostRef.current) {
+        return;
       }
 
-      setRosterById((current) => {
-        const target = current[participantId];
-        return target
-          ? { ...current, [participantId]: { ...target, handRaisedAt: null } }
-          : current;
+      // Participants cannot write attributes; the portal lowers the hand and
+      // the attribute change updates every roster.
+      void setMeetingHandRaised(meetingId, {
+        identity: entry?.isSelf ? undefined : participantId,
+        raised: false,
+        slug: meetingSlug,
+      }).then((error) => {
+        if (error) {
+          toast.error(error);
+          return;
+        }
+
+        if (!entry?.isSelf) {
+          // Notice only; the sender's host role is server-set.
+          broadcastMeetingMessage({ identity: participantId, kind: "lower-hand" }, [
+            participantId,
+          ]);
+        }
       });
     },
-    [],
+    [meetingId, meetingSlug],
   );
 
   const roster = useMemo(
     () =>
-      (enabled ? Object.values(rosterById) : []).sort((a, b) => {
+      (live ? Object.values(rosterById) : []).sort((a, b) => {
         if (a.isSelf !== b.isSelf) {
           return a.isSelf ? -1 : 1;
         }
 
         return a.name.localeCompare(b.name);
       }),
-    [enabled, rosterById],
+    [live, rosterById],
   );
-
   const raisedHands = useMemo(
     () =>
       roster

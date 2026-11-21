@@ -49,7 +49,7 @@ Out of scope:
 
 - Vulnerabilities in third-party services that OpenMeet connects to, such as Rocket.Chat, PostgreSQL, MinIO, or AI providers. Report those to the upstream project. Tell us if OpenMeet's integration makes the issue worse.
 - Deployments that ignore documented settings, for example `OPENMEET_DEV_LOGIN=1` in production or secrets placed in `NEXT_PUBLIC_*` variables.
-- Code under `docker/jitsi-legacy/`, which is being removed.
+- The development-only LiveKit config under `docker/livekit/`, which is not meant for production.
 - Denial of service through high request volume, and findings from automated scanners without a demonstrated impact.
 - Social engineering and physical attacks.
 
