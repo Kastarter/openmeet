@@ -429,19 +429,22 @@ wait_for_postgres
   npm exec prisma migrate deploy
 )
 
+start_portal_dev
+start_meeting_agent
+start_notes_worker
+
+# The demo seed signs in through the running portal, so it runs after it is up.
 case "${OPENMEET_SEED_DEMO:-0}" in
   1|true|TRUE|yes|YES)
     printf 'Seeding create-only demo fixtures because OPENMEET_SEED_DEMO is enabled.\n'
-    node "${PORTAL_DIR}/scripts/seed-demo.mjs"
+    wait_for_url "Portal" "${PORTAL_ORIGIN}/api/health"
+    node "${PORTAL_DIR}/scripts/seed-demo.mjs" "--base-url=${PORTAL_ORIGIN}"
     ;;
   *)
     printf 'Skipping demo fixtures (set OPENMEET_SEED_DEMO=1 to opt in).\n'
     ;;
 esac
 
-start_portal_dev
-start_meeting_agent
-start_notes_worker
 
 wait_for_url "LiveKit" "http://localhost:7880"
 wait_for_url "Mailpit" "http://localhost:8025"
