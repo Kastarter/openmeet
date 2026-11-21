@@ -28,6 +28,7 @@
     "test:speech": "node --test scripts/speech-contract.test.mjs",
     "test:identity": "node --experimental-strip-types --test scripts/identity-config.test.mjs",
     "test:seed-safety": "node --test scripts/seed-demo-safety.test.mjs",
+    "seed:demo": "OPENMEET_SEED_DEMO=1 node scripts/seed-demo.mjs",
     "test:session-security": "node --experimental-strip-types --test scripts/session-security.test.mjs",
     "test:meeting-integrity": "node --experimental-strip-types --test scripts/meeting-email-format.test.mjs scripts/meeting-email-outbox.test.mjs scripts/migration-integrity.test.mjs scripts/notes-language.test.mjs",
     "test:rate-limit": "node --test scripts/rate-limit.test.mjs",
