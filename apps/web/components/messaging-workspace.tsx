@@ -1071,9 +1071,19 @@ function reactionKey(name: string) {
   return `:${reactionName(name).toLocaleLowerCase("en")}:`;
 }
 
+const EMOJI_BY_SHORTNAME = new Map<string, string>([
+  ...EMOJI_PICKER_EMOJIS.map((item) => [item.shortname, item.character] as const),
+  ["+1", "👍"],
+  ["-1", "👎"],
+]);
+
 function reactionDisplay(reaction: string) {
   const name = reactionName(reaction);
-  return COMMON_REACTIONS.find((item) => item.name === name)?.emoji ?? `:${name}:`;
+  return (
+    COMMON_REACTIONS.find((item) => item.name === name)?.emoji ??
+    EMOJI_BY_SHORTNAME.get(name.toLocaleLowerCase("en")) ??
+    `:${name}:`
+  );
 }
 
 function reactionOperationKey(messageId: string, emoji: string) {
@@ -2096,6 +2106,8 @@ export function MessagingWorkspace({
   const selectRoom = useCallback(
     (roomId: string | null, messageId: string | null = null, updateUrl = true) => {
       const target = roomId && messageId ? { messageId, roomId } : null;
+      // Reselecting the open room does not refetch, so it must not show the loader.
+      const reloads = roomId !== selectedRoomIdRef.current || target !== null;
       stopOwnTyping();
       clearRemoteTyping();
       setComposerMention(null);
@@ -2132,7 +2144,7 @@ export function MessagingWorkspace({
       setForwardRoomId("");
       setForwardComment("");
       shouldScrollRef.current = false;
-      setLoadingMessages(Boolean(roomId));
+      if (reloads) setLoadingMessages(Boolean(roomId));
 
       if (updateUrl) {
         const nextPath = messagingPath(roomId, messageId);
