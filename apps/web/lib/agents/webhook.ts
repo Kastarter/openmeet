@@ -3,7 +3,7 @@ import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { hashAgentArguments } from "@/lib/agent-gateway/crypto";
 import { openAgentSecret } from "@/lib/agents/secret-box";
-import { assertAgentOutboundUrlAllowed } from "@/lib/agents/url-safety";
+import { agentOutboundFetch, assertAgentOutboundUrlAllowed, describeOutboundError } from "@/lib/agents/url-safety";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -52,7 +52,7 @@ export async function deliverAgentWebhook({
   let error: string | null = null;
   try {
     const url = await assertAgentOutboundUrlAllowed(webhook.url);
-    const response = await fetch(url, {
+    const response = await agentOutboundFetch(url, {
       body,
       headers: {
         "Content-Type": "application/json",
@@ -63,14 +63,13 @@ export async function deliverAgentWebhook({
         "X-OpenMeet-Timestamp": timestamp,
       },
       method: "POST",
-      redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     status = response.status;
     await response.body?.cancel().catch(() => undefined);
     if (!response.ok) error = `The endpoint answered HTTP ${response.status}.`;
   } catch (caught) {
-    error = caught instanceof Error ? caught.message.slice(0, 300) : "Delivery failed.";
+    error = describeOutboundError(caught, "Delivery failed.");
   }
   await prisma.agentWebhook.update({
     data: { lastDeliveryAt: new Date(), lastError: error, lastStatus: status },

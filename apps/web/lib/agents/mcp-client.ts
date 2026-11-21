@@ -42,7 +42,7 @@ async function clientCredentialsToken(connection: McpConnectionRecord, secret: s
     throw new Error("The OAuth token URL and client ID are required.");
   }
   const tokenUrl = await assertAgentOutboundUrlAllowed(connection.oauthTokenUrl);
-  const response = await fetch(tokenUrl, {
+  const response = await agentOutboundFetch(tokenUrl, {
     body: new URLSearchParams({
       client_id: connection.oauthClientId,
       client_secret: secret,
@@ -51,7 +51,6 @@ async function clientCredentialsToken(connection: McpConnectionRecord, secret: s
     }),
     headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
     method: "POST",
-    redirect: "error",
     signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
   });
   const payload = (await response.json().catch(() => ({}))) as {

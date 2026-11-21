@@ -1,7 +1,9 @@
 import "server-only";
 
+import { lookup as dnsLookup } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
 
 /**
  * Outbound URLs (MCP servers, webhooks) are user supplied. Outside development
@@ -119,12 +121,80 @@ export async function assertAgentOutboundUrlAllowed(value: string | URL) {
 }
 
 /**
+ * DNS lookup for the outbound socket. It rejects private addresses at connect
+ * time, so the address that was checked is the address that is used: a host
+ * cannot answer the check with a public IP and the request with an internal
+ * one (DNS rebinding).
+ */
+const pinnedLookup: LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { ...options, all: true }, (error, entries) => {
+    if (error) return callback(error, "", 0);
+    const list = entries as Array<{ address: string; family: number }>;
+    if (!list.length || (!allowPrivate() && list.some((entry) => isPrivateAddress(entry.address)))) {
+      return callback(
+        Object.assign(new AgentUrlError("That host resolves to a private network address."), { code: "EAI_FAIL" }),
+        "",
+        0,
+      );
+    }
+    if (options.all) return (callback as unknown as (e: null, a: typeof list) => void)(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
+};
+
+let dispatcher: Agent | null = null;
+function outboundDispatcher() {
+  dispatcher ??= new Agent({ connect: { lookup: pinnedLookup }, connectTimeout: 10_000 });
+  return dispatcher;
+}
+
+/**
  * fetch for user-supplied hosts. Every request (including the ones an MCP
- * transport makes after connecting) is re-checked, and redirects are refused
- * so a public host cannot bounce the request to an internal address.
+ * transport makes after connecting) is checked before it is sent and again
+ * when the socket resolves the host, and redirects are refused so a public
+ * host cannot bounce the request to an internal address.
  */
 export const agentOutboundFetch: typeof fetch = async (input, init) => {
-  const target = input instanceof Request ? input.url : input.toString();
+  let target: string;
+  let requestInit: RequestInit = init ?? {};
+  if (input instanceof Request) {
+    target = input.url;
+    requestInit = {
+      body: input.body,
+      headers: input.headers,
+      method: input.method,
+      signal: input.signal,
+      ...init,
+      ...(input.body ? { duplex: "half" } : {}),
+    } as RequestInit;
+  } else {
+    target = input.toString();
+  }
   await assertAgentOutboundUrlAllowed(target);
-  return fetch(input, { ...init, redirect: "error" });
+  const response = await undiciFetch(target, {
+    ...(requestInit as UndiciRequestInit),
+    dispatcher: outboundDispatcher(),
+    redirect: "error",
+  });
+  return response as unknown as Response;
 };
+
+/**
+ * A short, safe description of an outbound failure for people to read. Error
+ * messages from HTTP clients can carry the response body of the remote
+ * server, so they are never shown as is.
+ */
+export function describeOutboundError(error: unknown, fallback = "Could not reach the server.") {
+  if (error instanceof AgentUrlError) return error.message;
+  const text = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ""}` : "";
+  if (/private network address/.test(text)) return "That host resolves to a private network address.";
+  if (/timed out|timeout|aborted/i.test(text)) return "The server did not answer in time.";
+  if (/redirect/i.test(text)) return "The server tried to redirect the request, which is not allowed.";
+  const code = error && typeof error === "object" && "code" in error ? Number((error as { code: unknown }).code) : NaN;
+  const status = code >= 100 && code <= 599 ? String(code) : text.match(/HTTP (\d{3})/)?.[1];
+  if (status) return `The server answered with HTTP ${status}.`;
+  if (/ENOTFOUND|EAI_AGAIN/.test(text)) return "The host name could not be found.";
+  if (/ECONNREFUSED/.test(text)) return "The server refused the connection.";
+  if (/certificate|TLS|SSL/i.test(text)) return "The server's TLS certificate could not be verified.";
+  return fallback;
+}
