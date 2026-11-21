@@ -333,7 +333,7 @@ test("Rocket.Chat lifecycle sync uses users.setActiveStatus and isolates provide
   );
   assert.deepEqual(calls, [
     {
-      body: { active: false, userId: "rc-user-1" },
+      body: { activeStatus: false, userId: "rc-user-1" },
       method: "POST",
       pathname: "/api/v1/users.setActiveStatus",
     },

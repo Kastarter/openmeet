@@ -1026,7 +1026,7 @@ export class RocketChatClient {
     input: { active: boolean; userId: string },
   ): Promise<void> {
     await this.request({
-      body: { active: input.active, userId: input.userId },
+      body: { activeStatus: input.active, userId: input.userId },
       credentials,
       method: "POST",
       path: "/api/v1/users.setActiveStatus",
