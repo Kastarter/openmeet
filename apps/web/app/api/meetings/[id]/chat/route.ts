@@ -24,6 +24,10 @@ import {
   prepareMeetingTranscriptContext,
   type PreparedTranscriptContext,
 } from "@/lib/meeting-transcript-retrieval";
+import {
+  LIVE_TRANSCRIPT_PROVIDER,
+  materializeLiveTranscript,
+} from "@/lib/speech/live-transcript";
 
 export const runtime = "nodejs";
 
@@ -348,6 +352,25 @@ function buildSystemPrompt() {
   ].join("\n");
 }
 
+/**
+ * Live transcripts time segments from when captions started. Tell the model
+ * the current offset so "20 minutes ago" can be resolved.
+ */
+function liveTimingLines(transcript: { provider: string; segments: unknown } | null) {
+  if (transcript?.provider !== LIVE_TRANSCRIPT_PROVIDER || !Array.isArray(transcript.segments)) {
+    return [];
+  }
+  const first = transcript.segments[0] as { startedAt?: unknown } | undefined;
+  const origin = typeof first?.startedAt === "string" ? Date.parse(first.startedAt) : Number.NaN;
+  if (!Number.isFinite(origin)) return [];
+  const elapsed = Math.max(0, Math.floor((Date.now() - origin) / 1000));
+  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+  return [
+    `Live call: transcript timestamps are minutes:seconds since captions started (${new Date(origin).toISOString()}).`,
+    `It is now ${clock} into the transcript. Resolve relative times such as "20 minutes ago" against this.`,
+  ];
+}
+
 function buildMeetingContext({
   actionItems,
   aiNotes,
@@ -361,6 +384,7 @@ function buildMeetingContext({
     summaryMd: string;
   } | null;
   meeting: {
+    agenda?: string | null;
     createdAt: Date;
     invites: Array<{ email: string; name: string | null }>;
     notesTemplate: string;
@@ -384,6 +408,10 @@ function buildMeetingContext({
     `Date: ${formatMeetingDate(meeting)}`,
     `Notes template: ${meeting.notesTemplate}`,
     `Transcript provider: ${meeting.transcript?.provider ?? "none"}`,
+    ...liveTimingLines(meeting.transcript),
+    "",
+    "AGENDA",
+    clampText("Agenda", meeting.agenda?.trim() || "(none)", 4_000),
     "",
     "PARTICIPANTS",
     participants.length > 0 ? participants.map((participant) => `- ${participant}`).join("\n") : "- None provided",
@@ -684,6 +712,7 @@ export async function POST(request: Request, context: ChatRouteContext) {
           userId: user.id,
         },
       },
+      agenda: true,
       notesTemplate: true,
       organizer: {
         select: {
@@ -745,6 +774,20 @@ export async function POST(request: Request, context: ChatRouteContext) {
   }
 
   try {
+    // During a call the live transcript is rebuilt every few seconds; rebuild
+    // it now so the answer covers everything said up to this question.
+    if (!meeting.transcript || meeting.transcript.provider === LIVE_TRANSCRIPT_PROVIDER) {
+      const live = await materializeLiveTranscript(meeting.id).catch(() => null);
+      if (live) {
+        meeting.transcript = {
+          digest: live.digest,
+          provider: live.provider,
+          revision: live.revision,
+          segments: live.segments,
+          text: live.text,
+        };
+      }
+    }
     const transcript = prepareMeetingTranscriptContext({
       query: prompt,
       rawText: meeting.transcript?.text,
