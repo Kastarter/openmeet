@@ -29,6 +29,7 @@ apps/web/
   components/          React components
   lib/                 server and shared logic, grouped by domain
     agent-gateway/     OAuth, MCP, REST, scopes, audited tool executor
+    agents/            workspace agents: runtime, bots, MCP client, webhooks
     calendar/          access, free/busy, recurrence, validation
     messaging/         Rocket.Chat adapter, DTOs, AI assistant
     notifications/     notification ledger and contracts
@@ -55,6 +56,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Lint: `npm run lint -w apps/web`.
 - Contract tests are plain `node --test` files in `apps/web/scripts/*.test.mjs`, wired as `test:*` scripts in `apps/web/package.json`. See CONTRIBUTING.md for the service-free set that CI runs.
 - Every schema change needs a Prisma migration. Migrations must be additive and safe to apply before the code that uses them is deployed.
+- In dev, `lib/prisma.ts` and `lib/messaging/identity.ts` rebuild their cached clients when a hot reload brings a new class, so `prisma generate` does not need a dev server restart.
 
 ### Code
 
@@ -142,6 +144,16 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Generated agent secrets and client ids use the `om_` prefix. Token validation also accepts the legacy `hm_` prefix.
 - Scopes are resource-first (`calendar:write`, `people:read`, ...). Writes support a dry run and require explicit confirmation plus an idempotency key.
 
+### Workspace agents ("Agents & apps", `lib/agents`)
+
+- `/agents` lists agents; `/agents/[id]` is the builder with a test chat. Kinds: `nocode` (instructions, model tier, OpenMeet tools, MCP servers, knowledge files, run by OpenMeet) and `webhook` (an external service). Visibility is `private` or `workspace`; only the creator or an org admin edits.
+- Each agent has its own Rocket.Chat bot user (`roles: ["bot"]`, no default channels), created on publish. OpenMeet mints its tokens with `users.createToken`. `AgentInstall` rows record the rooms it was added to (admin invite after a membership check) and the DMs people opened with it.
+- Triggers run in `after()` from the message and thread-reply POST routes (`lib/agents/after-message.ts`): an @mention in an installed room, or any message in the agent's DM. Bot replies are posted directly to Rocket.Chat, so they never re-trigger. Limits: 20 runs a minute per agent, 6 per person per agent.
+- No-code replies post a placeholder and stream by editing it (chat hides "edited" on agent messages). OpenMeet tools go through `executeAgentTool` with transport `agent`, as the person who asked, under a grant created on first use for the agent's own confidential client. In shared rooms `search_messages` results are cut to that room. MCP tool calls and `post_message` write their own `AgentAuditLog` rows.
+- Webhook agents get a signed POST (`X-OpenMeet-Signature: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))`) and reply with `post_agent_message` after a `client_credentials` token exchange. Client and signing secrets are shown once; rotation revokes old tokens. Scopes `agent-conversations:read|write` work only for clients linked to an agent.
+- MCP, OAuth client and webhook secrets are AES-GCM sealed with `AGENTS_SECRET_KEY` (falls back to a key derived from `BETTER_AUTH_SECRET`). Outbound URLs must be https and public in production unless `AGENTS_ALLOW_PRIVATE_URLS=1`.
+- Knowledge text is extracted on upload (pdf.js runs its worker in-process on the server; Office files go through LibreOffice) and ranked by term overlap per request.
+
 ### LLM provider
 
 - Every LLM text call (notes, assistant, meeting chat, Brain advisor, caption translation) goes through `lib/ai/llm` (`getLlmProvider()`, `generateText`, `generateJson`). Call sites never import a vendor SDK.
@@ -202,4 +214,5 @@ Verified against the current tree. Remove an entry when you fix it.
 - `npm run lint` passes, but `eslint.config.mjs` downgrades `react-hooks/set-state-in-effect`, `react-hooks/immutability` and `react-hooks/refs` to warnings. About 28 existing sites need refactoring before those rules go back to errors.
 - `scripts/global-search-contract.test.mjs` and `scripts/notifications-contract.test.mjs` (not wired to npm scripts) still read the removed `components/portal-sidebar.tsx` and fail. jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
 - `test:rate-limit` and `test:ai-proposals` need a real Postgres database. `test:ai-proposals` skips unless `AI_PROPOSAL_TEST_DATABASE_URL` is set.
+- Agents: MCP servers support no auth, bearer tokens and OAuth client credentials, not the interactive OAuth authorization-code flow. Knowledge retrieval is keyword based, with no embeddings. A webhook agent's delivery is not retried.
 - When you touch AI notes or action items, check for lost updates. Edits, regeneration, and live versus recording transcripts write the same rows, so use version or compare-and-swap checks.
