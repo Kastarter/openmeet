@@ -890,7 +890,11 @@ function MeetingRoomSidePanel({
 }) {
   const title = MEETING_PANEL_TITLES[activeView];
   const showSecondaryTabs = isMeetingSecondaryPanel(activeView);
-  const hasTranscript = Boolean(aiNotes.transcriptCreatedAt || aiNotes.transcriptText);
+  // Live captions save the transcript as the call goes, so the AI panel can
+  // answer as soon as the first caption arrives (the page props are older).
+  const hasTranscript = Boolean(
+    aiNotes.transcriptCreatedAt || aiNotes.transcriptText || captions.segments.length > 0,
+  );
   // The AI panel is only the grounded Ask-AI chat (the Bedrock thread with
   // [S<n>] evidence citations and durable history). The AI-notes pipeline was
   // removed from this panel; the meeting notes page owns reading them.
