@@ -218,6 +218,32 @@
     linear-gradient(180deg, var(--surface-1) 0%, var(--background) 100%);
 }
 
+
+/* Agent avatar hues: one ink per hue; fills are a wash of it (see agent.tsx). */
+:root {
+  --agent-red: #d92d33;
+  --agent-orange: #c2410c;
+  --agent-amber: #a16207;
+  --agent-green: #15803d;
+  --agent-teal: #0f766e;
+  --agent-blue: #1d4ed8;
+  --agent-violet: #6d28d9;
+  --agent-pink: #be185d;
+  --agent-slate: #475569;
+}
+
+.dark {
+  --agent-red: #ff7a7e;
+  --agent-orange: #fb923c;
+  --agent-amber: #facc15;
+  --agent-green: #4ade80;
+  --agent-teal: #2dd4bf;
+  --agent-blue: #93b4ff;
+  --agent-violet: #c4b5fd;
+  --agent-pink: #f9a8d4;
+  --agent-slate: #cbd5e1;
+}
+
 /* -------------------------------------------------------------------------- */
 /* 3. Tailwind theme                                                          */
 /* -------------------------------------------------------------------------- */
