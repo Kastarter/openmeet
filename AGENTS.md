@@ -35,8 +35,9 @@ apps/web/
     org-admin/         roles, lifecycle, audit
     search/            search projection and queries
     ai/                notes pipeline, templates, retry policy; llm/ provider interface
+    speech/            live captions: speech providers, meeting agent, live transcript
   prisma/              schema.prisma and migrations
-  scripts/             worker, captions relay, seeders, *.test.mjs contract tests
+  scripts/             worker, meeting agent, seeders, *.test.mjs contract tests
   e2e/                 Playwright specs
 packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
@@ -101,7 +102,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Tokens never grant `canUpdateOwnMetadata`: name, metadata and attributes (`openmeet.role`, `openmeet.handRaisedAt`) come only from the token or the server API. Raise/lower hand goes through `POST /api/meetings/[id]/livekit/hand` (`updateParticipant`); a host may only lower someone else's hand.
 - Host moderation (mute, mute all, remove) goes through `/api/meetings/[id]/livekit/moderation`, re-authorized server side. Ending a meeting deletes the LiveKit room; clients treat `ROOM_DELETED` as ended for all. Reactions, host options, ask-to-unmute and the lower-hand notice are reliable data packets on topic `openmeet.control`. Options, ask-to-unmute and lower-hand are honoured only from senders whose `openmeet.role` attribute is `host`; that is trustworthy only because participants cannot write their own attributes.
 - Waiting room: a non-host knocks with `POST /api/meetings/[id]/admission?slug=<slug>`; the slug lets link-only guests (not invitees) knock, as the old Jitsi lobby allowed. The host's queue lists every waiting request.
-- Not on LiveKit yet, shown as "coming soon": recording (Egress), live captions, breakout rooms, whiteboard, make co-host. `window.__openMeetLiveKitRoom` exists only in non-production builds, for e2e.
+- Not on LiveKit yet, shown as "coming soon": recording (Egress), breakout rooms, whiteboard, make co-host. `window.__openMeetLiveKitRoom` exists only in non-production builds, for e2e.
 - In-meeting chat stays on the Rocket.Chat meeting room, not LiveKit data. Connect-time preferences (devices by label, start muted) are read through a ref; changing them must never reconnect the room.
 - Email goes through a transactional outbox (one job per parent), with stable provider idempotency keys and ICS attachments. Delivery rechecks recipient preferences. SMTP is optional; without it, sharing falls back to copy-link.
 - Notifications use a user-scoped ledger with dedupe keys and portal-relative hrefs. The parent operation commits first; a notification failure is logged and never fails the parent.
@@ -164,8 +165,19 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 
 ### Background processes
 
-- `scripts/worker.mjs` processes recordings and generates notes. `scripts/captions-server.mjs` is the live captions relay. Both run outside the Next.js server. The relay still verifies Jitsi-style JWTs and the portal no longer issues them, so captions are off until the LiveKit captions pipeline lands; `start-all.sh` skips the relay unless `OPENMEET_START_CAPTIONS_RELAY=1`.
-- The relay and portal share `CAPTIONS_FINALIZE_SECRET`, which must stay server-only. Deploy the relay before the portal when the protocol changes.
+- `scripts/worker.mjs` processes recordings and generates notes. `scripts/meeting-agent.mjs` is the live captions agent. Both run outside the Next.js server; `start-all.sh` and `dev-services.sh` start the agent.
+- `CAPTIONS_FINALIZE_SECRET` is server-only. It still signs the legacy `/api/captions/finalize` route and is the dev fallback for `AI_JOB_RUNNER_SECRET`.
+
+### Live captions and translation (`lib/speech`)
+
+- The meeting agent is one Node process (`scripts/meeting-agent.mjs` loads `lib/speech/agent.ts` through jiti). It polls LiveKit `listRooms` every 3 s and joins `om-meeting-*` rooms that have people, whose meeting is live, and that have captions requested (`Meeting.liveCaptionsRequestedAt`) or the organizer's AI notes default on. `POST /api/meetings/[id]/live-captions` sets the flag and pings `MEETING_AGENT_URL/wake`; only hosts can turn it off.
+- The agent mints its own token: identity `openmeet-ai`, kind `agent`, attribute `openmeet.role=agent`. Clients hide agent participants from tiles, roster and counts (`participant.isAgent`) and show an "OpenMeet AI" chip instead.
+- Captions are reliable data packets on `openmeet.captions` (`lib/speech/protocol.ts`): interim and final `caption` packets with speaker id/name and language, then a `translation` packet per final (ar<->en through `lib/ai/llm` fast tier). Clients trust these only from the agent identity.
+- Translated speech: a listener sends `{kind: "listen", language}` on `openmeet.speech` to the agent. The agent publishes one audio track per speaker per listen language (`openmeet-tr:<lang>:<speakerId>`), created when someone asks for that language, and speaks each translated final there. Clients `setSubscribed(true)` only on tracks for their language and not their own voice, and duck original speakers whose last language differs (volume 0.2).
+- Final captions go to `LiveTranscriptSegment` (append-only) and are rebuilt into `Transcript` (provider `openmeet-live`) every few seconds, on every in-meeting AI question, and when the call ends. Ending a meeting (and the agent leaving an empty room) runs `finalizeLiveTranscript`, which generates notes once per transcript digest. A live transcript wins over a later recording transcript.
+- Providers (`SPEECH_PROVIDER`): `aws` (Transcribe streaming with language identification over en-US and `SPEECH_AWS_ARABIC_LOCALE`, Polly neural voices) and `openai-compatible` (energy VAD + batch `/audio/transcriptions`, re-transcribing the growing utterance for interim captions; `/audio/speech` for TTS). Off when unset. `scripts/dev-speech-server.py` (uv, mlx-whisper, macOS `say`) is a dev-only local server for Apple Silicon.
+- The HUMAIN voice agent was measured as an interpreter (system prompt "translate only", speaker audio bridged into its room): its user transcript arrives about 1.6 s and translated Arabic audio about 2.3 s after the speaker stops. It is not a provider here: it always greets (naming the vendor) on join, gives no interim captions, is turn-based (continued speech can interrupt a translation), and needs one hosted session per speaker per language.
+- `e2e/meeting-live-captions.spec.ts` runs a two-browser call with generated `say` WAVs and checks captions, persistence, translated audio, the AI panel and notes. `npm run test:speech` covers VAD, WAV, protocol and the OpenAI-compatible clients.
 
 ## Deployment
 
@@ -180,7 +192,10 @@ Verified against the current tree. Remove an entry when you fix it.
 
 - Background blur and virtual backgrounds are not applied in calls yet (planned with `@livekit/track-processors` once its MediaPipe assets are self-hosted); the background library only stores images.
 - Removing a participant does not ban them; the token route will issue a new token if they reopen the link, and a token they already hold works until it expires (10 minutes).
-- Not rebuilt on LiveKit yet: recording (LiveKit Egress; the worker still reads `JIBRI_RECORDINGS_DIR` / `JIBRI_FFMPEG_IMAGE`), live captions (relay expects Jitsi-era tokens), breakout rooms, the shared whiteboard, and make co-host.
+- Not rebuilt on LiveKit yet: recording (LiveKit Egress; the worker still reads `JIBRI_RECORDINGS_DIR` / `JIBRI_FFMPEG_IMAGE`), breakout rooms, the shared whiteboard, and make co-host.
+- The AWS keys in local `.env.local` are denied `transcribe:StartStreamTranscription` and `polly:SynthesizeSpeech`, so the `aws` speech provider is untested live; local dev uses `openai-compatible` with `scripts/dev-speech-server.py`.
+- A newly published translated track is auto-subscribed by every client for a moment before they unsubscribe; the agent waits 800 ms before speaking on a new track so only silence leaks.
+- Live captions run one agent process; it is not sharded across rooms, and a crash drops in-flight captions (saved ones survive and it rejoins on the next poll).
 - The voice agent cannot see OpenMeet data, voice sessions are not saved, and there is no server-side session length cap besides the provider token expiry.
 - The voice session rate limit is a fixed window (10 per 10 minutes), so up to about 20 can start across a window boundary.
 - `npx tsc --noEmit` reports one error in `apps/web/lib/better-auth.ts` from Better Auth version drift.
