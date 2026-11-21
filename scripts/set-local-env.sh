@@ -9,8 +9,9 @@
 # - Existing keys are updated in place; new keys are appended.
 # - apps/web/.env is gitignored and is chmod 600 by this script.
 #
-# TODO(livekit): the captions (Sautech) section is tied to the current
-# provider and will be reworked with the LiveKit-native captions pipeline.
+# Live captions are configured separately (SPEECH_PROVIDER, see
+# apps/web/.env.production.example); the first section here is speech
+# recognition for recorded meetings.
 
 set -euo pipefail
 
@@ -90,8 +91,8 @@ ask() {
   stage "${key}" "${reply}"
 }
 
-printf '=== Live captions (Sautech) ===\n'
-printf 'Unblocks live transcription, which is required before AI notes can run.\n'
+printf '=== Recording transcription ===\n'
+printf 'Turns uploaded recordings into transcripts for AI notes.\n'
 printf 'Leave the API key blank to skip this whole section.\n\n'
 
 ask SAUTECH_ASR_API_KEY  "  Sautech API key" secret
@@ -184,7 +185,7 @@ PY
 chmod 600 "${ENV_FILE}"
 
 printf '\nWrote %s (chmod 600).\n' "${ENV_FILE}"
-printf 'Restart the stack so the portal, captions relay, and worker pick the values up:\n\n'
+printf 'Restart the stack so the portal, meeting agent, and worker pick the values up:\n\n'
 printf '  ./scripts/start-all.sh\n\n'
 printf 'If something looks wrong, restore with:\n'
 printf '  cp %s %s\n' "${BACKUP}" "${ENV_FILE}"

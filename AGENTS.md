@@ -61,7 +61,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 ### Code
 
 - Server-only modules start with `import "server-only"`. Do not import a server-only module from a client component, even transitively through an error or type file. Local `tsc` passes in that case but the production build fails.
-- Logic shared between TypeScript and plain Node scripts (worker, relay, tests) is written as `.mjs` with a sibling `.d.mts` for types.
+- Logic shared between TypeScript and plain Node scripts (worker, meeting agent, tests) is written as `.mjs` with a sibling `.d.mts` for types.
 - Contract tests import TypeScript through `jiti`. Pass React server conditions with the CLI flag `node --conditions=react-server`. Do not set `NODE_OPTIONS` inside a `package.json` script, because that discards the caller's heap limit.
 - Treat every browser boundary as untrusted. Validate input with zod on the server.
 - Never put secrets in `NEXT_PUBLIC_*` variables. `.env.production.example` lists every variable.

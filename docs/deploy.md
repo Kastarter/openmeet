@@ -200,8 +200,8 @@ section. No button is provided until a maintained template exists.
 - Recording is not on LiveKit yet. The worker still scans `JIBRI_RECORDINGS_DIR`
   (an empty volume in the stack) and would call `docker` for ffmpeg, which is not
   available inside the worker container. Recording will move to LiveKit Egress.
-- The live captions relay is not part of the stack; captions are off until the
-  LiveKit captions pipeline lands.
+- Live captions and translation are off in this stack, because the meeting
+  agent that produces them is not in it yet.
 - The meeting agent (`apps/web/scripts/meeting-agent.mjs`) is not in the stack
   yet. It loads TypeScript at runtime and listens on loopback only, so it needs
   changes before it can run in its own container. `deploy/docker-compose.yml`

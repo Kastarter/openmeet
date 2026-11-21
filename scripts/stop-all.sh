@@ -132,7 +132,7 @@ stop_notes_worker() {
   stop_orphan_notes_workers
 }
 
-# Let the relay drain and finalize while the portal API is still reachable.
+# Stop the meeting agent first so it can save its last captions while the portal API is still reachable.
 stop_meeting_agent
 stop_notes_worker
 stop_portal_dev
