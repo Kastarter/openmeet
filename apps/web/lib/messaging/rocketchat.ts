@@ -605,9 +605,8 @@ function isStarredForViewer(value: unknown, credentials?: RocketChatCredentials)
  */
 function previewText(message: { msg?: string; t?: string } | null | undefined) {
   if (!message) return null;
-  if (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t]) {
-    return MEMBERSHIP_SYSTEM_TEXT[message.t];
-  }
+  const systemText = systemMessageText(message);
+  if (systemText !== null) return systemText;
   if (typeof message.msg !== "string") return null;
   return message.msg
     .replace(/```[\s\S]*?```/g, " ")
@@ -630,6 +629,22 @@ const MEMBERSHIP_SYSTEM_TEXT: Record<string, string> = {
   ult: "left the team",
   ru: "removed someone from the conversation",
 };
+
+// Room setting changes carry the new value as the message text.
+const ROOM_CHANGE_SYSTEM_TEXT: Record<string, (value: string) => string> = {
+  r: (value) => `renamed the channel to ${value}`,
+  room_changed_announcement: (value) => (value ? `changed the announcement to: ${value}` : "removed the announcement"),
+  room_changed_description: (value) => (value ? `changed the description to: ${value}` : "removed the description"),
+  room_changed_topic: (value) => (value ? `changed the topic to: ${value}` : "removed the topic"),
+};
+
+function systemMessageText(message: { msg?: string; t?: string }) {
+  if (!message.t) return null;
+  const membership = MEMBERSHIP_SYSTEM_TEXT[message.t];
+  if (membership) return membership;
+  const roomChange = ROOM_CHANGE_SYSTEM_TEXT[message.t];
+  return roomChange ? roomChange((message.msg ?? "").trim()) : null;
+}
 
 /** Sender username for system messages the portal's service account wrote. */
 export const PORTAL_SYSTEM_USERNAME = "openmeet";
@@ -668,7 +683,7 @@ function normalizeMessage(
     editedAt: normalizeDate(message.editedAt),
     files,
     id: message._id,
-    md: (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t] ? [] : (message.md ?? []))
+    md: (systemMessageText(message) !== null ? [] : (message.md ?? []))
       .map((item) => safeValue(item))
       .filter((item): item is MessagingSafeValue => item !== undefined),
     mentions: (message.mentions ?? [])
@@ -688,7 +703,7 @@ function normalizeMessage(
     sentAt,
     showInChannel: message.tshow === true,
     starred: isStarredForViewer(message.starred, credentials),
-    text: (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t]) ?? message.msg ?? "",
+    text: systemMessageText(message) ?? message.msg ?? "",
     threadId: message.tmid ?? null,
     urls: (message.urls ?? [])
       .map((url) => normalizeUrl(url, message.rid, message._id))
