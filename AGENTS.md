@@ -18,7 +18,7 @@ OpenMeet is a self-hostable meetings, chat, calendar, and AI notes app. Meetings
 - LLMs: `lib/ai/llm` provider interface; Amazon Bedrock (`@aws-sdk/client-bedrock-runtime`, Converse API) by default, or any OpenAI-compatible server.
 - Voice mode: `lib/voice` provider interface; HUMAIN's hosted LiveKit voice agent is the one implementation.
 - S3-compatible storage (MinIO locally) for recordings and generated images.
-- Tauri v2 desktop shell (`apps/desktop`) that loads the web app. No second frontend.
+- Tauri v2 desktop shell (`apps/desktop`) that loads the company's server (local setup page first, validated with `GET /api/health`). No second frontend. Server pages get IPC only for the `desktop_*` bridge commands via a runtime capability; keep `/api/health` public and returning `service: "openmeet"`. See `apps/desktop/README.md`.
 
 ## Layout
 
