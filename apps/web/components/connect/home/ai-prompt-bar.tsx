@@ -4,6 +4,7 @@ import { AIInput, Button, toast } from "@openmeet/ui";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { VoiceModeButton } from "@/components/voice/voice-mode-button";
 import type { MessagingAiConversationDto } from "@/lib/messaging/contracts";
 
 /**
@@ -162,6 +163,7 @@ export function AiPromptBar() {
         placeholder={
           submitting ? "Opening OpenMeet AI…" : "Ask OpenMeet AI anything…"
         }
+        trailingActions={<VoiceModeButton disabled={submitting} />}
         value={draft}
         variant="compact"
       />
