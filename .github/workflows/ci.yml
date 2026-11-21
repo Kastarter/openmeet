@@ -61,3 +61,10 @@ jobs:
           npm run test:recording-playback
           npm run test:worker-integrity
           npm run test:call-session
+          npm run test:messaging
+          npm run test:messaging-ai
+          npm run test:agent-gateway
+          npm run test:agent-url-safety
+          npm run test:org-admin
+          npm run test:session-security
+          npm run test:ai-generation-retry

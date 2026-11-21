@@ -22,4 +22,6 @@
 - [ ] Behavior changes come with new or updated tests.
 - [ ] Schema changes include a Prisma migration.
 - [ ] No secrets, personal data, or `NEXT_PUBLIC_*` secrets were added.
+- [ ] UI changes were checked in light and dark, at desktop width and at 390px.
+- [ ] Every commit is signed off (`git commit -s`, see CONTRIBUTING.md).
 - [ ] I ran this change myself and can explain every line, including any AI-generated code.
