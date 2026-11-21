@@ -55,6 +55,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Type check from `apps/web`: `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`.
 - Lint: `npm run lint -w apps/web`.
 - Contract tests are plain `node --test` files in `apps/web/scripts/*.test.mjs`, wired as `test:*` scripts in `apps/web/package.json`. See CONTRIBUTING.md for the service-free set that CI runs.
+- Demo data: `npm run seed:demo -w apps/web -- --base-url=http://localhost:3001` (needs the running app with `OPENMEET_DEV_LOGIN=1`). It creates the fictional Fieldstone workspace (sign in as `maya@example.com`) through the app's API and is safe to rerun. Docs screenshots in `docs/images/` come from it.
 - Every schema change needs a Prisma migration. Migrations must be additive and safe to apply before the code that uses them is deployed.
 - In dev, `lib/prisma.ts` and `lib/messaging/identity.ts` rebuild their cached clients when a hot reload brings a new class, so `prisma generate` does not need a dev server restart.
 
