@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { openAgentSecret } from "@/lib/agents/secret-box";
-import { assertAgentOutboundUrlAllowed } from "@/lib/agents/url-safety";
+import { agentOutboundFetch, assertAgentOutboundUrlAllowed } from "@/lib/agents/url-safety";
 
 /**
  * Client side of "bring your own tools": an agent can call tools on remote MCP
@@ -97,11 +97,15 @@ export async function connectMcp(connection: McpConnectionRecord) {
       ? new SSEClientTransport(url, {
           eventSourceInit: {
             fetch: (input, init) =>
-              fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), ...headers } }),
+              agentOutboundFetch(input, {
+                ...init,
+                headers: { ...(init?.headers as Record<string, string>), ...headers },
+              }),
           },
+          fetch: agentOutboundFetch,
           requestInit: { headers },
         })
-      : new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+      : new StreamableHTTPClientTransport(url, { fetch: agentOutboundFetch, requestInit: { headers } });
   await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, "Connecting to the MCP server");
   return client;
 }
