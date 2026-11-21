@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { mintJitsiToken } from "@/lib/jitsi";
-import {
-  getMeetingLifecycleStatus,
-  MEETING_EXPIRY_GRACE_MINUTES,
-} from "@/lib/meeting-lifecycle.mjs";
+import { MEETING_EXPIRY_GRACE_MINUTES } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -21,8 +17,7 @@ const NO_STORE_HEADERS = {
 
 // Invite-scoped sessions are confined to their exact invited room, matching
 // the /m/[slug] page and the meeting preview endpoint. Without this check an
-// invite bearer could mint caption-subscribe tokens or heartbeat arbitrary
-// meetings from leaked id+slug pairs.
+// invite bearer could observe or heartbeat arbitrary meetings from leaked id+slug pairs.
 function inviteScopeViolation(
   user: { sessionScope?: "full" | "invite"; invitedMeetingSlug?: string | null },
   slug: string,
@@ -45,7 +40,6 @@ export async function GET(
 
   const url = new URL(request.url);
   const slug = url.searchParams.get("slug")?.trim();
-  const includeCaptionToken = url.searchParams.get("captionToken") === "1";
 
   if (!slug) {
     return NextResponse.json(
@@ -67,25 +61,7 @@ export async function GET(
   // access to notes, transcripts, recordings, or any meeting mutation.
   const meeting = await prisma.meeting.findFirst({
     select: {
-      cancelledAt: true,
-      createdAt: true,
-      durationMinutes: true,
       endedAt: true,
-      invites: {
-        select: { id: true, isCoHost: true },
-        take: 1,
-        where: {
-          email: {
-            equals: user.email,
-            mode: "insensitive",
-          },
-        },
-      },
-      lastActiveAt: true,
-      lobbyEnabled: true,
-      meetingType: true,
-      organizerId: true,
-      scheduledAt: true,
     },
     where: { id, slug },
   });
@@ -97,33 +73,10 @@ export async function GET(
     );
   }
 
-  const isOrganizer = meeting.organizerId === user.id;
-  const isCoHost =
-    meeting.meetingType === "webinar" && meeting.invites[0]?.isCoHost === true;
-  const isHost = isOrganizer || isCoHost;
-  let captionToken: string | null = null;
-
-  if (
-    includeCaptionToken &&
-    !["cancelled", "ended", "expired"].includes(
-      getMeetingLifecycleStatus(meeting),
-    )
-  ) {
-    captionToken = await mintJitsiToken({
-      canPublishCaptions:
-        isOrganizer || meeting.invites.length > 0,
-      canSubscribeCaptions: true,
-      isModerator: isHost,
-      lobbyEnabled: meeting.lobbyEnabled,
-      room: slug,
-      user,
-    });
-  }
-
-  return NextResponse.json({
-    ...(includeCaptionToken ? { captionToken } : {}),
-    endedAt: meeting.endedAt?.toISOString() ?? null,
-  }, { headers: NO_STORE_HEADERS });
+  return NextResponse.json(
+    { endedAt: meeting.endedAt?.toISOString() ?? null },
+    { headers: NO_STORE_HEADERS },
+  );
 }
 
 export async function POST(

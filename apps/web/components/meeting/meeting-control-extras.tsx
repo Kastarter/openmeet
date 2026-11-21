@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, DropdownMenu, Popover, toast } from "@openmeet/ui";
+import { Button, DropdownMenu, Popover } from "@openmeet/ui";
 import {
   Boxes,
   Circle,
@@ -23,8 +23,6 @@ import {
   type RecordingStatus,
 } from "@/components/call-session-provider";
 import type { LiveCaptionsController } from "@/components/live-captions-card";
-import { BreakoutRoomsDialog } from "@/components/meeting/breakout-rooms-dialog";
-import { runJitsiCommand } from "@/components/meeting/jitsi-api";
 import {
   DeviceSettingsDialog,
   MeetingOptionsDialog,
@@ -51,7 +49,7 @@ export interface MeetingControlExtrasProps {
   hasJoined: boolean;
   isHost: boolean;
   onStartRecording: () => void;
-  onToggleScreenShare: () => void;
+  onToggleScreenShare: (options: { frameRate: number }) => void;
   recordingStatus: RecordingStatus;
 }
 
@@ -131,16 +129,6 @@ export function MeetingDockMoreMenu({
     recordingStatus === "recording" || recordingStatus === "starting";
   const raisedHandCount = controlSurface.raisedHands.length;
 
-  function toggleWhiteboard() {
-    const nextOpen = !controlSurface.isWhiteboardOpen;
-
-    if (WHITEBOARD_AVAILABLE && !runJitsiCommand("toggleWhiteboard")) {
-      toast.error("The call is not ready yet. Try again in a moment.");
-      return;
-    }
-
-    controlSurface.setWhiteboardOpen(nextOpen);
-  }
 
   async function toggleFullscreen() {
     if (document.fullscreenElement) {
@@ -177,15 +165,21 @@ export function MeetingDockMoreMenu({
             >
               {raisedHandCount > 0 ? `Raised hands (${raisedHandCount})` : "Raised hands"}
             </DropdownMenu.Item>
+            {/* Shared whiteboard (Excalidraw) and breakout rooms are not built
+                on LiveKit yet; they stay visible but disabled. */}
             <DropdownMenu.Item
+              disabled
               icon={<PanelsTopLeft className="size-4" />}
-              onClick={toggleWhiteboard}
+              shortcut="Soon"
+              title="Shared whiteboard is coming soon"
             >
-              {controlSurface.isWhiteboardOpen ? "Close whiteboard" : "Open whiteboard"}
+              Whiteboard
             </DropdownMenu.Item>
             <DropdownMenu.Item
+              disabled
               icon={<Boxes className="size-4" />}
-              onClick={() => controlSurface.openDialog("breakouts")}
+              shortcut="Soon"
+              title="Breakout rooms are coming soon"
             >
               Breakout rooms
             </DropdownMenu.Item>
@@ -247,6 +241,15 @@ export function MeetingDockMoreMenu({
               >
                 {isRecording ? "Stop recording" : "Start recording"}
               </DropdownMenu.Item>
+            ) : isHost ? (
+              <DropdownMenu.Item
+                disabled
+                icon={<Circle className="size-4" />}
+                shortcut="Soon"
+                title="Recording is coming soon"
+              >
+                Record meeting
+              </DropdownMenu.Item>
             ) : null}
             <DropdownMenu.Item
               icon={<Maximize className="size-4" />}
@@ -268,9 +271,9 @@ export function MeetingDockMoreMenu({
 }
 
 /**
- * Overlay layer drawn over the Jitsi stage: floating reactions, the centred
+ * Overlay layer drawn over the call stage: floating reactions, the centred
  * caption bar, and the whiteboard fallback. It is a sibling of the stage target
- * and never wraps or re-parents the persistent iframe host.
+ * and never wraps or re-parents the persistent call host.
  */
 export function MeetingStageLayer({
   captions,
@@ -291,7 +294,7 @@ export function MeetingStageLayer({
 
   return (
     // z-95 per the ROOM LAYERING CONTRACT in `call-session-provider.tsx`: this
-    // layer is a DOM child of the stage section, above the docked iframe host.
+    // layer is a DOM child of the stage section, above the docked call host.
     <div
       className="pointer-events-none absolute inset-0 z-[95]"
       data-testid="meeting-stage-layer-room"
@@ -309,11 +312,10 @@ export function MeetingStageLayer({
 export function MeetingControlDialogs({
   controlSurface,
   elapsedSeconds,
-  hasJoined,
   isHost,
   onStartRecording,
   onToggleScreenShare,
-}: Omit<MeetingControlExtrasProps, "captions" | "recordingStatus">) {
+}: Omit<MeetingControlExtrasProps, "captions" | "hasJoined" | "recordingStatus">) {
   const { activeDialog, closeDialog } = controlSurface;
 
   function startRecording(mode: RecordingMode) {
@@ -326,13 +328,6 @@ export function MeetingControlDialogs({
 
   return (
     <>
-      <BreakoutRoomsDialog
-        enabled={hasJoined}
-        isHost={isHost}
-        onClose={closeDialog}
-        open={activeDialog === "breakouts"}
-        roster={controlSurface.roster}
-      />
       <DeviceSettingsDialog onClose={closeDialog} open={activeDialog === "devices"} />
       <MeetingOptionsDialog
         allowChat={controlSurface.allowChat}
@@ -358,11 +353,7 @@ export function MeetingControlDialogs({
           <StopRecordingDialog
             elapsedLabel={formatElapsedSeconds(elapsedSeconds)}
             onClose={closeDialog}
-            onStop={() => {
-              if (!runJitsiCommand("stopRecording", "file")) {
-                toast.error("The call is not ready yet. Try again in a moment.");
-              }
-            }}
+            onStop={() => undefined}
             open={activeDialog === "recording-stop"}
           />
         </>

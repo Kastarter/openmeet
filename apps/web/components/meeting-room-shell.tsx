@@ -49,7 +49,7 @@ import {
   MeetingPrejoin,
   type MeetingPrejoinSettings,
 } from "@/components/connect/meeting-prejoin";
-import { JitsiMeetingEmbed } from "@/components/jitsi-meeting-embed";
+import { MeetingCallEmbed } from "@/components/meeting-call-embed";
 import { MeetingAdmissionPanel } from "@/components/meeting-admission-panel";
 import { MeetingAttachmentsPanel } from "@/components/meeting-attachments-panel";
 import { MeetingBrainAdvisor } from "@/components/meeting-brain-advisor";
@@ -71,7 +71,6 @@ import {
   MeetingDockButton,
   MeetingDockDivider,
 } from "@/components/meeting/meeting-dock";
-import { runJitsiCommand, useJitsiEvent } from "@/components/meeting/jitsi-api";
 import { MeetingParticipantsPanel } from "@/components/meeting/participants-panel";
 import { RaisedHandsPanel } from "@/components/meeting/raised-hands-panel";
 import { StageCaptionsBar } from "@/components/meeting/stage-captions-bar";
@@ -109,8 +108,6 @@ interface MeetingRoomShellProps {
   canPublishCaptions: boolean;
   isHost: boolean;
   isOrganizer: boolean;
-  jitsiBaseUrl: string;
-  jwt: string;
   meeting: {
     agenda: string | null;
     admissionStatus: "waiting" | "admitted" | "denied" | null;
@@ -165,17 +162,7 @@ function noopEvidenceSelect() {
   // No transcript reader in the room; the notes page owns evidence navigation.
 }
 
-/**
- * The two layouts Jitsi's iframe API can actually switch between.
- *
- * external_api.js exposes `toggleTileView` plus the `tileViewChanged` event —
- * both long-standing in the build this deployment serves. There is no
- * "set layout to X" command, so the switcher dispatches a toggle only when the
- * requested view differs from the last state Jitsi REPORTED, and the label is
- * driven by that reported state rather than by local optimism. If the call is
- * not mounted the command returns false and the control says so instead of
- * lying about the layout.
- */
+/** Stage layouts the header switcher offers (screen share always focuses). */
 const MEETING_VIEW_OPTIONS: Array<{ label: string; tileView: boolean }> = [
   { label: "Gallery", tileView: true },
   { label: "Speaker", tileView: false },
@@ -879,7 +866,6 @@ function MeetingRoomSidePanel({
   controlSurface,
   hostAdmissionPanel,
   isHost,
-  jwt,
   meeting,
   note,
   onActiveViewChange,
@@ -895,7 +881,6 @@ function MeetingRoomSidePanel({
   controlSurface: MeetingControlSurface;
   hostAdmissionPanel: ReactNode;
   isHost: boolean;
-  jwt: string;
   meeting: MeetingRoomShellProps["meeting"];
   note: MeetingRoomShellProps["note"];
   onActiveViewChange: (view: MeetingPanelView) => void;
@@ -1019,6 +1004,8 @@ function MeetingRoomSidePanel({
         {activeView === "participants" ? (
           <MeetingParticipantsPanel
             isHost={isHost}
+            meetingId={meeting.id}
+            meetingSlug={meeting.slug}
             onRefresh={controlSurface.refreshRoster}
             roster={controlSurface.roster}
             waitingSlot={hostAdmissionPanel}
@@ -1039,7 +1026,6 @@ function MeetingRoomSidePanel({
             room={meeting.slug}
             speaker={user.name}
             speakerId={user.id}
-            token={jwt}
             variant="room"
           />
         ) : null}
@@ -1267,8 +1253,6 @@ export function MeetingRoomShell({
   canPublishCaptions,
   isHost,
   isOrganizer,
-  jitsiBaseUrl,
-  jwt,
   meeting,
   note,
   recordingStatus,
@@ -1286,8 +1270,11 @@ export function MeetingRoomShell({
     endCall,
     hasJoined,
     isCameraOff,
+    isHandRaised,
     isMuted,
     isPoorConnectionQuality,
+    isScreenSharing,
+    layout,
     liveCaptions,
     minimizeCall,
     participantCount,
@@ -1297,6 +1284,7 @@ export function MeetingRoomShell({
     setLobbyEnabled,
     startRecording,
     session,
+    setLayout,
     toggleAudio,
     toggleRaiseHand,
     toggleScreenShare,
@@ -1307,8 +1295,8 @@ export function MeetingRoomShell({
   const controlSurface = useMeetingControlSurface({
     enabled: hasJoined,
     isHost,
-    selfEmail: user.email,
-    selfName: user.name,
+    meetingId: meeting.id,
+    meetingSlug: meeting.slug,
   });
   const [prejoinSettings, setPrejoinSettings] =
     useState<MeetingPrejoinSettings | null>(null);
@@ -1326,25 +1314,10 @@ export function MeetingRoomShell({
   const [activePanel, setActivePanel] = useState<MeetingPanelView | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
-  const [isHandRaised, setIsHandRaised] = useState(false);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isTogglingLobby, setIsTogglingLobby] = useState(false);
   const [meetingLobbyEnabled, setMeetingLobbyEnabled] = useState(meeting.lobbyEnabled);
   const [waitingCount, setWaitingCount] = useState(0);
-  // Layout state is REPORTED by Jitsi, never assumed: `tileViewChanged` is the
-  // only truth about which layout the conference is actually in.
-  const [isTileView, setIsTileView] = useState(false);
-  useJitsiEvent(
-    "tileViewChanged",
-    (event) => {
-      const enabled = (event as { enabled?: unknown } | undefined)?.enabled;
-
-      if (typeof enabled === "boolean") {
-        setIsTileView(enabled);
-      }
-    },
-    hasJoined,
-  );
+  const isTileView = layout === "grid";
   const rsvpCopy =
     user.preferredLanguage === "ar"
       ? MEETING_RSVP_COPY.ar
@@ -1474,17 +1447,10 @@ export function MeetingRoomShell({
     router.push("/");
   }
 
-  // Jitsi exposes no "set layout" command, only `toggleTileView`, so ask for a
-  // toggle exactly when the requested view differs from the reported one. The
-  // label never moves on its own — `tileViewChanged` moves it.
+  // The stage reads the layout from the call session; a screen share always
+  // takes the focus layout on top of either choice.
   function handleSelectView(tileView: boolean) {
-    if (tileView === isTileView) {
-      return;
-    }
-
-    if (!runJitsiCommand("toggleTileView")) {
-      toast.error("The call is not ready yet. Try again in a moment.");
-    }
+    setLayout(tileView ? "grid" : "speaker");
   }
 
   function handleFullscreenToggle() {
@@ -1495,8 +1461,8 @@ export function MeetingRoomShell({
       return;
     }
 
-    // Must be the document element, NOT #meeting-content. The persistent Jitsi
-    // iframe host is position:fixed and lives at the CallSessionProvider root,
+    // Must be the document element, NOT #meeting-content. The persistent call
+    // host is position:fixed and lives at the CallSessionProvider root,
     // outside this page's subtree — fullscreening the room container excluded
     // the host from the rendered tree and the video vanished.
     const fullscreenTarget = document.documentElement;
@@ -1523,13 +1489,12 @@ export function MeetingRoomShell({
     setActivePanel(null);
   }
 
-  function handleToggleScreenShare() {
+  function handleToggleScreenShare(options?: { frameRate?: number }) {
     if (!screenShareSupported) {
       return;
     }
 
-    toggleScreenShare();
-    setIsScreenSharing((sharing) => !sharing);
+    toggleScreenShare(options);
   }
 
   // Sharing opens the source picker first; stopping stays a single click.
@@ -1548,7 +1513,6 @@ export function MeetingRoomShell({
 
   function handleToggleRaiseHand() {
     toggleRaiseHand();
-    setIsHandRaised((raised) => !raised);
   }
 
   async function handleToggleLobby() {
@@ -1762,8 +1726,8 @@ export function MeetingRoomShell({
     );
   }
 
-  const jitsiEmbed = (
-    <JitsiMeetingEmbed
+  const callEmbed = (
+    <MeetingCallEmbed
       aiNotesDefaultEnabled={canManageAiNotes && user.aiNotesDefaultEnabled}
       // The embed defaults to an inline `clamp(420px, 100dvh - 220px, 720px)`
       // floor, which was sized for the old scrolling room. In Connect's row
@@ -1777,8 +1741,6 @@ export function MeetingRoomShell({
       displayName={user.name}
       email={user.email}
       isHost={isHost}
-      jitsiBaseUrl={jitsiBaseUrl}
-      jwt={jwt}
       lobbyEnabled={meeting.lobbyEnabled}
       meetingId={meeting.id}
       meetingPath={meetingPath}
@@ -1819,6 +1781,7 @@ export function MeetingRoomShell({
       isHost
       lobbyEnabled={meetingLobbyEnabled}
       meetingId={meeting.id}
+      meetingSlug={meeting.slug}
       onLobbyEnabledChange={setMeetingLobbyEnabled}
       preferredLanguage={user.preferredLanguage}
     />
@@ -1831,6 +1794,7 @@ export function MeetingRoomShell({
         isHost
         lobbyEnabled={meetingLobbyEnabled}
         meetingId={meeting.id}
+        meetingSlug={meeting.slug}
         onWaitingCountChange={setWaitingCount}
         preferredLanguage={user.preferredLanguage}
       />
@@ -1843,6 +1807,7 @@ export function MeetingRoomShell({
         initialLobbyEnabled={meeting.lobbyEnabled}
         isHost={false}
         meetingId={meeting.id}
+        meetingSlug={meeting.slug}
         onRequestCreated={() => setCanEnterWaitingLobby(true)}
         preferredLanguage={user.preferredLanguage}
       />
@@ -1851,7 +1816,7 @@ export function MeetingRoomShell({
     <>
       {participantAdmissionPanel}
       {canEnterWaitingLobby ? (
-        jitsiEmbed
+        callEmbed
       ) : (
         <div
           aria-live="polite"
@@ -1951,7 +1916,9 @@ export function MeetingRoomShell({
         label={
           liveCaptions.active
             ? "Turn captions off"
-            : getLiveCaptionsStatusLabel(liveCaptions.status)
+            : liveCaptions.available
+              ? getLiveCaptionsStatusLabel(liveCaptions.status)
+              : "Live captions are coming soon"
         }
         onClick={liveCaptions.toggle}
       >
@@ -1984,7 +1951,7 @@ export function MeetingRoomShell({
   );
 
   // z-80 per the ROOM LAYERING CONTRACT in `call-session-provider.tsx`: room
-  // chrome that overlaps the stage must clear the persistent iframe host (60
+  // chrome that overlaps the stage must clear the persistent call host (60
   // docked / 69 floating), which nothing may now raise above 69.
   const inCallOverflowMenu = isOverflowOpen ? (
     <div
@@ -2155,10 +2122,8 @@ export function MeetingRoomShell({
                 }
               />
             ) : null}
-            {/* Connect's Gallery/Speaker switcher. It drives Jitsi's real tile
-                view through the external API and reflects the layout Jitsi
-                reports back; before the conference is joined there is nothing
-                to switch, so it renders disabled with honest copy. */}
+            {/* Gallery/Speaker switcher for the LiveKit stage. Before the call
+                connects there is nothing to switch, so it renders disabled. */}
             <DropdownMenu.Simple
               trigger={
                 <Button
@@ -2292,7 +2257,6 @@ export function MeetingRoomShell({
               controlSurface={controlSurface}
               hostAdmissionPanel={hostAdmissionPanel}
               isHost={isHost}
-              jwt={jwt}
               meeting={meeting}
               note={note}
               onActiveViewChange={setActivePanel}
@@ -2307,7 +2271,6 @@ export function MeetingRoomShell({
       <MeetingControlDialogs
         controlSurface={controlSurface}
         elapsedSeconds={elapsedSeconds}
-        hasJoined={hasJoined}
         isHost={isHost}
         onStartRecording={startRecording}
         onToggleScreenShare={handleToggleScreenShare}

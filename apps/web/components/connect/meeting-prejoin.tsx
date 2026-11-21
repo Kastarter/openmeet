@@ -29,14 +29,15 @@ import {
   writeStoredPreference,
 } from "@/components/settings/media-preferences";
 
-export interface JitsiDeviceLabels {
+/** Device choices by label; the call resolves them to device ids on connect. */
+export interface MeetingDeviceLabels {
   audioInput?: string;
   audioOutput?: string;
   videoInput?: string;
 }
 
 export interface MeetingPrejoinSettings {
-  devices: JitsiDeviceLabels;
+  devices: MeetingDeviceLabels;
   noiseSuppression: boolean;
   startWithAudioMuted: boolean;
   startWithVideoMuted: boolean;
@@ -1064,8 +1065,8 @@ export function MeetingPrejoin({
             <Dialog.Header>
               <Dialog.Title>Background &amp; effects</Dialog.Title>
               <Dialog.Description>
-                Create and manage your personal backgrounds now — apply one from this
-                library or the Jitsi blur options once you are in the call.
+                Create and manage your personal backgrounds now. Applying them, and
+                background blur, in the call is coming soon.
               </Dialog.Description>
             </Dialog.Header>
             <Dialog.Body>

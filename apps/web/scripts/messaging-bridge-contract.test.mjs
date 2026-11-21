@@ -419,11 +419,11 @@ test("room call send failure compensates the committed meeting and quota", async
   );
 });
 
-test("audio call intent reaches Jitsi and the action popover is viewport fixed", () => {
+test("audio call intent reaches the LiveKit call and the action popover is viewport fixed", () => {
   assert.match(sources.meetingPage, /startWithVideoMuted=\{startWithVideoMuted\}/);
   assert.match(
     sources.callSession,
-    /startWithVideoMuted: sessionStartWithVideoMuted/,
+    /setCameraEnabled\(\s*!startVideoMuted/,
   );
   assert.match(
     sources.messageWorkspace,

@@ -288,7 +288,7 @@ test("active calls extend expiry without reminder or search projection regressio
   assert.match(
     sources.callSession,
     /if \(!hasJoined \|\| !sessionMeetingId \|\| !sessionRoomName\)/,
-    "heartbeats start only after the persistent Jitsi session has joined",
+    "heartbeats start only after the persistent LiveKit session has joined",
   );
   assert.match(
     sources.callSession,

@@ -590,7 +590,7 @@ test("schedules participant invites and sends cancellation ICS emails", async ({
 
   await page.goto(`/m/${retentionFixture.slug}`);
   await expect(page).toHaveURL(`${baseUrl}/m/${retentionFixture.slug}/notes`);
-  await expect(page.getByTestId("jitsi-embed")).toHaveCount(0);
+  await expect(page.getByTestId("meeting-call-embed")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
   const outsiderContext = await browser.newContext({
@@ -607,7 +607,7 @@ test("schedules participant invites and sends cancellation ICS emails", async ({
     await expect(outsiderPage).toHaveURL(`${baseUrl}/`);
     await outsiderPage.goto(`/m/${retentionFixture.slug}`);
     await expect(outsiderPage).toHaveURL(`${baseUrl}/meetings`);
-    await expect(outsiderPage.getByTestId("jitsi-embed")).toHaveCount(0);
+    await expect(outsiderPage.getByTestId("meeting-call-embed")).toHaveCount(0);
   } finally {
     await outsiderContext.close();
   }

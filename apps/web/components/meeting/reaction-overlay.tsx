@@ -36,8 +36,8 @@ function FloatingReactionBubble({ reaction }: { reaction: FloatingReaction }) {
 }
 
 /**
- * Floating reactions drawn over the Jitsi stage. The overlay is a sibling of the
- * stage target — it never wraps or re-parents the persistent iframe host.
+ * Floating reactions drawn over the call stage. The overlay is a sibling of the
+ * stage target — it never wraps or re-parents the persistent call host.
  */
 export function ReactionOverlay({ reactions }: { reactions: FloatingReaction[] }) {
   return (

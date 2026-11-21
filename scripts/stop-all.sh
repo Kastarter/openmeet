@@ -2,14 +2,9 @@
 set -euo pipefail
 
 # Stops everything scripts/start-all.sh started.
-#
-# TODO(livekit): the Jitsi teardown below is legacy and goes away with the
-# move to LiveKit.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL_DIR="${ROOT_DIR}/apps/web"
-JITSI_DIR="${OPENMEET_JITSI_DIR:-${ROOT_DIR}/infra/docker-jitsi-meet}"
-JITSI_ENV="${JITSI_DIR}/.env"
 PID_FILE="${PORTAL_DIR}/.next/openmeet-dev.pid"
 CAPTIONS_PID_FILE="${PORTAL_DIR}/.next/openmeet-captions.pid"
 WORKER_PID_FILE="${PORTAL_DIR}/.next/openmeet-worker.pid"
@@ -142,28 +137,9 @@ stop_captions_server
 stop_notes_worker
 stop_portal_dev
 
-if [[ -f "${JITSI_ENV}" && -f "${JITSI_DIR}/jibri.yml" ]]; then
-  docker compose \
-    --env-file "${JITSI_ENV}" \
-    -f "${JITSI_DIR}/docker-compose.yml" \
-    -f "${JITSI_DIR}/jibri.yml" \
-    stop jibri >/dev/null 2>&1 || true
-fi
-
-if [[ -f "${JITSI_ENV}" && -f "${JITSI_DIR}/docker-compose.yml" ]]; then
-  if [[ -f "${JITSI_DIR}/whiteboard.yml" ]]; then
-    docker compose \
-      --env-file "${JITSI_ENV}" \
-      -f "${JITSI_DIR}/docker-compose.yml" \
-      -f "${JITSI_DIR}/whiteboard.yml" \
-      down
-  else
-    docker compose \
-      --env-file "${JITSI_ENV}" \
-      -f "${JITSI_DIR}/docker-compose.yml" \
-      down
-  fi
-fi
+# LiveKit started through docker/livekit/compose.yml (a Homebrew binary
+# started by scripts/dev-services.sh is stopped by that script).
+LIVEKIT_KEYS="unused: unused" docker compose -f "${ROOT_DIR}/docker/livekit/compose.yml" down >/dev/null 2>&1 || true
 
 if [[ -f "${PORTAL_DIR}/docker-compose.yml" ]]; then
   docker compose -f "${PORTAL_DIR}/docker-compose.yml" down

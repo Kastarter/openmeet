@@ -43,9 +43,7 @@ type MeetingAdmissionCopy = {
   joinLobby: string;
   lobbyDisabled: string;
   lobbyDisabledDescription: string;
-  lobbySyncPending: string;
   lobbyUpdated: string;
-  nativeLobbyPending: string;
   request: string;
   requestFailed: string;
   requestSent: string;
@@ -74,9 +72,7 @@ const COPY: Record<"ar" | "en", MeetingAdmissionCopy> = {
     joinLobby: "الدخول إلى الردهة الآمنة",
     lobbyDisabled: "غرفة الانتظار مغلقة",
     lobbyDisabledDescription: "يمكنك الانضمام إلى المكالمة مباشرة.",
-    lobbySyncPending: "سيتم تفعيل ردهة Jitsi عند انضمام المضيف إلى المكالمة.",
     lobbyUpdated: "تم تحديث إعداد غرفة الانتظار.",
-    nativeLobbyPending: "تم حفظ القرار. سيظل المشارك في ردهة Jitsi حتى يظهر اتصال الردهة.",
     request: "طلب الدخول",
     requestFailed: "تعذر إرسال طلب الدخول. حاول مرة أخرى.",
     requestSent: "تم إرسال طلبك إلى المضيف.",
@@ -103,10 +99,7 @@ const COPY: Record<"ar" | "en", MeetingAdmissionCopy> = {
     joinLobby: "Enter secure lobby",
     lobbyDisabled: "Waiting room is off",
     lobbyDisabledDescription: "You can join the call directly.",
-    lobbySyncPending: "The Jitsi lobby will turn on when the host joins the call.",
     lobbyUpdated: "Waiting room setting updated.",
-    nativeLobbyPending:
-      "The decision was saved. This participant stays in the Jitsi lobby until its connection appears.",
     request: "Request entry",
     requestFailed: "Your entry request could not be sent. Try again.",
     requestSent: "Your request was sent to the host.",
@@ -182,16 +175,13 @@ function responseError(payload: unknown, fallback: string) {
     : fallback;
 }
 
-function normalizeEmail(email: string) {
-  return email.trim().toLowerCase();
-}
-
 export function MeetingAdmissionPanel({
   initialAdmissionStatus,
   initialLobbyEnabled,
   isHost,
   lobbyEnabled: controlledLobbyEnabled,
   meetingId,
+  meetingSlug,
   preferredLanguage,
   onLobbyEnabledChange,
   onRequestCreated,
@@ -202,13 +192,15 @@ export function MeetingAdmissionPanel({
   isHost: boolean;
   lobbyEnabled?: boolean;
   meetingId: string;
+  /** Sent with participant requests so a link-only guest can knock. */
+  meetingSlug: string;
   preferredLanguage: string;
   onLobbyEnabledChange?: (enabled: boolean) => void;
   onRequestCreated?: () => void;
   onWaitingCountChange?: (count: number) => void;
 }) {
   const copy = preferredLanguage === "ar" ? COPY.ar : COPY.en;
-  const { answerLobbyParticipant, setLobbyEnabled } = useCallSession();
+  const { setLobbyEnabled } = useCallSession();
   const [lobbyEnabled, setLobbyEnabledState] = useState(
     controlledLobbyEnabled ?? initialLobbyEnabled,
   );
@@ -225,11 +217,9 @@ export function MeetingAdmissionPanel({
   const [requests, setRequests] = useState<WaitingAdmissionRequest[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [knockingParticipantIds, setKnockingParticipantIds] = useState<
-    Record<string, string>
-  >({});
 
   const meetingEndpoint = `/api/meetings/${encodeURIComponent(meetingId)}/admission`;
+  const participantEndpoint = `${meetingEndpoint}?slug=${encodeURIComponent(meetingSlug)}`;
 
   useEffect(() => {
     if (typeof controlledLobbyEnabled === "boolean") {
@@ -269,7 +259,7 @@ export function MeetingAdmissionPanel({
   }, [copy.admissionFailed, meetingEndpoint, onLobbyEnabledChange]);
 
   const refreshParticipantRequest = useCallback(async () => {
-    const response = await fetch(meetingEndpoint, {
+    const response = await fetch(participantEndpoint, {
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
@@ -292,9 +282,9 @@ export function MeetingAdmissionPanel({
   }, [
     copy.admittedToast,
     copy.requestFailed,
-    meetingEndpoint,
     meetingId,
     onLobbyEnabledChange,
+    participantEndpoint,
   ]);
 
   useEffect(() => {
@@ -322,35 +312,6 @@ export function MeetingAdmissionPanel({
     return () => window.clearInterval(interval);
   }, [isHost, refreshParticipantRequest, request?.status]);
 
-  useEffect(() => {
-    if (!isHost) {
-      return;
-    }
-
-    const handleKnockingParticipant = (event: Event) => {
-      const detail = (event as CustomEvent<unknown>).detail;
-      if (!isRecord(detail) || typeof detail.email !== "string" || typeof detail.id !== "string") {
-        return;
-      }
-
-      const email = detail.email;
-      const participantId = detail.id;
-
-      setKnockingParticipantIds((current) => ({
-        ...current,
-        [normalizeEmail(email)]: participantId,
-      }));
-    };
-
-    window.addEventListener("openmeet:jitsi-knocking-participant", handleKnockingParticipant);
-    return () => {
-      window.removeEventListener(
-        "openmeet:jitsi-knocking-participant",
-        handleKnockingParticipant,
-      );
-    };
-  }, [isHost]);
-
   const statusLabel = useMemo(() => {
     if (!request) {
       return copy.requestTitle;
@@ -373,7 +334,7 @@ export function MeetingAdmissionPanel({
 
     setIsSaving(true);
     try {
-      const response = await fetch(meetingEndpoint, {
+      const response = await fetch(participantEndpoint, {
         headers: { Accept: "application/json" },
         method: "POST",
       });
@@ -419,11 +380,8 @@ export function MeetingAdmissionPanel({
       if (!payload.lobbyEnabled) {
         setRequests([]);
       }
-      const didSyncLobby = setLobbyEnabled(payload.lobbyEnabled);
+      setLobbyEnabled(payload.lobbyEnabled);
       toast.success(copy.lobbyUpdated);
-      if (payload.lobbyEnabled && !didSyncLobby) {
-        toast.info(copy.lobbySyncPending);
-      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : copy.admissionFailed);
     } finally {
@@ -457,11 +415,9 @@ export function MeetingAdmissionPanel({
         throw new Error(responseError(payload, copy.admissionFailed));
       }
 
+      // The admitted participant's client is polling the LiveKit token
+      // route and joins on its next attempt; no in-call handshake is needed.
       setRequests((current) => current.filter((item) => item.id !== waitingRequest.id));
-      const participantId = knockingParticipantIds[normalizeEmail(waitingRequest.requestedBy.email)];
-      if (!participantId || !answerLobbyParticipant(participantId, status === "admitted")) {
-        toast.info(copy.nativeLobbyPending);
-      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : copy.admissionFailed);
     } finally {

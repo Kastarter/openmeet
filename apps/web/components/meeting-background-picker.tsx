@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { ImageIcon, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
-import { useCallSession } from "@/components/call-session-provider";
 
 interface MeetingBackground {
   createdAt: string;
@@ -26,7 +25,7 @@ interface MeetingBackgroundCopy {
   generationFailed: string;
   generationLabel: string;
   imageUnavailable: string;
-  jitsiUnavailable: string;
+  comingSoon: string;
   libraryLabel: string;
   loadFailed: string;
   nativeOptions: string;
@@ -49,11 +48,11 @@ const MEETING_BACKGROUND_COPY: Record<"ar" | "en", MeetingBackgroundCopy> = {
     generationFailed: "تعذر إنشاء الخلفية. حاول مرة أخرى.",
     generationLabel: "إنشاء بالذكاء الاصطناعي",
     imageUnavailable: "تعذر تحميل هذه الخلفية. حاول مرة أخرى.",
-    jitsiUnavailable: "انضم إلى المكالمة أولاً لتطبيق الخلفية.",
+    comingSoon: "قريباً",
     libraryLabel: "مكتبتك",
     loadFailed: "تعذر تحميل مكتبة الخلفيات.",
-    nativeOptions: "خيارات Jitsi",
-    nativeOptionsHelp: "استخدم خيارات Jitsi للتمويه أو رفع صورة خاصة بك.",
+    nativeOptions: "قريباً",
+    nativeOptionsHelp: "تطبيق الخلفيات والتمويه في المكالمة قادم قريباً. يمكنك إنشاء مكتبتك الآن.",
     promptLabel: "صف الخلفية التي تريدها",
     promptPlaceholder: "مثال: مكتب عصري هادئ بإضاءة صباحية ناعمة",
     title: "خلفيات المكالمة",
@@ -70,11 +69,11 @@ const MEETING_BACKGROUND_COPY: Record<"ar" | "en", MeetingBackgroundCopy> = {
     generationFailed: "Could not generate the background. Try again.",
     generationLabel: "AI generation",
     imageUnavailable: "Could not load this background. Try again.",
-    jitsiUnavailable: "Join the call before applying a background.",
+    comingSoon: "Coming soon",
     libraryLabel: "Your library",
     loadFailed: "Could not load your background library.",
-    nativeOptions: "Jitsi options",
-    nativeOptionsHelp: "Use Jitsi options to blur your camera or upload your own image.",
+    nativeOptions: "coming soon",
+    nativeOptionsHelp: "Applying backgrounds and blur in the call is coming soon. You can build your library now.",
     promptLabel: "Describe the background you want",
     promptPlaceholder: "For example: calm modern office with soft morning light",
     title: "Call backgrounds",
@@ -112,35 +111,17 @@ function isMeetingBackground(value: unknown): value is MeetingBackground {
   );
 }
 
-function readBlobAsDataUrl(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read background image."));
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("Could not read background image."));
-        return;
-      }
-      resolve(reader.result);
-    };
-    reader.readAsDataURL(blob);
-  });
-}
-
 export function MeetingBackgroundPicker({
   preferredLanguage,
 }: {
   preferredLanguage: "ar" | "en";
 }) {
   const copy = MEETING_BACKGROUND_COPY[preferredLanguage];
-  const { openVirtualBackgroundDialog, setVirtualBackground } = useCallSession();
   const [backgrounds, setBackgrounds] = useState<MeetingBackground[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [applyingBackgroundId, setApplyingBackgroundId] = useState<string | null>(null);
-  const [selectedBackgroundId, setSelectedBackgroundId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -185,37 +166,6 @@ export function MeetingBackgroundPicker({
     return () => controller.abort();
   }, [copy.loadFailed]);
 
-  async function applyBackground(background: MeetingBackground) {
-    if (applyingBackgroundId) {
-      return;
-    }
-
-    setApplyingBackgroundId(background.id);
-    try {
-      const response = await fetch(background.imageUrl, { cache: "no-store" });
-      if (!response.ok) {
-        throw new Error(copy.imageUnavailable);
-      }
-
-      const image = await response.blob();
-      if (!image.type.startsWith("image/")) {
-        throw new Error(copy.imageUnavailable);
-      }
-
-      const dataUrl = await readBlobAsDataUrl(image);
-      if (!setVirtualBackground(dataUrl)) {
-        throw new Error(copy.jitsiUnavailable);
-      }
-
-      setSelectedBackgroundId(background.id);
-      toast.success(copy.applied);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : copy.imageUnavailable);
-    } finally {
-      setApplyingBackgroundId(null);
-    }
-  }
-
   async function generateBackground() {
     if (generating || !prompt.trim()) {
       return;
@@ -246,17 +196,10 @@ export function MeetingBackgroundPicker({
 
       setBackgrounds((current) => [background, ...current.filter((item) => item.id !== background.id)]);
       setPrompt("");
-      void applyBackground(background);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : copy.generationFailed);
     } finally {
       setGenerating(false);
-    }
-  }
-
-  function openNativeOptions() {
-    if (!openVirtualBackgroundDialog()) {
-      toast.error(copy.jitsiUnavailable);
     }
   }
 
@@ -279,7 +222,8 @@ export function MeetingBackgroundPicker({
       </p>
       <button
         className="secondary-btn"
-        onClick={openNativeOptions}
+        disabled
+        title="Background effects in calls are coming soon"
         style={{ marginBottom: "16px", width: "100%" }}
         type="button"
       >
@@ -354,14 +298,15 @@ export function MeetingBackgroundPicker({
             }}
           >
             {backgrounds.map((background) => {
-              const applying = applyingBackgroundId === background.id;
-              const selected = selectedBackgroundId === background.id;
+              // TODO(livekit): apply through @livekit/track-processors
+              // (VirtualBackground / BackgroundBlur) once its MediaPipe
+              // assets can be self-hosted instead of loaded from a CDN.
 
               return (
                 <li
                   key={background.id}
                   style={{
-                    border: selected ? "2px solid var(--accent)" : "1px solid var(--line)",
+                    border: "1px solid var(--line)",
                     borderRadius: "var(--r-md)",
                     overflow: "hidden",
                   }}
@@ -388,14 +333,13 @@ export function MeetingBackgroundPicker({
                       {background.prompt}
                     </p>
                     <button
-                      className={selected ? "secondary-btn" : "primary-btn"}
-                      disabled={Boolean(applyingBackgroundId)}
-                      onClick={() => void applyBackground(background)}
+                      className="secondary-btn"
+                      disabled
                       style={{ justifyContent: "center" }}
+                      title="Applying backgrounds in calls is coming soon"
                       type="button"
                     >
-                      {applying ? <LoaderCircle aria-hidden="true" className="animate-spin" size={15} /> : null}
-                      {applying ? copy.applying : copy.apply}
+                      {copy.apply} · {copy.comingSoon}
                     </button>
                   </div>
                 </li>

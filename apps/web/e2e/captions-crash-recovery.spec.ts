@@ -381,7 +381,7 @@ test("recovers a fsynced real-speech caption epoch after relay SIGKILL", async (
 
   await page.addInitScript(() => {
     window.__captionsCrashRecoveryJoined = false;
-    window.addEventListener("openmeet:jitsi-video-conference-joined", () => {
+    window.addEventListener("openmeet:call-joined", () => {
       window.__captionsCrashRecoveryJoined = true;
     });
   });

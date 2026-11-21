@@ -1760,7 +1760,7 @@
   letter-spacing: 0.14em;
 }
 
-/* Meeting room: Jitsi keeps control of the actual stage. The surrounding room
+/* Meeting room: the persistent LiveKit stage owns the video. The surrounding room
  * chrome adopts Connect's compact titlebar, action, and contextual-card rhythm. */
 .portal-connect-room-screen .portal-screen-panel {
   border-color: color-mix(in srgb, var(--line) 90%, transparent);
@@ -2050,7 +2050,7 @@
 
 /* The live room follows the prototype's full-viewport meeting composition: a
  * compact header, a dark framed stage, a floating control dock, and a card
- * collaboration panel. Jitsi remains the stage owner. */
+ * collaboration panel. The persistent call host remains the stage owner. */
 .portal-connect-live-room {
   background: var(--bg);
 }

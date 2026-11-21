@@ -9,8 +9,8 @@
 # - Existing keys are updated in place; new keys are appended.
 # - apps/web/.env is gitignored and is chmod 600 by this script.
 #
-# TODO(livekit): the captions (Sautech) and Jitsi sections are tied to the
-# current providers and will be reworked in the next stage.
+# TODO(livekit): the captions (Sautech) section is tied to the current
+# provider and will be reworked with the LiveKit-native captions pipeline.
 
 set -euo pipefail
 
@@ -102,20 +102,21 @@ if [[ -n "$(current_value SAUTECH_ASR_API_KEY)" ]] || grep -q '^SAUTECH_ASR_API_
   ask SAUTECH_ASR_LANGUAGE "  Sautech language" plain "codeswitch"
 fi
 
-printf '\n=== AI notes provider ===\n'
-printf 'Choose which model backend generates meeting notes.\n'
-printf '  1) Bedrock    2) Groq    3) Skip\n'
+printf '\n=== LLM provider ===\n'
+printf 'Choose the model backend for notes, the assistant, meeting chat and translation.\n'
+printf '  1) Bedrock    2) OpenAI-compatible server    3) Skip\n'
 read -r -p "Choice [3]: " provider_choice
 provider_choice="${provider_choice:-3}"
 
 case "${provider_choice}" in
   1)
-    stage MEETING_NOTES_PROVIDER "bedrock"
+    stage LLM_PROVIDER "bedrock"
     ask AWS_ACCESS_KEY_ID     "  AWS access key id" secret
     ask AWS_SECRET_ACCESS_KEY "  AWS secret access key" secret
     ask AWS_SESSION_TOKEN     "  AWS session token (blank if permanent creds)" secret
     ask AWS_REGION            "  AWS region" plain "us-east-1"
-    ask BEDROCK_MODEL_ID      "  Bedrock model id" plain
+    ask BEDROCK_MODEL_ID      "  Bedrock model id (quality)" plain
+    ask BEDROCK_FAST_MODEL_ID "  Bedrock fast model id (blank = same)" plain
     # Bedrock's AWS_* credentials can otherwise hijack the local MinIO S3 client.
     stage S3_ACCESS_KEY_ID     "openmeet"
     stage S3_SECRET_ACCESS_KEY "openmeet-recordings-local"
@@ -126,28 +127,23 @@ case "${provider_choice}" in
     printf '  (pinned S3_* to local MinIO so AWS_* cannot override recording storage)\n'
     ;;
   2)
-    stage MEETING_NOTES_PROVIDER "groq"
-    ask GROQ_API_KEY  "  Groq API key" secret
-    ask GROQ_BASE_URL "  Groq base URL" plain "https://api.groq.com/openai/v1"
-    ask GROQ_MODEL    "  Groq model" plain "openai/gpt-oss-120b"
+    stage LLM_PROVIDER "openai-compatible"
+    ask LLM_OPENAI_BASE_URL   "  Base URL (…/v1)" plain "http://127.0.0.1:11434/v1"
+    ask LLM_OPENAI_API_KEY    "  API key (blank if none)" secret
+    ask LLM_OPENAI_MODEL      "  Model" plain
+    ask LLM_OPENAI_FAST_MODEL "  Fast model (blank = same)" plain
     ;;
   *)
-    printf 'Skipping AI notes provider.\n'
+    printf 'Skipping LLM provider.\n'
     ;;
 esac
 
-printf '\n=== Remote Jitsi server (optional) ===\n'
-printf 'Only needed if you use a hosted Jitsi server instead of the local one. Blank = skip.\n\n'
-ask JITSI_JWT_APP_SECRET "  Remote JITSI_JWT_APP_SECRET" secret
-if grep -q '^JITSI_JWT_APP_SECRET' "${PAIRS_FILE}" 2>/dev/null; then
-  read -r -p "  Also point the web app at the remote Jitsi host? [y/N]: " use_remote
-  if [[ "${use_remote}" =~ ^[Yy]$ ]]; then
-    ask JITSI_URL            "  Jitsi URL (https://...)" plain
-    ask NEXT_PUBLIC_JITSI_URL "  Public Jitsi URL (https://...)" plain
-    printf '  NOTE: scripts/start-all.sh overrides JITSI_URL with the local value.\n'
-    printf '        Start the stack with JITSI_URL/NEXT_PUBLIC_JITSI_URL exported to use the remote host.\n'
-  fi
-fi
+printf '\n=== LiveKit (meeting video) ===\n'
+printf 'Leave blank to keep the local dev server (ws://localhost:7880). Generate keys with: livekit-server generate-keys\n\n'
+ask LIVEKIT_URL             "  LIVEKIT_URL (server API, ws:// or wss://)" plain
+ask NEXT_PUBLIC_LIVEKIT_URL "  NEXT_PUBLIC_LIVEKIT_URL (browser, wss:// in production)" plain
+ask LIVEKIT_API_KEY         "  LIVEKIT_API_KEY" plain
+ask LIVEKIT_API_SECRET      "  LIVEKIT_API_SECRET (32+ characters)" secret
 
 if [[ ! -s "${PAIRS_FILE}" ]]; then
   printf '\nNothing entered. %s left unchanged.\n' "${ENV_FILE}"

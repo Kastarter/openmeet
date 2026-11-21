@@ -38,7 +38,7 @@ import {
   useCallSession,
 } from "@/components/call-session-provider";
 import { BrandLogo } from "@/components/brand-logo";
-import { JitsiMeetingEmbed } from "@/components/jitsi-meeting-embed";
+import { MeetingCallEmbed } from "@/components/meeting-call-embed";
 import type { CurrentUser } from "@/lib/auth";
 
 export type WebinarLiveStatus =
@@ -76,8 +76,6 @@ interface WebinarLiveShellProps {
   isCoHost: boolean;
   isHost: boolean;
   isOrganizer: boolean;
-  jitsiBaseUrl: string;
-  jwt: string;
   meeting: {
     agenda: string | null;
     durationMinutes: number;
@@ -120,8 +118,6 @@ export function WebinarLiveShell({
   initialStatus,
   isHost,
   isOrganizer,
-  jitsiBaseUrl,
-  jwt,
   meeting,
   ownRegistration,
   user,
@@ -571,7 +567,7 @@ export function WebinarLiveShell({
 
       setIsEndConfirmOpen(false);
       setStatus("ended");
-      // Tear the Jitsi session down for everyone but stay on the console so the
+      // Tear the call down for everyone but stay on the console so the
       // host lands on the wrap-up summary instead of being navigated away.
       endCall({ normalEndForAll: true });
     } catch (error) {
@@ -790,13 +786,12 @@ export function WebinarLiveShell({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col p-4">
           {/*
-            The presenter surface is the real Jitsi session: JitsiMeetingEmbed
+            The presenter surface is the real LiveKit call: MeetingCallEmbed
             registers the stage target with the persistent CallSessionProvider
-            that already owns the iframe, exactly as the meeting room does.
-            Attendees hold a non-moderator token and start muted, so they are an
-            audience rather than participants.
+            that owns the Room, exactly as the meeting room does. Attendees get
+            a token that cannot publish media, so they are an audience.
           */}
-          <JitsiMeetingEmbed
+          <MeetingCallEmbed
             aiNotesDefaultEnabled={false}
             canPublishCaptions={isHost}
             canRecord={isHost}
@@ -806,8 +801,6 @@ export function WebinarLiveShell({
             displayName={user.name}
             email={user.email}
             isHost={isHost}
-            jitsiBaseUrl={jitsiBaseUrl}
-            jwt={jwt}
             lobbyEnabled={meeting.lobbyEnabled}
             meetingId={meeting.id}
             meetingPath={`/webinar/live?slug=${encodeURIComponent(meeting.slug)}`}
