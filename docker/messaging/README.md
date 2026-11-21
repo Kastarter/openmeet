@@ -1,6 +1,6 @@
 # OpenMeet messaging service
 
-Rocket.Chat is deliberately isolated from Jitsi and the portal database. It
+Rocket.Chat is deliberately isolated from the video server and the portal database. It
 owns its rooms, subscriptions, messages, threads, mentions, and presence in its
 MongoDB replica set. The portal stores only the stable mapping between a OpenMeet
 `User` and the matching Rocket.Chat user ID/username; it never writes MongoDB.
@@ -37,8 +37,8 @@ Add `-v` only when the local messaging data should be permanently deleted.
 ## Production boundary
 
 - Allocate an isolated host with at least the documented 4 GB Rocket.Chat app
-  role plus 4 GB MongoDB role. The current 8 GB Jitsi/Jibri host has no safe
-  headroom for this service.
+  role plus 4 GB MongoDB role. Do not co-locate it with the LiveKit media
+  server; media and chat compete for CPU and memory.
 - Terminate HTTPS at a reverse proxy and keep MongoDB unexposed.
 - Replace the single-node replica set with three MongoDB members for HA.
 - Use object storage for uploads, backups for MongoDB, and a separately managed

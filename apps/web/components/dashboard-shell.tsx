@@ -3550,7 +3550,8 @@ export function DashboardShell({
                       host: meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet",
                       id: meeting.id,
                       status: meeting.agenda ? "Agenda ready" : "Agenda missing",
-                      time: new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(getMeetingTime(meeting))),
+                      // Fixed locale and the shared time zone, so server and browser render the same text.
+                      time: new Intl.DateTimeFormat("en", { hour: "numeric", hour12: true, minute: "2-digit", timeZone }).format(new Date(getMeetingTime(meeting))),
                       title: meeting.title,
                       tone: meeting.agenda ? "primary" : "warning",
                       upNext: index === 0,

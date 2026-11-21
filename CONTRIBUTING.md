@@ -2,7 +2,7 @@
 
 Thanks for helping. This guide covers local setup, the checks a change must pass, and how to send it.
 
-OpenMeet is in the middle of a migration from Jitsi to LiveKit. Code under the Jitsi paths and the current AI provider integrations will be replaced. Open an issue before you put real work into those areas.
+Meetings run on LiveKit. Recording (LiveKit Egress), live captions, breakout rooms and the shared whiteboard are not rebuilt on it yet, and the current AI provider integrations will be replaced. Open an issue before you put real work into those areas.
 
 ## Ground rules
 
@@ -78,6 +78,8 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose.
 
 `scripts/start-all.sh` starts the full stack, including the captions relay and the notes worker. You only need it when you work on those parts.
 
+For chat and calls, `scripts/dev-services.sh start|stop|status` runs Postgres, Rocket.Chat (`docker/messaging`, port 3100) and a LiveKit server (`docker/livekit`, port 7880; the Homebrew `livekit-server` binary if installed, Docker otherwise). It reads `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` from `apps/web/.env.local` and creates `docker/messaging/.env` with generated secrets on first run. Copy the Rocket.Chat values into `apps/web/.env.local` as described in `docker/messaging/README.md`, and set `OPENMEET_MESSAGING_PILOT=1` when you sign in with developer login.
+
 ## Checks to run
 
 Run these from `apps/web` before you open a pull request. CI runs the same set.
@@ -96,9 +98,10 @@ npm run test:seed-safety
 npm run test:meeting-integrity
 npm run test:recording-playback
 npm run test:worker-integrity
+npm run test:call-session
 ```
 
-Other `test:*` scripts in `apps/web/package.json` need Postgres, Rocket.Chat, or other services. Run the ones that cover the code you changed. Playwright end-to-end specs live in `apps/web/e2e` and run with the `e2e:*` scripts against a running app.
+Other `test:*` scripts in `apps/web/package.json` need Postgres, Rocket.Chat, or other services. Run the ones that cover the code you changed. Playwright end-to-end specs live in `apps/web/e2e` and run with the `e2e:*` scripts against a running app. `npm run e2e:livekit -w apps/web` (with `E2E_BASE_URL=http://localhost:3001`) runs a real two-person call against the local LiveKit server using Chromium's fake camera and microphone.
 
 If you change `prisma/schema.prisma`, add a migration with `npx prisma migrate dev --name <short_name>` and commit it.
 

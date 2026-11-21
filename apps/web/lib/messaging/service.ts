@@ -480,14 +480,50 @@ async function roomsForContext(
   return context.client.listRooms(context.credentials, context.identity.rcUsername);
 }
 
+function isDuplicateRoomNameError(error: unknown) {
+  return (
+    error instanceof Error &&
+    /duplicate-channel-name|already exists|exists \[error-duplicate/i.test(
+      `${error.message} ${(error as { code?: unknown }).code ?? ""}`,
+    )
+  );
+}
+
+/**
+ * Creates the private AI room, or adopts it when a concurrent request (two
+ * tabs, React dev double mount) created it first: Rocket.Chat answers
+ * `error-duplicate-channel-name` and the room is already there to reuse.
+ */
 async function createAiConversationRoom(
   context: Awaited<ReturnType<typeof getMessagingUserSession>>,
   roomName: string,
 ) {
-  return context.client.createPrivateGroup(context.credentials, roomName, [
-    context.client.config.adminUsername,
-  ]);
+  try {
+    return await context.client.createPrivateGroup(context.credentials, roomName, [
+      context.client.config.adminUsername,
+    ]);
+  } catch (error) {
+    if (!isDuplicateRoomNameError(error)) {
+      throw error;
+    }
+
+    const existing = (await roomsForContext(context)).find(
+      (room) => room.kind === "private" && room.name === roomName,
+    );
+    if (!existing) {
+      throw error;
+    }
+    return existing;
+  }
 }
+
+// One reconcile per user at a time in this process. Overlapping calls (the
+// chat page and the room list load together on first visit) otherwise race:
+// both see "no thread yet" and create two rooms, or both re-provision one.
+const aiConversationReconciles = new Map<
+  string,
+  Promise<{ index: AiConversationIndex; rooms: RocketChatRoom[] }>
+>();
 
 /**
  * Reconciles the user's Postgres threads with the Rocket.Chat rooms actually
@@ -498,6 +534,31 @@ async function createAiConversationRoom(
  * history.
  */
 async function ensureAiConversationRooms(
+  actor: MessagingActor,
+  context: Awaited<ReturnType<typeof getMessagingUserSession>>,
+  organizationId: string,
+  rooms?: readonly RocketChatRoom[],
+): Promise<{ index: AiConversationIndex; rooms: RocketChatRoom[] }> {
+  const inFlight = aiConversationReconciles.get(actor.id);
+  if (inFlight) {
+    // The running reconcile's room list is at least as fresh as ours.
+    return inFlight.catch(() =>
+      reconcileAiConversationRooms(actor, context, organizationId, rooms),
+    );
+  }
+
+  const run = reconcileAiConversationRooms(actor, context, organizationId, rooms);
+  aiConversationReconciles.set(actor.id, run);
+  try {
+    return await run;
+  } finally {
+    if (aiConversationReconciles.get(actor.id) === run) {
+      aiConversationReconciles.delete(actor.id);
+    }
+  }
+}
+
+async function reconcileAiConversationRooms(
   actor: MessagingActor,
   context: Awaited<ReturnType<typeof getMessagingUserSession>>,
   organizationId: string,
