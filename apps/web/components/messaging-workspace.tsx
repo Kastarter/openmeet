@@ -448,6 +448,9 @@ const EN = {
   chatsSection: "Chats",
   attachFile: "Attach a file",
   alsoSendToChannel: "Also send to channel",
+  alsoSendToConversation: "Also send to conversation",
+  agentRemoved: "This agent was removed. It no longer reads or answers messages.",
+  agentTurnedOff: "This agent is turned off. It does not answer until its creator turns it back on.",
   accessConfiguration: "Team messaging is not configured in this environment yet.",
   accessIdentity: "Sign in with a verified account to use team messaging.",
   accessMembership: "An active organization membership is required for team messaging.",
@@ -668,6 +671,9 @@ const AR: Record<keyof typeof EN, string> = {
   chatsSection: "المحادثات",
   attachFile: "إرفاق ملف",
   alsoSendToChannel: "إرسال إلى القناة أيضاً",
+  alsoSendToConversation: "إرسال إلى المحادثة أيضاً",
+  agentRemoved: "تمت إزالة هذا الوكيل. لم يعد يقرأ الرسائل أو يرد عليها.",
+  agentTurnedOff: "هذا الوكيل متوقف. لن يرد حتى يعيد منشئه تشغيله.",
   accessConfiguration: "لم يتم إعداد رسائل الفريق في هذه البيئة بعد.",
   accessIdentity: "سجّل الدخول بحساب موثق لاستخدام رسائل الفريق.",
   accessMembership: "تتطلب رسائل الفريق عضوية فعّالة في المؤسسة.",
@@ -1681,10 +1687,21 @@ export function MessagingWorkspace({
     () => conversationRooms.filter((room) => room.kind === "direct" && !agentBotForRoom(room)),
     [agentBotForRoom, conversationRooms],
   );
+  // A removed agent's DM leaves the sidebar; its old messages keep their badge.
   const agentRooms = useMemo(
-    () => conversationRooms.filter((room) => Boolean(agentBotForRoom(room))),
+    () => conversationRooms.filter((room) => {
+      const bot = agentBotForRoom(room);
+      return Boolean(bot) && !bot!.archived;
+    }),
     [agentBotForRoom, conversationRooms],
   );
+  const selectedAgentBot = selectedRoom ? agentBotForRoom(selectedRoom) : null;
+  const inactiveAgentNotice =
+    selectedAgentBot && !selectedAgentBot.active
+      ? selectedAgentBot.archived
+        ? copy.agentRemoved
+        : copy.agentTurnedOff
+      : null;
   const timelineGallery = useMemo(
     () => messages.flatMap((message) => messagePreviewFiles(splitVoiceMessage(message).rest)),
     [messages],
@@ -3280,6 +3297,7 @@ export function MessagingWorkspace({
         };
         shouldScrollRef.current = true;
         setMessages((current) => mergeMessages(current, [optimisticMessage]));
+        const firstExchange = !rooms.find((room) => room.id === roomId)?.lastMessageAt;
         const payload = await apiJson<{
           assistantMessage: MessagingMessageDto;
           room?: MessagingRoomDto;
@@ -3319,6 +3337,28 @@ export function MessagingWorkspace({
               : room,
           ),
         );
+        // The server names a new thread after it answers; pick the name up
+        // sooner than the room list poll would.
+        const conversationId = payload.room?.aiConversation?.id;
+        if (firstExchange && conversationId && !payload.room?.aiConversation?.titleSetByUser) {
+          for (const delay of [4_000, 9_000]) {
+            window.setTimeout(() => {
+              void apiJson<{ room: MessagingRoomDto }>(
+                `/api/messaging/ai/room?conversationId=${encodeURIComponent(conversationId)}`,
+              )
+                .then(({ room: named }) =>
+                  setRooms((current) =>
+                    current.map((room) =>
+                      room.id === roomId && named.displayName
+                        ? { ...room, aiConversation: named.aiConversation ?? room.aiConversation, displayName: named.displayName }
+                        : room,
+                    ),
+                  ),
+                )
+                .catch(() => undefined);
+            }, delay);
+          }
+        }
         return;
       }
       const payload = await apiJson<{ message: MessagingMessageDto }>(
@@ -5129,7 +5169,10 @@ export function MessagingWorkspace({
         />
       );
     }
-    const assistant = Boolean(message.ai) || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
+    const assistant =
+      Boolean(message.ai) ||
+      message.sender.username === "openmeet" ||
+      (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
     if (assistant) {
       return (
         <span className="flex size-9 items-center justify-center rounded-lg bg-soft-primary">
@@ -5139,8 +5182,8 @@ export function MessagingWorkspace({
     }
     return (
       <Avatar
-        alt={message.sender.name}
-        fallback={message.sender.name}
+        alt={senderDisplayName(message)}
+        fallback={senderDisplayName(message)}
         shape="rounded"
         size="sm"
         src={`/api/profile/avatar/messaging/${encodeURIComponent(message.sender.id)}`}
@@ -5522,7 +5565,7 @@ export function MessagingWorkspace({
             <header className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 sm:px-4">
               <button
                 aria-label={isArabic ? "العودة إلى المحادثات" : "Back to conversations"}
-                className="portal-messaging-mobile-back inline-flex size-11 shrink-0 items-center justify-center rounded-md text-secondary-foreground hover:bg-accent md:hidden"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:hidden"
                 onClick={() => selectRoom(null)}
                 type="button"
               >
@@ -5776,7 +5819,14 @@ export function MessagingWorkspace({
             </div>
 
             <div className="shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
-              {recordingVoice ? (
+              {inactiveAgentNotice ? (
+                <p
+                  className="rounded-xl border border-border bg-surface-1 px-4 py-3 text-sm text-secondary-foreground"
+                  role="status"
+                >
+                  {inactiveAgentNotice}
+                </p>
+              ) : recordingVoice ? (
                 <div className="rounded-xl border border-border-prominent p-2">
                   <VoiceRecorder
                     isArabic={isArabic}
@@ -6123,7 +6173,9 @@ export function MessagingWorkspace({
                       onChange={(event) => setThreadBroadcast(event.target.checked)}
                       type="checkbox"
                     />
-                    <span className="truncate">{copy.alsoSendToChannel}</span>
+                    <span className="truncate">
+                      {selectedRoom?.kind === "direct" ? copy.alsoSendToConversation : copy.alsoSendToChannel}
+                    </span>
                   </label>
                   <span className="flex-1" />
                   <button

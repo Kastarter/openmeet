@@ -124,6 +124,10 @@ export function AiThreadsDialog({
     return [...byLabel.entries()];
   }, [copy.noMessages, locale, query, threads]);
 
+  const [coarsePointer] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches,
+  );
+
   const timeFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
     [locale],
@@ -137,7 +141,8 @@ export function AiThreadsDialog({
 
   return (
     <Dialog onOpenChange={(next) => onOpenChange(next)} open={open}>
-      <Dialog.Popup layout="sectioned" size="lg">
+      {/* On touch screens a focused search field opens the keyboard over the list. */}
+      <Dialog.Popup initialFocus={!coarsePointer} layout="sectioned" size="lg">
         <Dialog.Header className="flex-col gap-3 px-5 pb-3 pt-5">
           <Dialog.Title>{copy.title}</Dialog.Title>
           <div className="flex w-full items-center gap-2">
