@@ -135,9 +135,9 @@ function advisorResponse(
 function latestCaptionSegments(captions: LiveCaptionsController) {
   return captions.segments.slice(-20).map((segment) => ({
     id: segment.id,
-    speaker: segment.speaker,
+    speaker: segment.speakerName,
     text: segment.text,
-    ts: segment.ts,
+    ts: new Date(segment.startedAt).toISOString(),
   }));
 }
 

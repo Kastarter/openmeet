@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Starts the local dev stack: Postgres, MinIO, Mailpit, LiveKit, the web app,
-# the captions relay, and the notes worker.
+# the meeting agent (live captions), and the notes worker.
 #
 # Configuration (all optional):
 #   OPENMEET_LAN_IP     Serve over HTTPS on this LAN address so other devices
@@ -13,16 +13,15 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL_DIR="${ROOT_DIR}/apps/web"
 PID_FILE="${PORTAL_DIR}/.next/openmeet-dev.pid"
 LOG_FILE="${PORTAL_DIR}/.next/openmeet-dev.log"
-CAPTIONS_PID_FILE="${PORTAL_DIR}/.next/openmeet-captions.pid"
-CAPTIONS_LOG_FILE="${PORTAL_DIR}/.next/openmeet-captions.log"
+AGENT_PID_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.pid"
+AGENT_LOG_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.log"
 WORKER_PID_FILE="${PORTAL_DIR}/.next/openmeet-worker.pid"
 WORKER_LOG_FILE="${PORTAL_DIR}/.next/openmeet-worker.log"
 CAPTIONS_FINALIZE_SECRET_FILE="${CAPTIONS_FINALIZE_SECRET_FILE:-${PORTAL_DIR}/.next/cache/captions-finalize-secret}"
 PORTAL_PORT="${PORTAL_PORT:-3000}"
 LAN_IP="${OPENMEET_LAN_IP:-}"
 PORTAL_ORIGIN="${OPENMEET_PORTAL_URL:-${NEXT_PUBLIC_PORTAL_URL:-http://localhost:3000}}"
-CAPTIONS_WS_PORT="${CAPTIONS_WS_PORT:-8790}"
-CAPTIONS_WS_SCHEME="ws"
+MEETING_AGENT_PORT="${MEETING_AGENT_PORT:-8791}"
 PORTAL_DEV_SCHEME="http"
 PORTAL_CERT_DIR="${PORTAL_DIR}/.next/certificates"
 PORTAL_HTTPS_KEY="${PORTAL_CERT_DIR}/openmeet-lan-key.pem"
@@ -30,11 +29,8 @@ PORTAL_HTTPS_CERT="${PORTAL_CERT_DIR}/openmeet-lan-cert.pem"
 
 if [[ -n "${LAN_IP}" ]]; then
   PORTAL_DEV_SCHEME="https"
-  CAPTIONS_WS_SCHEME="wss"
   PORTAL_ORIGIN="${OPENMEET_PORTAL_URL:-${NEXT_PUBLIC_PORTAL_URL:-https://${LAN_IP}:3000}}"
 fi
-
-CAPTIONS_WS_URL="${NEXT_PUBLIC_CAPTIONS_WS_URL:-${CAPTIONS_WS_SCHEME}://${LAN_IP:-localhost}:${CAPTIONS_WS_PORT}}"
 
 # In-place sed that works with both GNU and BSD sed.
 sed_inplace() {
@@ -272,7 +268,6 @@ start_portal_dev() {
       env \
         OPENMEET_PORTAL_URL="${PORTAL_ORIGIN}" \
         NEXT_PUBLIC_PORTAL_URL="${PORTAL_ORIGIN}" \
-        NEXT_PUBLIC_CAPTIONS_WS_URL="${CAPTIONS_WS_URL}" \
         OPENMEET_SMTP_HOST="${OPENMEET_SMTP_HOST:-127.0.0.1}" \
         OPENMEET_SMTP_PORT="${OPENMEET_SMTP_PORT:-1025}" \
         OPENMEET_EMAIL_FROM="${OPENMEET_EMAIL_FROM:-OpenMeet <meet@example.com>}" \
@@ -294,47 +289,27 @@ start_portal_dev() {
   wait_for_url "Portal" "${PORTAL_ORIGIN}/login" -k
 }
 
-start_captions_server() {
+start_meeting_agent() {
   mkdir -p "${PORTAL_DIR}/.next"
-  ensure_captions_finalize_secret
-  ensure_portal_https_cert
 
-  if ! ([[ -f "${CAPTIONS_PID_FILE}" ]] && kill -0 "$(cat "${CAPTIONS_PID_FILE}")" >/dev/null 2>&1); then
-    stop_portal_listener_on_port "${CAPTIONS_WS_PORT}" "Captions relay"
-    rm -f "${CAPTIONS_PID_FILE}"
-  fi
-
-  if [[ -f "${CAPTIONS_PID_FILE}" ]] && kill -0 "$(cat "${CAPTIONS_PID_FILE}")" >/dev/null 2>&1; then
-    printf 'Captions relay already running: %s\n' "$(cat "${CAPTIONS_PID_FILE}")"
+  if [[ -f "${AGENT_PID_FILE}" ]] && kill -0 "$(cat "${AGENT_PID_FILE}")" >/dev/null 2>&1; then
+    printf 'Meeting agent already running: %s\n' "$(cat "${AGENT_PID_FILE}")"
     return 0
   fi
 
-  printf 'Starting captions relay on %s\n' "${CAPTIONS_WS_URL}"
+  rm -f "${AGENT_PID_FILE}"
+  stop_portal_listener_on_port "${MEETING_AGENT_PORT}" "Meeting agent"
+
+  # The agent reads LiveKit, speech and LLM settings from apps/web/.env.local.
+  # Without SPEECH_PROVIDER it idles and captions show as not set up.
+  printf 'Starting meeting agent: %s\n' "${AGENT_LOG_FILE}"
   (
     cd "${PORTAL_DIR}"
-    local -a captions_env=(
-      "CAPTIONS_WS_PORT=${CAPTIONS_WS_PORT}"
-      "CAPTIONS_FINALIZE_URL=${CAPTIONS_FINALIZE_URL:-${PORTAL_ORIGIN}/api/captions/finalize}"
-      "CAPTIONS_FINALIZE_SECRET=${CAPTIONS_FINALIZE_SECRET}"
-      "NEXT_PUBLIC_CAPTIONS_WS_URL=${CAPTIONS_WS_URL}"
-      "OPENMEET_PORTAL_URL=${PORTAL_ORIGIN}"
-      "NEXT_PUBLIC_PORTAL_URL=${PORTAL_ORIGIN}"
-      "CAPTIONS_ALLOWED_ORIGINS=${CAPTIONS_ALLOWED_ORIGINS:-${PORTAL_ORIGIN}}"
-    )
-
-    if [[ "${CAPTIONS_WS_URL}" == wss://* ]]; then
-      captions_env+=(
-        "CAPTIONS_TLS_KEY=${CAPTIONS_TLS_KEY:-${PORTAL_HTTPS_KEY}}"
-        "CAPTIONS_TLS_CERT=${CAPTIONS_TLS_CERT:-${PORTAL_HTTPS_CERT}}"
-      )
-    fi
-
-    if [[ "${PORTAL_DEV_SCHEME}" == "https" ]]; then
-      captions_env+=("NODE_EXTRA_CA_CERTS=${NODE_EXTRA_CA_CERTS:-${PORTAL_HTTPS_CERT}}")
-    fi
-
-    env "${captions_env[@]}" node scripts/captions-server.mjs >"${CAPTIONS_LOG_FILE}" 2>&1 &
-    printf '%s\n' "$!" >"${CAPTIONS_PID_FILE}"
+    env \
+      "DATABASE_URL=${DATABASE_URL:-postgresql://openmeet:openmeet@127.0.0.1:5433/openmeet?schema=public}" \
+      "MEETING_AGENT_PORT=${MEETING_AGENT_PORT}" \
+      node scripts/meeting-agent.mjs >"${AGENT_LOG_FILE}" 2>&1 &
+    printf '%s\n' "$!" >"${AGENT_PID_FILE}"
   )
 }
 
@@ -465,13 +440,7 @@ case "${OPENMEET_SEED_DEMO:-0}" in
 esac
 
 start_portal_dev
-# The captions relay still verifies Jitsi-era JWTs that the portal no longer
-# issues, so it would refuse every client. Opt in once LiveKit captions land.
-if [[ "${OPENMEET_START_CAPTIONS_RELAY:-0}" == "1" ]]; then
-  start_captions_server
-else
-  printf 'Skipping the captions relay (live captions are not on LiveKit yet; set OPENMEET_START_CAPTIONS_RELAY=1 to force).\n'
-fi
+start_meeting_agent
 start_notes_worker
 
 wait_for_url "LiveKit" "http://localhost:7880"
@@ -480,10 +449,10 @@ wait_for_url "MinIO console" "http://localhost:9001"
 
 printf '\nOpenMeet demo stack is ready.\n'
 printf 'Portal: %s\n' "${PORTAL_ORIGIN}"
-printf 'Captions relay: %s\n' "${CAPTIONS_WS_URL}"
+printf 'Meeting agent: http://127.0.0.1:%s/health\n' "${MEETING_AGENT_PORT}"
 printf 'LiveKit: %s\n' "${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}"
 printf 'Mailpit: http://localhost:8025\n'
 printf 'MinIO console: http://localhost:9001\n'
 printf 'Portal dev log: %s\n' "${LOG_FILE}"
-printf 'Captions relay log: %s\n' "${CAPTIONS_LOG_FILE}"
+printf 'Meeting agent log: %s\n' "${AGENT_LOG_FILE}"
 printf 'Notes worker log: %s\n' "${WORKER_LOG_FILE}"

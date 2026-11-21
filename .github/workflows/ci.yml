@@ -54,7 +54,7 @@ jobs:
       - name: Contract tests
         working-directory: apps/web
         run: |
-          npm run test:captions-relay
+          npm run test:speech
           npm run test:identity
           npm run test:seed-safety
           npm run test:meeting-integrity

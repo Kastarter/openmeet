@@ -1021,13 +1021,7 @@ function MeetingRoomSidePanel({
         ) : null}
 
         {activeView === "transcript" ? (
-          <LiveCaptionsCard
-            captions={captions}
-            room={meeting.slug}
-            speaker={user.name}
-            speakerId={user.id}
-            variant="room"
-          />
+          <LiveCaptionsCard captions={captions} />
         ) : null}
 
         {activeView === "advisor" ? (
@@ -1912,14 +1906,8 @@ export function MeetingRoomShell({
       <MeetingDockReactions controlSurface={controlSurface} />
       <MeetingDockButton
         active={liveCaptions.active}
-        disabled={!liveCaptions.available && !liveCaptions.active}
-        label={
-          liveCaptions.active
-            ? "Turn captions off"
-            : liveCaptions.available
-              ? getLiveCaptionsStatusLabel(liveCaptions.status)
-              : "Live captions are coming soon"
-        }
+        disabled={!liveCaptions.available}
+        label={getLiveCaptionsStatusLabel(liveCaptions.status)}
         onClick={liveCaptions.toggle}
       >
         <Captions className="size-5" />
@@ -2252,8 +2240,9 @@ export function MeetingRoomShell({
               captions={liveCaptions}
               // Connect's aside is `m-3 w-[min(25rem,34vw)] min-w-80`. Below
               // `md` there is no room for a 20rem column beside the stage, so
-              // the same card overlays the stage and clears the dock row.
-              className="portal-room-notes absolute inset-x-2 bottom-24 top-2 z-40 md:static md:inset-auto md:m-3 md:ms-0 md:w-[min(25rem,34vw)]"
+              // the same card overlays the stage and clears the dock row. It is
+              // in-call chrome over the stage, so z-80 (above the call host at 60).
+              className="portal-room-notes absolute inset-x-2 bottom-24 top-2 z-[80] md:static md:inset-auto md:m-3 md:ms-0 md:w-[min(25rem,34vw)]"
               controlSurface={controlSurface}
               hostAdmissionPanel={hostAdmissionPanel}
               isHost={isHost}

@@ -4,9 +4,10 @@
  *
  * Two producers write that column and they do not agree on a time format:
  *
- * - the live captions relay (`scripts/captions-server.mjs` -> `/api/captions/finalize`)
- *   stores `{ speaker, speakerId?, publisherId, sequence, text, timestamp }` where
- *   `timestamp` is an absolute ISO wall-clock instant;
+ * - live captions from the meeting agent (`lib/speech`, provider `openmeet-live`)
+ *   store `{ speaker, speakerId, language, start, startedAt, text }`, with `start`
+ *   in seconds since captions began and `startedAt` an ISO instant; older
+ *   relay transcripts stored an ISO `timestamp` instead;
  * - the recording ASR path (`scripts/worker.mjs`, Sautech) stores the provider's
  *   word/result objects, which carry numeric `start`/`end` offsets.
  *

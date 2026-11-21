@@ -92,7 +92,7 @@ NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit
 npm run lint
 
 # Contract tests that need no database or external service
-npm run test:captions-relay
+npm run test:speech
 npm run test:identity
 npm run test:seed-safety
 npm run test:meeting-integrity

@@ -122,7 +122,8 @@ function buildRoster(room: Room | null): Record<string, MeetingRosterEntry> {
   const next: Record<string, MeetingRosterEntry> = {};
 
   for (const participant of [room.localParticipant, ...room.remoteParticipants.values()]) {
-    if (participant.identity) {
+    // The meeting agent shows as a chip on the stage, not as a person.
+    if (participant.identity && !participant.isAgent) {
       next[participant.identity] = toRosterEntry(participant);
     }
   }
