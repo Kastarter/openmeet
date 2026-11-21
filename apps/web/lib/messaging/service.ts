@@ -2,6 +2,7 @@ import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
+import { after } from "next/server";
 import { generateAiThreadTitle } from "@/lib/messaging/ai-thread-title";
 import type {
   MessagingAiAssistantDto,
@@ -1417,16 +1418,26 @@ export async function sendAiConversationMessage(
         rcMessageId: sentAssistantMessage.id,
         userId: actor.id,
       });
-      const generatedTitle =
-        firstExchange && !conversation.titleSetByUser
-          ? await generateAiThreadTitle({ assistantReply: replyText, userText: normalized })
-          : null;
       await reconcileAiConversation({
         conversationId: conversation.id,
-        derivedTitle: generatedTitle ?? undefined,
         lastMessageAt: new Date(),
         userId: actor.id,
       });
+      if (firstExchange && !conversation.titleSetByUser) {
+        // Naming the thread is another model call; it runs after the response
+        // so the reply is not held back. The room list poll picks it up.
+        const nameThread = async () => {
+          const generatedTitle = await generateAiThreadTitle({ assistantReply: replyText, userText: normalized });
+          if (generatedTitle) {
+            await reconcileAiConversation({ conversationId: conversation.id, derivedTitle: generatedTitle, userId: actor.id });
+          }
+        };
+        try {
+          after(() => nameThread().catch((error) => console.warn("Could not name the AI thread", error)));
+        } catch {
+          void nameThread().catch((error) => console.warn("Could not name the AI thread", error));
+        }
+      }
 
       // Re-read so the returned room carries the title derived above.
       const refreshed = await requireAiConversationForUser(actor.id, conversation.id);
