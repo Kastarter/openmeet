@@ -1,28 +1,32 @@
 # Contributing to OpenMeet
 
-Thanks for helping. This guide covers local setup, the checks a change must pass, and how to send it.
-
-Meetings run on LiveKit. Recording (LiveKit Egress), live captions, breakout rooms and the shared whiteboard are not rebuilt on it yet, and the current AI provider integrations will be replaced. Open an issue before you put real work into those areas.
+Thanks for helping. This guide covers local setup, the repository layout, the checks a change must pass, and how to send it.
 
 ## Ground rules
 
 - Follow the [code of conduct](CODE_OF_CONDUCT.md).
 - Report security problems privately, as described in [SECURITY.md](SECURITY.md). Do not open a public issue for them.
-- Read [AGENTS.md](AGENTS.md) for the stack, layout, and conventions. It applies to people as much as to coding agents.
+- Read [AGENTS.md](AGENTS.md) for the stack, layout and conventions. It applies to people as much as to coding agents.
+- Open an issue before you put real work into a large change or a roadmap item, so nobody duplicates it.
 
 ## Repository layout
 
 | Path | What it is |
-|---|---|
-| `apps/web` | The Next.js 16 web app: UI, API routes, Prisma schema, worker and relay scripts |
+| --- | --- |
+| `apps/web` | The Next.js 16 web app: UI, API routes, Prisma schema, worker and meeting agent |
+| `apps/web/lib` | Server and shared logic, grouped by domain (`messaging`, `agents`, `agent-gateway`, `calendar`, `ai`, `speech`, `voice`, ...) |
+| `apps/web/scripts` | Worker, meeting agent, demo seed and `*.test.mjs` contract tests |
+| `apps/web/e2e` | Playwright end-to-end specs |
 | `apps/desktop` | Tauri v2 desktop shell that loads the web app |
-| `packages/ui` | `@openmeet/ui`, OpenMeet's own component library, shipped as TypeScript source in `packages/ui/src` |
-| `docker/messaging` | Rocket.Chat and MongoDB for the messaging feature |
-| `scripts` | Helpers to start and stop the full local stack |
+| `packages/ui` | `@openmeet/ui`, the component library, shipped as TypeScript source |
+| `docker/messaging` | Rocket.Chat and MongoDB for local development |
+| `docker/livekit` | Local LiveKit server |
+| `deploy` | Production Docker Compose stack, Caddyfile and cloud-init |
+| `scripts` | Installer and helpers to start and stop the local stack |
 
 ## Development setup
 
-You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose.
+You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose. Live captions in local development also need [uv](https://docs.astral.sh/uv/) on an Apple Silicon Mac, or any OpenAI-compatible speech server.
 
 1. Install dependencies from the repository root. The root `.npmrc` sets `legacy-peer-deps`, so a plain install works.
 
@@ -30,55 +34,63 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose.
    npm install
    ```
 
-2. Create your environment file.
+2. Create `apps/web/.env.local` from the example and fill in the local values.
 
    ```sh
-   cd apps/web
-   cp .env.production.example .env
+   cp apps/web/.env.production.example apps/web/.env.local
    ```
 
-   For local work, set at least these values and leave the rest empty:
+   For local work, set at least these and leave the rest empty:
 
    ```sh
    DATABASE_URL=postgresql://openmeet:openmeet@localhost:5433/openmeet
    OPENMEET_SESSION_SECRET=<output of: openssl rand -hex 32>
    BETTER_AUTH_SECRET=<output of: openssl rand -hex 32>
-   BETTER_AUTH_URL=http://localhost:3000
-   OPENMEET_PORTAL_URL=http://localhost:3000
-   NEXT_PUBLIC_PORTAL_URL=http://localhost:3000
+   BETTER_AUTH_URL=http://localhost:3001
+   OPENMEET_PORTAL_URL=http://localhost:3001
+   NEXT_PUBLIC_PORTAL_URL=http://localhost:3001
    OPENMEET_DEV_LOGIN=1
-   OPENMEET_SMTP_HOST=127.0.0.1
-   OPENMEET_SMTP_PORT=1025
+   OPENMEET_MESSAGING_PILOT=1
+   LIVEKIT_URL=ws://localhost:7880
+   NEXT_PUBLIC_LIVEKIT_URL=ws://localhost:7880
+   LIVEKIT_API_KEY=<any key name>
+   LIVEKIT_API_SECRET=<output of: openssl rand -hex 32>
    ```
 
-   `OPENMEET_DEV_LOGIN=1` turns on developer sign-in. Never set it in production. Never put a secret in a `NEXT_PUBLIC_*` variable.
+   `OPENMEET_DEV_LOGIN=1` turns on developer sign-in, where you type any name and email. Never set it in production. Never put a secret in a `NEXT_PUBLIC_*` variable.
 
-3. Start Postgres, MinIO, and Mailpit.
+3. Start the backing services.
 
    ```sh
-   docker compose up -d
+   scripts/dev-services.sh start     # also: stop, status
    ```
 
-   Postgres listens on `localhost:5433`. Mailpit shows sent mail at http://localhost:8025. The MinIO console is at http://localhost:9001.
+   This runs Postgres on `localhost:5433`, Rocket.Chat on `localhost:3100`, LiveKit on `localhost:7880` and the meeting agent. On the first run it creates `docker/messaging/.env` with generated secrets. Copy the Rocket.Chat values into `apps/web/.env.local` as described in [docker/messaging/README.md](docker/messaging/README.md).
 
-4. Apply the database migrations and generate the Prisma client.
+4. Apply the database migrations and start the web app.
 
    ```sh
+   cd apps/web
    npx prisma migrate deploy
-   npx prisma generate
+   npx next dev -p 3001
    ```
 
-5. Start the dev server.
+   Open http://localhost:3001 and use developer sign-in.
+
+5. Optional: load the demo workspace. It signs in through the running app, so start the app first.
 
    ```sh
-   npm run dev
+   npm run seed:demo -- --base-url=http://localhost:3001
    ```
 
-   Open http://localhost:3000.
+   Sign in as Maya Chen (`maya@example.com`). Running it again changes nothing.
 
-`scripts/start-all.sh` starts the full stack, including the captions relay and the notes worker. You only need it when you work on those parts.
+`scripts/start-all.sh` starts a fuller stack (Postgres, MinIO, Mailpit, LiveKit, the web app on port 3000, the meeting agent and the notes worker). Use it when you work on email, storage or notes generation.
 
-For chat and calls, `scripts/dev-services.sh start|stop|status` runs Postgres, Rocket.Chat (`docker/messaging`, port 3100) and a LiveKit server (`docker/livekit`, port 7880; the Homebrew `livekit-server` binary if installed, Docker otherwise). It reads `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` from `apps/web/.env.local` and creates `docker/messaging/.env` with generated secrets on first run. Copy the Rocket.Chat values into `apps/web/.env.local` as described in `docker/messaging/README.md`, and set `OPENMEET_MESSAGING_PILOT=1` when you sign in with developer login.
+### AI features locally
+
+- **LLM.** Set `LLM_PROVIDER=bedrock` with AWS credentials and `BEDROCK_*` model ids, or `LLM_PROVIDER=openai-compatible` with `LLM_OPENAI_BASE_URL` and `LLM_OPENAI_MODEL` pointing at a local server such as Ollama.
+- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon.
 
 ## Checks to run
 
@@ -88,10 +100,10 @@ Run these from `apps/web` before you open a pull request. CI runs the same set.
 # Type check. The project is large, so raise the heap limit.
 NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit
 
-# Lint
+# Lint: 0 errors. Some react-hooks rules are warnings for now.
 npm run lint
 
-# Contract tests that need no database or external service
+# Contract tests that need no database or other service
 npm run test:speech
 npm run test:identity
 npm run test:seed-safety
@@ -99,11 +111,69 @@ npm run test:meeting-integrity
 npm run test:recording-playback
 npm run test:worker-integrity
 npm run test:call-session
+npm run test:messaging
+npm run test:messaging-ai
+npm run test:agent-gateway
+npm run test:agent-url-safety
+npm run test:org-admin
+npm run test:session-security
+npm run test:ai-generation-retry
 ```
 
-Other `test:*` scripts in `apps/web/package.json` need Postgres, Rocket.Chat, or other services. Run the ones that cover the code you changed. Playwright end-to-end specs live in `apps/web/e2e` and run with the `e2e:*` scripts against a running app. `npm run e2e:livekit -w apps/web` (with `E2E_BASE_URL=http://localhost:3001`) runs a real two-person call against the local LiveKit server using Chromium's fake camera and microphone.
+`npx tsc --noEmit` currently reports one known error in `lib/better-auth.ts`. Do not add others.
 
-If you change `prisma/schema.prisma`, add a migration with `npx prisma migrate dev --name <short_name>` and commit it.
+Other `test:*` scripts need Postgres (`test:rate-limit`, `test:ai-proposals`). Playwright specs in `apps/web/e2e` run against a running app:
+
+```sh
+E2E_BASE_URL=http://localhost:3001 npm run e2e:livekit                       # two-person call
+E2E_BASE_URL=http://localhost:3001 npx playwright test e2e/meeting-live-captions.spec.ts --workers=1
+```
+
+The live captions spec needs macOS (it generates speech with `say` and `sox`), the meeting agent, and a speech provider.
+
+If you change `prisma/schema.prisma`, add a migration with `npx prisma migrate dev --name <short_name>` and commit it. Migrations must be additive and safe to apply before the code that uses them is deployed.
+
+## Conventions
+
+The full list is in [AGENTS.md](AGENTS.md). The ones reviewers check first:
+
+- **UI.** Build on `@openmeet/ui` components and design tokens. Put new reusable parts in `packages/ui/src` instead of one-off styling in the app. Every screen works in light and dark themes and at 390px wide with no horizontal scroll. Touch targets are at least 44px.
+- **Server code.** Server-only modules start with `import "server-only"`. Validate every browser input with zod. Route handlers stay thin and call into `lib/`.
+- **Secrets.** Secrets live only in gitignored env files. Example files get empty or placeholder values.
+- **Times.** Store UTC instants. The browser sends an explicit instant and an IANA time zone.
+- **Writing.** Docs, comments and UI copy use plain, concrete sentences in sentence case. No marketing language. Do not name vendors in UI copy unless the vendor is a setting the user chose.
+
+## Extending OpenMeet
+
+### Add an LLM provider
+
+Every text generation call goes through `apps/web/lib/ai/llm`. Call sites use `generateText`, `generateJson` or `getLlmProvider()` and never import a vendor SDK.
+
+1. Implement `LlmProvider` from `lib/ai/llm/types.ts` in a new file next to `bedrock.ts` and `openai-compatible.ts`: `modelId(tier)`, `complete(request)` and `stream(request)`. Support both tiers, `quality` and `fast`.
+2. Add the provider id to `LlmProviderId` and a `case` in `getLlmProvider()` in `lib/ai/llm/index.ts`. Read configuration from env vars with a common prefix.
+3. Add the variables, empty, to `apps/web/.env.production.example` with a short comment, and list the provider in AGENTS.md.
+4. Add a contract test that runs against a local stub server, as the Bedrock tests do.
+
+### Add a speech provider (live captions)
+
+Speech providers live in `apps/web/lib/speech` and implement `SpeechProvider` from `lib/speech/types.ts`: streaming recognition (`asr`), synthesis (`tts`) and a `translator`. Use `createLlmTranslator()` from `lib/speech/translate.ts` for translation unless your service translates itself.
+
+1. Add `lib/speech/<name>.ts` and a `case` in `getSpeechProvider()` and `isSpeechConfigured()` in `lib/speech/provider.ts`.
+2. Emit interim and final results with a language code (`en` or `ar` today). The meeting agent handles everything after that: packets, saving, translation tracks.
+3. Document the env vars and add a test to `scripts/speech-contract.test.mjs` against a stub server.
+
+### Add a voice provider ("Talk to OpenMeet AI")
+
+Voice providers implement `VoiceProvider` from `lib/voice/types.ts` and are picked by `VOICE_PROVIDER` in `lib/voice/provider.ts`. A provider returns a LiveKit URL and token for a fresh room with its agent dispatched. Keep `persona.ts` in the system prompt so the voice agent introduces itself as OpenMeet AI.
+
+### Add an agent tool
+
+Workspace agents call OpenMeet through the same audited executor as MCP and REST clients.
+
+1. Define the tool in `AGENT_TOOL_DEFINITIONS` in `lib/agent-gateway/tools.ts`: name, scope, input schema, and a handler that rechecks access for the calling user. Write tools need a dry run, confirmation and an idempotency key.
+2. If the tool needs a new scope, add it to `lib/agent-gateway/scopes.ts` and to the database check that lists allowed scopes (a migration).
+3. To offer it in the no-code builder, add an id to `AGENT_TOOL_IDS` and `AGENT_TOOL_INFO` in `lib/agents/catalog.ts` and map it to gateway tool names in `OPENMEET_TOOL_MAP` in `lib/agents/runtime.ts`.
+4. Extend `scripts/agent-gateway-integrity.test.mjs`, and check that the tool appears in the OpenAPI document at `/api/agent/v1/openapi.json`.
 
 ## Commits
 
@@ -115,38 +185,45 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 
 Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci`, `chore`. Mark breaking changes with `!` after the type or a `BREAKING CHANGE:` footer.
 
-Examples:
-
 ```
 feat(calendar): add weekly recurrence editor
-fix(messaging): keep thread scroll position after reconnect
-docs: explain local MinIO setup
+fix(chat): keep thread scroll position after reconnect
+docs: explain the demo seed
 ```
+
+### Sign off your commits (DCO)
+
+OpenMeet uses the [Developer Certificate of Origin](https://developercertificate.org/) instead of a contributor license agreement. By signing off, you state that you wrote the change or have the right to submit it under the project's license. Add the sign-off with `-s`:
+
+```sh
+git commit -s -m "fix(chat): keep thread scroll position after reconnect"
+```
+
+This adds a line like `Signed-off-by: Your Name <you@example.com>` with the name and email from your git config. Every commit in a pull request needs one. To sign off commits you already made, run `git rebase --signoff main` and force-push your branch.
 
 ## Branches
 
-Branch from `main` and name the branch with a prefix that matches the change:
-
-- `feat/` new features
-- `fix/` bug fixes
-- `docs/` documentation only
-- `refactor/` code changes with no behavior change
-- `test/` tests only
-- `chore/` tooling, dependencies, and CI
-
-Example: `fix/invite-email-timezone`.
+Branch from `main` with a prefix that matches the change: `feat/`, `fix/`, `docs/`, `refactor/`, `test/` or `chore/`. Example: `fix/invite-email-timezone`.
 
 ## Pull requests
 
-- Keep one logical change per pull request. Split unrelated fixes into separate pull requests.
-- Add or update tests for any change in behavior. A bug fix should come with a test that fails without it.
-- Make sure the checks above pass locally.
-- Fill in the pull request template: what changed, why, and how you tested it.
-- Include screenshots for visible UI changes, at desktop width and at 390px.
+- Keep one logical change per pull request.
+- Add or update tests for any change in behavior. A bug fix comes with a test that fails without it.
+- Run the checks above and fill in the pull request template: what changed, why, and how you tested it.
+- Include screenshots for visible UI changes at desktop width and at 390px, in light and dark.
 - Do not change layout or styling outside the scope of your change.
 - Link the issue the pull request closes, if there is one.
 
-A maintainer reviews every pull request. Expect questions and requested changes. Pull requests are squash-merged, so the title should be a valid Conventional Commit.
+A maintainer reviews every pull request. Pull requests are squash-merged, so the title must be a valid Conventional Commit.
+
+### Checklist
+
+- [ ] Type check shows no new errors and lint shows 0 errors.
+- [ ] The service-free contract tests pass.
+- [ ] New behavior has tests; schema changes have a migration.
+- [ ] UI changes checked in light and dark, at 1440px and 390px.
+- [ ] No secrets, personal data or real names in code, fixtures or screenshots.
+- [ ] Every commit is signed off.
 
 ## AI-assisted contributions
 
@@ -154,25 +231,16 @@ You may use AI coding tools. The rules are the same as for any other code:
 
 - You are the author and you are accountable for every line you submit.
 - Read and understand the change before you open the pull request. You must be able to explain it in review.
-- Run the code and the checks yourself. Do not submit output you have not executed and verified.
+- Run the code and the checks yourself. Do not submit output you have not run.
 - Do not submit generated tests that only restate the implementation, or comments that describe what the code obviously does.
 - Say in the pull request description if a large part of the change was generated.
 
-Pull requests that show no sign of having been run or reviewed by their author may be closed without a full review.
-
 ## Issues
 
-Use the issue templates:
-
-- **Bug report**: something is broken. Include steps to reproduce, what you expected, what happened, and your environment.
-- **Feature request**: a new capability or a change in behavior. Describe the problem first, then the proposed solution.
-
-For questions and open-ended ideas, use GitHub Discussions if it is enabled. For security issues, follow [SECURITY.md](SECURITY.md).
-
-Search existing issues before you open a new one.
+Use the issue templates: **Bug report** for something broken (steps, expected, actual, environment) and **Feature request** for a new capability (the problem first, then the proposal). Search existing issues before you open a new one. For questions and open ideas, use GitHub Discussions if it is enabled.
 
 ## License
 
-OpenMeet is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). By submitting a contribution, you agree that it is licensed under the same terms (inbound = outbound). There is no contributor license agreement to sign.
+OpenMeet is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Contributions are accepted under the same license (inbound = outbound), confirmed by the DCO sign-off.
 
-`packages/ui` is distributed under AGPL-3.0-only, but parts of it are derived from Humain Foundation UI (Apache-2.0). Keep `packages/ui/NOTICE` and `packages/ui/LICENSE` with it. See [NOTICE](NOTICE) for details and for the packages it builds on.
+Parts of `packages/ui` are derived from an Apache-2.0 UI library. Keep `packages/ui/NOTICE` and `packages/ui/LICENSE` with it. See [NOTICE](NOTICE).
