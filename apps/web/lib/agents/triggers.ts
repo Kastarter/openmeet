@@ -167,6 +167,14 @@ export async function dispatchAgentTriggers({
       };
       const retryAfter = await allowRun(agent.id, user.id);
       if (retryAfter !== null) {
+        // Say it once per room per minute, not once per message over the limit.
+        const notice = await consumeRateLimit({
+          limit: 1,
+          scope: "agent-run-notice",
+          userId: `${agent.id}:${roomId}`,
+          windowMs: 60_000,
+        }).catch(() => null);
+        if (!notice?.allowed) return;
         await runAsAgentBot(agent, ({ client, credentials }) =>
           client.sendMessage(
             credentials,
