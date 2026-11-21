@@ -1,3 +1,7 @@
+// The Bedrock runtime client speaks HTTP/2, so the stub endpoint does too.
+import { createServer } from "node:http2";
+import type { AddressInfo } from "node:net";
+
 import { expect, test } from "@playwright/test";
 
 import {
@@ -10,17 +14,19 @@ import { resolveAiNotesLanguage } from "../lib/ai/notes-language";
 
 const ENV_KEYS = [
   "AWS_ACCESS_KEY_ID",
+  "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
   "BEDROCK_MODEL_ID",
-  "GROQ_API_KEY",
-  "GROQ_BASE_URL",
-  "GROQ_MODEL",
+  "LLM_OPENAI_API_KEY",
+  "LLM_OPENAI_BASE_URL",
+  "LLM_OPENAI_MODEL",
+  "LLM_PROVIDER",
   "MEETING_NOTES_ATTEMPT_TIMEOUT_MS",
   "MEETING_NOTES_DEADLINE_MS",
   "MEETING_NOTES_MAX_INPUT_TOKENS",
   "MEETING_NOTES_OUTPUT_TOKEN_RESERVE",
-  "MEETING_NOTES_PROVIDER",
   "MEETING_NOTES_REQUEST_ATTEMPTS",
   "MEETING_NOTES_RETRY_DELAY_MS",
 ] as const;
@@ -53,7 +59,7 @@ const validNotes = JSON.stringify({
   summaryMd: "- The release plan was confirmed.",
 });
 
-function groqResponse(content: string) {
+function chatCompletionResponse(content: string) {
   return new Response(
     JSON.stringify({
       choices: [{ message: { content } }],
@@ -80,12 +86,12 @@ function restoreEnvironment() {
 test.describe.configure({ mode: "serial" });
 
 test.beforeEach(() => {
-  process.env.GROQ_API_KEY = "test-key";
-  process.env.GROQ_BASE_URL = "https://groq.example.test/v1";
-  process.env.GROQ_MODEL = "test-model";
+  process.env.LLM_OPENAI_API_KEY = "test-key";
+  process.env.LLM_OPENAI_BASE_URL = "https://llm.example.test/v1";
+  process.env.LLM_OPENAI_MODEL = "test-model";
   process.env.MEETING_NOTES_ATTEMPT_TIMEOUT_MS = "100";
   process.env.MEETING_NOTES_DEADLINE_MS = "1000";
-  process.env.MEETING_NOTES_PROVIDER = "groq";
+  process.env.LLM_PROVIDER = "openai-compatible";
   process.env.MEETING_NOTES_REQUEST_ATTEMPTS = "3";
   process.env.MEETING_NOTES_RETRY_DELAY_MS = "0";
 });
@@ -148,13 +154,13 @@ test("retries transport and HTTP failures before accepting a valid response", as
       return new Response("temporarily unavailable", { status: 503 });
     }
 
-    return groqResponse(validNotes);
+    return chatCompletionResponse(validNotes);
   }) as typeof globalThis.fetch);
 
   const notes = await enhanceMeetingNotes(input);
 
   expect(requests).toBe(3);
-  expect(notes.provider).toBe("groq:test-model");
+  expect(notes.provider).toBe("openai-compatible:test-model");
   expect(notes.contentMd).toContain("# Decisions");
 });
 
@@ -172,10 +178,10 @@ test("retries invalid response JSON and whitespace-only content", async () => {
     }
 
     if (requests === 2) {
-      return groqResponse("   \n");
+      return chatCompletionResponse("   \n");
     }
 
-    return groqResponse(validNotes);
+    return chatCompletionResponse(validNotes);
   }) as typeof globalThis.fetch);
 
   const notes = await enhanceMeetingNotes(input);
@@ -194,7 +200,7 @@ test("keeps validation retries separate and sends corrective feedback", async ()
 
   setActiveFetch((async (_url, init) => {
     requestBodies.push(String(init?.body ?? ""));
-    return groqResponse(requestBodies.length === 1 ? invalidNotes : validNotes);
+    return chatCompletionResponse(requestBodies.length === 1 ? invalidNotes : validNotes);
   }) as typeof globalThis.fetch);
 
   const notes = await enhanceMeetingNotes(input);
@@ -279,7 +285,7 @@ test("rejects a wrong Unicode custom heading and accepts the exact Arabic/CJK co
 
   setActiveFetch((async (_url, init) => {
     requestBodies.push(String(init?.body ?? ""));
-    return groqResponse(requestBodies.length === 1 ? wrongHeading : exactHeadings);
+    return chatCompletionResponse(requestBodies.length === 1 ? wrongHeading : exactHeadings);
   }) as typeof globalThis.fetch);
 
   const notes = await enhanceMeetingNotes(customInput);
@@ -315,33 +321,39 @@ test("bounds each request attempt and aborts the underlying fetch", async () => 
 });
 
 test("disables nested SDK retries and applies the request budget to Bedrock", async () => {
+  let requests = 0;
+  const server = createServer((request, response) => {
+    requests += 1;
+    request.resume();
+    response.writeHead(503, {
+      "content-type": "application/json",
+      "x-amzn-errortype": "ServiceUnavailableException",
+    });
+    response.end(JSON.stringify({ message: "temporarily unavailable" }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+
   process.env.AWS_ACCESS_KEY_ID = "test-access-key";
+  process.env.AWS_ENDPOINT_URL_BEDROCK_RUNTIME = `http://127.0.0.1:${port}`;
   process.env.AWS_REGION = "us-east-1";
   process.env.AWS_SECRET_ACCESS_KEY = "test-secret-key";
-  process.env.BEDROCK_MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0";
+  delete process.env.AWS_SESSION_TOKEN;
+  process.env.BEDROCK_MODEL_ID = "anthropic.claude-test-contract";
+  process.env.LLM_PROVIDER = "bedrock";
   process.env.MEETING_NOTES_ATTEMPT_TIMEOUT_MS = "5000";
   process.env.MEETING_NOTES_DEADLINE_MS = "15000";
-  process.env.MEETING_NOTES_PROVIDER = "bedrock";
   process.env.MEETING_NOTES_REQUEST_ATTEMPTS = "2";
-  let requests = 0;
-  const signals: AbortSignal[] = [];
 
-  setActiveFetch((async (_url, init) => {
-    requests += 1;
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    signals.push(init?.signal as AbortSignal);
-
-    return new Response(JSON.stringify({ message: "temporarily unavailable" }), {
-      headers: { "Content-Type": "application/json" },
-      status: 503,
-    });
-  }) as typeof globalThis.fetch);
-
-  await expect(enhanceMeetingNotes(input)).rejects.toThrow(
-    /bedrock:.* request failed after 2 attempts/,
-  );
-  expect(requests).toBe(2);
-  expect(signals.every((signal) => !signal.aborted)).toBe(true);
+  try {
+    await expect(enhanceMeetingNotes(input)).rejects.toThrow(
+      /bedrock:.* request failed after 2 attempts/,
+    );
+    // Two outer attempts and no hidden SDK retries inside either of them.
+    expect(requests).toBe(2);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test("caps all request and validation work with one end-to-end deadline", async () => {
@@ -391,7 +403,7 @@ test("hierarchically covers every long-transcript chunk without truncating the s
         ? sourceMarkers.join(", ")
         : "No marker was present in this intermediate digest.";
 
-      return groqResponse(JSON.stringify({
+      return chatCompletionResponse(JSON.stringify({
         actionItems: [],
         contentMd: [
           "# Facts and discussion",
@@ -411,7 +423,7 @@ test("hierarchically covers every long-transcript chunk without truncating the s
     }
 
     finalRequestBody = requestBody;
-    return groqResponse(validNotes);
+    return chatCompletionResponse(validNotes);
   }) as typeof globalThis.fetch);
 
   const notes = await enhanceMeetingNotes(longInput);

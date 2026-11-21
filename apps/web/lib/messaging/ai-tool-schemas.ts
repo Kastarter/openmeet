@@ -4,7 +4,7 @@ import { z } from "zod";
  * Validation for the assistant's own tool inputs. Kept separate from the agent
  * gateway's schemas: those carry OAuth scope semantics this assistant does not
  * use, and separate from `ai-assistant.ts` so tests can exercise them without
- * pulling in the Bedrock client.
+ * pulling in the LLM provider.
  *
  * Every schema is strict, so a hallucinated field fails loudly instead of being
  * silently dropped on the way to a write.

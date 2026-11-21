@@ -9,9 +9,3 @@ export function createProviderHttpError(
   provider: string,
   response: Pick<Response, "status">,
 ): ProviderHttpError;
-
-export function allamAuthorizationHeaderValue(options: {
-  apiKey: string;
-  authScheme?: string;
-  baseUrl: string;
-}): string;

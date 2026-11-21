@@ -9,7 +9,6 @@ import {
   shouldRetryAiGenerationError,
 } from "../lib/ai/generation-retry.mjs";
 import {
-  allamAuthorizationHeaderValue,
   createProviderHttpError,
   ProviderHttpError,
 } from "../lib/ai/provider-http.mjs";
@@ -60,9 +59,9 @@ test("permanent HTTP and configuration failures are not retried", () => {
 
 test("fetch provider HTTP wrappers preserve status for inner and durable retries", () => {
   for (const [provider, status] of [
-    ["Allam", 429],
-    ["Groq", 500],
-    ["Anthropic", 503],
+    ["OpenAI-compatible LLM", 429],
+    ["OpenAI-compatible LLM", 500],
+    ["OpenAI-compatible LLM", 503],
   ]) {
     const failure = createProviderHttpError(
       provider,
@@ -80,7 +79,7 @@ test("fetch provider HTTP wrappers preserve status for inner and durable retries
   }
 
   const unauthorized = createProviderHttpError(
-    "Allam",
+    "OpenAI-compatible LLM",
     new Response(null, { status: 401 }),
   );
 
@@ -88,52 +87,28 @@ test("fetch provider HTTP wrappers preserve status for inner and durable retries
   assert.equal(classifyAiGenerationError(unauthorized), "permanent");
   assert.equal(
     classifyAiGenerationError(
-      new Error("Allam request failed.", { cause: unauthorized }),
+      new Error("OpenAI-compatible LLM request failed.", { cause: unauthorized }),
     ),
     "permanent",
   );
 });
 
-test("Allam uses raw authorization for llm.example.com and Bearer elsewhere", () => {
-  const apiKey = "test-key";
+test("Bedrock SDK errors classify by HTTP status and exception name", () => {
+  const throttled = Object.assign(new Error("Rate exceeded"), {
+    $metadata: { httpStatusCode: 429 },
+    name: "ThrottlingException",
+  });
+  const denied = Object.assign(new Error("not authorized to invoke model"), {
+    $metadata: { httpStatusCode: 403 },
+    name: "AccessDeniedException",
+  });
+  const unavailable = Object.assign(new Error("model is busy"), {
+    name: "ServiceUnavailableException",
+  });
 
-  assert.equal(
-    allamAuthorizationHeaderValue({
-      apiKey,
-      baseUrl: "https://llm.example.com/v1",
-    }),
-    apiKey,
-  );
-  assert.equal(
-    allamAuthorizationHeaderValue({
-      apiKey,
-      authScheme: "bearer",
-      baseUrl: "https://LLM.EXAMPLE.COM/v1/",
-    }),
-    apiKey,
-  );
-  assert.equal(
-    allamAuthorizationHeaderValue({
-      apiKey,
-      baseUrl: "https://openai-compatible.example/v1",
-    }),
-    `Bearer ${apiKey}`,
-  );
-  assert.equal(
-    allamAuthorizationHeaderValue({
-      apiKey,
-      authScheme: "raw",
-      baseUrl: "https://openai-compatible.example/v1",
-    }),
-    apiKey,
-  );
-  assert.equal(
-    allamAuthorizationHeaderValue({
-      apiKey,
-      baseUrl: "https://llm.example.com.example/v1",
-    }),
-    `Bearer ${apiKey}`,
-  );
+  assert.equal(classifyAiGenerationError(throttled), "transient");
+  assert.equal(classifyAiGenerationError(unavailable), "transient");
+  assert.equal(classifyAiGenerationError(denied), "permanent");
 });
 
 test("retry delay grows exponentially and is capped", () => {

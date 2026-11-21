@@ -1,0 +1,86 @@
+/**
+ * Provider-neutral LLM contract. Every LLM call in the app goes through an
+ * `LlmProvider` (see `./index.ts`); call sites never import a vendor SDK.
+ *
+ * The message model follows the common denominator of Bedrock Converse and
+ * OpenAI-compatible chat APIs: a system prompt, alternating user/assistant
+ * turns, and tool-use / tool-result content blocks.
+ */
+
+/** `quality` for user-facing generation, `fast` for cheap low-latency work. */
+export type LlmTier = "fast" | "quality";
+
+export type LlmTextBlock = { text: string; type: "text" };
+
+export type LlmToolUseBlock = {
+  id: string;
+  input: unknown;
+  name: string;
+  type: "tool_use";
+};
+
+export type LlmToolResultBlock = {
+  content: string;
+  isError?: boolean;
+  toolUseId: string;
+  type: "tool_result";
+};
+
+export type LlmContentBlock = LlmTextBlock | LlmToolResultBlock | LlmToolUseBlock;
+
+export type LlmMessage = {
+  content: LlmContentBlock[] | string;
+  role: "assistant" | "user";
+};
+
+export type LlmTool = {
+  description: string;
+  /** JSON Schema object describing the tool input. */
+  inputSchema: Record<string, unknown>;
+  name: string;
+};
+
+export type LlmStopReason =
+  | "content_filtered"
+  | "end_turn"
+  | "max_tokens"
+  | "other"
+  | "stop_sequence"
+  | "tool_use";
+
+export type LlmRequest = {
+  maxTokens: number;
+  messages: LlmMessage[];
+  /**
+   * Retries performed inside the vendor SDK. Defaults to 0 so that callers
+   * own retry policy (notes enhancement, assistant deadlines).
+   */
+  sdkRetries?: number;
+  signal?: AbortSignal;
+  system?: string;
+  /** Leave unset for Bedrock: current Claude models there reject `temperature`. */
+  temperature?: number;
+  tier?: LlmTier;
+  /** When omitted the model cannot call tools; earlier tool turns are flattened to text. */
+  tools?: readonly LlmTool[];
+};
+
+export type LlmResponse = {
+  content: LlmContentBlock[];
+  model: string;
+  stopReason: LlmStopReason;
+  usage?: { inputTokens?: number; outputTokens?: number };
+};
+
+export type LlmStreamEvent =
+  | { text: string; type: "text" }
+  | { stopReason: LlmStopReason; type: "stop" };
+
+export type LlmProviderId = "bedrock" | "openai-compatible";
+
+export interface LlmProvider {
+  readonly id: LlmProviderId;
+  modelId(tier?: LlmTier): string;
+  complete(request: LlmRequest): Promise<LlmResponse>;
+  stream(request: LlmRequest): AsyncIterable<LlmStreamEvent>;
+}

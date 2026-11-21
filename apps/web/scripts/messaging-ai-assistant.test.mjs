@@ -31,21 +31,24 @@ const user = {
 function assistantText(text) {
   return {
     content: [{ text, type: "text" }],
-    stop_reason: "end_turn",
+    stopReason: "end_turn",
   };
 }
 
 function toolUse(id, name, input) {
   return {
     content: [{ id, input, name, type: "tool_use" }],
-    stop_reason: "tool_use",
+    stopReason: "tool_use",
   };
 }
 
-function fakeBedrock(responses, calls) {
-  return async (request, options) => {
+function fakeLlm(responses, calls) {
+  return async (request) => {
+    // The assistant owns retries and deadlines: no hidden SDK retries, and
+    // every request is abortable.
+    assert.equal(request.sdkRetries, 0);
+    assert.ok(request.signal instanceof AbortSignal);
     calls.push({
-      options,
       request: {
         ...request,
         messages: structuredClone(request.messages),
@@ -53,14 +56,14 @@ function fakeBedrock(responses, calls) {
       },
     });
     const response = responses.shift();
-    assert.ok(response, "Unexpected Bedrock request");
+    assert.ok(response, "Unexpected LLM request");
     return response;
   };
 }
 
 function fixedDependencies(responses, calls, runTool) {
   return {
-    createMessage: fakeBedrock([...responses], calls),
+    createMessage: fakeLlm([...responses], calls),
     now: () => Date.UTC(2026, 7, 6, 12, 0, 0),
     runTool,
   };
@@ -230,26 +233,26 @@ test("assistant tools expose strict JSON schemas and no externally-acting tool",
     );
   }
   for (const tool of ASSISTANT_TOOLS) {
-    assert.equal(tool.input_schema.type, "object");
-    assert.equal(tool.input_schema.additionalProperties, false);
+    assert.equal(tool.inputSchema.type, "object");
+    assert.equal(tool.inputSchema.additionalProperties, false);
     assert.deepEqual(
-      Object.keys(tool.input_schema.properties).sort(),
+      Object.keys(tool.inputSchema.properties).sort(),
       expectedProperties[tool.name],
     );
-    assert.deepEqual(tool.input_schema.required, expectedRequired[tool.name]);
+    assert.deepEqual(tool.inputSchema.required, expectedRequired[tool.name]);
   }
-  assert.deepEqual(ASSISTANT_TOOLS.find((tool) => tool.name === "list_meetings").input_schema.properties.range.enum, [
+  assert.deepEqual(ASSISTANT_TOOLS.find((tool) => tool.name === "list_meetings").inputSchema.properties.range.enum, [
     "all",
     "past",
     "upcoming",
   ]);
   assert.equal(
-    ASSISTANT_TOOLS.find((tool) => tool.name === "search_messages").input_schema.properties.limit.maximum,
+    ASSISTANT_TOOLS.find((tool) => tool.name === "search_messages").inputSchema.properties.limit.maximum,
     50,
   );
 });
 
-test("assistant sends bounded history and injection-hardened user context to Bedrock", async () => {
+test("assistant sends bounded history and injection-hardened user context to the LLM", async () => {
   const calls = [];
   const answer = await runAssistantConversation(
     {
@@ -327,8 +330,8 @@ test("assistant returns a sanitized error tool result and continues after a tool
   const [result] = calls[1].request.messages.at(-1).content;
   assert.equal(answer.text, "I could not retrieve those notes.");
   assert.equal(result.type, "tool_result");
-  assert.equal(result.tool_use_id, "tool-failure");
-  assert.equal(result.is_error, true);
+  assert.equal(result.toolUseId, "tool-failure");
+  assert.equal(result.isError, true);
   assert.match(result.content, /could not be retrieved/);
   assert.doesNotMatch(result.content, /database password/);
 });
@@ -347,7 +350,7 @@ test("assistant executes every tool call returned in one response", async () => 
             name: "search_messages",
             type: "tool_use",
           })),
-          stop_reason: "tool_use",
+          stopReason: "tool_use",
         },
         assistantText("I searched the available sources."),
       ],
@@ -363,7 +366,7 @@ test("assistant executes every tool call returned in one response", async () => 
   assert.equal(answer.text, "I searched the available sources.");
   assert.equal(toolCalls.length, 5);
   assert.equal(results.length, 5);
-  assert.equal(results.some((result) => result.is_error), false);
+  assert.equal(results.some((result) => result.isError), false);
 });
 
 test("assistant makes one no-tools wrap-up request after the tool-iteration cap", async () => {
@@ -386,14 +389,14 @@ test("assistant makes one no-tools wrap-up request after the tool-iteration cap"
   assert.equal(calls.at(-1).request.tools, undefined);
 });
 
-test("assistant rejects an empty Bedrock final response", async () => {
+test("assistant rejects an empty LLM final response", async () => {
   const calls = [];
 
   await assert.rejects(
     () =>
       runAssistantConversation(
         { latestText: "Hello", priorTurns: [], user },
-        fixedDependencies([{ content: [], stop_reason: "end_turn" }], calls),
+        fixedDependencies([{ content: [], stopReason: "end_turn" }], calls),
       ),
     /empty messaging AI response/,
   );

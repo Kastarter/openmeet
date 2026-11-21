@@ -1,5 +1,6 @@
 import "server-only";
 
+import { getLlmProvider, isLlmConfigured, responseText } from "@/lib/ai/llm";
 import { shouldRetryAiGenerationError } from "@/lib/ai/generation-retry.mjs";
 import type {
   CaptionGrounding,
@@ -12,33 +13,20 @@ import type {
 } from "./contracts";
 import { noopTranslationProvider } from "./noop";
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 4_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
 const MAX_REQUEST_TIMEOUT_MS = 120_000;
-const DEFAULT_MODEL = "gpt-5.6-luna";
+const MAX_OUTPUT_TOKENS = 1_024;
 
 const LANGUAGE_NAMES: Record<string, string> = {
   ar: "Arabic",
   en: "English",
 };
 
-interface LunaChatResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
-}
-
-function readEnv(...keys: string[]) {
-  for (const key of keys) {
-    const value = process.env[key]?.trim();
-
-    if (value) {
-      return value;
-    }
-  }
-
-  return undefined;
-}
-
 function requestTimeoutMs() {
-  const rawValue = process.env.TRANSLATION_OPENAI_TIMEOUT_MS?.trim();
+  // TRANSLATION_BEDROCK_TIMEOUT_MS is the pre-provider-interface name.
+  const rawValue = (
+    process.env.TRANSLATION_TIMEOUT_MS ?? process.env.TRANSLATION_BEDROCK_TIMEOUT_MS
+  )?.trim();
 
   if (!rawValue) {
     return DEFAULT_REQUEST_TIMEOUT_MS;
@@ -76,7 +64,7 @@ function sourceReference(caption: CaptionGrounding): ProviderSourceReference {
 function provenanceFor(request: TranslationRequest): ProviderProvenance {
   return {
     capability: "translation",
-    providerId: "luna-translation",
+    providerId: "llm-translation",
     sources: [sourceReference(request.caption)],
   };
 }
@@ -100,28 +88,25 @@ function nonDelivery(
 function systemPrompt(sourceName: string, targetName: string) {
   return [
     `You are a professional simultaneous interpreter translating live meeting captions from ${sourceName} to ${targetName}.`,
-    "The captions come from real-time speech recognition and may be partial clauses mid-sentence; translate the fragment naturally without completing or padding it.",
-    "Tolerate recognition noise and dialectal phrasing (including Gulf and Saudi Arabic) and translate the intended meaning.",
+    "The captions come from real-time speech recognition, so tolerate recognition noise and dialectal phrasing (including Gulf and Saudi Arabic) and translate the intended meaning.",
     "Preserve proper names, numbers, dates, URLs, and technical terms exactly.",
     "Match the speaker's register; keep it natural spoken language, not literary prose.",
     `Reply with ONLY the ${targetName} translation of the caption. No quotes, no preamble, no notes, no source text.`,
   ].join("\n");
 }
 
-export function getLunaTranslationProvider(): TranslationProvider {
-  const apiKey = readEnv("TRANSLATION_OPENAI_API_KEY", "OPENAI_API_KEY");
-
-  if (!apiKey) {
+/**
+ * Live-caption translation through the configured LLM provider's fast tier
+ * (BEDROCK_FAST_MODEL_ID on Bedrock): captions need low latency more than
+ * long-form quality.
+ */
+export function getLlmTranslationProvider(): TranslationProvider {
+  if (!isLlmConfigured()) {
     return noopTranslationProvider;
   }
 
-  const model = readEnv("TRANSLATION_OPENAI_MODEL") ?? DEFAULT_MODEL;
-  const baseUrl =
-    readEnv("TRANSLATION_OPENAI_BASE_URL")?.replace(/\/+$/u, "") ??
-    "https://api.openai.com/v1";
-
   return Object.freeze({
-    id: "luna-translation",
+    id: "llm-translation",
     async translate(
       request: TranslationRequest,
     ): Promise<ProviderOutcome<TranslationResult>> {
@@ -159,7 +144,7 @@ export function getLunaTranslationProvider(): TranslationProvider {
       });
       const timer = setTimeout(() => {
         timedOut = true;
-        controller.abort(new Error("Luna translation request timed out."));
+        controller.abort(new Error("Caption translation request timed out."));
       }, timeoutMs);
 
       try {
@@ -172,50 +157,27 @@ export function getLunaTranslationProvider(): TranslationProvider {
               `NEXT FRAGMENT: ${request.caption.text}`,
             ].join("\n")
           : request.caption.text;
-        const response = await fetch(`${baseUrl}/chat/completions`, {
-          body: JSON.stringify({
-            messages: [
-              {
-                content: systemPrompt(
-                  LANGUAGE_NAMES[sourceLanguage],
-                  LANGUAGE_NAMES[targetLanguage],
-                ),
-                role: "system",
-              },
-              {
-                content: userContent,
-                role: "user",
-              },
-            ],
-            model,
-            // Default reasoning adds ~300ms TTFT and occasionally spikes to
-            // tens of seconds; live captions need the direct path.
-            reasoning_effort: "none",
-          }),
-          cache: "no-store",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          method: "POST",
+        const response = await getLlmProvider().complete({
+          maxTokens: MAX_OUTPUT_TOKENS,
+          messages: [
+            {
+              content: userContent,
+              role: "user",
+            },
+          ],
+          // The previous SDK default: two retries inside the request timeout.
+          sdkRetries: 2,
           signal: controller.signal,
+          system: systemPrompt(
+            LANGUAGE_NAMES[sourceLanguage],
+            LANGUAGE_NAMES[targetLanguage],
+          ),
+          tier: "fast",
         });
-
-        if (!response.ok) {
-          throw new Error(`Luna translation returned HTTP ${String(response.status)}.`);
-        }
-
-        let data: LunaChatResponse;
-        try {
-          data = (await response.json()) as LunaChatResponse;
-        } catch {
-          throw new Error("Luna translation returned invalid response JSON.");
-        }
-
-        const text = data.choices?.[0]?.message?.content?.trim();
+        const text = responseText(response, "");
 
         if (!text) {
-          throw new Error("Luna translation returned no text.");
+          throw new Error("The LLM returned no translated text.");
         }
 
         return {
@@ -233,11 +195,11 @@ export function getLunaTranslationProvider(): TranslationProvider {
         }
 
         if (timedOut || (deadlineMs !== undefined && Date.now() >= deadlineMs)) {
-          return nonDelivery("deadline-exceeded", true, provenance);
+          return nonDelivery("deadline-exceeded", false, provenance);
         }
 
         console.error(
-          `Luna caption translation failed: ${
+          `LLM caption translation failed: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
