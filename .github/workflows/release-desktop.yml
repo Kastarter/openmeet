@@ -1,0 +1,168 @@
+name: Release desktop app
+
+# Builds the Tauri desktop app for macOS, Windows and Linux when a v* tag is
+# pushed, and uploads the installers to a draft GitHub Release. Publish the
+# draft by hand after checking it. See apps/desktop/README.md.
+#
+# Every signing input is optional. Without them the builds are unsigned and
+# have no auto-update artifacts.
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets):
+#   TAURI_SIGNING_PRIVATE_KEY            updater signing key (contents of the .key file)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its password
+#   APPLE_CERTIFICATE                    base64 .p12 "Developer ID Application" certificate
+#   APPLE_CERTIFICATE_PASSWORD
+#   APPLE_SIGNING_IDENTITY               e.g. "Developer ID Application: Example Inc (TEAMID)"
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   notarization (app-specific password)
+#
+# Variables (Settings > Secrets and variables > Actions > Variables):
+#   TAURI_UPDATER_PUBKEY                 updater public key (contents of the .key.pub file)
+#   OPENMEET_DESKTOP_DEFAULT_SERVER      optional server baked into the installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS universal
+            os: macos-latest
+            args: --target universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - name: Windows x64
+            os: windows-latest
+            args: ""
+            rust-targets: ""
+          - name: Linux x64
+            os: ubuntu-22.04
+            args: ""
+            rust-targets: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: ${{ matrix.name }}
+
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # Exports only the signing inputs that are set. An empty APPLE_CERTIFICATE
+      # or TAURI_SIGNING_PRIVATE_KEY would make the bundler fail instead of
+      # skipping signing.
+      - name: Configure signing and build settings
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          DEFAULT_SERVER: ${{ vars.OPENMEET_DESKTOP_DEFAULT_SERVER }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          export_var() {
+            local name="$1" value="$2"
+            [ -n "$value" ] || return 0
+            local delimiter="EOF_$(openssl rand -hex 8)"
+            {
+              echo "${name}<<${delimiter}"
+              echo "${value}"
+              echo "${delimiter}"
+            } >> "$GITHUB_ENV"
+          }
+
+          if [ "$RUNNER_OS" = "macOS" ] && [ -n "$APPLE_CERTIFICATE" ]; then
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+              export_var "$name" "${!name}"
+            done
+          fi
+
+          create_updater=false
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBKEY" ]; then
+            export_var TAURI_SIGNING_PRIVATE_KEY "$TAURI_SIGNING_PRIVATE_KEY"
+            export_var TAURI_SIGNING_PRIVATE_KEY_PASSWORD "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+            # Read by src-tauri/src/updates.rs at compile time.
+            export_var OPENMEET_UPDATER_PUBKEY "$UPDATER_PUBKEY"
+            export_var OPENMEET_UPDATER_ENDPOINT "https://github.com/${REPOSITORY}/releases/latest/download/latest.json"
+            create_updater=true
+          else
+            echo "::notice::Updater signing is not configured; building without auto-update."
+          fi
+
+          export_var OPENMEET_DESKTOP_DEFAULT_SERVER "$DEFAULT_SERVER"
+
+          # The app version comes from the tag (v1.2.3 -> 1.2.3).
+          overlay='{"bundle":{"createUpdaterArtifacts":'"$create_updater"'}}'
+          if [ "$REF_TYPE" = "tag" ]; then
+            version="${REF_NAME#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Tag $REF_NAME is not a semantic version (v1.2.3)."
+              exit 1
+            fi
+            overlay='{"version":"'"$version"'","bundle":{"createUpdaterArtifacts":'"$create_updater"'}}'
+          fi
+          echo "$overlay" > "$RUNNER_TEMP/tauri.release.json"
+          echo "TAURI_RELEASE_CONFIG=$RUNNER_TEMP/tauri.release.json" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/tauri.release.json"
+
+      - name: Build and upload
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: npx tauri
+          args: ${{ matrix.args }} --config ${{ env.TAURI_RELEASE_CONFIG }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: OpenMeet desktop ${{ github.ref_name }}
+          releaseBody: Installers for macOS, Windows and Linux. See apps/desktop/README.md for install notes.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
