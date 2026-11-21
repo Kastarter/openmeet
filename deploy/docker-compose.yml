@@ -1,0 +1,293 @@
+# OpenMeet production stack for one host.
+#
+#   cd /opt/openmeet && docker compose up -d
+#
+# scripts/install.sh writes this file next to a generated .env and starts it.
+# Every value comes from .env (see deploy/.env.example). Nothing here holds a
+# secret.
+#
+# Public ports:
+#   80/tcp, 443/tcp, 443/udp   Caddy: HTTPS for the app, LiveKit signalling on /livekit
+#   7881/tcp                   LiveKit media over TCP (fallback for networks that block UDP)
+#   7882/udp                   LiveKit media over UDP (one muxed port)
+#   3478/udp                   LiveKit TURN, only used when LIVEKIT_TURN_ENABLED=true
+# Postgres, MongoDB, Rocket.Chat and object storage stay on the internal network.
+
+name: ${COMPOSE_PROJECT_NAME:-openmeet}
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://openmeet:${POSTGRES_PASSWORD:?run scripts/install.sh or set POSTGRES_PASSWORD}@postgres:5432/openmeet
+  OPENMEET_PORTAL_URL: ${OPENMEET_PUBLIC_URL:-https://${OPENMEET_DOMAIN}}
+  BETTER_AUTH_URL: ${OPENMEET_PUBLIC_URL:-https://${OPENMEET_DOMAIN}}
+  NEXT_PUBLIC_PORTAL_URL: ${OPENMEET_PUBLIC_URL:-https://${OPENMEET_DOMAIN}}
+  LIVEKIT_URL: http://livekit:7880
+  NEXT_PUBLIC_LIVEKIT_URL: ${OPENMEET_LIVEKIT_PUBLIC_URL:-wss://${OPENMEET_DOMAIN}/livekit}
+  ROCKETCHAT_URL: http://rocketchat:3000
+  ROCKETCHAT_ADMIN_USER: ${ROCKETCHAT_ADMIN_USER:-openmeet-bridge}
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
+  S3_BUCKET: ${S3_BUCKET:-openmeet}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openmeet}
+  CAPTIONS_PORTAL_INTERNAL_URL: http://web:3000
+
+services:
+  # -------------------------------------------------------------------------
+  # Data
+  # -------------------------------------------------------------------------
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: openmeet
+      POSTGRES_USER: openmeet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openmeet -d openmeet"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # S3-compatible object storage for recordings, uploads and generated images.
+  # MinIO no longer publishes community container images, so the stack ships
+  # RustFS (Apache-2.0), which speaks the same S3 API. Point S3_ENDPOINT at any
+  # other S3 service to use that instead.
+  storage:
+    image: rustfs/rustfs:1.0.6
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-openmeet}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_VOLUMES: /data
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  mongo:
+    image: mongodb/mongodb-community-server:8.2-ubi8
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--oplogSize", "128", "--bind_ip_all"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # Initialises the single-node replica set Rocket.Chat needs. Safe to re-run.
+  mongo-init:
+    image: mongodb/mongodb-community-server:8.2-ubi8
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        mongosh --host mongo --quiet --eval '
+          try { rs.status(); }
+          catch (error) { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongo:27017" }] }); }
+        '
+
+  # -------------------------------------------------------------------------
+  # Messaging and media
+  # -------------------------------------------------------------------------
+
+  rocketchat:
+    image: registry.rocket.chat/rocketchat/rocket.chat:${ROCKETCHAT_RELEASE:-8.5.0}
+    restart: unless-stopped
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    environment:
+      ADMIN_EMAIL: ${OPENMEET_ADMIN_EMAIL:?set OPENMEET_ADMIN_EMAIL}
+      ADMIN_NAME: OpenMeet Messaging Bridge
+      ADMIN_PASS: ${ROCKETCHAT_ADMIN_PASS:?set ROCKETCHAT_ADMIN_PASS}
+      ADMIN_USERNAME: ${ROCKETCHAT_ADMIN_USER:-openmeet-bridge}
+      CREATE_TOKENS_FOR_USERS_SECRET: ${ROCKETCHAT_CREATE_TOKEN_SECRET:?set ROCKETCHAT_CREATE_TOKEN_SECRET}
+      DEPLOY_METHOD: docker
+      INITIAL_USER: "yes"
+      MONGO_OPLOG_URL: mongodb://mongo:27017/local?replicaSet=rs0
+      MONGO_URL: mongodb://mongo:27017/rocketchat?replicaSet=rs0
+      OVERWRITE_SETTING_Accounts_RegistrationForm: Disabled
+      OVERWRITE_SETTING_API_Enable_Rate_Limiter_Limit_Calls_Default: "300"
+      OVERWRITE_SETTING_Show_Setup_Wizard: completed
+      PORT: "3000"
+      # Rocket.Chat is reached only by the web app, over the internal network.
+      ROOT_URL: http://rocketchat:3000
+    volumes:
+      - rocketchat_uploads:/app/uploads
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:3000/api/info').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 30
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    # livekit-server reads its whole config from LIVEKIT_CONFIG.
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        bind_addresses: ["0.0.0.0"]
+        rtc:
+          tcp_port: ${LIVEKIT_TCP_PORT:-7881}
+          udp_port: ${LIVEKIT_UDP_PORT:-7882}
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+          node_ip: "${LIVEKIT_NODE_IP:-}"
+        turn:
+          enabled: ${LIVEKIT_TURN_ENABLED:-false}
+          domain: ${OPENMEET_DOMAIN}
+          udp_port: ${LIVEKIT_TURN_PORT:-3478}
+        room:
+          auto_create: false
+          empty_timeout: 300
+          departure_timeout: 20
+        logging:
+          level: info
+    ports:
+      # Media ports are advertised to browsers as-is, so host and container
+      # ports must match.
+      - "${LIVEKIT_TCP_PORT:-7881}:${LIVEKIT_TCP_PORT:-7881}/tcp"
+      - "${LIVEKIT_UDP_PORT:-7882}:${LIVEKIT_UDP_PORT:-7882}/udp"
+      - "${LIVEKIT_TURN_PORT:-3478}:${LIVEKIT_TURN_PORT:-3478}/udp"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7880/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  # -------------------------------------------------------------------------
+  # OpenMeet
+  # -------------------------------------------------------------------------
+
+  # Applies Prisma migrations, then exits. web and worker wait for it.
+  migrate:
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://openmeet:${POSTGRES_PASSWORD}@postgres:5432/openmeet
+    command: ["npx", "--no-install", "prisma", "migrate", "deploy"]
+
+  web:
+    image: ${OPENMEET_WEB_IMAGE:-ghcr.io/kastarter/openmeet-web}:${OPENMEET_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rocketchat:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  worker:
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      web:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    volumes:
+      - worker_data:/data
+    # The worker has no HTTP port. Healthy means it can reach the web app it
+    # sends job batches to.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://web:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # Meeting agent (apps/web/scripts/meeting-agent.mjs: live captions,
+  # transcripts, spoken translation). It is still being built and is not in the
+  # images yet: it loads TypeScript through jiti (a dev dependency) and
+  # tsconfig.json, and it listens on 127.0.0.1 while the web app calls it on
+  # localhost. Once it runs from the worker image and binds a container
+  # address, enable a block like this and point the web app at it:
+  #
+  # meeting-agent:
+  #   image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
+  #   restart: unless-stopped
+  #   depends_on:
+  #     web:
+  #       condition: service_healthy
+  #   env_file:
+  #     - path: .env
+  #       required: false
+  #   environment:
+  #     <<: *app-env
+  #   command: ["node", "scripts/meeting-agent.mjs"]
+
+  # -------------------------------------------------------------------------
+  # Edge
+  # -------------------------------------------------------------------------
+
+  caddy:
+    image: caddy:2.11
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      OPENMEET_SITE_ADDRESS: ${OPENMEET_SITE_ADDRESS:-${OPENMEET_DOMAIN}}
+      ACME_EMAIL: ${OPENMEET_ADMIN_EMAIL}
+    ports:
+      - "${HTTP_PORT:-80}:80/tcp"
+      - "${HTTPS_PORT:-443}:443/tcp"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  storage_data:
+  mongo_data:
+  rocketchat_uploads:
+  worker_data:
+  caddy_data:
+  caddy_config:
