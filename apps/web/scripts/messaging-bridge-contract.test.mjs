@@ -24,6 +24,7 @@ const files = {
   messageContent: "components/messaging-message-content.tsx",
   messageStyles: "app/globals.css",
   messageWorkspace: "components/messaging-workspace.tsx",
+  messageActionsMenu: "components/messaging/message-actions-menu.tsx",
   meetingPage: "app/m/[slug]/page.tsx",
   previewRoute: "app/api/meetings/preview/route.ts",
 };
@@ -426,11 +427,11 @@ test("audio call intent reaches the LiveKit call and the action popover is viewp
     /setCameraEnabled\(\s*!startVideoMuted/,
   );
   assert.match(
-    sources.messageWorkspace,
+    sources.messageActionsMenu,
     /window\.addEventListener\("scroll", placeMenu, true\)/,
   );
   assert.match(
-    sources.messageWorkspace,
+    sources.messageActionsMenu,
     /Math\.min\(\s*window\.innerWidth - width - gutter/,
   );
   assert.match(

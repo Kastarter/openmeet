@@ -73,6 +73,8 @@ export interface MessageActionsMenuProps {
   translateLabel: string;
   unpinLabel: string;
   unsaveLabel: string;
+  /** Inside a hover toolbar: always visible, toolbar-sized trigger. */
+  inline?: boolean;
 }
 
 function reactionName(reaction: string) {
@@ -122,6 +124,7 @@ export function MessageActionsMenu({
   translateLabel,
   unpinLabel,
   unsaveLabel,
+  inline = false,
 }: MessageActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
@@ -227,14 +230,22 @@ export function MessageActionsMenu({
 
   return (
     <div
-      className="portal-messaging-message-actions opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100"
+      className={
+        inline
+          ? "relative flex"
+          : "portal-messaging-message-actions opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100"
+      }
       ref={containerRef}
     >
       <button
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={actionLabel}
-        className="portal-messaging-message-actions-trigger flex size-7 items-center justify-center rounded-md text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className={
+          inline
+            ? "flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            : "portal-messaging-message-actions-trigger flex size-7 items-center justify-center rounded-md text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground"
+        }
         onClick={() => {
           setEmojiPickerOpen(false);
           setOpen((current) => !current);
@@ -243,7 +254,7 @@ export function MessageActionsMenu({
         title={actionLabel}
         type="button"
       >
-        <Ellipsis aria-hidden="true" size={18} />
+        <Ellipsis aria-hidden="true" size={inline ? 16 : 18} />
       </button>
       {open
         ? createPortal(

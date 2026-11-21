@@ -267,14 +267,13 @@ export function InRoomSearch({
         aria-controls={open ? panelId : undefined}
         aria-expanded={open}
         aria-label={copy.search}
-        className="portal-messaging-collection-button portal-messaging-icon-action"
+        className="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent aria-expanded:text-foreground max-sm:size-11"
         onClick={() => (open ? closePanel(true) : openPanel())}
         ref={triggerRef}
-        style={{ minHeight: 44, width: 44 }}
         title={copy.search}
         type="button"
       >
-        <Search aria-hidden="true" size={18} />
+        <Search aria-hidden="true" size={16} />
       </button>
 
       {open ? (

@@ -1762,7 +1762,7 @@ test("room settings, notifications, members, and presence stay delegated and roo
   assert.match(sidebarStatus, /PATCH/);
   assert.match(sidebarStatus, /\/api\/messaging\/status/);
   assert.doesNotMatch(workspace, /portal-messaging-status-menu/);
-  assert.match(workspace, /data-muted=\{String\(muted\)\}/);
+  assert.match(workspace, /muted=\{room\.notificationPreference\.level === "nothing"\}/);
   assert.match(workspace, /className="portal-messaging-dialog portal-messaging-settings-dialog"/);
   assert.match(workspace, /member\.roles\.includes\("owner"\)/);
   assert.match(workspace, /pendingNotificationRoomIdsRef/);
@@ -1868,8 +1868,11 @@ test("edit and delete preserve auth, subscription, binding, ownership, and write
   assert.equal(route.match(/\{ write: true \}/g)?.length, 2);
   assert.match(workspace, /roomEvent\.type === "message\.deleted"[\s\S]*?removeMessageEverywhere/);
   assert.match(workspace, /setMessages\(\(current\) => mergeMessages\(current, \[normalizedParent\]\)\)/);
-  assert.match(workspace, /message\.editedAt \? <span>\{copy\.edited\}<\/span>/);
-  assert.match(workspace, /\{own \? \([\s\S]*?onEdit\(\)[\s\S]*?onDelete\(\)/);
+  assert.match(workspace, /message\.editedAt \? <span>\(\{copy\.edited\}\)<\/span>/);
+  assert.match(
+    await readFile(new URL("../components/messaging/message-actions-menu.tsx", import.meta.url), "utf8"),
+    /\{own \? \([\s\S]*?choose\(onEdit\)[\s\S]*?choose\(onDelete\)/,
+  );
 });
 
 test("pin, save, quote, and forward preserve delegated ACL and write boundaries", async () => {
@@ -1937,8 +1940,12 @@ test("pin, save, quote, and forward preserve delegated ACL and write boundaries"
   assert.match(pinsRoute, /listMessagingPinnedMessages/);
   assert.match(starredRoute, /listMessagingStarredMessages/);
 
-  assert.match(workspace, /message\.pinned \? unpinLabel : pinLabel/);
-  assert.match(workspace, /message\.starred \? unsaveLabel : saveLabel/);
+  const actionsMenu = await readFile(
+    new URL("../components/messaging/message-actions-menu.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(actionsMenu, /message\.pinned \? unpinLabel : pinLabel/);
+  assert.match(actionsMenu, /message\.starred \? unsaveLabel : saveLabel/);
   assert.match(workspace, /function messageQuote[\s\S]*?messagePermalinkPath/);
   assert.match(workspace, /composerRef\.current\?\.focus\(\)/);
   assert.match(workspace, /\/api\/messaging\/starred/);
@@ -2116,7 +2123,8 @@ test("message markdown escapes HTML and admits only bounded rich-text features a
   assert.match(component, /skipHtml/);
   assert.match(component, /dir="auto"/);
   assert.doesNotMatch(component, /dangerouslySetInnerHTML|rehypeRaw/);
-  assert.ok((workspace.match(/selfUsername=\{self\?\.rcUsername\}/g) ?? []).length >= 2);
+  // One renderer serves the timeline and the thread panel.
+  assert.ok((workspace.match(/selfUsername=\{self\?\.rcUsername\}/g) ?? []).length >= 1);
 });
 
 test("file routes preserve auth, room binding, safe proxying, Range, and native composer UX", async () => {
@@ -2197,11 +2205,29 @@ test("file routes preserve auth, room binding, safe proxying, Range, and native 
     /export async function downloadMessagingFile[\s\S]*?requireBoundMessage[\s\S]*?message\.files\.find[\s\S]*?message\.attachments\.find[\s\S]*?context\.client\.downloadFile/,
   );
 
-  assert.match(component, /loading="lazy"/);
-  assert.match(component, /<video[\s\S]*?controls/);
-  assert.match(component, /<audio[\s\S]*?controls/);
-  assert.match(component, /portal-messaging-file-card/);
+  // Attachments open the in-app viewer; thumbnails and players live there.
+  const [chatPrimitives, previewProvider, previewRoute] = await Promise.all([
+    readFile(new URL("../../../packages/ui/src/components/chat.tsx", import.meta.url), "utf8"),
+    readFile(
+      new URL("../components/messaging/file-preview/file-preview-provider.tsx", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL(
+        "../app/api/messaging/rooms/[roomId]/messages/[messageId]/files/[fileId]/preview/route.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ]);
+  assert.match(chatPrimitives, /loading="lazy"/);
+  assert.match(previewProvider, /<video[\s\S]*?controls/);
+  assert.match(previewProvider, /<audio[\s\S]*?controls/);
+  assert.match(component, /ChatFileCard/);
+  assert.match(component, /useFilePreview/);
   assert.match(component, /messagingFileProxyId\(file\.url\)/);
+  assert.match(previewRoute, /downloadMessagingFile\(user, roomId, messageId, fileId\)/);
+  assert.match(previewRoute, /"X-Content-Type-Options": "nosniff"/);
   assert.match(workspace, /new XMLHttpRequest\(\)/);
   assert.match(workspace, /onPaste=\{\(event\) => pasteUpload/);
   assert.match(workspace, /onDrop=\{\(event\) => dropUpload/);
@@ -2227,8 +2253,8 @@ test("the workspace exposes a responsive and keyboard-accessible thread reader",
   ]);
 
   assert.match(component, /data-thread-open=\{String\(Boolean\(activeThreadId\)\)\}/);
-  assert.match(component, /className="portal-messaging-thread-drawer"/);
-  assert.match(component, /aria-pressed=\{threadFollowing\}/);
+  assert.match(component, /className="portal-messaging-thread-drawer[ "]/);
+  assert.match(component, /active=\{threadFollowing\}/);
   assert.match(
     component,
     /body: JSON\.stringify\(\{ broadcast: threadBroadcast, text: outgoingMessageText\(text\) \}\)/,

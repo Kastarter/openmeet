@@ -87,6 +87,12 @@ function canManageMembers(room: MessagingRoomDto) {
   return room.actorRoles.some((role) => role === "owner" || role === "moderator");
 }
 
+/** Generated om_ usernames are internal ids, so they are never shown. */
+function publicHandle(username: string | null | undefined) {
+  if (!username || username.toLocaleLowerCase("en").startsWith("om_")) return null;
+  return `@${username}`;
+}
+
 export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelProps) {
   const [links, setLinks] = useState<MessagingSharedLinkDto[]>([]);
   const [linksError, setLinksError] = useState<string | null>(null);
@@ -329,8 +335,7 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
                     <span className="portal-messaging-settings-member-copy">
                       <strong dir="auto">{profile.name}</strong>
                       <small dir="auto">
-                        @{profile.username}
-                        {profile.statusText ? ` · ${profile.statusText}` : ""}
+                        {[publicHandle(profile.username), profile.statusText].filter(Boolean).join(" · ")}
                       </small>
                       {profile.email ? (
                         <small>
@@ -375,8 +380,7 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
                       <span className="portal-messaging-settings-member-copy">
                         <strong dir="auto">{member.name}</strong>
                         <small dir="auto">
-                          @{member.username}
-                          {member.statusText ? ` · ${member.statusText}` : ""}
+                          {[publicHandle(member.username), member.statusText].filter(Boolean).join(" · ")}
                         </small>
                       </span>
                       <span className="portal-messaging-member-roles">
@@ -433,7 +437,7 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
                       </a>
                       <small dir="auto">{link.url}</small>
                       <small>
-                        Posted by @{link.posterUsername} · {formatDateTime(link.postedAt)}
+                        {[publicHandle(link.posterUsername) ? `Posted by ${publicHandle(link.posterUsername)}` : null, formatDateTime(link.postedAt)].filter(Boolean).join(" · ")}
                       </small>
                     </span>
                   </article>
@@ -499,7 +503,7 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
                   </span>
                   <span className="portal-messaging-settings-member-copy">
                     <strong dir="auto">{meeting.organizer.name}</strong>
-                    <small dir="auto">Organizer · @{meeting.organizer.username}</small>
+                    <small dir="auto">{["Organizer", publicHandle(meeting.organizer.username)].filter(Boolean).join(" · ")}</small>
                   </span>
                 </article>
               </div>

@@ -66,6 +66,8 @@ interface RoomPriorityControlsProps {
   roomId: string;
   roomKind: "channel" | "direct" | "private";
   unmuteLabel: string;
+  /** Sidebar rows: an inline 24px trigger instead of the floating corner one. */
+  compact?: boolean;
 }
 
 export function RoomPriorityControls({
@@ -89,6 +91,7 @@ export function RoomPriorityControls({
   roomId,
   roomKind,
   unmuteLabel,
+  compact = false,
 }: RoomPriorityControlsProps) {
   const pinLabel = priority.pinned ? labels.unpinConversation : labels.pinConversation;
   const favoriteLabel = priority.favorited
@@ -108,15 +111,17 @@ export function RoomPriorityControls({
     "mx-1.5 rounded-md px-2.5 py-2 text-left font-semibold text-secondary-foreground";
 
   return (
-    <div className="portal-connect-chat-row-menu absolute bottom-2 end-2">
+    <div className={compact ? "flex" : "portal-connect-chat-row-menu absolute bottom-2 end-2"}>
       <DropdownMenu.Simple
         trigger={
           <Button
             appearance="ghost"
             aria-label={labels.conversationActions}
             className={cn(
-              "size-7 p-0 opacity-0 shadow-none hover:bg-transparent group-hover:opacity-100 group-focus-within:opacity-100",
-              active && "opacity-100",
+              compact
+                ? "size-6 p-0 shadow-none"
+                : "size-7 p-0 opacity-0 shadow-none hover:bg-transparent group-hover:opacity-100 group-focus-within:opacity-100",
+              !compact && active && "opacity-100",
             )}
             disabled={pending}
             size="icon-sm"
