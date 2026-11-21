@@ -108,6 +108,7 @@ import {
   VoiceRecordButton,
   VoiceRecorder,
 } from "@/components/messaging/voice-message";
+import { VoiceModeButton } from "@/components/voice/voice-mode-button";
 import { MessagingMessageContent } from "@/components/messaging-message-content";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import type {
@@ -488,6 +489,7 @@ const EN = {
   statusText: "Status message (optional)",
   statusUpdated: "Status updated",
   threadReplies: "thread replies",
+  threadReply: "thread reply",
   threadTitle: "Thread",
   topic: "Topic",
   threadLoading: "Loading thread…",
@@ -706,6 +708,7 @@ const AR: Record<keyof typeof EN, string> = {
   statusText: "رسالة الحالة (اختيارية)",
   statusUpdated: "تم تحديث الحالة",
   threadReplies: "ردود في السلسلة",
+  threadReply: "رد في السلسلة",
   threadTitle: "السلسلة",
   topic: "الموضوع",
   threadLoading: "جارٍ تحميل السلسلة…",
@@ -6010,14 +6013,15 @@ export function MessagingWorkspace({
                                 ) : null}
                                 {!message.threadId && message.replyCount > 0 ? (
                                   <button
-                                    aria-label={`${message.replyCount} ${copy.threadReplies}${unreadThreadReplies ? `, ${unreadThreadReplies} ${copy.newReplies}` : ""}`}
+                                    aria-label={`${message.replyCount} ${message.replyCount === 1 ? copy.threadReply : copy.threadReplies}${unreadThreadReplies ? `, ${unreadThreadReplies} ${copy.newReplies}` : ""}`}
                                     className="portal-messaging-thread-affordance"
                                     onClick={() => openThread(message, false)}
                                     type="button"
                                   >
                                     <Reply aria-hidden="true" size={13} />
                                     <span>
-                                      {message.replyCount} {copy.threadReplies}
+                                      {message.replyCount}{" "}
+                                      {message.replyCount === 1 ? copy.threadReply : copy.threadReplies}
                                     </span>
                                     {unreadThreadReplies > 0 ? (
                                       <span
@@ -6331,6 +6335,9 @@ export function MessagingWorkspace({
                         >
                           <Paperclip aria-hidden="true" size={18} />
                         </button>
+                        {selectedRoom.kind === "ai" ? (
+                          <VoiceModeButton appearance="composer" isArabic={isArabic} />
+                        ) : null}
                         <button
                           aria-label={copy.send}
                           className="portal-connect-chat-send-button"
@@ -6437,7 +6444,8 @@ export function MessagingWorkspace({
                 {renderThreadMessage(threadParent, copy.parentMessage)}
                 <div className="portal-messaging-thread-divider">
                   <span>
-                    {threadParent.replyCount} {copy.threadReplies}
+                    {threadParent.replyCount}{" "}
+                    {threadParent.replyCount === 1 ? copy.threadReply : copy.threadReplies}
                   </span>
                 </div>
               </>
