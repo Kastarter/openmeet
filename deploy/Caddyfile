@@ -1,0 +1,38 @@
+# Caddy terminates HTTPS for the whole stack on one domain.
+#
+#   https://<domain>/          OpenMeet web app
+#   https://<domain>/livekit/  LiveKit signalling (browsers connect to wss://<domain>/livekit)
+#
+# OPENMEET_SITE_ADDRESS is the domain from .env. Caddy gets and renews a
+# Let's Encrypt certificate for it once DNS points at this host and ports 80
+# and 443 are open. For a local test set it to "localhost" and Caddy issues a
+# certificate from its own internal CA.
+#
+# Rocket.Chat is not exposed. To reach its admin UI, add a block such as:
+#
+#   chat.example.com {
+#   	reverse_proxy rocketchat:3000
+#   }
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$OPENMEET_SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

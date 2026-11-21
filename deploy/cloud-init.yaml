@@ -1,0 +1,22 @@
+#cloud-config
+# Paste as "user data" when you create a VM (DigitalOcean, Hetzner Cloud, AWS
+# EC2, Azure, GCP, any provider with cloud-init). Ubuntu 24.04 or Debian 12,
+# at least 4 GB RAM and 2 vCPUs.
+#
+# Replace the domain and email below. Point the domain's DNS at the VM's
+# public IP as soon as it has one; Caddy retries the certificate until DNS
+# resolves. The install log is in /var/log/openmeet-install.log and the
+# generated settings in /opt/openmeet/.env.
+
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - openssl
+
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - >-
+    curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/install.sh
+    | bash -s -- --yes --domain meet.example.com --email admin@example.com
+    > /var/log/openmeet-install.log 2>&1
