@@ -40,10 +40,13 @@ async function requirePrincipalAgent(principal: AgentPrincipal) {
       name: true,
       organizationId: true,
     },
+    // A turned-off or removed agent cannot read or post, even with a token
+    // it got earlier.
     where: {
       archivedAt: null,
       oauthClientId: principal.agentClientDatabaseId,
       organizationId: principal.organizationId,
+      status: "published",
     },
   });
   if (!agent) {

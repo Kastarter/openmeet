@@ -6,7 +6,10 @@ import type {
 } from "@/lib/agents/catalog";
 
 export interface AgentBotDto {
+  /** False once the agent is turned off or removed: it no longer answers. */
+  active: boolean;
   agentId: string;
+  archived: boolean;
   avatarColor: AgentAvatarColor;
   hasAvatar: boolean;
   name: string;
@@ -43,6 +46,7 @@ export const agentsApi = {
   archive: (id: string) => call<{ archived: true }>(`/api/agents/${id}`, { method: "DELETE" }),
   create: (body: Record<string, unknown>) =>
     call<{ agent: AgentDetailDto; secrets: AgentIssuedSecretsDto }>("/api/agents", { json: body, method: "POST" }),
+  allowAccess: (id: string) => call<{ agent: AgentDetailDto }>(`/api/agents/${id}/access`, { method: "POST" }),
   get: (id: string) => call<{ agent: AgentDetailDto }>(`/api/agents/${id}`),
   install: (id: string, roomId: string) =>
     call<{ agent: AgentDetailDto }>(`/api/agents/${id}/installs`, { json: { roomId }, method: "POST" }),
@@ -57,6 +61,7 @@ export const agentsApi = {
     call<{ agent: AgentDetailDto }>(`/api/agents/${id}/knowledge/${fileId}`, { method: "DELETE" }),
   removeMcp: (id: string, connectionId: string) =>
     call<{ agent: AgentDetailDto }>(`/api/agents/${id}/mcp/${connectionId}`, { method: "DELETE" }),
+  revokeAccess: (id: string) => call<{ agent: AgentDetailDto }>(`/api/agents/${id}/access`, { method: "DELETE" }),
   rotate: (id: string) =>
     call<{ secrets: AgentIssuedSecretsDto }>(`/api/agents/${id}/credentials`, { method: "POST" }),
   test: (id: string, messages: Array<{ content: string; role: "assistant" | "user" }>) =>

@@ -83,6 +83,8 @@ export interface AgentSummaryDto {
   botUsername: string | null;
   builtIn: boolean;
   canEdit: boolean;
+  /** Creator or org admin: may turn the agent off or remove it. */
+  canModerate: boolean;
   createdByName: string | null;
   description: string;
   hasAvatar: boolean;
@@ -109,7 +111,20 @@ export interface AgentMcpConnectionDto {
   url: string;
 }
 
+/**
+ * What a published agent does with the data of the person viewing it.
+ * "creator": the viewer built it. "not_needed": it reads no OpenMeet data.
+ * "needed" / "update_needed": the viewer must allow it before it runs for them.
+ */
+export interface AgentAccessDto {
+  dataTools: AgentToolId[];
+  outsideServers: Array<{ host: string; name: string }>;
+  postsMessages: boolean;
+  state: "allowed" | "creator" | "needed" | "not_needed" | "update_needed";
+}
+
 export interface AgentDetailDto extends AgentSummaryDto {
+  access: AgentAccessDto;
   instructions: string;
   knowledgeFiles: Array<{
     contentType: string;
