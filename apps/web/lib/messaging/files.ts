@@ -14,6 +14,8 @@ export const MESSAGING_UPLOAD_ACCEPT = [
   "application/vnd.ms-powerpoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/plain",
+  "text/markdown",
+  "application/json",
   "text/csv",
   "application/csv",
   "application/zip",
@@ -23,6 +25,9 @@ export const MESSAGING_UPLOAD_ACCEPT = [
   "audio/mpeg",
   "audio/mp4",
   "audio/x-m4a",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
   // Chrome/Firefox MediaRecorder produce Opus-in-WebM for voice messages;
   // Safari produces audio/mp4. Both must round-trip through the upload seam.
   "audio/webm",
@@ -45,7 +50,38 @@ const SAFE_INLINE_TYPES = new Set([
   "audio/x-m4a",
   "audio/webm",
   "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  // PDFs and plain text are shown by the browser's own sandboxed viewers;
+  // nosniff keeps text from being reinterpreted as markup.
+  "application/pdf",
+  "text/plain",
 ]);
+
+/**
+ * Browsers often send an empty or generic type for text files. These
+ * extensions map to an allowed type; anything else keeps what was declared.
+ */
+const UPLOAD_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
+  csv: "text/csv",
+  json: "application/json",
+  log: "text/plain",
+  markdown: "text/markdown",
+  md: "text/markdown",
+  txt: "text/plain",
+  wav: "audio/wav",
+};
+
+export function inferMessagingUploadType(
+  declared: string | null | undefined,
+  filename: string | null | undefined,
+) {
+  const normalized = normalizeMessagingMimeType(declared);
+  if (normalized && normalized !== "application/octet-stream") return normalized;
+  const extension = /\.([a-z0-9]{1,8})$/iu.exec(filename ?? "")?.[1]?.toLocaleLowerCase("en");
+  return (extension && UPLOAD_TYPE_BY_EXTENSION[extension]) || normalized;
+}
 
 export type MessagingFileKind = "audio" | "document" | "image" | "video";
 

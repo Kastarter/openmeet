@@ -2,6 +2,7 @@ import "server-only";
 
 import { MessagingError } from "@/lib/messaging/errors";
 import {
+  inferMessagingUploadType,
   isAllowedMessagingUploadType,
   MESSAGING_MAX_UPLOAD_BYTES,
   normalizeMessagingMimeType,
@@ -18,7 +19,7 @@ export async function validateMessagingUpload(file: File) {
     );
   }
 
-  const declaredType = normalizeMessagingMimeType(file.type);
+  const declaredType = inferMessagingUploadType(file.type, file.name);
   if (!isAllowedMessagingUploadType(declaredType)) {
     throw new MessagingError(
       "That file type is not supported.",
@@ -39,11 +40,12 @@ export async function validateMessagingUpload(file: File) {
 
   return {
     contentType: detectedImageType ?? declaredType,
-    file: detectedImageType && detectedImageType !== declaredType
-      ? new File([file], sanitizeMessagingFilename(file.name), {
-          lastModified: file.lastModified,
-          type: detectedImageType,
-        })
-      : file,
+    file:
+      (detectedImageType ?? declaredType) !== normalizeMessagingMimeType(file.type)
+        ? new File([file], sanitizeMessagingFilename(file.name), {
+            lastModified: file.lastModified,
+            type: detectedImageType ?? declaredType,
+          })
+        : file,
   };
 }

@@ -118,8 +118,15 @@ function decorativeWaveform(seed: string, bars: number) {
   });
 }
 
+/**
+ * Only clips recorded in the composer play inline as voice messages. Other
+ * audio files are regular attachments that open in the file viewer.
+ */
 export function isVoiceMessageFile(file: MessagingMessageFileDto) {
-  return messagingFileKind(file.type) === "audio";
+  return (
+    messagingFileKind(file.type) === "audio" &&
+    file.name.startsWith(`${VOICE_MESSAGE_FILENAME_PREFIX}-`)
+  );
 }
 
 /**
