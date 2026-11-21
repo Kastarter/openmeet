@@ -1,54 +1,65 @@
 "use client";
 
 import {
-  AIContainer,
-  BrandIcon,
-  AIMessage,
   Avatar,
-  Badge,
+  BrandIcon,
   Button,
+  ChatComposer,
+  ChatDivider,
+  ChatMessageRow,
+  ChatNavAvatar,
+  ChatNavEmpty,
+  ChatNavIconButton,
+  ChatNavItem,
+  ChatReactionPill,
+  ChatToolbar,
+  ChatToolbarButton,
+  ChatUploadChip,
   DropdownMenu,
-  Input,
-  Separator,
+  FileTypeIcon,
   cn,
   toast,
 } from "@openmeet/ui";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
   ArrowLeft,
-  ArrowUp,
   AtSign,
+  Bold,
+  ChevronDown,
+  Code,
+  History,
+  Italic,
+  Link2,
+  Lock,
+  MessageSquareText,
+  MoreVertical,
+  PanelRight,
+  SendHorizontal,
+  Smile,
+  SmilePlus,
+  SquarePen,
+  Strikethrough,
   Bell,
   BellOff,
   Bookmark,
   Check,
-  CircleEllipsis,
   Compass,
-  Copy,
   Ellipsis,
   ExternalLink,
   Forward,
   Files,
   Hash,
-  Images,
-  Info,
-  Languages,
   List,
   LoaderCircle,
   LogOut,
   MessageCircle,
-  MessageSquarePlus,
-  Paperclip,
   Pencil,
   Phone,
   Pin,
   Plus,
-  Quote,
-  Reply,
   Search,
-  Send,
   Settings,
-  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -56,7 +67,19 @@ import {
   X,
 } from "lucide-react";
 
-import { AiChatHistory } from "@/components/messaging/ai-chat-history";
+import {
+  AI_THREADS_COPY_AR,
+  AI_THREADS_COPY_EN,
+  AiThreadsDialog,
+} from "@/components/messaging/ai-threads-dialog";
+import {
+  CHAT_SIDEBAR_COPY_AR,
+  CHAT_SIDEBAR_COPY_EN,
+  ChatSidebar,
+  aiThreadActivity,
+} from "@/components/messaging/chat-sidebar";
+import { EMOJI_PICKER_EMOJIS, EmojiPicker } from "@/components/messaging/emoji-picker";
+import { FilePreviewProvider } from "@/components/messaging/file-preview/file-preview-provider";
 import { AiLanding } from "@/components/messaging/ai-landing";
 import {
   AiDraftCard,
@@ -70,18 +93,17 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
   type ClipboardEvent,
-  type CSSProperties,
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   ChatAiActions,
   type ChatAiActionLabels,
@@ -100,7 +122,6 @@ import { MediaGalleryDialog } from "@/components/messaging/media-gallery-dialog"
 import { MessageActionsMenu } from "@/components/messaging/message-actions-menu";
 import {
   RoomPriorityControls,
-  type RoomPriorityLabels,
 } from "@/components/messaging/room-priority-controls";
 import {
   splitVoiceMessage,
@@ -109,7 +130,10 @@ import {
   VoiceRecorder,
 } from "@/components/messaging/voice-message";
 import { VoiceModeButton } from "@/components/voice/voice-mode-button";
-import { MessagingMessageContent } from "@/components/messaging-message-content";
+import {
+  MessagingMessageContent,
+  messagePreviewFiles,
+} from "@/components/messaging-message-content";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import type {
   MessagingConversationListCollectionDto,
@@ -135,6 +159,7 @@ import type {
 } from "@/lib/messaging/contracts";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
 import {
+  formatMessagingFileSize,
   MESSAGING_MAX_UPLOAD_BYTES,
   MESSAGING_UPLOAD_ACCEPT,
 } from "@/lib/messaging/files";
@@ -148,7 +173,8 @@ import {
 import { messagePermalinkPath, messagingPath } from "@/lib/messaging/permalink";
 import { displayLocale } from "@/lib/display-locale";
 
-const ROOM_REFRESH_INTERVAL_MS = 60_000;
+// Other rooms have no realtime stream, so unread counts come from this poll.
+const ROOM_REFRESH_INTERVAL_MS = 15_000;
 const TYPING_REFRESH_MS = 2_500;
 const TYPING_IDLE_MS = 3_000;
 const TYPING_REMOTE_EXPIRY_MS = 5_000;
@@ -167,6 +193,84 @@ const COMMON_REACTIONS = [
  * The deadline is persisted so a reload re-arms it instead of leaving the room
  * silently muted forever, and"until I turn it back on" simply stores nothing.
  */
+const GROUP_WINDOW_MS = 5 * 60_000;
+const QUICK_REACTIONS = [
+  { character: "👍", shortname: "thumbsup" },
+  { character: "❤️", shortname: "heart" },
+  { character: "😂", shortname: "joy" },
+] as const;
+const MAX_PENDING_UPLOADS = 10;
+// Some systems report no type for text files, so the picker also filters by extension.
+const MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS = `${MESSAGING_UPLOAD_ACCEPT},.md,.markdown,.json,.csv,.txt,.log,.wav`;
+
+type ComposerFormat = "bold" | "code" | "italic" | "link" | "list" | "strike";
+
+interface PendingUpload {
+  error?: string;
+  file: File;
+  id: string;
+  /** Object URL for an image thumbnail in the upload chip. */
+  previewUrl: string | null;
+  surface: "thread" | "timeline";
+}
+
+/** Labels added with the Slack-style layout. */
+const UI_EN = {
+  addReaction: "Add reaction",
+  aiBadge: "AI",
+  aiTopic: "Your assistant across OpenMeet",
+  askAi: "Ask OpenMeet AI anything",
+  bold: "Bold",
+  chatTitle: "Chat",
+  code: "Code",
+  emoji: "Emoji",
+  favoritesOnly: "Favorites only",
+  italic: "Italic",
+  link: "Link",
+  linkText: "link text",
+  list: "Bulleted list",
+  members: "members",
+  mention: "Mention someone",
+  messages: "Messages",
+  newMessages: "New",
+  removeFile: "Remove file",
+  replyInThread: "Reply in thread",
+  searchPlaceholder: "Search",
+  sendHint: "Enter to send, Shift+Enter for a new line",
+  someone: "Someone",
+  strike: "Strikethrough",
+  unreadOnly: "Unread only",
+  viewThread: "View thread",
+};
+
+const UI_AR: typeof UI_EN = {
+  addReaction: "إضافة تفاعل",
+  aiBadge: "AI",
+  aiTopic: "مساعدك في OpenMeet",
+  askAi: "اسأل OpenMeet AI عن أي شيء",
+  bold: "غامق",
+  chatTitle: "الدردشة",
+  code: "رمز برمجي",
+  emoji: "رموز تعبيرية",
+  favoritesOnly: "المفضلة فقط",
+  italic: "مائل",
+  link: "رابط",
+  linkText: "نص الرابط",
+  list: "قائمة نقطية",
+  members: "أعضاء",
+  mention: "الإشارة إلى شخص",
+  messages: "الرسائل",
+  newMessages: "جديد",
+  removeFile: "إزالة الملف",
+  replyInThread: "الرد في سلسلة",
+  searchPlaceholder: "بحث",
+  sendHint: "Enter للإرسال، Shift+Enter لسطر جديد",
+  someone: "شخص ما",
+  strike: "يتوسطه خط",
+  unreadOnly: "غير المقروءة فقط",
+  viewThread: "عرض السلسلة",
+};
+
 const MUTE_DEADLINE_STORAGE_KEY = "openmeet.messaging.mute-until";
 const MUTE_SWEEP_INTERVAL_MS = 30_000;
 const MUTE_DURATIONS = [
@@ -505,6 +609,7 @@ const EN = {
   unmuteRoom: "Unmute room",
   unsave: "Unsave",
   uploadFailed: "The file could not be uploaded. Try again.",
+  aiThreadArchived: "Archived “{title}”",
   uploading: "Uploading",
   uploadRateLimited: "Too many uploads. Wait a moment and try again.",
   uploadTooLarge: "Files must be 25 MB or smaller.",
@@ -724,6 +829,7 @@ const AR: Record<keyof typeof EN, string> = {
   unmuteRoom: "إلغاء كتم الغرفة",
   unsave: "إلغاء الحفظ",
   uploadFailed: "تعذّر رفع الملف. حاول مرة أخرى.",
+  aiThreadArchived: "تمت أرشفة “{title}”",
   uploading: "جارٍ الرفع",
   uploadRateLimited: "تم إجراء عمليات رفع كثيرة. انتظر قليلاً ثم حاول مجدداً.",
   uploadTooLarge: "يجب ألا يتجاوز حجم الملف 25 ميغابايت.",
@@ -1088,331 +1194,6 @@ function fetchMessagingThread(
   );
 }
 
-function MessageActionMenu({
-  actionLabel,
-  copyLinkLabel,
-  deleteLabel,
-  editLabel,
-  forwardLabel,
-  message,
-  onCopyLink,
-  onDelete,
-  onEdit,
-  onForward,
-  onPin,
-  onQuote,
-  onReply,
-  onSave,
-  onTranslate,
-  onToggleReaction,
-  own,
-  pendingMutation,
-  pendingPin,
-  pendingReactions,
-  pendingStar,
-  pinLabel,
-  quoteLabel,
-  reactLabel,
-  removeReactionLabel,
-  replyLabel,
-  saveLabel,
-  translateLabel,
-  unpinLabel,
-  unsaveLabel,
-}: {
-  actionLabel: string;
-  copyLinkLabel: string;
-  deleteLabel: string;
-  editLabel: string;
-  forwardLabel: string;
-  message: MessagingMessageDto;
-  onCopyLink: () => void;
-  onDelete: () => void;
-  onEdit: () => void;
-  onForward: () => void;
-  onPin: () => void;
-  onQuote: () => void;
-  onReply: () => void;
-  onSave: () => void;
-  onTranslate: () => void;
-  onToggleReaction: (emoji: string) => void;
-  own: boolean;
-  pendingMutation: boolean;
-  pendingPin: boolean;
-  pendingReactions: ReadonlySet<string>;
-  pendingStar: boolean;
-  pinLabel: string;
-  quoteLabel: string;
-  reactLabel: string;
-  removeReactionLabel: string;
-  replyLabel: string;
-  saveLabel: string;
-  translateLabel: string;
-  unpinLabel: string;
-  unsaveLabel: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [placement, setPlacement] = useState<"above" | "below">("below");
-  const [menuStyle, setMenuStyle] = useState<CSSProperties>({
-    position: "fixed",
-    visibility: "hidden",
-  });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const placeMenu = () => {
-      const trigger = triggerRef.current?.getBoundingClientRect();
-      const menu = menuRef.current;
-      if (!trigger || !menu) return;
-      const gutter = 8;
-      const gap = 8;
-      const width = Math.max(
-        1,
-        Math.min(280, window.innerWidth - gutter * 2),
-      );
-      const availableBelow = Math.max(
-        0,
-        window.innerHeight - trigger.bottom - gap - gutter,
-      );
-      const availableAbove = Math.max(0, trigger.top - gap - gutter);
-      const placeAbove =
-        availableBelow < Math.min(menu.scrollHeight, 520) &&
-        availableAbove > availableBelow;
-      const maxHeight = Math.max(
-        1,
-        Math.min(520, placeAbove ? availableAbove : availableBelow),
-      );
-      const renderedHeight = Math.min(menu.scrollHeight, maxHeight);
-      const left = Math.min(
-        window.innerWidth - width - gutter,
-        Math.max(gutter, trigger.right - width),
-      );
-      const top = placeAbove
-        ? Math.max(gutter, trigger.top - gap - renderedHeight)
-        : Math.min(
-            window.innerHeight - gutter - renderedHeight,
-            trigger.bottom + gap,
-          );
-      setPlacement(placeAbove ? "above" : "below");
-      setMenuStyle({
-        left,
-        maxHeight,
-        position: "fixed",
-        top,
-        visibility: "visible",
-        width,
-      });
-    };
-    const closeFromPointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !containerRef.current?.contains(target) &&
-        !menuRef.current?.contains(target)
-      ) {
-        setOpen(false);
-      }
-    };
-    const closeFromKeyboard = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    placeMenu();
-    document.addEventListener("pointerdown", closeFromPointer);
-    window.addEventListener("scroll", placeMenu, true);
-    window.addEventListener("resize", placeMenu);
-    window.addEventListener("keydown", closeFromKeyboard);
-    return () => {
-      document.removeEventListener("pointerdown", closeFromPointer);
-      window.removeEventListener("scroll", placeMenu, true);
-      window.removeEventListener("resize", placeMenu);
-      window.removeEventListener("keydown", closeFromKeyboard);
-    };
-  }, [open]);
-
-  return (
-    <div className="portal-messaging-message-actions" ref={containerRef}>
-      <button
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label={actionLabel}
-        className="portal-messaging-message-actions-trigger"
-        onClick={() => setOpen((current) => !current)}
-        ref={triggerRef}
-        title={actionLabel}
-        type="button"
-      >
-        <Ellipsis aria-hidden="true" size={18} />
-      </button>
-      {open
-        ? createPortal(
-        <div
-          aria-label={actionLabel}
-          className="portal-messaging-message-actions-menu"
-          data-placement={placement}
-          ref={menuRef}
-          role="menu"
-          style={menuStyle}
-        >
-          <span className="portal-messaging-message-actions-label">{reactLabel}</span>
-          <div
-            aria-label={reactLabel}
-            className="portal-messaging-reaction-picker"
-            role="group"
-          >
-            {COMMON_REACTIONS.map((reaction) => {
-              const key = reactionKey(reaction.name);
-              const mineReacted = message.reactions[key]?.mineReacted ?? false;
-              return (
-                <button
-                  aria-checked={mineReacted}
-                  aria-label={`${mineReacted ? removeReactionLabel : reactLabel}: ${reaction.name}`}
-                  data-reacted={String(mineReacted)}
-                  disabled={pendingReactions.has(
-                    reactionOperationKey(message.id, reaction.name),
-                  )}
-                  key={reaction.name}
-                  onClick={() => {
-                    onToggleReaction(reaction.name);
-                    setOpen(false);
-                  }}
-                  role="menuitemcheckbox"
-                  title={`${mineReacted ? removeReactionLabel : reactLabel}: ${reaction.name}`}
-                  type="button"
-                >
-                  {reaction.emoji}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            className="portal-messaging-message-action-row"
-            onClick={() => {
-              onCopyLink();
-              setOpen(false);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Copy aria-hidden="true" size={16} />
-            <span>{copyLinkLabel}</span>
-          </button>
-          <button
-            className="portal-messaging-message-action-row"
-            onClick={() => {
-              onTranslate();
-              setOpen(false);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Languages aria-hidden="true" size={16} />
-            <span>{translateLabel}</span>
-          </button>
-          <button
-            className="portal-messaging-message-action-row"
-            onClick={() => {
-              onReply();
-              setOpen(false);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Reply aria-hidden="true" size={16} />
-            <span>{replyLabel}</span>
-          </button>
-          <button
-            className="portal-messaging-message-action-row"
-            onClick={() => {
-              onQuote();
-              setOpen(false);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Quote aria-hidden="true" size={16} />
-            <span>{quoteLabel}</span>
-          </button>
-          <button
-            className="portal-messaging-message-action-row"
-            onClick={() => {
-              onForward();
-              setOpen(false);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Forward aria-hidden="true" size={16} />
-            <span>{forwardLabel}</span>
-          </button>
-          <button
-            aria-checked={message.pinned}
-            className="portal-messaging-message-action-row"
-            disabled={pendingPin}
-            onClick={() => {
-              onPin();
-              setOpen(false);
-            }}
-            role="menuitemcheckbox"
-            type="button"
-          >
-            <Pin aria-hidden="true" size={16} />
-            <span>{message.pinned ? unpinLabel : pinLabel}</span>
-          </button>
-          <button
-            aria-checked={message.starred}
-            className="portal-messaging-message-action-row"
-            disabled={pendingStar}
-            onClick={() => {
-              onSave();
-              setOpen(false);
-            }}
-            role="menuitemcheckbox"
-            type="button"
-          >
-            <Bookmark aria-hidden="true" size={16} />
-            <span>{message.starred ? unsaveLabel : saveLabel}</span>
-          </button>
-          {own ? (
-            <>
-              <button
-                className="portal-messaging-message-action-row"
-                disabled={pendingMutation}
-                onClick={() => {
-                  onEdit();
-                  setOpen(false);
-                }}
-                role="menuitem"
-                type="button"
-              >
-                <Pencil aria-hidden="true" size={16} />
-                <span>{editLabel}</span>
-              </button>
-              <button
-                className="portal-messaging-message-action-row"
-                data-danger="true"
-                disabled={pendingMutation}
-                onClick={() => {
-                  onDelete();
-                  setOpen(false);
-                }}
-                role="menuitem"
-                type="button"
-              >
-                <Trash2 aria-hidden="true" size={16} />
-                <span>{deleteLabel}</span>
-              </button>
-            </>
-          ) : null}
-        </div>,
-        document.body,
-      )
-        : null}
-    </div>
-  );
-}
-
 function MessageEditForm({
   cancelLabel,
   editLabel,
@@ -1488,301 +1269,6 @@ function roomPriorityKind(room: MessagingRoomDto): "channel" | "direct" | "priva
   if (room.kind === "private") return "private";
   if (room.kind === "channel") return "channel";
  return "direct";
-}
-
-/**
- * Connect draws a real Avatar with a presence indicator for one-to-one chats
- * and a plain symbol circle for everything else. Meet keeps its own avatar
- * route as the image source so the picture stays the delegated portal one.
- */
-function RoomIcon({ room }: { room: MessagingRoomDto }) {
-  if (room.kind === "direct" && !roomHasMultiplePeers(room)) {
-    const peerId = room.peerUserIds[0];
-    return (
-      <Avatar
-        alt={room.displayName}
-        className="portal-messaging-room-avatar shrink-0"
-        fallback={room.displayName}
-        indicator={room.presence ?? "offline"}
-        size="md"
-        src={
-          peerId && room.peerHasAvatar
-            ? `/api/profile/avatar/messaging/${encodeURIComponent(peerId)}`
-            : undefined
-        }
-      />
-    );
-  }
-  return (
-    <span
-      className="portal-messaging-room-symbol flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-secondary-foreground"
-      aria-hidden="true"
-    >
-      {room.kind === "ai" ? (
-        // The assistant is OpenMeet-branded, so its row and header carry the
-        // brand mark rather than a generic sparkle.
-        <BrandIcon className="text-primary" icon="mark" size="sm" />
-      ) : room.kind === "channel" ? (
-        <Hash className="size-4" />
-      ) : (
-        <Users className="size-4" />
-      )}
-    </span>
-  );
-}
-
-function conversationPreviewTime(value: string | null) {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
-}
-
-function RoomButton({
-  active,
-  conversationLists,
-  destructivePending,
-  isArabic,
-  manuallyMarkedUnreadLabel,
-  mentionLabel,
-  mentionNames,
-  membershipPending,
-  muteDurationLabels,
-  onClearConversation,
-  onListMembershipChange,
-  mutePending,
-  onMuteFor,
-  onPriorityChange,
-  onRemoveConversation,
-  onSelect,
-  onToggleMute,
-  priorityLabels,
-  priorityPending,
-  room,
-  toggleMuteLabel,
-  unreadLabel,
-}: {
-  active: boolean;
-  conversationLists: MessagingConversationListDto[];
-  destructivePending: boolean;
-  isArabic: boolean;
-  manuallyMarkedUnreadLabel: string;
-  mentionLabel: string;
-  mentionNames: Record<string, string>;
-  membershipPending: boolean;
-  muteDurationLabels: MuteDurationLabels;
-  onClearConversation: () => void;
-  onListMembershipChange: (listId: string, included: boolean) => void;
-  mutePending: boolean;
-  onMuteFor: (hours: number | null) => void;
-  onPriorityChange: (input: Partial<MessagingRoomPriorityDto>) => void;
-  onRemoveConversation: () => void;
-  onSelect: () => void;
-  onToggleMute: () => void;
-  priorityLabels: RoomPriorityLabels;
-  priorityPending: boolean;
-  room: MessagingRoomDto;
-  toggleMuteLabel: string;
-  unreadLabel: string;
-}) {
-  const muted = room.notificationPreference.level === "nothing";
-  const manuallyMarkedUnread = room.priority.markedUnread && room.unread === 0;
-  const previewTime = conversationPreviewTime(room.lastMessageAt);
-  const unreadTotal = room.unread + room.mentions;
-  const preview =
-    (room.lastMessageText
-      ? displayMessagingMentions(room.lastMessageText, mentionNames)
-      : "") ||
-    (room.kind === "direct"
-      ? isArabic
-        ? "رسالة مباشرة"
-        : "Direct message"
-      : room.kind === "ai"
-        ? room.displayName
-        : `#${room.name}`);
-  return (
-    <div
-      className={cn("portal-messaging-room-row group relative mx-2 rounded-xl transition-colors hover:bg-accent",
-        active && "bg-accent",
-      )}
-      data-active={String(active)}
-      data-favorited={String(room.priority.favorited)}
-      data-muted={String(muted)}
-      data-pinned={String(room.priority.pinned)}
-    >
-      <button
-        aria-current={active ? "page" : undefined}
-        className="portal-messaging-room-button flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        data-active={String(active)}
-        onClick={onSelect}
-        type="button"
-      >
-        <RoomIcon room={room} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <p className="portal-messaging-room-name truncate text-sm font-semibold" dir="auto">
-                {room.displayName}
-              </p>
-              {room.priority.pinned ? (
-                <Pin
-                  aria-label={priorityLabels.unpinConversation}
-                  className="size-3 shrink-0 text-primary"
-                />
-              ) : null}
-              {muted ? (
-                <BellOff
-                  aria-label={toggleMuteLabel}
-                  className="size-3 shrink-0 text-muted-foreground"
-                />
-              ) : null}
-            </div>
-            {previewTime ? (
-              <time
-                className="shrink-0 text-xs text-muted-foreground"
-                dateTime={room.lastMessageAt ?? undefined}
-              >
-                {previewTime}
-              </time>
-            ) : null}
-          </div>
-          <div className="mt-0.5 flex items-center justify-between gap-2 pe-8">
-            <p
-              className="portal-messaging-room-preview truncate text-sm text-secondary-foreground"
-              dir="auto"
-            >
-              {preview}
-            </p>
-            <span className="portal-messaging-room-indicators flex shrink-0 items-center gap-1">
-              {room.mentions > 0 ? (
-                <Badge
-                  aria-label={`${room.mentions} ${mentionLabel}`}
-                  color="warning"
-                  leadingIcon={<AtSign aria-hidden="true" className="size-3" />}
-                  shape="round"
-                  size="sm"
-                  variant="soft"
-                >
-                  {room.mentions > 99 ? "99+ " : room.mentions}
-                </Badge>
-              ) : null}
-              {unreadTotal > 0 ? (
-                <Badge
-                  aria-label={`${unreadTotal} ${unreadLabel}`}
-                  color="primary"
-                  shape="round"
-                  size="sm"
-                  variant="solid"
-                >
-                  {unreadTotal > 99 ? "99+ " : unreadTotal}
-                </Badge>
-              ) : null}
-              {manuallyMarkedUnread ? (
-                <Badge
-                  aria-label={manuallyMarkedUnreadLabel}
-                  color="primary"
-                  iconOnly
-                  shape="round"
-                  size="sm"
-                  variant="solid"
-                >
-                  <span className="sr-only">{manuallyMarkedUnreadLabel}</span>
-                </Badge>
-              ) : null}
-            </span>
-          </div>
-        </div>
-      </button>
-      {room.kind !== "ai" ? (
-        <RoomPriorityControls
-          active={active}
-          conversationLists={conversationLists}
-          destructivePending={destructivePending}
-          isArabic={isArabic}
-          labels={priorityLabels}
-          muteDurations={MUTE_DURATIONS.map((duration) => ({
-            hours: duration.hours,
-            id: duration.id,
-            label: muteDurationLabels[duration.id],
-          }))}
-          muteMenuLabel={muteDurationLabels.menu}
-          muted={muted}
-          mutePending={mutePending}
-          onChange={onPriorityChange}
-          onClearConversation={onClearConversation}
-          onListMembershipChange={onListMembershipChange}
-          onMuteFor={onMuteFor}
-          onRemoveConversation={onRemoveConversation}
-          onUnmute={onToggleMute}
-          pending={priorityPending || membershipPending}
-          priority={room.priority}
-          roomId={room.id}
-          roomKind={roomPriorityKind(room)}
-          unmuteLabel={toggleMuteLabel}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function ThreadMessage({
-  actions,
-  children,
-  editedLabel,
-  message,
-  own,
-  parentLabel,
-  pinnedLabel,
-  timeFormatter,
-}: {
-  actions: ReactNode;
-  children: ReactNode;
-  editedLabel: string;
-  message: MessagingMessageDto;
-  own: boolean;
-  parentLabel?: string;
-  pinnedLabel: string;
-  timeFormatter: Intl.DateTimeFormat;
-}) {
-  return (
-    <article
-      className="portal-messaging-thread-message"
-      data-parent={parentLabel ? "true" : undefined}
-      data-self={String(own)}
-    >
-      <ProfileAvatar
-        className="portal-messaging-thread-avatar"
-        name={message.sender.name}
-        size={30}
-        src={`/api/profile/avatar/messaging/${encodeURIComponent(message.sender.id)}`}
-      />
-      <div className="portal-messaging-thread-message-body">
-        {parentLabel ? (
-          <span className="portal-messaging-thread-parent-label">{parentLabel}</span>
-        ) : null}
-        <div className="portal-messaging-thread-sender" dir="auto">
-          {message.sender.name}
-        </div>
-        <div className="portal-messaging-thread-bubble">{children}</div>
-        <div className="portal-messaging-thread-meta">
-          <time dateTime={message.sentAt}>
-            {timeFormatter.format(new Date(message.sentAt))}
-          </time>
-          {message.editedAt ? <span>{editedLabel}</span> : null}
-          {message.pinned ? (
-            <span className="portal-messaging-pinned-indicator">
-              <Pin aria-hidden="true" size={11} />
-              {pinnedLabel}
-            </span>
-          ) : null}
-        </div>
-      </div>
-      {actions}
-    </article>
-  );
 }
 
 export function MessagingWorkspace({
@@ -1993,6 +1479,18 @@ export function MessagingWorkspace({
   const [priorityPendingRoomIds, setPriorityPendingRoomIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [aiThreadsOpen, setAiThreadsOpen] = useState(false);
+  const [newMarker, setNewMarker] = useState<{ count: number; roomId: string } | null>(null);
+  const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [headerMembers, setHeaderMembers] = useState<{
+    members: MessagingRoomMemberDto[];
+    roomId: string;
+  } | null>(null);
+  const ui = isArabic ? UI_AR : UI_EN;
+  const sidebarCopy = isArabic ? CHAT_SIDEBAR_COPY_AR : CHAT_SIDEBAR_COPY_EN;
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const autoSentPromptRef = useRef(false);
   const messageEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -2071,13 +1569,13 @@ export function MessagingWorkspace({
         names[person.username.toLocaleLowerCase("en")] = person.name;
       }
     }
-    for (const member of roomMembers) {
+    for (const member of [...(headerMembers?.members ?? []), ...roomMembers]) {
       if (member.username && member.name) {
         names[member.username.toLocaleLowerCase("en")] = member.name;
       }
     }
     return names;
-  }, [directory, mentionDirectory, roomMembers]);
+  }, [directory, headerMembers, mentionDirectory, roomMembers]);
   // Reverse map for serializing composer drafts: lowercased display name ->
   // Rocket.Chat username. Explicit picker selections (chosenMentionsRef) win over
   // this map so a name collision resolves to the person the user actually chose.
@@ -2124,28 +1622,6 @@ export function MessagingWorkspace({
       ),
     [conversationFilter, visibleRooms],
   );
-  const totalUnread = useMemo(
-    () =>
-      visibleRooms.reduce(
-        (total, room) => total + room.unread + room.mentions,
-        0,
-      ),
-    [visibleRooms],
-  );
-  const aiRooms = useMemo(
-    () =>
-      [...filteredVisibleRooms]
-        .filter(isOpenMeetAiRoom)
-        .sort(compareMessagingRoomsByPriority),
-    [filteredVisibleRooms],
-  );
-  // History has to reach every AI thread the user holds, including ones the
-  // sidebar is currently hiding behind a conversation list or unread filter,
-  // so it reads the raw room list instead of the filtered view.
-  const aiHistoryRooms = useMemo(
-    () => rooms.filter((room) => room.kind === "ai"),
-    [rooms],
-  );
   /**
    * Connect renders ONE flat conversation list sorted pinned-first, and this is
    * it: channels, private groups and direct messages together. OpenMeet AI
@@ -2159,6 +1635,45 @@ export function MessagingWorkspace({
         .sort(compareMessagingRoomsByPriority),
     [filteredVisibleRooms],
   );
+  // Every AI thread, newest activity first. History ignores sidebar filters.
+  const aiThreadRooms = useMemo(
+    () =>
+      rooms
+        .filter((room) => room.kind === "ai")
+        .sort((left, right) => aiThreadActivity(right).localeCompare(aiThreadActivity(left))),
+    [rooms],
+  );
+  const channelRooms = useMemo(
+    () =>
+      conversationRooms
+        .filter((room) => room.kind !== "direct")
+        .sort(
+          (left, right) =>
+            Number(right.priority.pinned) - Number(left.priority.pinned) ||
+            Number(right.priority.favorited) - Number(left.priority.favorited) ||
+            left.displayName.localeCompare(right.displayName, locale),
+        ),
+    [conversationRooms, locale],
+  );
+  const directRooms = useMemo(
+    () => conversationRooms.filter((room) => room.kind === "direct"),
+    [conversationRooms],
+  );
+  const timelineGallery = useMemo(
+    () => messages.flatMap((message) => messagePreviewFiles(splitVoiceMessage(message).rest)),
+    [messages],
+  );
+  const timelineUploads = pendingUploads.filter((entry) => entry.surface === "timeline");
+  const threadUploads = pendingUploads.filter((entry) => entry.surface === "thread");
+  const headerMemberCount =
+    headerMembers && headerMembers.roomId === selectedRoomId ? headerMembers.members.length : null;
+  const newMessagesIndex = useMemo(() => {
+    if (!newMarker || newMarker.roomId !== selectedRoomId || newMarker.count <= 0) return -1;
+    const index = messages.length - newMarker.count;
+    if (index <= 0 || index >= messages.length) return -1;
+    return messages[index].sender.id === self?.rcUserId ? -1 : index;
+  }, [messages, newMarker, selectedRoomId, self?.rcUserId]);
+
   /**
    * Connect's inline"People" results. The org directory is already loaded once
    * on mount for mention rendering, so matching against it costs no extra
@@ -2191,51 +1706,11 @@ export function MessagingWorkspace({
     () => new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }),
     [locale],
   );
+  const fullDateFormatter = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short" }),
+    [locale],
+  );
   const messagesLoading = Boolean(selectedRoomId && loadingMessages);
-  /**
-   * OpenMeet AI is one app-like sidebar entry, never a thread list: previous
-   * chats are reached through the History control in the assistant header.
-   * The entry stands for the thread the assistant would show — the one already
-   * open, otherwise the most recent — so its label can follow that thread.
-   */
-  const aiSurfaceOpen = Boolean(selectedRoom && isOpenMeetAiRoom(selectedRoom));
-  const aiEntryRoom = useMemo(
-    () =>
-      selectedRoom && isOpenMeetAiRoom(selectedRoom)
-        ? selectedRoom
-        : (aiRooms[0] ?? null),
-    [aiRooms, selectedRoom],
-  );
-  /**
-   * "Has messages" mirrors what the surface renders: the room summary is the
-   * durable answer, and the loaded page covers the moment before the summary
-   * catches up. Stale messages from a previous room are excluded while the new
-   * one is still loading.
-   */
-  const aiEntryHasMessages =
-    aiSurfaceOpen &&
-    Boolean(
-      selectedRoom?.lastMessageAt || (!messagesLoading && messages.length > 0),
-    );
-  /**
-   * Idle, or sitting on the landing with nothing said yet, reads as the app
-   * name; a thread with content takes the conversation topic like any other row.
-   */
-  const aiEntryLabel =
-    aiEntryRoom && aiEntryHasMessages ? aiEntryRoom.displayName : copy.aiChat;
-  const aiEntryRow = useMemo(
-    () =>
-      aiEntryRoom
-        ? {
-            ...aiEntryRoom,
-            displayName: aiEntryLabel,
-            // Without a last message the preview would repeat the label, so the
-            // assistant's own subline stands in as the invitation to start.
-            lastMessageText: aiEntryRoom.lastMessageText || copy.aiLandingSubline,
-          }
-        : null,
-    [aiEntryLabel, aiEntryRoom, copy.aiLandingSubline],
-  );
   const directoryOpen = addMembersDialog;
   const activeTypingUsers = useMemo(
     () =>
@@ -2594,6 +2069,8 @@ export function MessagingWorkspace({
           ),
         ),
       );
+      const nextRoom = rooms.find((room) => room.id === roomId);
+      setNewMarker(roomId && nextRoom ? { count: nextRoom.unread, roomId } : null);
       selectedRoomIdRef.current = roomId;
       messageTargetRef.current = target;
       setSelectedRoomId(roomId);
@@ -2739,12 +2216,17 @@ export function MessagingWorkspace({
 
   useEffect(() => {
     if (!access.available) return;
-    const interval = window.setInterval(() => {
+    const refresh = () => {
       if (document.visibilityState === "visible") {
         void fetchMessagingRooms().then(applyRooms).catch(() => undefined);
       }
-    }, ROOM_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
+    };
+    const interval = window.setInterval(refresh, ROOM_REFRESH_INTERVAL_MS);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+    };
   }, [access.available, applyRooms]);
 
   const markRoomRead = useCallback((roomId: string) => {
@@ -3366,22 +2848,29 @@ export function MessagingWorkspace({
     return errorText(caught) ?? copy.uploadFailed;
   }
 
+  /**
+   * Uploads one file. With `caption` undefined the composer text goes along
+   * as the caption and is cleared on success; pass "" to send the file alone.
+   * Returns whether the upload succeeded.
+   */
   async function uploadFile(
     file: File,
     surface: UploadState["surface"],
-  ) {
-    if (!selectedRoomId || uploadState || aiRoomIdsRef.current.has(selectedRoomId)) return;
+    caption?: string,
+  ): Promise<boolean> {
+    if (!selectedRoomId || aiRoomIdsRef.current.has(selectedRoomId)) return false;
     if (file.size > MESSAGING_MAX_UPLOAD_BYTES) {
       setError(copy.uploadTooLarge);
-      return;
+      return false;
     }
     const roomId = selectedRoomId;
     const threadId = surface === "thread" ? activeThreadId : null;
-    if (surface === "thread" && (!threadId || !threadParent)) return;
-    const text = surface === "thread" ? threadComposerText : composerText;
+    if (surface === "thread" && (!threadId || !threadParent)) return false;
+    const composerValue = surface === "thread" ? threadComposerText : composerText;
+    const text = caption === undefined ? composerValue : caption;
     const body = new FormData();
     body.set("file", file, file.name || "pasted-image.png");
-    if (text.trim()) body.set("text", text.trim());
+    if (text.trim()) body.set("text", outgoingMessageText(text.trim()));
     if (threadId) {
       body.set("threadId", threadId);
       body.set("broadcast", String(threadBroadcast));
@@ -3403,13 +2892,19 @@ export function MessagingWorkspace({
       // existing Rocket.Chat SSE merge. Avoid a second optimistic copy here.
       if (surface === "thread") {
         threadShouldScrollRef.current = true;
-        setThreadComposerText((current) => (current === text ? "" : current));
+        if (caption === undefined) {
+          setThreadComposerText((current) => (current === composerValue ? "" : current));
+        }
       } else {
         shouldScrollRef.current = true;
-        setComposerText((current) => (current === text ? "" : current));
+        if (caption === undefined) {
+          setComposerText((current) => (current === composerValue ? "" : current));
+        }
       }
+      return true;
     } catch (caught) {
       setError(uploadErrorMessage(caught));
+      return false;
     } finally {
       setUploadState(null);
       window.requestAnimationFrame(() => {
@@ -3419,22 +2914,79 @@ export function MessagingWorkspace({
     }
   }
 
+  /** Files dropped, pasted or picked wait as chips until the message is sent. */
+  function queueUploads(files: readonly File[], surface: UploadState["surface"]) {
+    if (!files.length || !selectedRoomId || aiRoomIdsRef.current.has(selectedRoomId)) return;
+    const accepted: PendingUpload[] = [];
+    for (const file of files) {
+      if (file.size > MESSAGING_MAX_UPLOAD_BYTES) {
+        setError(copy.uploadTooLarge);
+        continue;
+      }
+      accepted.push({
+        file,
+        id: crypto.randomUUID(),
+        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+        surface,
+      });
+    }
+    if (!accepted.length) return;
+    setPendingUploads((current) => {
+      const next = [...current, ...accepted];
+      for (const dropped of next.slice(MAX_PENDING_UPLOADS)) {
+        if (dropped.previewUrl) URL.revokeObjectURL(dropped.previewUrl);
+      }
+      return next.slice(0, MAX_PENDING_UPLOADS);
+    });
+    window.requestAnimationFrame(() => {
+      if (surface === "thread") threadComposerRef.current?.focus();
+      else composerRef.current?.focus();
+    });
+  }
+
+  function removePendingUpload(id: string) {
+    setPendingUploads((current) => {
+      const removed = current.find((entry) => entry.id === id);
+      if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+      return current.filter((entry) => entry.id !== id);
+    });
+  }
+
+  /** Sends queued files in order; the first carries the composer text. */
+  async function sendPendingUploads(surface: UploadState["surface"]) {
+    const queued = pendingUploads.filter((entry) => entry.surface === surface);
+    let first = true;
+    for (const entry of queued) {
+      setUploadingId(entry.id);
+      const sent = await uploadFile(entry.file, surface, first ? undefined : "");
+      if (!sent) {
+        setPendingUploads((current) =>
+          current.map((candidate) =>
+            candidate.id === entry.id ? { ...candidate, error: copy.uploadFailed } : candidate,
+          ),
+        );
+        break;
+      }
+      first = false;
+      removePendingUpload(entry.id);
+    }
+    setUploadingId(null);
+  }
+
   function chooseUpload(event: ChangeEvent<HTMLInputElement>, surface: UploadState["surface"]) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (file) void uploadFile(file, surface);
+    queueUploads(files, surface);
   }
 
   function pasteUpload(
     event: ClipboardEvent<HTMLTextAreaElement>,
     surface: UploadState["surface"],
   ) {
-    const image = Array.from(event.clipboardData.files).find((file) =>
-      file.type.toLocaleLowerCase("en").startsWith("image/"),
-    );
-    if (!image) return;
+    const files = Array.from(event.clipboardData.files);
+    if (!files.length) return;
     event.preventDefault();
-    void uploadFile(image, surface);
+    queueUploads(files, surface);
   }
 
   function dragUpload(
@@ -3460,8 +3012,7 @@ export function MessagingWorkspace({
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     setDragSurface(null);
-    const file = event.dataTransfer.files[0];
-    if (file) void uploadFile(file, surface);
+    queueUploads(Array.from(event.dataTransfer.files), surface);
   }
 
   // Restore raw Rocket.Chat usernames in "@Display Name" tokens so Rocket.Chat
@@ -3596,59 +3147,43 @@ export function MessagingWorkspace({
     }
   }
 
-  /**
-   * The single OpenMeet AI sidebar entry behaves like an app icon, not a room:
-   * closed, it opens the assistant on the thread it already stands for (which
-   * shows the landing when that thread is empty); open, it starts over through
-   * the same new-chat path as the header action, guards included. A press while
-   * an empty thread is on screen already shows the landing, so it does not mint
-   * another throwaway conversation.
-   */
-  function openAiEntry() {
-    if (aiSurfaceOpen) {
-      if (aiEntryHasMessages) void createAiChat();
-      return;
-    }
-    if (aiEntryRoom) selectRoom(aiEntryRoom.id);
-  }
-
-  async function renameAiChat(room: MessagingRoomDto) {
+  async function renameAiChat(room: MessagingRoomDto, nextTitle: string) {
     const conversationId = room.aiConversation?.id;
-    if (!conversationId || aiChatPending) return;
-    const title = window.prompt(copy.aiRenameChatPrompt, room.displayName)?.trim();
-    if (!title) return;
-    setAiChatPending(true);
+    const title = nextTitle.trim();
+    if (!conversationId || !title || title === room.displayName) return;
     setError(null);
-    try {
-      await apiJson(
-        `/api/messaging/ai/conversations/${encodeURIComponent(conversationId)}`,
-        { body: JSON.stringify({ title }), method: "PATCH" },
-      );
+    const previous = room.displayName;
+    const applyTitle = (value: string, setByUser: boolean) =>
       setRooms((current) =>
         current.map((entry) =>
           entry.id === room.id
             ? {
                 ...entry,
                 aiConversation: entry.aiConversation
-                  ? { ...entry.aiConversation, title, titleSetByUser: true }
+                  ? { ...entry.aiConversation, title: value, titleSetByUser: setByUser }
                   : entry.aiConversation,
-                displayName: title,
+                displayName: value,
               }
             : entry,
         ),
       );
+    // Optimistic: the row reads the new name at once and reverts on failure.
+    applyTitle(title, true);
+    try {
+      await apiJson(
+        `/api/messaging/ai/conversations/${encodeURIComponent(conversationId)}`,
+        { body: JSON.stringify({ title }), method: "PATCH" },
+      );
     } catch (cause) {
+      applyTitle(previous, Boolean(room.aiConversation?.titleSetByUser));
       const message = errorText(cause);
       if (message) setError(message);
-    } finally {
-      setAiChatPending(false);
     }
   }
 
   async function archiveAiChat(room: MessagingRoomDto) {
     const conversationId = room.aiConversation?.id;
     if (!conversationId || aiChatPending) return;
-    if (!window.confirm(copy.aiArchiveChatConfirm)) return;
     setAiChatPending(true);
     setError(null);
     try {
@@ -3660,10 +3195,13 @@ export function MessagingWorkspace({
       setRooms(remaining);
       aiRoomIdsRef.current.delete(room.id);
       aiConversationIdsRef.current.delete(room.id);
+      toast.success(copy.aiThreadArchived.replace("{title}", room.displayName));
       if (selectedRoomIdRef.current === room.id) {
         // null is the"nothing selected" state; an empty string would be
         // treated as a real room id and select a conversation that cannot load.
-        const nextAiRoom = remaining.find((entry) => entry.kind === "ai");
+        const nextAiRoom = remaining
+          .filter((entry) => entry.kind === "ai")
+          .sort((left, right) => aiThreadActivity(right).localeCompare(aiThreadActivity(left)))[0];
         selectRoom(nextAiRoom?.id ?? remaining[0]?.id ?? null);
       }
     } catch (cause) {
@@ -3675,6 +3213,10 @@ export function MessagingWorkspace({
   }
 
   async function sendMessage() {
+    if (pendingUploads.some((entry) => entry.surface === "timeline")) {
+      if (!uploadState) await sendPendingUploads("timeline");
+      return;
+    }
     const text = composerText.trim();
     if (!selectedRoomId || !text || sending || uploadState) return;
     const roomId = selectedRoomId;
@@ -3714,6 +3256,7 @@ export function MessagingWorkspace({
         setMessages((current) => mergeMessages(current, [optimisticMessage]));
         const payload = await apiJson<{
           assistantMessage: MessagingMessageDto;
+          room?: MessagingRoomDto;
           userMessage: MessagingMessageDto;
         }>("/api/messaging/ai/room", {
           // Name the thread explicitly. Without it the server falls back to the
@@ -3741,6 +3284,9 @@ export function MessagingWorkspace({
             room.id === roomId
               ? {
                   ...room,
+                  // The server names a thread from its first exchange.
+                  aiConversation: payload.room?.aiConversation ?? room.aiConversation,
+                  displayName: payload.room?.displayName || room.displayName,
                   lastMessageAt: payload.assistantMessage.sentAt,
                   lastMessageText: payload.assistantMessage.text,
                 }
@@ -3877,6 +3423,10 @@ export function MessagingWorkspace({
   }
 
   async function sendThreadMessage() {
+    if (pendingUploads.some((entry) => entry.surface === "thread")) {
+      if (!uploadState) await sendPendingUploads("thread");
+      return;
+    }
     const text = threadComposerText.trim();
     if (
       !selectedRoomId ||
@@ -5086,134 +4636,229 @@ export function MessagingWorkspace({
     selectRoom(result.room.id, result.message.id);
   }
 
-  function renderThreadMessage(
-    message: MessagingMessageDto,
-    parentLabel?: string,
+  // Member count for the channel header; the names also label reactions.
+  const selectedRoomKind = selectedRoom?.kind ?? null;
+  useEffect(() => {
+    if (!access.available || !selectedRoomId || !selectedRoomKind || selectedRoomKind === "ai") return;
+    let cancelled = false;
+    const roomId = selectedRoomId;
+    void apiJson<{ members: MessagingRoomMemberDto[] }>(
+      `/api/messaging/rooms/${encodeURIComponent(roomId)}/members`,
+    )
+      .then((payload) => {
+        if (!cancelled) setHeaderMembers({ members: payload.members, roomId });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [access.available, selectedRoomId, selectedRoomKind]);
+
+  // A prompt sent from Home arrives as ?prompt= on an OpenMeet AI thread and
+  // is sent once, so Home and Chat share one assistant history.
+  const autoSendReady =
+    Boolean(initialPrompt?.trim()) &&
+    selectedRoomKind === "ai" &&
+    selectedRoomId === initialRoomId &&
+    !messagesLoading &&
+    !roomsLoading;
+  useEffect(() => {
+    if (!autoSendReady || autoSentPromptRef.current) return;
+    autoSentPromptRef.current = true;
+    if (composerText.trim() !== initialPrompt?.trim()) return;
+    if (selectedRoomId) {
+      window.history.replaceState(null, "", messagingPath(selectedRoomId));
+    }
+    void sendMessage();
+    // sendMessage reads the current composer; it runs once per page load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSendReady]);
+
+  // Composers grow with their text up to their max height.
+  useLayoutEffect(() => {
+    for (const element of [composerRef.current, threadComposerRef.current]) {
+      if (!element) continue;
+      element.style.height = "auto";
+      element.style.height = `${element.scrollHeight}px`;
+    }
+  }, [composerText, threadComposerText, activeThreadId, selectedRoomId]);
+
+  const pendingUploadsRef = useRef(pendingUploads);
+  useEffect(() => {
+    pendingUploadsRef.current = pendingUploads;
+  }, [pendingUploads]);
+  useEffect(
+    () => () => {
+      for (const entry of pendingUploadsRef.current) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      }
+    },
+    [],
+  );
+
+  function presenceText(presence: keyof typeof PRESENCE_BADGE) {
+    return PRESENCE_BADGE[presence][isArabic ? "ar" : "en"];
+  }
+
+  /** Reactions list Rocket.Chat usernames; show people by name. */
+  function reactorName(username: string) {
+    const key = username.toLocaleLowerCase("en");
+    if (self && key === self.rcUsername.toLocaleLowerCase("en")) return copy.you;
+    return mentionNames[key] ?? (key.startsWith("om_") ? ui.someone : username);
+  }
+
+  function dayLabel(value: string) {
+    const date = new Date(value);
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+    if (isSameDay(value, today.toISOString())) return capitalize(relative.format(0, "day"));
+    if (isSameDay(value, yesterday.toISOString())) return capitalize(relative.format(-1, "day"));
+    return new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "long",
+      weekday: "long",
+      ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+    }).format(date);
+  }
+
+  /** Writes into a composer through the native setter so onChange (mentions, typing) still runs. */
+  function writeComposer(
+    surface: UploadState["surface"],
+    transform: (value: string, start: number, end: number) => { cursorEnd: number; cursorStart: number; value: string },
   ) {
-    const own = message.sender.id === self?.rcUserId;
-    const editing =
-      editingMessage?.id === message.id && editingMessage.surface === "thread";
-    return (
-      <ThreadMessage
-        actions={
-          <MessageActionsMenu
-            actionLabel={copy.messageActions}
-            copyLinkLabel={copy.copyLink}
-            copyTextErrorMessage={copy.copyTextFailed}
-            copyTextLabel={copy.copyText}
-            copyTextSuccessMessage={copy.copyTextSuccess}
-            deleteLabel={copy.deleteMessage}
-            editLabel={copy.editMessage}
-            forwardLabel={copy.forward}
-            message={message}
-            moreReactionsLabel={copy.moreReactions}
-            onCopyLink={() => void copyMessageLink(message)}
-            onDelete={() => void deleteMessage(message)}
-            onEdit={() => startEditingMessage(message, "thread")}
-            onForward={() => openForwardMessage(message)}
-            onPin={() => void togglePinned(message)}
-            onQuote={() => quoteMessageIntoComposer(message, "thread")}
-            onReply={() => threadComposerRef.current?.focus()}
-            onSave={() => void toggleStarred(message)}
-            onTranslate={() =>
-              setTranslationTarget({
-                messageId: message.id,
-                outputLanguage,
-                roomId: message.roomId,
-              })
-            }
-            onToggleReaction={(emoji) => void toggleReaction(message, emoji)}
-            own={own}
-            pendingMutation={Boolean(editingMessage) || editPending || Boolean(deletingMessageId)}
-            pendingPin={pendingPinIds.has(message.id)}
-            pendingReactions={pendingReactions}
-            pendingStar={pendingStarIds.has(message.id)}
-            pinLabel={copy.pin}
-            quoteLabel={copy.quote}
-            reactLabel={copy.react}
-            removeReactionLabel={copy.removeReaction}
-            replyLabel={copy.reply}
-            saveLabel={copy.saveMessage}
-            translateLabel={copy.translate}
-            unpinLabel={copy.unpin}
-            unsaveLabel={copy.unsave}
-          />
-        }
-        editedLabel={copy.edited}
-        key={message.id}
-        message={message}
-        own={own}
-        parentLabel={parentLabel}
-        pinnedLabel={copy.pinned}
-        timeFormatter={timeFormatter}
+    const element = surface === "thread" ? threadComposerRef.current : composerRef.current;
+    if (!element || element.disabled) return;
+    const result = transform(element.value, element.selectionStart, element.selectionEnd);
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(element, result.value);
+    element.setSelectionRange(result.cursorStart, result.cursorEnd);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.focus();
+  }
+
+  function applyFormat(surface: UploadState["surface"], kind: ComposerFormat) {
+    writeComposer(surface, (value, start, end) => {
+      const selected = value.slice(start, end);
+      if (kind === "list") {
+        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+        const block = value.slice(lineStart, end);
+        const listed = block
+          .split("\n")
+          .map((line) => (line.startsWith("- ") ? line : `- ${line}`))
+          .join("\n");
+        const next = value.slice(0, lineStart) + listed + value.slice(end);
+        const cursor = lineStart + listed.length;
+        return { cursorEnd: cursor, cursorStart: cursor, value: next };
+      }
+      if (kind === "link") {
+        const label = selected || ui.linkText;
+        const inserted = `[${label}](https://)`;
+        const next = value.slice(0, start) + inserted + value.slice(end);
+        const urlStart = start + label.length + 3;
+        return { cursorEnd: urlStart + 8, cursorStart: urlStart, value: next };
+      }
+      const marker =
+        kind === "bold" ? "**" : kind === "italic" ? "_" : kind === "strike" ? "~~" : selected.includes("\n") ? "```" : "`";
+      const open = marker === "```" ? "```\n" : marker;
+      const close = marker === "```" ? "\n```" : marker;
+      const next = value.slice(0, start) + open + selected + close + value.slice(end);
+      return {
+        cursorEnd: start + open.length + selected.length,
+        cursorStart: start + open.length,
+        value: next,
+      };
+    });
+  }
+
+  function insertText(surface: UploadState["surface"], text: string) {
+    writeComposer(surface, (value, start, end) => {
+      const next = value.slice(0, start) + text + value.slice(end);
+      const cursor = start + text.length;
+      return { cursorEnd: cursor, cursorStart: cursor, value: next };
+    });
+  }
+
+  function insertEmoji(shortname: string, surface: UploadState["surface"]) {
+    const character = EMOJI_PICKER_EMOJIS.find((entry) => entry.shortname === shortname)?.character;
+    insertText(surface, character ?? `:${shortname}:`);
+  }
+
+  function insertMentionTrigger(surface: UploadState["surface"]) {
+    writeComposer(surface, (value, start, end) => {
+      const needsSpace = start > 0 && !/\s/u.test(value[start - 1] ?? "");
+      const text = `${needsSpace ? " " : ""}@`;
+      const next = value.slice(0, start) + text + value.slice(end);
+      const cursor = start + text.length;
+      return { cursorEnd: cursor, cursorStart: cursor, value: next };
+    });
+  }
+
+  function renderFormatButtons(surface: UploadState["surface"]) {
+    const buttons: Array<{ icon: ReactNode; kind: ComposerFormat; label: string }> = [
+      { icon: <Bold aria-hidden="true" />, kind: "bold", label: ui.bold },
+      { icon: <Italic aria-hidden="true" />, kind: "italic", label: ui.italic },
+      { icon: <Strikethrough aria-hidden="true" />, kind: "strike", label: ui.strike },
+      { icon: <Code aria-hidden="true" />, kind: "code", label: ui.code },
+      { icon: <Link2 aria-hidden="true" />, kind: "link", label: ui.link },
+      { icon: <List aria-hidden="true" />, kind: "list", label: ui.list },
+    ];
+    return buttons.map((button) => (
+      <ChatToolbarButton
+        key={button.kind}
+        label={button.label}
+        onClick={() => applyFormat(surface, button.kind)}
+        onMouseDown={(event) => event.preventDefault()}
       >
-        {editing ? (
-          <MessageEditForm
-            cancelLabel={copy.cancel}
-            editLabel={copy.editMessageLabel}
-            onCancel={cancelMessageEdit}
-            onChange={setEditText}
-            onSave={() => void saveMessageEdit()}
-            pending={editPending}
-            saveLabel={copy.saveEdit}
-            text={editText}
-          />
-        ) : (
-          <>
-            <MessagingMessageContent
-              mentionNames={mentionNames}
-              message={message}
-              selfUsername={self?.rcUsername}
+        {button.icon}
+      </ChatToolbarButton>
+    ));
+  }
+
+  function renderUploadChip(pending: PendingUpload) {
+    const uploading = uploadingId === pending.id && uploadState;
+    const size = formatMessagingFileSize(pending.file.size);
+    return (
+      <ChatUploadChip
+        detail={
+          pending.error
+            ? pending.error
+            : uploading
+              ? `${copy.uploading} ${uploadState.percent}%`
+              : size
+        }
+        error={Boolean(pending.error)}
+        icon={
+          pending.previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local object URL preview
+            <img alt="" className="size-7 object-cover" src={pending.previewUrl} />
+          ) : (
+            <FileTypeIcon
+              extension={pending.file.name.split(".").pop() || undefined}
+              size="sm"
+              className="size-7"
             />
-            {translationTarget?.roomId === message.roomId &&
-            translationTarget.messageId === message.id ? (
-              <ChatAiActions
-                active
-                labels={chatAiLabels}
-                messageId={message.id}
-                mode="message-translation"
-                onDismiss={() => setTranslationTarget(null)}
-                onError={(message) => setError(message)}
-                outputLanguage={translationTarget.outputLanguage}
-                roomId={message.roomId}
-              />
-            ) : null}
-          </>
-        )}
-      </ThreadMessage>
+          )
+        }
+        key={pending.id}
+        name={pending.file.name}
+        onRemove={uploading ? undefined : () => removePendingUpload(pending.id)}
+        progress={uploading ? uploadState.percent : undefined}
+        removeLabel={`${ui.removeFile}: ${pending.file.name}`}
+      />
     );
   }
 
-  /**
-   * One row renderer shared by the OpenMeet AI entry and the channels/groups/DMs
-   * section, so both keep the identical kebab, badges and row actions. The
-   * assistant entry opts into its own press behaviour because opening it is an
-   * app action, not a plain room selection.
-   */
-  function renderRoomButton(room: MessagingRoomDto, aiEntry = false) {
+  function renderRoomMenu(room: MessagingRoomDto) {
     return (
-      <RoomButton
+      <RoomPriorityControls
         active={room.id === selectedRoomId}
+        compact
         conversationLists={conversationLists}
         destructivePending={Boolean(conversationActionPending)}
         isArabic={isArabic}
-        key={room.id}
-        manuallyMarkedUnreadLabel={copy.manuallyMarkedUnread}
-        membershipPending={conversationListMembershipPendingRoomIds.has(room.id)}
-        mentionLabel={copy.mention}
-        mentionNames={mentionNames}
-        muteDurationLabels={muteDurationLabels}
-        mutePending={notificationPendingRoomIds.has(room.id)}
-        onClearConversation={() => requestConversationAction("clear", room)}
-        onListMembershipChange={(listId, included) =>
-          void setConversationListMembership(room, listId, included)
-        }
-        onMuteFor={(hours) => void muteRoomForHours(room, hours)}
-        onPriorityChange={(input) => void setRoomPriority(room, input)}
-        onRemoveConversation={() => requestConversationAction("remove", room)}
-        onSelect={aiEntry ? () => openAiEntry() : () => selectRoom(room.id)}
-        onToggleMute={() => void unmuteRoom(room)}
-        priorityLabels={{
+        labels={{
           addToFavorites: copy.addToFavorites,
           addToList: copy.addToList,
           clearConversation: copy.clearConversation,
@@ -5229,15 +4874,349 @@ export function MessagingWorkspace({
           removeFromList: copy.removeFromList,
           unpinConversation: copy.unpinConversation,
         }}
-        priorityPending={priorityPendingRoomIds.has(room.id)}
-        room={room}
-        toggleMuteLabel={
-          room.notificationPreference.level === "nothing"
-            ? copy.unmuteRoom
-            : copy.muteRoom
+        muteDurations={MUTE_DURATIONS.map((duration) => ({
+          hours: duration.hours,
+          id: duration.id,
+          label: muteDurationLabels[duration.id],
+        }))}
+        muteMenuLabel={muteDurationLabels.menu}
+        muted={room.notificationPreference.level === "nothing"}
+        mutePending={notificationPendingRoomIds.has(room.id)}
+        onChange={(input) => void setRoomPriority(room, input)}
+        onClearConversation={() => requestConversationAction("clear", room)}
+        onListMembershipChange={(listId, included) =>
+          void setConversationListMembership(room, listId, included)
         }
-        unreadLabel={copy.unread}
+        onMuteFor={(hours) => void muteRoomForHours(room, hours)}
+        onRemoveConversation={() => requestConversationAction("remove", room)}
+        onUnmute={() => void unmuteRoom(room)}
+        pending={
+          priorityPendingRoomIds.has(room.id) ||
+          conversationListMembershipPendingRoomIds.has(room.id)
+        }
+        priority={room.priority}
+        roomId={room.id}
+        roomKind={roomPriorityKind(room)}
+        unmuteLabel={
+          room.notificationPreference.level === "nothing" ? copy.unmuteRoom : copy.muteRoom
+        }
       />
+    );
+  }
+
+  function renderMessageToolbar(message: MessagingMessageDto, surface: "thread" | "timeline") {
+    const own = message.sender.id === self?.rcUserId;
+    return (
+      <ChatToolbar aria-label={copy.messageActions}>
+        {QUICK_REACTIONS.map((reaction) => (
+          <ChatToolbarButton
+            className="text-[15px]"
+            disabled={pendingReactions.has(reactionOperationKey(message.id, reaction.shortname))}
+            key={reaction.shortname}
+            label={`${copy.react}: ${reaction.shortname}`}
+            onClick={() => void toggleReaction(message, reaction.shortname)}
+          >
+            <span aria-hidden="true">{reaction.character}</span>
+          </ChatToolbarButton>
+        ))}
+        <span className="portal-chat-emoji-trigger">
+          <EmojiPicker
+            onSelect={(shortname) => void toggleReaction(message, shortname)}
+            triggerClassName="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            triggerIcon={<SmilePlus aria-hidden="true" className="size-4" />}
+            triggerLabel={ui.addReaction}
+          />
+        </span>
+        {surface === "timeline" && !message.threadId && selectedRoom?.kind !== "ai" ? (
+          <ChatToolbarButton label={ui.replyInThread} onClick={() => openThread(message, true)}>
+            <MessageSquareText aria-hidden="true" />
+          </ChatToolbarButton>
+        ) : null}
+        <MessageActionsMenu
+          actionLabel={copy.messageActions}
+          copyLinkLabel={copy.copyLink}
+          copyTextErrorMessage={copy.copyTextFailed}
+          copyTextLabel={copy.copyText}
+          copyTextSuccessMessage={copy.copyTextSuccess}
+          deleteLabel={copy.deleteMessage}
+          editLabel={copy.editMessage}
+          forwardLabel={copy.forward}
+          inline
+          message={message}
+          moreReactionsLabel={copy.moreReactions}
+          onCopyLink={() => void copyMessageLink(message)}
+          onDelete={() => void deleteMessage(message)}
+          onEdit={() => startEditingMessage(message, surface)}
+          onForward={() => openForwardMessage(message)}
+          onPin={() => void togglePinned(message)}
+          onQuote={() => quoteMessageIntoComposer(message, surface)}
+          onReply={() =>
+            surface === "thread" ? threadComposerRef.current?.focus() : openThread(message, true)
+          }
+          onSave={() => void toggleStarred(message)}
+          onToggleReaction={(emoji) => void toggleReaction(message, emoji)}
+          onTranslate={() =>
+            setTranslationTarget({
+              messageId: message.id,
+              outputLanguage,
+              roomId: message.roomId,
+            })
+          }
+          own={own}
+          pendingMutation={Boolean(editingMessage) || editPending || Boolean(deletingMessageId)}
+          pendingPin={pendingPinIds.has(message.id)}
+          pendingReactions={pendingReactions}
+          pendingStar={pendingStarIds.has(message.id)}
+          pinLabel={copy.pin}
+          quoteLabel={copy.quote}
+          reactLabel={copy.react}
+          removeReactionLabel={copy.removeReaction}
+          replyLabel={copy.reply}
+          saveLabel={copy.saveMessage}
+          translateLabel={copy.translate}
+          unpinLabel={copy.unpin}
+          unsaveLabel={copy.unsave}
+        />
+      </ChatToolbar>
+    );
+  }
+
+  function renderMessageBody(message: MessagingMessageDto, surface: "thread" | "timeline") {
+    const editing = editingMessage?.id === message.id && editingMessage.surface === surface;
+    if (editing) {
+      return (
+        <MessageEditForm
+          cancelLabel={copy.cancel}
+          editLabel={copy.editMessageLabel}
+          onCancel={cancelMessageEdit}
+          onChange={setEditText}
+          onSave={() => void saveMessageEdit()}
+          pending={editPending}
+          saveLabel={copy.saveEdit}
+          text={editText}
+        />
+      );
+    }
+    const voiceSplit = splitVoiceMessage(message);
+    return (
+      <>
+        <MessagingMessageContent
+          mentionNames={mentionNames}
+          message={voiceSplit.rest}
+          selfUsername={self?.rcUsername}
+        />
+        {voiceSplit.voice.map((file, voiceIndex) => (
+          <VoiceMessagePlayer
+            file={file}
+            isArabic={isArabic}
+            key={file.id ?? `${file.name}-${voiceIndex}`}
+            own={message.sender.id === self?.rcUserId}
+          />
+        ))}
+        {translationTarget?.roomId === message.roomId && translationTarget.messageId === message.id ? (
+          <ChatAiActions
+            active
+            labels={chatAiLabels}
+            messageId={message.id}
+            mode="message-translation"
+            onDismiss={() => setTranslationTarget(null)}
+            onError={(text) => setError(text)}
+            outputLanguage={translationTarget.outputLanguage}
+            roomId={message.roomId}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  function renderMessageFooter(message: MessagingMessageDto, surface: "thread" | "timeline") {
+    const reactionEntries = Object.entries(message.reactions).filter(([, reaction]) => reaction.count > 0);
+    const showThread = surface === "timeline" && !message.threadId && message.replyCount > 0;
+    if (!reactionEntries.length && !showThread) return undefined;
+    const unreadThreadReplies = threadUnreadCounts[message.id] ?? 0;
+    return (
+      <>
+        {reactionEntries.map(([emoji, reaction]) => {
+          const names = reaction.usernames.map(reactorName).join(", ");
+          const attribution = `${copy.reactedBy}: ${names}`;
+          return (
+            <ChatReactionPill
+              aria-label={`${reaction.mineReacted ? copy.removeReaction : copy.react}: ${reactionName(emoji)}. ${attribution}`}
+              count={reaction.count}
+              disabled={pendingReactions.has(reactionOperationKey(message.id, emoji))}
+              emoji={reactionDisplay(emoji)}
+              key={emoji}
+              mine={reaction.mineReacted}
+              onClick={() => void toggleReaction(message, emoji)}
+              title={attribution}
+            />
+          );
+        })}
+        {showThread ? (
+          <button
+            aria-label={`${message.replyCount} ${message.replyCount === 1 ? copy.threadReply : copy.threadReplies}${unreadThreadReplies ? `, ${unreadThreadReplies} ${copy.newReplies}` : ""}`}
+            className="group/replies flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[13px] outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => openThread(message, false)}
+            type="button"
+          >
+            <MessageSquareText aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            <span className="font-semibold text-[var(--link,var(--primary))]">
+              {message.replyCount} {message.replyCount === 1 ? copy.threadReply : copy.threadReplies}
+            </span>
+            {unreadThreadReplies > 0 ? (
+              <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+                {copy.newReplies}
+              </span>
+            ) : (
+              <span className="hidden text-muted-foreground group-hover/replies:inline">{ui.viewThread}</span>
+            )}
+          </button>
+        ) : null}
+      </>
+    );
+  }
+
+  /** Portal display name for a sender; Rocket.Chat can hold an older name. */
+  function senderDisplayName(message: MessagingMessageDto) {
+    if (message.sender.id === self?.rcUserId && self.name) return self.name;
+    const room = rooms.find((candidate) => candidate.id === message.roomId);
+    if (
+      room?.kind === "direct" &&
+      room.peerUsernames.length === 1 &&
+      room.peerUsernames[0]?.toLocaleLowerCase("en") === message.sender.username.toLocaleLowerCase("en")
+    ) {
+      return room.displayName;
+    }
+    return mentionNames[message.sender.username.toLocaleLowerCase("en")] ?? message.sender.name;
+  }
+
+  function messageAvatar(message: MessagingMessageDto) {
+    const assistant = Boolean(message.ai) || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
+    if (assistant) {
+      return (
+        <span className="flex size-9 items-center justify-center rounded-lg bg-soft-primary">
+          <BrandIcon className="text-primary" icon="mark" size="md" />
+        </span>
+      );
+    }
+    return (
+      <Avatar
+        alt={message.sender.name}
+        fallback={message.sender.name}
+        shape="rounded"
+        size="sm"
+        src={`/api/profile/avatar/messaging/${encodeURIComponent(message.sender.id)}`}
+      />
+    );
+  }
+
+  function messageMeta(message: MessagingMessageDto) {
+    const mentioned = self
+      ? message.mentions.some(
+          (mention) => mention.toLocaleLowerCase() === self.rcUsername.toLocaleLowerCase(),
+        )
+      : false;
+    if (!message.editedAt && !message.pinned && !message.ai && !mentioned) return undefined;
+    return (
+      <>
+        {message.ai || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
+          <span className="rounded bg-surface-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
+            {ui.aiBadge}
+          </span>
+        ) : null}
+        {message.pinned ? (
+          <span className="inline-flex items-center gap-0.5">
+            <Pin aria-hidden="true" className="size-3" />
+            {copy.pinned}
+          </span>
+        ) : null}
+        {message.editedAt ? <span>({copy.edited})</span> : null}
+      </>
+    );
+  }
+
+  function groupsWith(previous: MessagingMessageDto | null | undefined, message: MessagingMessageDto) {
+    if (!previous) return false;
+    if (previous.sender.id !== message.sender.id) return false;
+    if (!isSameDay(previous.sentAt, message.sentAt)) return false;
+    return (
+      new Date(message.sentAt).getTime() - new Date(previous.sentAt).getTime() <
+      GROUP_WINDOW_MS
+    );
+  }
+
+  function renderTimelineMessage(message: MessagingMessageDto, index: number) {
+    const previous = messages[index - 1];
+    const showDate = index === 0 || !isSameDay(previous.sentAt, message.sentAt);
+    const showNew = newMessagesIndex === index;
+    const grouped = !showDate && !showNew && groupsWith(previous, message) && !previous.replyCount;
+    const sent = new Date(message.sentAt);
+    const mentioned = self
+      ? message.mentions.some(
+          (mention) => mention.toLocaleLowerCase() === self.rcUsername.toLocaleLowerCase(),
+        )
+      : false;
+    const senderName = senderDisplayName(message);
+    return (
+      <Fragment key={message.id}>
+        {showDate ? <ChatDivider label={dayLabel(message.sentAt)} /> : null}
+        {showNew ? <ChatDivider label={ui.newMessages} tone="new" /> : null}
+        <ChatMessageRow
+          author={grouped ? undefined : senderName}
+          avatar={grouped ? undefined : messageAvatar(message)}
+          data-message-id={message.id}
+          data-self={String(message.sender.id === self?.rcUserId)}
+          footer={renderMessageFooter(message, "timeline")}
+          gutterTime={timeFormatter.format(sent).replace(/\s?[AP]M$/iu, "")}
+          highlighted={highlightedMessageId === message.id}
+          mentioned={mentioned}
+          meta={messageMeta(message)}
+          ref={(node) => registerMessageNode(message.id, node)}
+          time={timeFormatter.format(sent)}
+          timeTitle={fullDateFormatter.format(sent)}
+          toolbar={renderMessageToolbar(message, "timeline")}
+        >
+          {renderMessageBody(message, "timeline")}
+        </ChatMessageRow>
+        {aiCardsForMessage(message.id).map((card) =>
+          card.kind === "proposal" && card.proposal ? (
+            <div className="ps-[60px] pe-4 sm:pe-5" key={card.id}>
+              <AiProposalCard
+                copy={aiCardCopy}
+                locale={isArabic ? "ar" : "en"}
+                onConfirm={() => void confirmAiProposal(card.proposal!.id)}
+                onDiscard={() => void discardAiProposal(card.proposal!.id)}
+                pending={aiProposalPendingId === card.proposal.id}
+                proposal={card.proposal}
+              />
+            </div>
+          ) : card.draft ? (
+            <div className="ps-[60px] pe-4 sm:pe-5" key={card.id}>
+              <AiDraftCard copy={aiCardCopy} draft={card.draft} />
+            </div>
+          ) : null,
+        )}
+      </Fragment>
+    );
+  }
+
+  function renderThreadMessage(message: MessagingMessageDto, previous: MessagingMessageDto | null) {
+    const grouped = groupsWith(previous, message);
+    const sent = new Date(message.sentAt);
+    return (
+      <ChatMessageRow
+        author={grouped ? undefined : senderDisplayName(message)}
+        avatar={grouped ? undefined : messageAvatar(message)}
+        footer={renderMessageFooter(message, "thread")}
+        gutterTime={timeFormatter.format(sent).replace(/\s?[AP]M$/iu, "")}
+        key={message.id}
+        meta={messageMeta(message)}
+        time={timeFormatter.format(sent)}
+        timeTitle={fullDateFormatter.format(sent)}
+        toolbar={renderMessageToolbar(message, "thread")}
+      >
+        {renderMessageBody(message, "thread")}
+      </ChatMessageRow>
     );
   }
 
@@ -5260,473 +5239,292 @@ export function MessagingWorkspace({
   }
 
   return (
+    <FilePreviewProvider gallery={timelineGallery} isArabic={isArabic}>
     <main
-      className="portal-messaging-layout portal-connect-chat-workspace portal-connect-chat-frame h-full min-h-[520px] min-w-0"
+      className="portal-messaging-layout portal-chat-layout h-full min-h-[520px] min-w-0"
       data-room-open={String(Boolean(selectedRoom))}
       data-thread-open={String(Boolean(activeThreadId))}
       id="messages-content"
     >
       <aside
-        className="portal-messaging-room-list flex w-full max-w-[360px] shrink-0 flex-col overflow-hidden border-r border-border"
         aria-label={copy.channels}
+        className="portal-messaging-room-list portal-chat-sidebar flex w-full shrink-0 flex-col overflow-hidden border-e border-border bg-surface-1 md:w-[260px]"
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-2 pt-4">
-          <h1 className="text-display-xs font-semibold tracking-tight">
-            {isArabic ? "الدردشات" : "Chats"}
-          </h1>
-          <div className="flex items-center gap-1">
-            <Button
-              appearance="ghost"
-              onClick={() => setCreateConversationMode("direct")}
-              size="sm"
-              startIcon={<Users className="size-4" />}
-              variant="secondary"
-            >
-              {isArabic ? "جهات الاتصال" : "Contacts"}
-            </Button>
-            <Button
-              appearance="ghost"
-              aria-label={copy.newGroup}
-              onClick={() => setCreateConversationMode("group")}
-              size="icon-sm"
-              variant="secondary"
-            >
-              <MessageSquarePlus className="size-5" />
-            </Button>
-            <DropdownMenu.Simple
-              trigger={
-                <Button
-                  appearance="ghost"
-                  aria-label={copy.conversationActions}
-                  size="icon-sm"
-                  variant="secondary"
+        <ChatSidebar
+          aiPending={aiChatPending}
+          aiThreads={aiThreadRooms}
+          channels={channelRooms}
+          copy={sidebarCopy}
+          directs={directRooms}
+          header={
+            <div className="shrink-0 px-3 pb-2 pt-3">
+              <div className="flex h-8 items-center gap-1">
+                <h1 className="min-w-0 flex-1 truncate ps-1 text-[17px] font-bold tracking-tight">
+                  {ui.chatTitle}
+                </h1>
+                <ChatNavIconButton
+                  className="size-8 [&_svg]:size-4"
+                  label={copy.newGroup}
+                  onClick={() => setCreateConversationMode("direct")}
                 >
-                  <CircleEllipsis className="size-5" />
-                </Button>
-              }
-            >
-              <DropdownMenu.Popup
-                align="end"
-                dir={isArabic ? "rtl" : "ltr"}
-                width="sm"
-              >
-                <DropdownMenu.Items>
-                  <DropdownMenu.Item
-                    icon={<Users className="size-4" />}
-                    onClick={() => setCreateConversationMode("group")}
-                  >
-                    {copy.newGroup}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    icon={<Hash className="size-4" />}
-                    onClick={() => setCreateConversationMode("channel")}
-                  >
-                    {copy.newChannel}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    icon={<Compass className="size-4" />}
-                    onClick={openBrowseDialog}
-                  >
-                    {copy.browseChannels}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    disabled={aiChatPending}
-                    icon={<Sparkles className="size-4" />}
-                    onClick={() => void createAiChat()}
-                  >
-                    {copy.aiNewChat}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Separator />
-                  <DropdownMenu.Item
-                    icon={<List className="size-4" />}
-                    onClick={() => setConversationListsDialog(true)}
-                  >
-                    {copy.conversationLists}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    icon={<AtSign className="size-4" />}
-                    onClick={() => void openMentionHistory()}
-                  >
-                    {copy.mentions}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    icon={<Bookmark className="size-4" />}
-                    onClick={() => void openSavedMessages()}
-                  >
-                    {copy.savedMessages}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    disabled={
-                      !messages.some(
-                        (message) => !message.threadId && message.replyCount > 0,
-                      )
-                    }
-                    icon={<Reply className="size-4" />}
-                    onClick={() => {
-                      const thread = messages.find(
-                        (message) => !message.threadId && message.replyCount > 0,
-                      );
-                      if (thread) openThread(thread, false);
-                    }}
-                  >
-                    {copy.threadTitle}
-                  </DropdownMenu.Item>
-                </DropdownMenu.Items>
-              </DropdownMenu.Popup>
-            </DropdownMenu.Simple>
-          </div>
-        </div>
-
-        <div className="shrink-0 px-3 pb-3 pt-1">
-          <div className="portal-messaging-search relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              aria-label={copy.searchMessages}
-              autoComplete="off"
-              className="rounded-full border border-border bg-secondary ps-9 shadow-none"
-              name="messageSearch"
-              onChange={(event) => changeSearchQuery(event.target.value)}
-              placeholder={
-                isArabic ? "ابحث أو ابدأ دردشة جديدة" : "Search or start a new chat"
-              }
-              type="search"
-              value={searchQuery}
-            />
-            {searching ? (
-              <LoaderCircle
-                aria-hidden="true"
-                className="portal-messaging-spin absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-            ) : null}
-          </div>
-          <div
-            className="mt-3 flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label={isArabic ? "تصفية المحادثات" : "Conversation filters"}
-          >
-            <Button
-              appearance={conversationFilter === "all" ? "soft" : "outline"}
-              aria-pressed={conversationFilter === "all"}
-              onClick={() => setConversationFilter("all")}
-              shape="round"
-              size="sm"
-              variant={conversationFilter === "all" ? "primary" : "secondary"}
-            >
-              {isArabic ? "الكل" : "All"}
-            </Button>
-            <Button
-              appearance={conversationFilter === "unread" ? "soft" : "outline"}
-              aria-pressed={conversationFilter === "unread"}
-              onClick={() => setConversationFilter("unread")}
-              shape="round"
-              size="sm"
-              variant={conversationFilter === "unread" ? "primary" : "secondary"}
-            >
-              {isArabic ? "غير مقروء" : "Unread"} {totalUnread}
-            </Button>
-            <Button
-              appearance={conversationFilter === "favorites" ? "soft" : "outline"}
-              aria-pressed={conversationFilter === "favorites"}
-              onClick={() => setConversationFilter("favorites")}
-              shape="round"
-              size="sm"
-              variant={conversationFilter === "favorites" ? "primary" : "secondary"}
-            >
-              {isArabic ? "المفضلة" : "Favorites"}
-            </Button>
-          </div>
-        </div>
-
-        <div className="portal-messaging-room-scroll min-h-0 flex-1 overflow-y-auto">
-          {selectedConversationList ? (
-            <button
-              className="portal-messaging-list-action portal-messaging-saved-action"
-              onClick={() => setConversationListsDialog(true)}
-              type="button"
-            >
-              <List aria-hidden="true" size={15} />
-              {copy.showingList.replace("{name}", selectedConversationList.name)}
-            </button>
-          ) : null}
-          {/* Connect offers a colleague inline while you type, so a name that has
-              no conversation yet still leads somewhere. */}
-          {directoryMatches.length ? (
-            <section className="px-2 pb-2" aria-labelledby="portal-messaging-people-results">
-              <h2
-                className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-secondary-foreground"
-                id="portal-messaging-people-results"
-              >
-                {copy.people}
-              </h2>
-              {directoryMatches.map((person) => (
+                  <SquarePen aria-hidden="true" />
+                </ChatNavIconButton>
+                <DropdownMenu.Simple
+                  trigger={
+                    <ChatNavIconButton className="size-8 [&_svg]:size-4" label={copy.conversationActions}>
+                      <Ellipsis aria-hidden="true" />
+                    </ChatNavIconButton>
+                  }
+                >
+                  <DropdownMenu.Popup align="end" dir={isArabic ? "rtl" : "ltr"} width="md">
+                    <DropdownMenu.Items>
+                      <DropdownMenu.Item
+                        icon={<Users className="size-4" />}
+                        onClick={() => setCreateConversationMode("group")}
+                      >
+                        {copy.newGroup}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Hash className="size-4" />}
+                        onClick={() => setCreateConversationMode("channel")}
+                      >
+                        {copy.newChannel}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item icon={<Compass className="size-4" />} onClick={openBrowseDialog}>
+                        {copy.browseChannels}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item
+                        icon={<Check className={cn("size-4", conversationFilter !== "unread" && "opacity-0")} />}
+                        onClick={() =>
+                          setConversationFilter((current) => (current === "unread" ? "all" : "unread"))
+                        }
+                      >
+                        {ui.unreadOnly}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Check className={cn("size-4", conversationFilter !== "favorites" && "opacity-0")} />}
+                        onClick={() =>
+                          setConversationFilter((current) => (current === "favorites" ? "all" : "favorites"))
+                        }
+                      >
+                        {ui.favoritesOnly}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item icon={<List className="size-4" />} onClick={() => setConversationListsDialog(true)}>
+                        {copy.conversationLists}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item icon={<AtSign className="size-4" />} onClick={() => void openMentionHistory()}>
+                        {copy.mentions}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item icon={<Bookmark className="size-4" />} onClick={() => void openSavedMessages()}>
+                        {copy.savedMessages}
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Items>
+                  </DropdownMenu.Popup>
+                </DropdownMenu.Simple>
+              </div>
+              <div className="relative mt-2">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  aria-label={copy.searchMessages}
+                  autoComplete="off"
+                  className="h-8 w-full rounded-md border border-border bg-background ps-8 pe-8 text-[14px] text-foreground outline-none placeholder:text-muted-foreground focus:border-border-prominent max-sm:h-10 max-sm:text-[16px]"
+                  name="messageSearch"
+                  onChange={(event) => changeSearchQuery(event.target.value)}
+                  placeholder={ui.searchPlaceholder}
+                  type="search"
+                  value={searchQuery}
+                />
+                {searching ? (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="portal-messaging-spin absolute end-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                ) : null}
+              </div>
+              {selectedConversationList || conversationFilter !== "all" ? (
                 <button
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  disabled={Boolean(startingDirectId)}
-                  key={person.id}
-                  onClick={() => void startDirectConversation(person)}
+                  className="mt-2 flex h-7 w-full items-center gap-1.5 rounded-md bg-soft-primary px-2 text-start text-[12px] font-medium text-soft-primary-foreground"
+                  onClick={() => {
+                    setConversationFilter("all");
+                    setSelectedConversationListId(null);
+                  }}
                   type="button"
                 >
-                  <Avatar
-                    alt={person.name}
-                    fallback={person.name}
-                    indicator={person.presence}
-                    size="md"
-                    src={`/api/profile/avatar/messaging/${encodeURIComponent(person.id)}`}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold" dir="auto">
-                      {person.name}
-                    </span>
-                    <span className="block truncate text-xs text-secondary-foreground" dir="auto">
-                      {person.email}
-                    </span>
+                  <X aria-hidden="true" className="size-3.5" />
+                  <span className="truncate">
+                    {selectedConversationList
+                      ? copy.showingList.replace("{name}", selectedConversationList.name)
+                      : conversationFilter === "unread"
+                        ? ui.unreadOnly
+                        : ui.favoritesOnly}
                   </span>
-                  {startingDirectId === person.id ? (
-                    <LoaderCircle
-                      aria-hidden="true"
-                      className="portal-messaging-spin size-4 shrink-0 text-primary"
-                    />
-                  ) : (
-                    <MessageSquarePlus
-                      aria-label={`${copy.startDirect}: ${person.name}`}
-                      className="size-4 shrink-0 text-primary"
-                    />
-                  )}
                 </button>
-              ))}
-            </section>
-          ) : null}
-          {searchQuery.trim() ? (
-            <section className="portal-messaging-search-results" aria-live="polite">
-              {searchResults.length ? (
-                searchResults.map((result) => (
-                  <button
-                    key={`${result.room.id}:${result.message.id}`}
-                    onClick={() => chooseSearchResult(result)}
-                    type="button"
-                  >
-                    <span className="portal-messaging-result-room" dir="auto">
-                      {result.room.kind === "channel" ? "#" : ""}
-                      {result.room.displayName}
-                    </span>
-                    <span className="portal-messaging-result-text" dir="auto">
-                      {displayMessagingMentions(result.message.text, mentionNames)}
-                    </span>
-                  </button>
-                ))
-              ) : searching ? null : directoryMatches.length ? null : (
-                <p>{copy.noSearchResults}</p>
-              )}
-            </section>
-          ) : roomsLoading ? (
-            <div className="portal-messaging-list-state">
-              <LoaderCircle className="portal-messaging-spin" size={18} />
-              {copy.loading}
-            </div>
-          ) : aiEntryRow || conversationRooms.length ? (
-            <>
-              {/* OpenMeet AI is ONE entry, above people and channels: the
-                  assistant is an app you open, and its previous chats belong to
-                  the History control inside it, not to this list. */}
-              {aiEntryRow ? (
-                <section aria-labelledby="portal-messaging-ai-section">
-                  <h2
-                    className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-secondary-foreground"
-                    id="portal-messaging-ai-section"
-                  >
-                    {copy.aiChat}
-                  </h2>
-                  {renderRoomButton(aiEntryRow, true)}
-                </section>
               ) : null}
-              {conversationRooms.length ? (
-                <section aria-labelledby="portal-messaging-chats-section">
-                  <h2
-                    className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-secondary-foreground"
-                    id="portal-messaging-chats-section"
-                  >
-                    {copy.chatsSection}
-                  </h2>
-                  {conversationRooms.map((room) => renderRoomButton(room))}
-                </section>
-              ) : null}
-            </>
-          ) : (
-            <div className="portal-messaging-list-state">
-              {selectedConversationList ? copy.noListConversations : copy.noRooms}
             </div>
-          )}
-        </div>
+          }
+          onArchiveThread={(room) => void archiveAiChat(room)}
+          onBrowseChannels={openBrowseDialog}
+          onNewChannel={() => setCreateConversationMode("channel")}
+          onNewDirect={() => setCreateConversationMode("direct")}
+          onNewThread={() => void createAiChat()}
+          onOpenAllThreads={() => setAiThreadsOpen(true)}
+          onRenameThread={(room, title) => void renameAiChat(room, title)}
+          onSelectRoom={(roomId) => selectRoom(roomId)}
+          override={
+            searchQuery.trim() ? (
+              <div aria-live="polite" className="px-1.5">
+                {directoryMatches.length ? (
+                  <section aria-label={copy.people} className="pb-2">
+                    <h2 className="px-2.5 pb-1 pt-1 text-[12px] font-semibold text-muted-foreground">{copy.people}</h2>
+                    {directoryMatches.map((person) => (
+                      <ChatNavItem
+                        disabled={Boolean(startingDirectId)}
+                        icon={
+                          <ChatNavAvatar
+                            name={person.name}
+                            presence={person.presence}
+                            src={`/api/profile/avatar/messaging/${encodeURIComponent(person.id)}`}
+                          />
+                        }
+                        key={person.id}
+                        label={person.name}
+                        onClick={() => void startDirectConversation(person)}
+                        title={`${copy.startDirect}: ${person.name}`}
+                      />
+                    ))}
+                  </section>
+                ) : null}
+                <h2 className="px-2.5 pb-1 pt-1 text-[12px] font-semibold text-muted-foreground">{ui.messages}</h2>
+                {searchResults.length ? (
+                  searchResults.map((result) => (
+                    <button
+                      className="mx-0 flex w-full flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      key={`${result.room.id}:${result.message.id}`}
+                      onClick={() => chooseSearchResult(result)}
+                      type="button"
+                    >
+                      <span className="truncate text-[12px] font-semibold text-secondary-foreground" dir="auto">
+                        {result.room.kind === "channel" ? "#" : ""}
+                        {result.room.displayName}
+                      </span>
+                      <span className="line-clamp-2 text-[13px] text-foreground" dir="auto">
+                        {displayMessagingMentions(result.message.text, mentionNames)}
+                      </span>
+                    </button>
+                  ))
+                ) : searching ? null : (
+                  <ChatNavEmpty>{copy.noSearchResults}</ChatNavEmpty>
+                )}
+              </div>
+            ) : roomsLoading ? (
+              <div className="flex items-center gap-2 px-4 py-3 text-[13px] text-muted-foreground">
+                <LoaderCircle className="portal-messaging-spin size-4" />
+                {copy.loading}
+              </div>
+            ) : undefined
+          }
+          presenceLabel={(presence) => presenceText(presence)}
+          renderRoomMenu={(room) => renderRoomMenu(room)}
+          selectedRoomId={selectedRoomId}
+        />
       </aside>
 
       <section
-        className="portal-messaging-conversation flex min-w-0 flex-1 flex-col overflow-hidden"
         aria-label={selectedRoom?.displayName}
+        className="portal-messaging-conversation portal-chat-conversation flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
       >
         {selectedRoom ? (
           <>
-            <header className="portal-messaging-conversation-header flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <header className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 sm:px-4">
               <button
                 aria-label={isArabic ? "العودة إلى المحادثات" : "Back to conversations"}
-                className="portal-messaging-mobile-back"
+                className="portal-messaging-mobile-back inline-flex size-11 shrink-0 items-center justify-center rounded-md text-secondary-foreground hover:bg-accent md:hidden"
                 onClick={() => selectRoom(null)}
                 type="button"
               >
-                <ArrowLeft aria-hidden="true" size={18} />
+                <ArrowLeft aria-hidden="true" className="size-5 rtl:-scale-x-100" />
               </button>
               <button
                 aria-label={`${copy.conversationDetails}: ${selectedRoom.displayName}`}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setConversationInfoPanel(true)}
+                className="flex h-9 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-start outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() =>
+                  selectedRoom.kind === "ai" ? setAiThreadsOpen(true) : setConversationInfoPanel(true)
+                }
                 type="button"
               >
-                <RoomIcon room={selectedRoom} />
-                <div className="portal-messaging-conversation-copy min-w-0 text-left">
-                  <h2 dir="auto">
-                    {selectedRoom.kind === "channel" ? "#" : ""}
-                    {selectedRoom.displayName}
-                  </h2>
-                  {selectedRoom.kind === "direct" &&
-                  !roomHasMultiplePeers(selectedRoom) ? (
-                    /* Presence is a human status, never the raw wire value. */
-                    <Badge
-                      color={PRESENCE_BADGE[selectedRoom.presence ?? "offline"].color}
-                      size="sm"
-                      variant="dot"
-                    >
-                      {
-                        PRESENCE_BADGE[selectedRoom.presence ?? "offline"][
-                          isArabic ? "ar" : "en"
-                        ]
+                <span className="flex size-5 shrink-0 items-center justify-center text-secondary-foreground [&_svg]:size-4">
+                  {selectedRoom.kind === "ai" ? (
+                    <BrandIcon className="text-primary" icon="mark" size="sm" />
+                  ) : selectedRoom.kind === "channel" ? (
+                    <Hash aria-hidden="true" />
+                  ) : selectedRoom.kind === "direct" && !roomHasMultiplePeers(selectedRoom) ? (
+                    <ChatNavAvatar
+                      name={selectedRoom.displayName}
+                      presence={selectedRoom.presence ?? "offline"}
+                      src={
+                        selectedRoom.peerUserIds[0] && selectedRoom.peerHasAvatar
+                          ? `/api/profile/avatar/messaging/${encodeURIComponent(selectedRoom.peerUserIds[0])}`
+                          : undefined
                       }
-                    </Badge>
-                  ) : (
-                  <p>
-                    {selectedRoom.topic || (selectedRoom.kind === "ai"
-                      ? selectedRoom.aiAssistant?.name ?? copy.aiChat
-                      : selectedRoom.kind === "group" ||
-                          (selectedRoom.kind === "direct" && roomHasMultiplePeers(selectedRoom))
-                        ? copy.groupDirect
-                        : selectedRoom.kind === "private"
-                          ? isArabic
-                            ? "قناة خاصة"
-                            : "Private channel"
-                          : isArabic
-                            ? "قناة الفريق"
-                            : "Team channel")}
-                  </p>
-                  )}
-                </div>
-              </button>
-              <div className="portal-connect-chat-conversation-actions flex shrink-0 items-center gap-1">
-                {selectedRoom.kind === "ai" ? (
-                  <>
-                    <AiChatHistory
-                      isArabic={isArabic}
-                      labels={{
-                        archive: copy.aiArchiveChat,
-                        archiveDisabled: copy.aiLastChat,
-                        empty: copy.aiHistoryEmpty,
-                        history: copy.aiHistory,
-                        newChat: copy.aiNewChat,
-                        noMessages: copy.aiHistoryNoMessages,
-                        rename: copy.aiRenameChat,
-                      }}
-                      onArchive={(room) => void archiveAiChat(room)}
-                      onNewChat={() => void createAiChat()}
-                      onRename={(room) => void renameAiChat(room)}
-                      onSelect={(roomId) => selectRoom(roomId)}
-                      pending={aiChatPending}
-                      rooms={aiHistoryRooms}
-                      selectedRoomId={selectedRoomId}
                     />
-                    <button
-                      aria-label={copy.aiRenameChat}
-                      className="portal-messaging-icon-action"
-                      disabled={aiChatPending}
-                      onClick={() => void renameAiChat(selectedRoom)}
-                      title={copy.aiRenameChat}
-                      type="button"
-                    >
-                      <Pencil aria-hidden="true" size={16} />
-                    </button>
-                    <button
-                      aria-label={copy.aiArchiveChat}
-                      className="portal-messaging-icon-action"
-                      disabled={aiChatPending || aiRooms.length <= 1}
-                      onClick={() => void archiveAiChat(selectedRoom)}
-                      title={aiRooms.length <= 1 ? copy.aiLastChat : copy.aiArchiveChat}
-                      type="button"
-                    >
-                      <Trash2 aria-hidden="true" size={16} />
-                    </button>
-                  </>
-                ) : null}
+                  ) : selectedRoom.kind === "direct" || selectedRoom.kind === "group" ? (
+                    <Users aria-hidden="true" />
+                  ) : (
+                    <Lock aria-hidden="true" />
+                  )}
+                </span>
+                <h2 className="truncate text-[16px] font-bold leading-6 text-foreground" dir="auto">
+                  {selectedRoom.displayName}
+                </h2>
+                <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              </button>
+              <p className="hidden min-w-0 flex-1 truncate text-[13px] text-muted-foreground lg:block" dir="auto">
+                {selectedRoom.kind === "ai"
+                  ? ui.aiTopic
+                  : selectedRoom.kind === "direct" && roomHasMultiplePeers(selectedRoom)
+                    ? copy.groupDirect
+                    : selectedRoom.kind === "direct"
+                      ? presenceText(selectedRoom.presence ?? "offline")
+                      : selectedRoom.topic}
+              </p>
+              <span className="flex-1 lg:hidden" />
+              <div className="flex shrink-0 items-center gap-0.5">
                 {selectedRoom.kind !== "ai" ? (
                   <>
-                    <Button
-                      appearance="ghost"
+                    {headerMemberCount !== null && selectedRoom.kind !== "direct" ? (
+                      <button
+                        aria-label={`${headerMemberCount} ${ui.members}`}
+                        className="hidden h-8 items-center gap-1.5 rounded-md border border-border px-2 text-[13px] font-medium text-secondary-foreground hover:bg-accent sm:inline-flex"
+                        onClick={() => setConversationInfoPanel(true)}
+                        title={ui.members}
+                        type="button"
+                      >
+                        <Users aria-hidden="true" className="size-3.5" />
+                        <span className="tabular-nums">{headerMemberCount}</span>
+                      </button>
+                    ) : null}
+                    <ChatToolbarButton
                       aria-busy={startingCall === "audio"}
-                      aria-label={copy.startAudioCall}
-                      className="portal-connect-chat-header-action"
+                      className="max-sm:hidden"
                       disabled={Boolean(startingCall)}
+                      label={copy.startAudioCall}
                       onClick={() => void startRoomCall("audio")}
-                      size="icon-sm"
-                      variant="secondary"
                     >
-                      {startingCall === "audio" ? (
-                        <LoaderCircle
-                          aria-hidden="true"
-                          className="portal-messaging-spin size-4"
-                        />
-                      ) : (
-                        <Phone aria-hidden="true" className="size-4" />
-                      )}
-                    </Button>
-                    <Button
-                      appearance="ghost"
+                      {startingCall === "audio" ? <LoaderCircle className="portal-messaging-spin" /> : <Phone aria-hidden="true" />}
+                    </ChatToolbarButton>
+                    <ChatToolbarButton
                       aria-busy={startingCall === "video"}
-                      aria-label={copy.startVideoCall}
-                      className="portal-connect-chat-header-action"
                       disabled={Boolean(startingCall)}
+                      label={copy.startVideoCall}
                       onClick={() => void startRoomCall("video")}
-                      size="icon-sm"
-                      variant="secondary"
                     >
-                      {startingCall === "video" ? (
-                        <LoaderCircle
-                          aria-hidden="true"
-                          className="portal-messaging-spin size-4"
-                        />
-                      ) : (
-                        <Video aria-hidden="true" className="size-4" />
-                      )}
-                    </Button>
-                    <Button
-                      appearance="ghost"
-                      aria-label={copy.sharedFiles}
-                      className="portal-connect-chat-header-action"
-                      onClick={() => setRoomDocumentsPanel(true)}
-                      size="icon-sm"
-                      variant="secondary"
-                    >
-                      <Images aria-hidden="true" className="size-4" />
-                    </Button>
-                    <Button
-                      appearance="ghost"
-                      aria-label={copy.conversationDetails}
-                      className="portal-connect-chat-header-action"
-                      onClick={() => setConversationInfoPanel(true)}
-                      size="icon-sm"
-                      variant="secondary"
-                    >
-                      <Info aria-hidden="true" className="size-4" />
-                    </Button>
-                    {/* In-room search owns its own panel, so it stays a sibling
-                        control instead of a menu item. */}
+                      {startingCall === "video" ? <LoaderCircle className="portal-messaging-spin" /> : <Video aria-hidden="true" />}
+                    </ChatToolbarButton>
                     <InRoomSearch
                       isArabic={isArabic}
                       mentionNames={mentionNames}
@@ -5738,51 +5536,49 @@ export function MessagingWorkspace({
                       }}
                       searchMessages={fetchMessagingSearch}
                     />
+                    <ChatToolbarButton
+                      active={conversationInfoPanel}
+                      label={copy.conversationDetails}
+                      onClick={() => setConversationInfoPanel((current) => !current)}
+                    >
+                      <PanelRight aria-hidden="true" />
+                    </ChatToolbarButton>
                   </>
-                ) : null}
+                ) : (
+                  <>
+                    <ChatToolbarButton
+                      disabled={aiChatPending}
+                      label={sidebarCopy.newThread}
+                      onClick={() => void createAiChat()}
+                    >
+                      <SquarePen aria-hidden="true" />
+                    </ChatToolbarButton>
+                    <ChatToolbarButton label={sidebarCopy.allThreads} onClick={() => setAiThreadsOpen(true)}>
+                      <History aria-hidden="true" />
+                    </ChatToolbarButton>
+                  </>
+                )}
                 <DropdownMenu.Simple
                   trigger={
-                    <Button
-                      appearance="ghost"
-                      aria-label={copy.conversationActions}
-                      className="portal-connect-chat-header-action"
-                      size="icon-sm"
-                      variant="secondary"
-                    >
-                      <CircleEllipsis aria-hidden="true" className="size-5" />
-                    </Button>
+                    <ChatToolbarButton label={copy.conversationActions}>
+                      <MoreVertical aria-hidden="true" />
+                    </ChatToolbarButton>
                   }
                 >
-                  <DropdownMenu.Popup
-                    align="end"
-                    dir={isArabic ? "rtl" : "ltr"}
-                    width="sm"
-                  >
+                  <DropdownMenu.Popup align="end" dir={isArabic ? "rtl" : "ltr"} width="md">
                     <DropdownMenu.Items>
                       {selectedRoom.kind !== "ai" ? (
                         <>
-                          <DropdownMenu.Item
-                            icon={<Pin className="size-4" />}
-                            onClick={() => void openPinnedMessages()}
-                          >
+                          <DropdownMenu.Item icon={<Pin className="size-4" />} onClick={() => void openPinnedMessages()}>
                             {copy.pinnedMessages}
                           </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            icon={<Files className="size-4" />}
-                            onClick={() => setRoomDocumentsPanel(true)}
-                          >
+                          <DropdownMenu.Item icon={<Files className="size-4" />} onClick={() => setRoomDocumentsPanel(true)}>
                             {copy.sharedFiles}
                           </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            icon={<Info className="size-4" />}
-                            onClick={() => setConversationInfoPanel(true)}
-                          >
-                            {copy.conversationDetails}
+                          <DropdownMenu.Item icon={<Phone className="size-4" />} onClick={() => void startRoomCall("audio")}>
+                            {copy.startAudioCall}
                           </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            icon={<Settings className="size-4" />}
-                            onClick={() => openRoomSettings(selectedRoom)}
-                          >
+                          <DropdownMenu.Item icon={<Settings className="size-4" />} onClick={() => openRoomSettings(selectedRoom)}>
                             {copy.roomSettings}
                           </DropdownMenu.Item>
                           <DropdownMenu.Separator />
@@ -5793,18 +5589,25 @@ export function MessagingWorkspace({
                             {copy.clearConversation}
                           </DropdownMenu.Item>
                         </>
-                      ) : null}
+                      ) : (
+                        <>
+                          <DropdownMenu.Item icon={<Pencil className="size-4" />} onClick={() => setAiThreadsOpen(true)}>
+                            {sidebarCopy.renameThread}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            disabled={aiChatPending || aiThreadRooms.length <= 1}
+                            icon={<Archive className="size-4" />}
+                            onClick={() => void archiveAiChat(selectedRoom)}
+                          >
+                            {sidebarCopy.archiveThread}
+                          </DropdownMenu.Item>
+                        </>
+                      )}
                       <DropdownMenu.Item
                         icon={<ExternalLink className="size-4" />}
-                        onClick={() =>
-                          window.open(
-                            messagingPath(selectedRoom.id), "_blank", "noopener,noreferrer",
-                          )
-                        }
+                        onClick={() => window.open(messagingPath(selectedRoom.id), "_blank", "noopener,noreferrer")}
                       >
-                        {isArabic
-                          ? "فتح المحادثة في نافذة جديدة"
-                          : "Open conversation in a new window"}
+                        {isArabic ? "فتح المحادثة في نافذة جديدة" : "Open conversation in a new window"}
                       </DropdownMenu.Item>
                     </DropdownMenu.Items>
                   </DropdownMenu.Popup>
@@ -5812,306 +5615,40 @@ export function MessagingWorkspace({
               </div>
             </header>
 
-            {/* Connect renders its transcript and composer through Foundation's
-                AIContainer. Meet keeps every one of its own message affordances
-                inside that shell rather than trading them for the mock's. */}
-            <div className="min-h-0 flex-1">
-            <AIContainer className="h-full" messages={[]}>
-              <AIContainer.Messages
-                autoScrollKey={messages.at(-1)?.id ?? null}
-                className="chat-message-viewport"
-                emptyContent={
-                  <div className="chat-message-column">
-                    <div className="portal-messaging-empty-state">
-                      <MessageCircle aria-hidden="true" size={24} />
-                      {copy.emptyConversation}
-                    </div>
-                  </div>
-                }
-              >
+            <div
+              className="portal-chat-timeline min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              ref={timelineScrollRef}
+            >
+              <div className="flex min-h-full flex-col justify-end pb-3 pt-4">
                 {!messagesLoading && messagePage?.hasMore ? (
-                  <div className="chat-message-column">
-                    <button
-                      className="portal-messaging-load-earlier"
+                  <div className="flex justify-center px-4 pb-2">
+                    <Button
+                      appearance="ghost"
                       disabled={loadingEarlier}
                       onClick={() => void loadEarlierMessages()}
-                      type="button"
+                      size="sm"
+                      startIcon={loadingEarlier ? <LoaderCircle className="portal-messaging-spin size-4" /> : undefined}
+                      variant="secondary"
                     >
-                      {loadingEarlier ? (
-                        <LoaderCircle className="portal-messaging-spin" size={15} />
-                      ) : null}
                       {copy.loadEarlier}
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
                 {messageOpenError ? (
-                  <div className="chat-message-column">
-                    <div
-                      className="portal-messaging-empty-state portal-messaging-message-open-error"
-                      role="alert"
-                    >
-                      <MessageCircle aria-hidden="true" size={24} />
-                      <strong>{copy.cantOpenMessageTitle}</strong>
-                      <span>{copy.cantOpenMessageDetail}</span>
-                    </div>
+                  <div className="flex flex-col items-center gap-1 px-6 py-10 text-center" role="alert">
+                    <MessageCircle aria-hidden="true" className="size-6 text-muted-foreground" />
+                    <strong className="text-[15px]">{copy.cantOpenMessageTitle}</strong>
+                    <span className="text-[13px] text-muted-foreground">{copy.cantOpenMessageDetail}</span>
                   </div>
                 ) : messagesLoading ? (
-                  <div className="chat-message-column">
-                    <div className="portal-messaging-empty-state">
-                      <LoaderCircle className="portal-messaging-spin" size={20} />
-                      {copy.loading}
-                    </div>
+                  <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
+                    <LoaderCircle className="portal-messaging-spin size-4" />
+                    {copy.loading}
                   </div>
                 ) : messages.length ? (
-                  messages.map((message, index) => {
-                    const own = message.sender.id === self?.rcUserId;
-                    const mentioned = self
-                      ? message.mentions.some(
-                          (mention) =>
-                            mention.toLocaleLowerCase() ===
-                            self.rcUsername.toLocaleLowerCase(),
-                        )
-                      : false;
-                    const showDate =
-                      index === 0 ||
-                      !isSameDay(messages[index - 1].sentAt, message.sentAt);
-                    const reactionEntries = Object.entries(message.reactions).filter(
-                      ([, reaction]) => reaction.count > 0,
-                    );
-                    const unreadThreadReplies = message.threadId
-                      ? 0
-                      : threadUnreadCounts[message.id] ?? 0;
-                    // Audio attachments become a real player; everything else on
-                    // the message still goes through the shared renderer.
-                    const voiceSplit = splitVoiceMessage(message);
-                    const editing =
-                      editingMessage?.id === message.id &&
-                      editingMessage.surface === "timeline";
-                    return (
-                      <Fragment key={message.id}>
-                        {showDate ? (
-                          <div className="chat-message-column">
-                            <div className="portal-messaging-date-divider">
-                              <span>{dateFormatter.format(new Date(message.sentAt))}</span>
-                            </div>
-                          </div>
-                        ) : null}
-                        <div className="chat-message-column">
-                          <AIMessage.Root
-                            className="portal-messaging-message group/message"
-                            data-highlighted={
-                              highlightedMessageId === message.id ? "true" : undefined
-                            }
-                            data-message-id={message.id}
-                            data-self={String(own)}
-                            ref={(node) => registerMessageNode(message.id, node)}
-                            type={own ? "sent" : "received"}
-                          >
-                            <div className="portal-messaging-message-body">
-                              <AIMessage.Bubble>
-                                <AIMessage.Header
-                                  avatar={
-                                    own ? undefined : (
-                                      <Avatar
-                                        alt={message.sender.name}
-                                        fallback={message.sender.name}
-                                        size="xs"
-                                        src={`/api/profile/avatar/messaging/${encodeURIComponent(message.sender.id)}`}
-                                      />
-                                    )
-                                  }
-                                  senderName={own ? copy.you : message.sender.name}
-                                  timestamp={timeFormatter.format(new Date(message.sentAt))}
-                                />
-                                {editing ? (
-                                  <MessageEditForm
-                                    cancelLabel={copy.cancel}
-                                    editLabel={copy.editMessageLabel}
-                                    onCancel={cancelMessageEdit}
-                                    onChange={setEditText}
-                                    onSave={() => void saveMessageEdit()}
-                                    pending={editPending}
-                                    saveLabel={copy.saveEdit}
-                                    text={editText}
-                                  />
-                                ) : (
-                                  <>
-                                    <AIMessage.Content>
-                                      <MessagingMessageContent
-                                        mentionNames={mentionNames}
-                                        message={voiceSplit.rest}
-                                        selfUsername={self?.rcUsername}
-                                      />
-                                    </AIMessage.Content>
-                                    {voiceSplit.voice.map((file, voiceIndex) => (
-                                      <VoiceMessagePlayer
-                                        file={file}
-                                        isArabic={isArabic}
-                                        key={file.id ?? `${file.name}-${voiceIndex}`}
-                                        own={own}
-                                      />
-                                    ))}
-                                    {translationTarget?.roomId === message.roomId &&
-                                    translationTarget.messageId === message.id ? (
-                                      <ChatAiActions
-                                        active
-                                        labels={chatAiLabels}
-                                        messageId={message.id}
-                                        mode="message-translation"
-                                        onDismiss={() => setTranslationTarget(null)}
-                                        onError={(text) => setError(text)}
-                                        outputLanguage={translationTarget.outputLanguage}
-                                        roomId={message.roomId}
-                                      />
-                                    ) : null}
-                                  </>
-                                )}
-                              </AIMessage.Bubble>
-                              {/* Meet's reaction chips carry attribution, so they
-                                  stay ahead of Foundation's count-only chips. */}
-                              {reactionEntries.length ? (
-                                <div
-                                  aria-label={copy.react}
-                                  className="portal-messaging-reactions"
-                                  role="group"
-                                >
-                                  {reactionEntries.map(([emoji, reaction]) => {
-                                    const pending = pendingReactions.has(
-                                      reactionOperationKey(message.id, emoji),
-                                    );
-                                    const attribution = `${copy.reactedBy}: ${reaction.usernames.join(", ")}`;
-                                    return (
-                                      <button
-                                        aria-label={`${reaction.mineReacted ? copy.removeReaction : copy.react}: ${reactionName(emoji)}. ${attribution}`}
-                                        aria-pressed={reaction.mineReacted}
-                                        data-reacted={String(reaction.mineReacted)}
-                                        disabled={pending}
-                                        key={emoji}
-                                        onClick={() => void toggleReaction(message, emoji)}
-                                        title={attribution}
-                                        type="button"
-                                      >
-                                        <span aria-hidden="true">{reactionDisplay(emoji)}</span>
-                                        <span>{reaction.count}</span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              ) : null}
-                              <div className="portal-messaging-message-meta">
-                                {message.editedAt ? <span>{copy.edited}</span> : null}
-                                {message.pinned ? (
-                                  <span className="portal-messaging-pinned-indicator">
-                                    <Pin aria-hidden="true" size={11} />
-                                    {copy.pinned}
-                                  </span>
-                                ) : null}
-                                {mentioned ? (
-                                  <span className="portal-messaging-mentioned">
-                                    {copy.mention}
-                                  </span>
-                                ) : null}
-                                {!message.threadId && message.replyCount > 0 ? (
-                                  <button
-                                    aria-label={`${message.replyCount} ${message.replyCount === 1 ? copy.threadReply : copy.threadReplies}${unreadThreadReplies ? `, ${unreadThreadReplies} ${copy.newReplies}` : ""}`}
-                                    className="portal-messaging-thread-affordance"
-                                    onClick={() => openThread(message, false)}
-                                    type="button"
-                                  >
-                                    <Reply aria-hidden="true" size={13} />
-                                    <span>
-                                      {message.replyCount}{" "}
-                                      {message.replyCount === 1 ? copy.threadReply : copy.threadReplies}
-                                    </span>
-                                    {unreadThreadReplies > 0 ? (
-                                      <span
-                                        className="portal-messaging-thread-unread"
-                                        aria-hidden="true"
-                                      >
-                                        {unreadThreadReplies > 99 ? "99+ " : unreadThreadReplies}
-                                      </span>
-                                    ) : null}
-                                  </button>
-                                ) : null}
-                              </div>
-                            </div>
-                            <AIMessage.Actions className="opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100">
-                              <MessageActionsMenu
-                                actionLabel={copy.messageActions}
-                                copyLinkLabel={copy.copyLink}
-                                copyTextErrorMessage={copy.copyTextFailed}
-                                copyTextLabel={copy.copyText}
-                                copyTextSuccessMessage={copy.copyTextSuccess}
-                                deleteLabel={copy.deleteMessage}
-                                editLabel={copy.editMessage}
-                                forwardLabel={copy.forward}
-                                message={message}
-                                moreReactionsLabel={copy.moreReactions}
-                                onCopyLink={() => void copyMessageLink(message)}
-                                onDelete={() => void deleteMessage(message)}
-                                onEdit={() => startEditingMessage(message, "timeline")}
-                                onForward={() => openForwardMessage(message)}
-                                onPin={() => void togglePinned(message)}
-                                onQuote={() => quoteMessageIntoComposer(message, "timeline")}
-                                onReply={() => openThread(message, true)}
-                                onSave={() => void toggleStarred(message)}
-                                onTranslate={() =>
-                                  setTranslationTarget({
-                                    messageId: message.id,
-                                    outputLanguage,
-                                    roomId: message.roomId,
-                                  })
-                                }
-                                onToggleReaction={(emoji) => void toggleReaction(message, emoji)}
-                                own={own}
-                                pendingMutation={
-                                  Boolean(editingMessage) ||
-                                  editPending ||
-                                  Boolean(deletingMessageId)
-                                }
-                                pendingPin={pendingPinIds.has(message.id)}
-                                pendingReactions={pendingReactions}
-                                pendingStar={pendingStarIds.has(message.id)}
-                                pinLabel={copy.pin}
-                                quoteLabel={copy.quote}
-                                reactLabel={copy.react}
-                                removeReactionLabel={copy.removeReaction}
-                                replyLabel={copy.reply}
-                                saveLabel={copy.saveMessage}
-                                translateLabel={copy.translate}
-                                unpinLabel={copy.unpin}
-                                unsaveLabel={copy.unsave}
-                              />
-                            </AIMessage.Actions>
-                          </AIMessage.Root>
-                        </div>
-                        {aiCardsForMessage(message.id).map((card) =>
-                          card.kind === "proposal" && card.proposal ? (
-                            <div className="chat-message-column" key={card.id}>
-                              <AiProposalCard
-                                copy={aiCardCopy}
-                                locale={isArabic ? "ar" : "en"}
-                                onConfirm={() => void confirmAiProposal(card.proposal!.id)}
-                                onDiscard={() => void discardAiProposal(card.proposal!.id)}
-                                pending={aiProposalPendingId === card.proposal.id}
-                                proposal={card.proposal}
-                              />
-                            </div>
-                          ) : card.draft ? (
-                            <div className="chat-message-column" key={card.id}>
-                              <AiDraftCard copy={aiCardCopy} draft={card.draft} />
-                            </div>
-                          ) : null,
-                        )}
-                      </Fragment>
-                    );
-                  })
+                  messages.map((message, index) => renderTimelineMessage(message, index))
                 ) : isOpenMeetAiRoom(selectedRoom) ? (
-                  // An assistant thread nobody has written in yet gets the
-                  // assistant's own landing screen instead of the generic
-                  // "no messages" state. The composer below stays exactly as
-                  // it is; a chip only fills it.
-                  <div className="chat-message-column flex flex-1 flex-col">
+                  <div className="flex flex-1 flex-col px-4">
                     <AiLanding
                       isArabic={isArabic}
                       labels={{
@@ -6127,248 +5664,231 @@ export function MessagingWorkspace({
                       }}
                       onSelectSuggestion={(suggestion) => {
                         setComposerText(suggestion);
-                        window.requestAnimationFrame(() =>
-                          composerRef.current?.focus(),
-                        );
+                        window.requestAnimationFrame(() => composerRef.current?.focus());
                       }}
                     />
                   </div>
                 ) : (
-                  <div className="chat-message-column">
-                    <div className="portal-messaging-empty-state">
-                      <MessageCircle aria-hidden="true" size={24} />
-                      {copy.emptyConversation}
+                  <div className="px-4 pb-4 sm:px-5">
+                    <div className="mb-2 flex size-12 items-center justify-center rounded-xl bg-surface-2 text-secondary-foreground">
+                      {selectedRoom.kind === "channel" ? <Hash aria-hidden="true" className="size-6" /> : <MessageCircle aria-hidden="true" className="size-6" />}
                     </div>
+                    <p className="text-[18px] font-bold text-foreground" dir="auto">
+                      {selectedRoom.displayName}
+                    </p>
+                    <p className="text-[14px] text-muted-foreground">{copy.emptyConversation}</p>
                   </div>
                 )}
                 <div ref={messageEndRef} />
-              </AIContainer.Messages>
+              </div>
+            </div>
 
-              <Separator />
-
+            <div className="shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
               {recordingVoice ? (
-                <AIContainer.Input>
-                  {/* The clip is uploaded through the same Rocket.Chat upload
-                      seam as any other attachment, caption included. */}
-                  <div className="w-full p-3">
-                    <VoiceRecorder
-                      isArabic={isArabic}
-                      onCancel={() => setRecordingVoice(false)}
-                      onSend={(file) => {
-                        setRecordingVoice(false);
-                        void uploadFile(file, "timeline");
-                      }}
+                <div className="rounded-xl border border-border-prominent p-2">
+                  <VoiceRecorder
+                    isArabic={isArabic}
+                    onCancel={() => setRecordingVoice(false)}
+                    onSend={(file) => {
+                      setRecordingVoice(false);
+                      void uploadFile(file, "timeline");
+                    }}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <MentionAutocomplete
+                      label={copy.people}
+                      onChoose={chooseComposerMention}
+                      state={composerMention?.surface === "timeline" ? composerMention : null}
                     />
                   </div>
-                </AIContainer.Input>
-              ) : (
-                <AIContainer.Input
-                  before={
-                    composerQuote ? (
-                      <div className="flex items-center justify-between gap-2 rounded-t-xl border border-b-0 border-border bg-surface-1 px-3 py-2 text-xs">
-                        <div className="min-w-0">
-                          <p className="font-medium text-secondary-foreground" dir="auto">
-                            {copy.replyingTo} {composerQuote.label}
-                          </p>
-                          <p className="truncate text-muted-foreground" dir="auto">
-                            {composerQuote.preview}
-                          </p>
-                        </div>
-                        <Button
-                          appearance="ghost"
-                          aria-label={copy.cancelReply}
-                          onClick={cancelComposerQuote}
-                          size="icon-sm"
-                          variant="secondary"
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      </div>
-                    ) : undefined
-                  }
-                >
-                  <div
-                    className="portal-messaging-composer-wrap portal-connect-chat-composer-wrap"
-                    data-dragging={dragSurface === "timeline" ? "true" : undefined}
+                  {selectedRoom.kind !== "ai" ? (
+                    <div className="portal-chat-ai-strip">
+                  <ChatAiActions
+                    disabled={sending || Boolean(uploadState) || !selectedRoomId}
+                    draft={composerText}
+                    labels={chatAiLabels}
+                    mode="composer"
+                    onAcceptRefinement={(nextDraft) => {
+                      setComposerText(nextDraft);
+                      window.requestAnimationFrame(() => composerRef.current?.focus());
+                    }}
+                    onUndoRefinement={(priorDraft, acceptedDraft) => {
+                      setComposerText((current) => (current === acceptedDraft ? priorDraft : current));
+                      window.requestAnimationFrame(() => composerRef.current?.focus());
+                    }}
+                    outputLanguage={outputLanguage}
+                    roomId={selectedRoomId ?? ""}
+                    showSummary={Boolean(selectedRoomId)}
+                  />
+                    </div>
+                  ) : null}
+                  <ChatComposer
+                    dragging={dragSurface === "timeline"}
+                    dropLabel={copy.dropFile}
+                    header={
+                      composerQuote || timelineUploads.length ? (
+                        <>
+                          {composerQuote ? (
+                            <div className="flex w-full items-center gap-2 rounded-lg border-s-2 border-border-prominent bg-surface-1 py-1 pe-1 ps-2.5">
+                              <div className="min-w-0 flex-1 text-[12px]">
+                                <p className="font-semibold text-secondary-foreground" dir="auto">
+                                  {copy.replyingTo} {composerQuote.label}
+                                </p>
+                                <p className="truncate text-muted-foreground" dir="auto">{composerQuote.preview}</p>
+                              </div>
+                              <ChatNavIconButton label={copy.cancelReply} onClick={cancelComposerQuote}>
+                                <X aria-hidden="true" />
+                              </ChatNavIconButton>
+                            </div>
+                          ) : null}
+                          {timelineUploads.map((pending) => renderUploadChip(pending))}
+                        </>
+                      ) : undefined
+                    }
                     onDragEnter={(event) => dragUpload(event, "timeline")}
                     onDragLeave={leaveUpload}
                     onDragOver={(event) => dragUpload(event, "timeline")}
                     onDrop={(event) => dropUpload(event, "timeline")}
-                  >
-                    {dragSurface === "timeline" ? (
-                      <div className="portal-messaging-drop-cue">{copy.dropFile}</div>
-                    ) : null}
-                    {uploadState?.surface === "timeline" ? (
-                      <div
-                        aria-live="polite"
-                        className="portal-messaging-upload-progress"
-                        role="status"
-                      >
-                        <LoaderCircle className="portal-messaging-spin" size={15} />
-                        <span>
-                          {copy.uploading} {uploadState.fileName}
+                    toolbar={
+                      <>
+                        {selectedRoom.kind !== "ai" ? (
+                          <>
+                            <ChatToolbarButton
+                              disabled={sending || Boolean(uploadState)}
+                              label={copy.attachFile}
+                              onClick={() => uploadInputRef.current?.click()}
+                            >
+                              <Plus aria-hidden="true" />
+                            </ChatToolbarButton>
+                            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border max-sm:hidden" />
+                          </>
+                        ) : null}
+                        <span className="flex items-center gap-0.5 max-sm:hidden">
+                          {renderFormatButtons("timeline")}
                         </span>
-                        <progress max={100} value={uploadState.percent} />
-                        <strong>{uploadState.percent}%</strong>
-                      </div>
-                    ) : null}
-                    {typingStatus ? (
-                      <div
-                        aria-live="polite"
-                        className="portal-messaging-typing-status"
-                        dir="auto"
-                        role="status"
-                      >
-                        <span aria-hidden="true">
-                          <i />
-                          <i />
-                          <i />
+                        <span className="portal-chat-emoji-trigger">
+                          <EmojiPicker
+                            disabled={sending}
+                            onSelect={(shortname) => insertEmoji(shortname, "timeline")}
+                            triggerClassName="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                            triggerIcon={<Smile aria-hidden="true" className="size-4" />}
+                            triggerLabel={ui.emoji}
+                          />
                         </span>
-                        {typingStatus}
-                      </div>
-                    ) : null}
-                    {sending && selectedRoom.kind === "ai" ? (
-                      <div
-                        aria-live="polite"
-                        className="portal-messaging-typing-status"
-                        dir="auto"
-                        role="status"
-                      >
-                        <span aria-hidden="true">
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                        {copy.aiThinking}
-                      </div>
-                    ) : null}
-                    <MentionAutocomplete
-                      label={copy.people}
-                      onChoose={chooseComposerMention}
-                      state={
-                        composerMention?.surface === "timeline" ? composerMention : null
-                      }
-                    />
-                    <ChatAiActions
-                      disabled={sending || Boolean(uploadState) || !selectedRoomId}
-                      draft={composerText}
-                      labels={chatAiLabels}
-                      mode="composer"
-                      onAcceptRefinement={(nextDraft) => {
-                        setComposerText(nextDraft);
-                        window.requestAnimationFrame(() => composerRef.current?.focus());
-                      }}
-                      onUndoRefinement={(priorDraft, acceptedDraft) => {
-                        setComposerText((current) =>
-                          current === acceptedDraft ? priorDraft : current,
-                        );
-                        window.requestAnimationFrame(() => composerRef.current?.focus());
-                      }}
-                      outputLanguage={outputLanguage}
-                      roomId={selectedRoomId ?? ""}
-                      showSummary={Boolean(selectedRoomId)}
-                    />
-                    <div className="portal-messaging-composer portal-connect-chat-composer">
-                      <input
-                        accept={MESSAGING_UPLOAD_ACCEPT}
-                        className="portal-messaging-file-input"
-                        disabled={selectedRoom.kind === "ai"}
-                        onChange={(event) => chooseUpload(event, "timeline")}
-                        ref={uploadInputRef}
-                        tabIndex={-1}
-                        type="file"
-                      />
-                      {/* Foundation's AIInput textarea exposes no ref, keydown,
-                          paste or dir hook, so meet keeps its own control here:
-                          @mention autocomplete, paste-to-upload and bidi text
-                          all depend on those. */}
-                      <textarea
-                        aria-activedescendant={
-                          composerMention?.surface === "timeline" &&
-                          composerMention.suggestions.length
-                            ? `portal-messaging-timeline-mentions-${composerMention.activeIndex}`
-                            : undefined
-                        }
-                        aria-autocomplete="list"
-                        aria-controls={
-                          composerMention?.surface === "timeline"
-                            ? "portal-messaging-timeline-mentions"
-                            : undefined
-                        }
-                        aria-expanded={composerMention?.surface === "timeline"}
-                        aria-label={copy.typeMessage}
-                        aria-haspopup="listbox"
-                        dir="auto"
-                        disabled={sending}
-                        maxLength={5_000}
-                        name="message"
-                        onChange={(event) => changeComposer(event, "timeline")}
-                        onKeyDown={composerKeyDown}
-                        onPaste={(event) => pasteUpload(event, "timeline")}
-                        placeholder={
-                          isArabic
-                            ? "رسالة إلى" + selectedRoom.displayName + "…"
-                            : "Message " + selectedRoom.displayName + "…"
-                        }
-                        ref={composerRef}
-                        role="combobox"
-                        rows={2}
-                        value={composerText}
-                      />
-                      <div className="portal-connect-chat-composer-actions">
-                        <VoiceRecordButton
-                          disabled={
-                            sending || Boolean(uploadState) || selectedRoom.kind === "ai"
-                          }
-                          isArabic={isArabic}
-                          onClick={() => setRecordingVoice(true)}
-                        />
-                        <button
-                          aria-label={copy.attachFile}
-                          className="portal-messaging-attach-button"
-                          disabled={
-                            sending || Boolean(uploadState) || selectedRoom.kind === "ai"
-                          }
-                          onClick={() => uploadInputRef.current?.click()}
-                          title={copy.attachFile}
-                          type="button"
-                        >
-                          <Paperclip aria-hidden="true" size={18} />
-                        </button>
+                        {selectedRoom.kind !== "ai" ? (
+                          <ChatToolbarButton
+                            disabled={sending}
+                            label={ui.mention}
+                            onClick={() => insertMentionTrigger("timeline")}
+                          >
+                            <AtSign aria-hidden="true" />
+                          </ChatToolbarButton>
+                        ) : null}
+                        <span className="flex-1" />
                         {selectedRoom.kind === "ai" ? (
                           <VoiceModeButton appearance="composer" isArabic={isArabic} />
-                        ) : null}
+                        ) : (
+                          <VoiceRecordButton
+                            disabled={sending || Boolean(uploadState)}
+                            isArabic={isArabic}
+                            onClick={() => setRecordingVoice(true)}
+                          />
+                        )}
                         <button
                           aria-label={copy.send}
-                          className="portal-connect-chat-send-button"
-                          disabled={sending || Boolean(uploadState) || !composerText.trim()}
+                          className="ms-1 inline-flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:bg-surface-3 disabled:text-muted-foreground"
+                          disabled={
+                            sending ||
+                            Boolean(uploadState) ||
+                            (!composerText.trim() && !timelineUploads.length)
+                          }
                           onClick={() => void sendMessage()}
-                          title={copy.send}
+                          title={`${copy.send} (Enter)`}
                           type="button"
                         >
-                          {sending ? (
-                            <LoaderCircle className="portal-messaging-spin" size={18} />
+                          {sending || uploadState?.surface === "timeline" ? (
+                            <LoaderCircle className="portal-messaging-spin size-4" />
                           ) : (
-                            <ArrowUp aria-hidden="true" size={18} />
+                            <SendHorizontal aria-hidden="true" className="size-4 rtl:-scale-x-100" />
                           )}
                         </button>
-                      </div>
-                    </div>
+                      </>
+                    }
+                  >
+                    <input
+                      accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
+                      className="sr-only"
+                      disabled={selectedRoom.kind === "ai"}
+                      multiple
+                      onChange={(event) => chooseUpload(event, "timeline")}
+                      ref={uploadInputRef}
+                      tabIndex={-1}
+                      type="file"
+                    />
+                    <textarea
+                      aria-activedescendant={
+                        composerMention?.surface === "timeline" && composerMention.suggestions.length
+                          ? `portal-messaging-timeline-mentions-${composerMention.activeIndex}`
+                          : undefined
+                      }
+                      aria-autocomplete="list"
+                      aria-controls={composerMention?.surface === "timeline" ? "portal-messaging-timeline-mentions" : undefined}
+                      aria-expanded={composerMention?.surface === "timeline"}
+                      aria-haspopup="listbox"
+                      aria-label={copy.typeMessage}
+                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+                      dir="auto"
+                      disabled={sending}
+                      maxLength={5_000}
+                      name="message"
+                      onChange={(event) => changeComposer(event, "timeline")}
+                      onKeyDown={composerKeyDown}
+                      onPaste={(event) => pasteUpload(event, "timeline")}
+                      placeholder={
+                        selectedRoom.kind === "ai"
+                          ? ui.askAi
+                          : isArabic
+                            ? `رسالة إلى ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
+                            : `Message ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
+                      }
+                      ref={composerRef}
+                      role="combobox"
+                      rows={1}
+                      value={composerText}
+                    />
+                  </ChatComposer>
+                  <div className="flex h-5 items-center gap-2 px-1 pt-1 text-[12px] text-muted-foreground" aria-live="polite" role="status">
+                    {typingStatus ? (
+                      <span className="truncate" dir="auto">
+                        <span className="portal-messaging-typing-dots" aria-hidden="true">
+                          <i />
+                          <i />
+                          <i />
+                        </span>{" "}
+                        {typingStatus}
+                      </span>
+                    ) : sending && selectedRoom.kind === "ai" ? (
+                      <span className="truncate">{copy.aiThinking}</span>
+                    ) : (
+                      <span className="ms-auto hidden sm:inline">{ui.sendHint}</span>
+                    )}
                   </div>
-                </AIContainer.Input>
+                </>
               )}
-            </AIContainer>
             </div>
           </>
         ) : (
           <div
-            className="portal-messaging-empty-state portal-messaging-desktop-empty"
+            className="portal-messaging-desktop-empty flex flex-1 flex-col items-center justify-center gap-2 text-[14px] text-muted-foreground"
             role={messageOpenError ? "alert" : undefined}
           >
-            <MessageCircle aria-hidden="true" size={28} />
+            <MessageCircle aria-hidden="true" className="size-7" />
             {messageOpenError ? (
               <>
-                <strong>{copy.cantOpenMessageTitle}</strong>
+                <strong className="text-foreground">{copy.cantOpenMessageTitle}</strong>
                 <span>{copy.cantOpenMessageDetail}</span>
               </>
             ) : (
@@ -6382,198 +5902,181 @@ export function MessagingWorkspace({
         <aside
           aria-busy={threadLoading}
           aria-labelledby="portal-messaging-thread-title"
-          className="portal-messaging-thread-drawer"
+          className="portal-messaging-thread-drawer portal-chat-thread flex flex-col border-s border-border bg-background"
         >
-          <header className="portal-messaging-thread-header">
-            <div>
-              <span className="portal-messaging-eyebrow">OpenMeet</span>
-              <h2 id="portal-messaging-thread-title">{copy.threadTitle}</h2>
+          <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-4">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[16px] font-bold leading-5" id="portal-messaging-thread-title">
+                {copy.threadTitle}
+              </h2>
+              {selectedRoom ? (
+                <p className="truncate text-[12px] leading-4 text-muted-foreground" dir="auto">
+                  {selectedRoom.kind === "channel" ? "#" : ""}
+                  {selectedRoom.displayName}
+                </p>
+              ) : null}
             </div>
-            <div className="portal-messaging-thread-header-actions">
-              <button
-                aria-label={
-                  threadFollowing ? copy.unfollowThread : copy.followThread
-                }
-                aria-pressed={threadFollowing}
-                className="portal-messaging-thread-follow"
-                data-following={String(threadFollowing)}
-                disabled={threadFollowPending || threadLoading || !threadParent}
-                onClick={() => void toggleThreadFollowing()}
-                title={threadFollowing ? copy.unfollowThread : copy.followThread}
-                type="button"
-              >
-                {threadFollowPending ? (
-                  <LoaderCircle className="portal-messaging-spin" size={16} />
-                ) : threadFollowing ? (
-                  <BellOff aria-hidden="true" size={16} />
-                ) : (
-                  <Bell aria-hidden="true" size={16} />
-                )}
-                <span>
-                  {threadFollowing ? copy.followingThread : copy.followThread}
-                </span>
-              </button>
-              <button
-                aria-label={copy.closeThread}
-                className="portal-messaging-thread-close"
-                onClick={() => closeThread()}
-                ref={threadCloseButtonRef}
-                title={copy.closeThread}
-                type="button"
-              >
-                <X aria-hidden="true" size={18} />
-              </button>
-            </div>
+            <ChatToolbarButton
+              active={threadFollowing}
+              disabled={threadFollowPending || threadLoading || !threadParent}
+              label={threadFollowing ? copy.unfollowThread : copy.followThread}
+              onClick={() => void toggleThreadFollowing()}
+            >
+              {threadFollowPending ? (
+                <LoaderCircle className="portal-messaging-spin" />
+              ) : threadFollowing ? (
+                <BellOff aria-hidden="true" />
+              ) : (
+                <Bell aria-hidden="true" />
+              )}
+            </ChatToolbarButton>
+            <ChatToolbarButton
+              label={copy.closeThread}
+              onClick={() => closeThread()}
+              ref={threadCloseButtonRef}
+            >
+              <X aria-hidden="true" />
+            </ChatToolbarButton>
           </header>
 
-          <div className="portal-messaging-thread-scroll" aria-live="polite">
+          <div className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite">
             {threadLoading ? (
-              <div className="portal-messaging-thread-state">
-                <LoaderCircle className="portal-messaging-spin" size={18} />
+              <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
+                <LoaderCircle className="portal-messaging-spin size-4" />
                 <span>{copy.threadLoading}</span>
               </div>
             ) : null}
             {!threadLoading && threadLoadError ? (
-              <div className="portal-messaging-thread-state" role="alert">
-                <MessageCircle aria-hidden="true" size={20} />
-                <span>{threadLoadError}</span>
+              <div className="px-4 py-8 text-center text-[13px] text-muted-foreground" role="alert">
+                {threadLoadError}
               </div>
             ) : null}
             {threadParent ? (
               <>
-                {renderThreadMessage(threadParent, copy.parentMessage)}
-                <div className="portal-messaging-thread-divider">
-                  <span>
+                {renderThreadMessage(threadParent, null)}
+                <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted-foreground">
+                  <span className="shrink-0">
                     {threadParent.replyCount}{" "}
                     {threadParent.replyCount === 1 ? copy.threadReply : copy.threadReplies}
                   </span>
+                  <span className="h-px flex-1 bg-border" />
                 </div>
               </>
             ) : null}
-            {threadReplies.map((message) => renderThreadMessage(message))}
-            {!threadLoading && threadParent && threadReplies.length === 0 ? (
-              <div className="portal-messaging-thread-state">
-                <MessageCircle aria-hidden="true" size={20} />
-                <span>{copy.noThreadReplies}</span>
-              </div>
-            ) : null}
+            {threadReplies.map((message, index) =>
+              renderThreadMessage(message, threadReplies[index - 1] ?? null),
+            )}
             {!threadLoading && threadPage?.hasMore ? (
-              <button
-                className="portal-messaging-thread-load-more"
-                disabled={threadLoadingMore}
-                onClick={() => void loadMoreThreadReplies()}
-                type="button"
-              >
-                {threadLoadingMore ? (
-                  <LoaderCircle className="portal-messaging-spin" size={15} />
-                ) : null}
-                {copy.loadMoreReplies}
-              </button>
+              <div className="flex justify-center py-2">
+                <Button
+                  appearance="ghost"
+                  disabled={threadLoadingMore}
+                  onClick={() => void loadMoreThreadReplies()}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {copy.loadMoreReplies}
+                </Button>
+              </div>
             ) : null}
             <div ref={threadEndRef} />
           </div>
 
-          <div
-            className="portal-messaging-thread-composer-wrap"
-            data-dragging={dragSurface === "thread" ? "true" : undefined}
-            onDragEnter={(event) => dragUpload(event, "thread")}
-            onDragLeave={leaveUpload}
-            onDragOver={(event) => dragUpload(event, "thread")}
-            onDrop={(event) => dropUpload(event, "thread")}
-          >
-            {dragSurface === "thread" ? (
-              <div className="portal-messaging-drop-cue">{copy.dropFile}</div>
-            ) : null}
-            {uploadState?.surface === "thread" ? (
-              <div
-                aria-live="polite"
-                className="portal-messaging-upload-progress"
-                role="status"
-              >
-                <LoaderCircle className="portal-messaging-spin" size={15} />
-                <span>
-                  {copy.uploading} {uploadState.fileName}
-                </span>
-                <progress max={100} value={uploadState.percent} />
-                <strong>{uploadState.percent}%</strong>
-              </div>
-            ) : null}
-            <MentionAutocomplete
-              label={copy.people}
-              onChoose={chooseComposerMention}
-              state={composerMention?.surface === "thread" ? composerMention : null}
-            />
-            <label className="portal-messaging-thread-broadcast">
-              <input
-                checked={threadBroadcast}
-                disabled={
-                  threadSending || threadLoading || !threadParent || Boolean(uploadState)
-                }
-                onChange={(event) => setThreadBroadcast(event.target.checked)}
-                type="checkbox"
+          <div className="shrink-0 px-3 pb-3">
+            <div className="relative">
+              <MentionAutocomplete
+                label={copy.people}
+                onChoose={chooseComposerMention}
+                state={composerMention?.surface === "thread" ? composerMention : null}
               />
-              <span>{copy.alsoSendToChannel}</span>
-            </label>
-            <ChatAiActions
-              disabled={
-                threadSending ||
-                threadLoading ||
-                !threadParent ||
-                Boolean(uploadState) ||
-                !selectedRoomId
+            </div>
+            <ChatComposer
+              dragging={dragSurface === "thread"}
+              dropLabel={copy.dropFile}
+              header={threadUploads.length ? threadUploads.map((pending) => renderUploadChip(pending)) : undefined}
+              onDragEnter={(event) => dragUpload(event, "thread")}
+              onDragLeave={leaveUpload}
+              onDragOver={(event) => dragUpload(event, "thread")}
+              onDrop={(event) => dropUpload(event, "thread")}
+              toolbar={
+                <>
+                  <ChatToolbarButton
+                    disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
+                    label={copy.attachFile}
+                    onClick={() => threadUploadInputRef.current?.click()}
+                  >
+                    <Plus aria-hidden="true" />
+                  </ChatToolbarButton>
+                  <span className="portal-chat-emoji-trigger">
+                    <EmojiPicker
+                      disabled={threadSending}
+                      onSelect={(shortname) => insertEmoji(shortname, "thread")}
+                      triggerClassName="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      triggerIcon={<Smile aria-hidden="true" className="size-4" />}
+                      triggerLabel={ui.emoji}
+                    />
+                  </span>
+                  <ChatToolbarButton
+                    disabled={threadSending}
+                    label={ui.mention}
+                    onClick={() => insertMentionTrigger("thread")}
+                  >
+                    <AtSign aria-hidden="true" />
+                  </ChatToolbarButton>
+                  <label className="ms-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 truncate text-[12px] text-secondary-foreground">
+                    <input
+                      checked={threadBroadcast}
+                      className="size-3.5 accent-[var(--primary)]"
+                      disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
+                      onChange={(event) => setThreadBroadcast(event.target.checked)}
+                      type="checkbox"
+                    />
+                    <span className="truncate">{copy.alsoSendToChannel}</span>
+                  </label>
+                  <span className="flex-1" />
+                  <button
+                    aria-label={copy.sendReply}
+                    className="inline-flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:bg-surface-3 disabled:text-muted-foreground"
+                    disabled={
+                      threadSending ||
+                      Boolean(uploadState) ||
+                      !threadParent ||
+                      (!threadComposerText.trim() && !threadUploads.length)
+                    }
+                    onClick={() => void sendThreadMessage()}
+                    title={copy.sendReply}
+                    type="button"
+                  >
+                    {threadSending || uploadState?.surface === "thread" ? (
+                      <LoaderCircle className="portal-messaging-spin size-4" />
+                    ) : (
+                      <SendHorizontal aria-hidden="true" className="size-4 rtl:-scale-x-100" />
+                    )}
+                  </button>
+                </>
               }
-              draft={threadComposerText}
-              labels={chatAiLabels}
-              mode="composer"
-              onAcceptRefinement={(nextDraft) => {
-                setThreadComposerText(nextDraft);
-                window.requestAnimationFrame(() => threadComposerRef.current?.focus());
-              }}
-              onUndoRefinement={(priorDraft, acceptedDraft) => {
-                setThreadComposerText((current) =>
-                  current === acceptedDraft ? priorDraft : current,
-                );
-                window.requestAnimationFrame(() => threadComposerRef.current?.focus());
-              }}
-              outputLanguage={outputLanguage}
-              roomId={selectedRoomId ?? ""}
-              showSummary={false}
-            />
-            <div className="portal-messaging-composer portal-messaging-thread-composer">
+            >
               <input
-                accept={MESSAGING_UPLOAD_ACCEPT}
-                className="portal-messaging-file-input"
+                accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
+                className="sr-only"
+                multiple
                 onChange={(event) => chooseUpload(event, "thread")}
                 ref={threadUploadInputRef}
                 tabIndex={-1}
                 type="file"
               />
-              <button
-                aria-label={copy.attachFile}
-                className="portal-messaging-attach-button"
-                disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
-                onClick={() => threadUploadInputRef.current?.click()}
-                title={copy.attachFile}
-                type="button"
-              >
-                <Paperclip aria-hidden="true" size={18} />
-              </button>
               <textarea
                 aria-activedescendant={
-                  composerMention?.surface === "thread" &&
-                  composerMention.suggestions.length
+                  composerMention?.surface === "thread" && composerMention.suggestions.length
                     ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
                     : undefined
                 }
                 aria-autocomplete="list"
-                aria-controls={
-                  composerMention?.surface === "thread"
-                    ? "portal-messaging-thread-mentions"
-                    : undefined
-                }
+                aria-controls={composerMention?.surface === "thread" ? "portal-messaging-thread-mentions" : undefined}
                 aria-expanded={composerMention?.surface === "thread"}
-                aria-label={copy.writeReply}
                 aria-haspopup="listbox"
+                aria-label={copy.writeReply}
+                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
                 dir="auto"
                 disabled={threadSending || threadLoading || !threadParent}
                 maxLength={5_000}
@@ -6584,28 +6087,10 @@ export function MessagingWorkspace({
                 placeholder={copy.writeReply}
                 ref={threadComposerRef}
                 role="combobox"
-                rows={2}
+                rows={1}
                 value={threadComposerText}
               />
-              <button
-                aria-label={copy.sendReply}
-                disabled={
-                  threadSending ||
-                  Boolean(uploadState) ||
-                  !threadParent ||
-                  !threadComposerText.trim()
-                }
-                onClick={() => void sendThreadMessage()}
-                title={copy.sendReply}
-                type="button"
-              >
-                {threadSending ? (
-                  <LoaderCircle className="portal-messaging-spin" size={18} />
-                ) : (
-                  <Send aria-hidden="true" size={18} />
-                )}
-              </button>
-            </div>
+            </ChatComposer>
           </div>
         </aside>
       ) : null}
@@ -6627,6 +6112,20 @@ export function MessagingWorkspace({
           onEnd={dismissActiveCall}
         />
       ) : null}
+
+      <AiThreadsDialog
+        copy={isArabic ? AI_THREADS_COPY_AR : AI_THREADS_COPY_EN}
+        isArabic={isArabic}
+        onArchive={(room) => void archiveAiChat(room)}
+        onNewThread={() => void createAiChat()}
+        onOpenChange={setAiThreadsOpen}
+        onRename={(room, title) => void renameAiChat(room, title)}
+        onSelect={(roomId) => selectRoom(roomId)}
+        open={aiThreadsOpen}
+        pending={aiChatPending}
+        selectedRoomId={selectedRoomId}
+        threads={aiThreadRooms}
+      />
 
       <MediaGalleryDialog
         isArabic={isArabic}
@@ -7600,5 +7099,6 @@ export function MessagingWorkspace({
       ) : null}
 
     </main>
+    </FilePreviewProvider>
   );
 }

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -35,6 +36,8 @@ export interface EmojiPickerProps {
   onSelect: (shortname: string) => void;
   triggerClassName?: string;
   triggerLabel?: string;
+  /** Replaces the default plus glyph, e.g. a smiley in the composer. */
+  triggerIcon?: ReactNode;
 }
 
 const EMOJI_PICKER_CATEGORY_LABELS: Record<EmojiPickerCategory, string> = {
@@ -1446,6 +1449,7 @@ export function EmojiPicker({
   onSelect,
   triggerClassName = "portal-messaging-message-action-row",
   triggerLabel = "Add reaction",
+  triggerIcon,
 }: EmojiPickerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -1576,7 +1580,7 @@ export function EmojiPicker({
         title={triggerLabel}
         type="button"
       >
-        <Plus aria-hidden="true" size={16} />
+        {triggerIcon ?? <Plus aria-hidden="true" size={16} />}
         <span>{triggerClassName === "portal-messaging-message-action-row" ? triggerLabel : null}</span>
       </button>
       {open

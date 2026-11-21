@@ -8837,3 +8837,240 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 [data-slot="progress-floating-tooltip"] {
   z-index: 250;
 }
+
+/* --------------------------------------------------------------------------
+   Slack-style chat (components/messaging-workspace.tsx). The row, composer,
+   sidebar and viewer parts live in @openmeet/ui (chat.tsx, file-viewer.tsx);
+   these rules only size the three-column grid and style rendered Markdown.
+   -------------------------------------------------------------------------- */
+.portal-chat-layout {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+.portal-chat-layout[data-thread-open="true"] {
+  grid-template-columns: 260px minmax(0, 1fr) minmax(340px, 400px);
+}
+
+@media (min-width: 769px) and (max-width: 1180px) {
+  .portal-chat-layout[data-thread-open="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+  }
+}
+
+@media (max-width: 768px) {
+  .portal-chat-layout,
+  .portal-chat-layout[data-thread-open="true"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.portal-chat-sidebar {
+  --chat-nav-bg: var(--s1);
+}
+
+.portal-chat-layout .portal-messaging-mention-popover {
+  inset-inline-start: 0;
+  bottom: 6px;
+  width: min(360px, 100%);
+}
+
+.portal-chat-emoji-trigger {
+  display: inline-flex;
+}
+
+.portal-messaging-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: middle;
+}
+
+.portal-messaging-typing-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  animation: portal-messaging-typing 1.2s ease-in-out infinite;
+  background: currentColor;
+}
+
+.portal-messaging-typing-dots i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.portal-messaging-typing-dots i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+.portal-messaging-rich-text h1,
+.portal-messaging-rich-text h2,
+.portal-messaging-rich-text h3,
+.portal-messaging-rich-text h4,
+.portal-messaging-rich-text h5,
+.portal-messaging-rich-text h6 {
+  margin: 0.8em 0 0.35em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.portal-messaging-rich-text h1 {
+  font-size: 1.3em;
+}
+
+.portal-messaging-rich-text h2 {
+  font-size: 1.18em;
+}
+
+.portal-messaging-rich-text h3 {
+  font-size: 1.06em;
+}
+
+.portal-messaging-rich-text h4,
+.portal-messaging-rich-text h5,
+.portal-messaging-rich-text h6 {
+  font-size: 1em;
+}
+
+.portal-messaging-rich-text hr {
+  margin: 0.8em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.portal-messaging-rich-text table {
+  display: block;
+  max-width: 100%;
+  margin: 0.6em 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+
+.portal-messaging-rich-text th,
+.portal-messaging-rich-text td {
+  border: 1px solid var(--border);
+  padding: 0.3em 0.65em;
+  text-align: start;
+  vertical-align: top;
+}
+
+.portal-messaging-rich-text th {
+  background: var(--surface-2, color-mix(in srgb, currentColor 6%, transparent));
+  font-weight: 600;
+}
+
+.portal-messaging-rich-text li > input[type="checkbox"] {
+  margin-inline-end: 0.4em;
+  vertical-align: middle;
+}
+
+.portal-messaging-rich-text a {
+  color: var(--link, var(--primary));
+  font-weight: 500;
+}
+
+.portal-file-preview-markdown p {
+  white-space: normal;
+}
+
+/* highlight.js tokens for the file viewer, from design tokens. */
+.om-code {
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre;
+}
+
+.om-code .hljs-comment,
+.om-code .hljs-quote {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
+.om-code .hljs-keyword,
+.om-code .hljs-selector-tag,
+.om-code .hljs-literal,
+.om-code .hljs-built_in {
+  color: oklch(0.55 0.2 300);
+}
+
+.om-code .hljs-string,
+.om-code .hljs-attr + .hljs-string,
+.om-code .hljs-regexp {
+  color: oklch(0.55 0.14 150);
+}
+
+.om-code .hljs-number,
+.om-code .hljs-symbol {
+  color: oklch(0.6 0.15 55);
+}
+
+.om-code .hljs-attr,
+.om-code .hljs-attribute,
+.om-code .hljs-property,
+.om-code .hljs-title,
+.om-code .hljs-name {
+  color: oklch(0.55 0.14 250);
+}
+
+.dark .om-code .hljs-keyword,
+.dark .om-code .hljs-selector-tag,
+.dark .om-code .hljs-literal,
+.dark .om-code .hljs-built_in {
+  color: oklch(0.75 0.14 300);
+}
+
+.dark .om-code .hljs-string,
+.dark .om-code .hljs-regexp {
+  color: oklch(0.78 0.13 150);
+}
+
+.dark .om-code .hljs-number,
+.dark .om-code .hljs-symbol {
+  color: oklch(0.8 0.12 65);
+}
+
+.dark .om-code .hljs-attr,
+.dark .om-code .hljs-attribute,
+.dark .om-code .hljs-property,
+.dark .om-code .hljs-title,
+.dark .om-code .hljs-name {
+  color: oklch(0.78 0.11 245);
+}
+
+.portal-chat-ai-strip .portal-chat-ai-actions {
+  gap: 4px;
+  margin-block-end: 4px;
+}
+
+.portal-chat-ai-strip .portal-chat-ai-row > .portal-chat-ai-button {
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.portal-chat-ai-strip .portal-chat-ai-row > .portal-chat-ai-button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+@media (pointer: coarse) {
+  .portal-chat-ai-strip .portal-chat-ai-row > .portal-chat-ai-button {
+    min-height: 36px;
+  }
+}
+
+.portal-messaging-rich-text ul {
+  list-style: disc;
+}
+
+.portal-messaging-rich-text ol {
+  list-style: decimal;
+}
+
+.portal-messaging-rich-text ul ul {
+  list-style: circle;
+}
