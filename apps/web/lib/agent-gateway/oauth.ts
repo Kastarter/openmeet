@@ -2,6 +2,7 @@ import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
 import {
+  agentSecretMatches,
   hashAgentSecret,
   issueAgentSecret,
   verifyPkceS256,
@@ -479,11 +480,81 @@ async function exchangeRefreshToken(
   });
 }
 
+/** Scopes a registered agent's confidential client may hold. */
+export const REGISTERED_AGENT_SCOPES = [
+  "agent-conversations:read",
+  "agent-conversations:write",
+] as const;
+
+/**
+ * client_credentials for confidential clients that OpenMeet issued to a
+ * registered (webhook) agent. The token acts as the agent's bot, under the
+ * grant created with the agent, and carries no refresh token.
+ */
+async function exchangeClientCredentials(
+  form: URLSearchParams,
+  urls: ReturnTypeOfAgentGatewayUrls,
+  basic: { clientId: string; clientSecret: string } | null,
+) {
+  const clientId = basic?.clientId ?? requiredFormValue(form, "client_id", 200);
+  const clientSecret = basic?.clientSecret ?? requiredFormValue(form, "client_secret", 500);
+  const client = await prisma.agentOAuthClient.findUnique({
+    include: { agent: { select: { archivedAt: true, createdById: true, kind: true, organizationId: true } } },
+    where: { clientId },
+  });
+  if (
+    !client ||
+    client.revokedAt ||
+    !client.clientSecretHash ||
+    !agentSecretMatches(clientSecret, client.clientSecretHash) ||
+    !client.agent ||
+    client.agent.kind !== "webhook" ||
+    client.agent.archivedAt ||
+    !client.agent.createdById
+  ) {
+    throw new AgentGatewayError("Client authentication failed.", 401, "invalid_client");
+  }
+  const requested = form.get("scope")?.trim();
+  const scopes = requested
+    ? [...new Set(requested.split(/\s+/))]
+    : [...REGISTERED_AGENT_SCOPES];
+  if (scopes.some((scope) => !(REGISTERED_AGENT_SCOPES as readonly string[]).includes(scope))) {
+    throw new AgentGatewayError("The requested scope is not available to agent clients.", 400, "invalid_scope");
+  }
+  const grant = await prisma.agentGrant.findUnique({
+    where: {
+      agentClientId_delegatedUserId: {
+        agentClientId: client.id,
+        delegatedUserId: client.agent.createdById,
+      },
+    },
+  });
+  if (!grant || grant.revokedAt) throw oauthInvalidGrant();
+
+  const accessToken = issueAgentSecret("ac");
+  const now = new Date();
+  await prisma.agentAccessToken.create({
+    data: {
+      accessTokenHash: hashAgentSecret(accessToken),
+      expiresAt: new Date(now.getTime() + ACCESS_TOKEN_TTL_MS),
+      grantId: grant.id,
+      resource: urls.resource,
+      scopes,
+    },
+  });
+  return tokenResponse({ accessToken, refreshToken: null, resource: urls.resource, scopes });
+}
+
 export async function exchangeAgentOAuthToken(
   form: URLSearchParams,
   urls: ReturnTypeOfAgentGatewayUrls,
+  basic: { clientId: string; clientSecret: string } | null = null,
 ) {
   const grantType = requiredFormValue(form, "grant_type", 100);
+
+  if (grantType === "client_credentials") {
+    return exchangeClientCredentials(form, urls, basic);
+  }
 
   if (grantType === "authorization_code") {
     return exchangeAuthorizationCode(form, urls);
@@ -494,7 +565,7 @@ export async function exchangeAgentOAuthToken(
   }
 
   throw new AgentGatewayError(
-    "Only authorization_code and refresh_token grants are supported.",
+    "Only authorization_code, refresh_token and client_credentials grants are supported.",
     400,
     "unsupported_grant_type",
   );

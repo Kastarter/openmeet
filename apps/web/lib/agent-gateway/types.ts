@@ -2,7 +2,8 @@ import type { getAgentGatewayUrls } from "@/lib/agent-gateway/urls";
 
 export type ReturnTypeOfAgentGatewayUrls = ReturnType<typeof getAgentGatewayUrls>;
 
-export type AgentTransport = "mcp" | "rest";
+/** "agent" marks calls made by OpenMeet-run agents on behalf of the person who invoked them. */
+export type AgentTransport = "agent" | "mcp" | "rest" | "webhook";
 
 export interface AgentPrincipal {
   agentClientDatabaseId: string;

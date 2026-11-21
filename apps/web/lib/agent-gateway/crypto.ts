@@ -47,12 +47,18 @@ export function hashAgentArguments(value: unknown) {
   return hashAgentSecret(JSON.stringify(canonicalize(value)));
 }
 
-export function issueAgentSecret(prefix: "ac" | "code" | "confirm" | "rf") {
+export function issueAgentSecret(prefix: "ac" | "code" | "confirm" | "cs" | "rf" | "whsec") {
   return `om_${prefix}_${randomBytes(32).toString("base64url")}`;
 }
 
 export function issueAgentClientId() {
   return `om_client_${randomBytes(24).toString("base64url")}`;
+}
+
+export function agentSecretMatches(raw: string, expectedHash: string) {
+  const actual = Buffer.from(hashAgentSecret(raw));
+  const expected = Buffer.from(expectedHash);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export function verifyPkceS256(verifier: string, expectedChallenge: string) {

@@ -10,6 +10,8 @@ export const AGENT_SCOPES = [
   "calendar:write",
   "action-items:write",
   "messages:write",
+  "agent-conversations:read",
+  "agent-conversations:write",
   "offline_access",
 ] as const;
 
@@ -34,6 +36,16 @@ export const AGENT_SCOPE_DETAILS: Record<
     description: "List action items assigned to you from meetings you can access.",
     label: "Read action items",
     write: false,
+  },
+  "agent-conversations:read": {
+    description: "Read messages in conversations a registered agent has been added to.",
+    label: "Read agent conversations",
+    write: false,
+  },
+  "agent-conversations:write": {
+    description: "Post as a registered agent in conversations it has been added to.",
+    label: "Post as the agent",
+    write: true,
   },
   "action-items:write": {
     description:

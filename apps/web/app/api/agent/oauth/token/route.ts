@@ -11,6 +11,19 @@ import { consumeRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
+/** client_secret_basic for confidential agent clients. */
+function readBasicClientAuth(request: Request) {
+  const match = /^Basic\s+(.+)$/i.exec(request.headers.get("authorization") ?? "");
+  if (!match) return null;
+  const decoded = Buffer.from(match[1], "base64").toString("utf8");
+  const separator = decoded.indexOf(":");
+  if (separator <= 0) return null;
+  return {
+    clientId: decodeURIComponent(decoded.slice(0, separator)),
+    clientSecret: decodeURIComponent(decoded.slice(separator + 1)),
+  };
+}
+
 export async function POST(request: Request) {
   try {
     const tokenLimit = await consumeRateLimit({
@@ -39,6 +52,7 @@ export async function POST(request: Request) {
     const token = await exchangeAgentOAuthToken(
       new URLSearchParams(text),
       getRequestAgentGatewayUrls(request),
+      readBasicClientAuth(request),
     );
 
     return agentJson(token, { headers: AGENT_METADATA_CORS_HEADERS });
