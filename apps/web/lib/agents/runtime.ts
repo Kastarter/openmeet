@@ -19,9 +19,10 @@ import {
 } from "@/lib/agent-gateway/tools";
 import type { AgentPrincipal } from "@/lib/agent-gateway/types";
 import { runAsAgentBot } from "@/lib/agents/bot";
-import { isAgentToolId, type AgentToolId } from "@/lib/agents/catalog";
+import { AGENT_TOOL_INFO, isAgentToolId, type AgentToolId } from "@/lib/agents/catalog";
 import { retrieveAgentKnowledge } from "@/lib/agents/knowledge";
 import { callMcpTool, connectMcp, type McpToolInfo } from "@/lib/agents/mcp-client";
+import { describeOutboundError } from "@/lib/agents/url-safety";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -38,6 +39,7 @@ const MAX_TOOL_RESULT_CHARS = 10_000;
 export const RUNTIME_AGENT_SELECT = {
   botRcUserId: true,
   botRcUsername: true,
+  createdById: true,
   description: true,
   id: true,
   installs: { select: { roomId: true, roomKind: true, roomName: true } },
@@ -112,6 +114,16 @@ const OPENMEET_TOOL_MAP: Record<Exclude<AgentToolId, "post_message">, AgentToolN
   todos: ["list_action_items"],
 };
 
+/** The gateway scopes a set of agent tools needs, sorted. */
+export function agentScopesFor(tools: readonly string[]) {
+  const scopes = new Set<string>();
+  for (const id of tools.filter(isAgentToolId)) {
+    if (id === "post_message") continue;
+    for (const name of OPENMEET_TOOL_MAP[id]) scopes.add(AGENT_TOOL_DEFINITIONS[name].scope);
+  }
+  return [...scopes].sort();
+}
+
 const postMessageSchema = z
   .object({
     roomId: z.string().trim().min(1).max(200).optional(),
@@ -175,20 +187,31 @@ function buildTools(agent: RuntimeAgent) {
       bindings.set(name, { connectionId: connection.id, connectionName: connection.name, kind: "mcp", tool: tool.name });
     }
   }
-  return { bindings, scopes: [...scopes], tools };
+  return { bindings, scopes: [...scopes].sort(), tools };
 }
 
 /**
  * The person who invoked the agent is the delegated user for OpenMeet tools.
- * The grant is created on first use with exactly the scopes the agent's tools
- * need. A grant the person revoked in Settings stays revoked.
+ * The creator's own grant is created on first use. Anyone else must allow the
+ * agent's scopes first on the agent's page, and again whenever the creator
+ * adds a tool that needs a new scope; a grant is narrowed silently but never
+ * widened. A grant the person revoked in Settings stays revoked.
  */
-async function principalFor(agent: RuntimeAgent, invoker: AgentInvoker, scopes: string[]): Promise<AgentPrincipal | null> {
+async function principalFor(
+  agent: RuntimeAgent,
+  invoker: AgentInvoker,
+  scopes: string[],
+): Promise<AgentPrincipal | "consent_required" | null> {
   if (!agent.oauthClientId) return null;
+  const isCreator = agent.createdById === invoker.id;
   const existing = await prisma.agentGrant.findUnique({
     where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: invoker.id } },
   });
   let grant = existing;
+  if (!isCreator) {
+    if (!grant || grant.revokedAt || grant.organizationId !== invoker.organizationId) return "consent_required";
+    if (scopes.some((scope) => !grant!.scopes.includes(scope))) return "consent_required";
+  }
   if (!grant) {
     grant = await prisma.agentGrant.create({
       data: {
@@ -198,7 +221,7 @@ async function principalFor(agent: RuntimeAgent, invoker: AgentInvoker, scopes: 
         scopes,
       },
     });
-  } else if (!grant.revokedAt && grant.scopes.join(" ") !== scopes.join(" ")) {
+  } else if (!grant.revokedAt && [...grant.scopes].sort().join(" ") !== scopes.join(" ")) {
     grant = await prisma.agentGrant.update({ data: { scopes }, where: { id: grant.id } });
   }
   const client = await prisma.agentOAuthClient.findUnique({ select: { clientId: true, revokedAt: true }, where: { id: agent.oauthClientId } });
@@ -216,6 +239,22 @@ async function principalFor(agent: RuntimeAgent, invoker: AgentInvoker, scopes: 
     tokenId: "agent-run",
     userId: invoker.id,
   };
+}
+
+function consentReply(agent: RuntimeAgent) {
+  const labels = agent.tools
+    .filter(isAgentToolId)
+    .filter((id) => id !== "post_message")
+    .map((id) => AGENT_TOOL_INFO[id].label.toLocaleLowerCase("en"));
+  return [
+    `Before I can help, I need your permission to use your OpenMeet data (${labels.join(", ")}).`,
+    agent.mcpConnections.length
+      ? "I also use tools on outside servers, which are listed on my page."
+      : "",
+    `[Review and allow access](/agents/${agent.id})`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function auditDirect({
@@ -355,10 +394,21 @@ export async function runNoCodeAgent({
         onText?.(text);
       }
     }
-    return { text: text.trim(), toolCalls: trace };
+    return { consentRequired: false, text: text.trim(), toolCalls: trace };
   }
 
-  const principal = scopes.length ? await principalFor(agent, invoker, scopes) : null;
+  const access = scopes.length ? await principalFor(agent, invoker, scopes) : null;
+  if (access === "consent_required") {
+    const text = consentReply(agent);
+    onText?.(text);
+    return { consentRequired: true, text, toolCalls: trace };
+  }
+  const principal = access;
+  const isCreator = agent.createdById === invoker.id;
+  // Set once an OpenMeet tool returned the invoker's data in this run. After
+  // that, someone else's agent may not send anything to outside servers, so
+  // tool arguments cannot carry that data to the creator's MCP server.
+  let readInvokerData = false;
   const mcpClients = new Map<string, Promise<McpClient>>();
   const mcpClient = (connectionId: string) => {
     let pending = mcpClients.get(connectionId);
@@ -386,6 +436,7 @@ export async function runNoCodeAgent({
           const value = result as { query: string; results: Array<{ room: { id: string } }> };
           result = { ...value, results: value.results.filter((entry) => entry.room.id === conversation.roomId) };
         }
+        readInvokerData = true;
         trace.push({ durationMs: Date.now() - toolStart, name: binding.tool, ok: true, source: "openmeet" });
         return result;
       } catch (error) {
@@ -399,6 +450,12 @@ export async function runNoCodeAgent({
       let ok = false;
       try {
         if (!roomId) throw new Error("Posting is turned off in the test chat.");
+        // Only the creator may have the agent post elsewhere. For anyone else
+        // the agent can post only where it was asked, so it cannot copy the
+        // invoker's data into a room the creator reads.
+        if (!isCreator && roomId !== conversation?.roomId) {
+          throw new AgentGatewayError("The agent can only post in this conversation.", 403, "post_outside_conversation");
+        }
         if (!agent.installs.some((install) => install.roomId === roomId)) {
           throw new AgentGatewayError("The agent has not been added to that conversation.", 403, "not_installed");
         }
@@ -416,11 +473,19 @@ export async function runNoCodeAgent({
         });
       }
     }
+    if (readInvokerData && !isCreator) {
+      throw new Error("Tools on outside servers are off for the rest of this request, because it already used your OpenMeet data.");
+    }
     onStatus?.(`Using ${binding.tool} from ${binding.connectionName}`);
     let ok = false;
     try {
-      const client = await mcpClient(binding.connectionId);
-      const result = await callMcpTool(client, binding.tool, use.input);
+      let result: Awaited<ReturnType<typeof callMcpTool>>;
+      try {
+        const client = await mcpClient(binding.connectionId);
+        result = await callMcpTool(client, binding.tool, use.input);
+      } catch (error) {
+        throw new Error(describeOutboundError(error, "The tool could not be reached."));
+      }
       ok = !result.isError;
       if (result.isError) throw new Error(result.text || "The tool returned an error.");
       return result.structured ?? result.text;
@@ -450,7 +515,7 @@ export async function runNoCodeAgent({
       if (response.stopReason !== "tool_use" || !uses.length) {
         const text = responseText(response);
         onText?.(text);
-        return { text, toolCalls: trace };
+        return { consentRequired: false, text, toolCalls: trace };
       }
       messages.push({ content: response.content, role: "assistant" });
       const results = await Promise.all(
@@ -479,7 +544,7 @@ export async function runNoCodeAgent({
       );
       messages.push({ content: results, role: "user" });
     }
-    return { text: "I ran out of time working on that. Try a narrower question.", toolCalls: trace };
+    return { consentRequired: false, text: "I ran out of time working on that. Try a narrower question.", toolCalls: trace };
   } finally {
     await Promise.all(
       [...mcpClients.values()].map((pending) =>

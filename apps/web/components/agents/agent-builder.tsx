@@ -37,6 +37,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AddToConversationDialog } from "@/components/agents/add-to-conversation-dialog";
 import { agentAvatarUrl, agentsApi } from "@/components/agents/agents-api";
+import { AgentOverview } from "@/components/agents/agent-overview";
 import { AgentTestChat } from "@/components/agents/agent-test-chat";
 import { McpConnectionDialog } from "@/components/agents/mcp-connection-dialog";
 import { SecretsDialog } from "@/components/agents/secrets-dialog";
@@ -343,6 +344,7 @@ export function AgentEditor({ agentId }: { agentId: string }) {
   if (!agent || !draft) {
     return <p className="py-10 text-sm text-muted-foreground">Loading agent…</p>;
   }
+  if (!agent.canEdit) return <AgentOverview agent={agent} />;
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));

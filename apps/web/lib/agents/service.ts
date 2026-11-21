@@ -17,6 +17,7 @@ import {
   AGENT_LIMITS,
   AGENT_TOOL_IDS,
   type AgentAvatarColor,
+  type AgentAccessDto,
   type AgentDetailDto,
   type AgentIssuedSecretsDto,
   type AgentSummaryDto,
@@ -24,9 +25,9 @@ import {
 } from "@/lib/agents/catalog";
 import { extractAgentKnowledgeText } from "@/lib/agents/knowledge";
 import { listMcpTools } from "@/lib/agents/mcp-client";
-import { loadRuntimeAgent, runNoCodeAgent, type AgentTranscriptLine } from "@/lib/agents/runtime";
+import { agentScopesFor, loadRuntimeAgent, runNoCodeAgent, type AgentTranscriptLine } from "@/lib/agents/runtime";
 import { sealAgentSecret } from "@/lib/agents/secret-box";
-import { AgentUrlError, parseAgentOutboundUrl } from "@/lib/agents/url-safety";
+import { AgentUrlError, describeOutboundError, parseAgentOutboundUrl } from "@/lib/agents/url-safety";
 import { MessagingError, messagingNotFound } from "@/lib/messaging/errors";
 import { withMessagingAdmin, type MessagingIdentityUser } from "@/lib/messaging/identity";
 import { prisma } from "@/lib/prisma";
@@ -64,32 +65,44 @@ async function actorMembership(actor: AgentActor) {
   return membership;
 }
 
-function canEdit(agent: { createdById: string | null }, actor: AgentActor, role: string) {
-  return agent.createdById === actor.id || role === "admin";
+/**
+ * Only the creator changes an agent. Org admins can turn it off or remove it
+ * (moderation) but cannot change its instructions, tools, servers, webhook
+ * or credentials, because an agent runs with the data of the people using it.
+ */
+function canEdit(agent: { createdById: string | null }, actor: AgentActor) {
+  return agent.createdById === actor.id;
+}
+
+function canModerate(agent: { createdById: string | null }, actor: AgentActor, role: string) {
+  return canEdit(agent, actor) || role === "admin";
 }
 
 function canUse(agent: { createdById: string | null; status: string; visibility: string }, actor: AgentActor) {
   return agent.createdById === actor.id || (agent.visibility === "workspace" && agent.status === "published");
 }
 
-async function requireAgent(actor: AgentActor, id: string, { edit = false } = {}) {
+async function requireAgent(actor: AgentActor, id: string, { edit = false, moderate = false } = {}) {
   const membership = await actorMembership(actor);
   const agent = await findAgentRow(id);
   if (
     !agent ||
     agent.organizationId !== membership.organizationId ||
-    !(canUse(agent, actor) || canEdit(agent, actor, membership.role))
+    !(canUse(agent, actor) || canModerate(agent, actor, membership.role))
   ) {
     throw messagingNotFound("Agent not found.");
   }
-  if (edit && !canEdit(agent, actor, membership.role)) {
+  if (edit && !canEdit(agent, actor)) {
     throw new MessagingError("Only the agent's creator can change it.", 403, "forbidden");
+  }
+  if (moderate && !canModerate(agent, actor, membership.role)) {
+    throw new MessagingError("Only the agent's creator or an admin can do that.", 403, "forbidden");
   }
   return { agent, membership };
 }
 
 function summary(agent: AgentRow, actor: AgentActor, role: string): AgentSummaryDto {
-  const editable = canEdit(agent, actor, role);
+  const editable = canEdit(agent, actor);
   return {
     avatarColor: (AGENT_AVATAR_COLORS as readonly string[]).includes(agent.avatarColor)
       ? (agent.avatarColor as AgentAvatarColor)
@@ -97,6 +110,7 @@ function summary(agent: AgentRow, actor: AgentActor, role: string): AgentSummary
     botUsername: agent.botRcUsername,
     builtIn: false,
     canEdit: editable,
+    canModerate: canModerate(agent, actor, role),
     createdByName: agent.createdBy?.name ?? null,
     description: agent.description,
     hasAvatar: Boolean(agent.avatarDataUri),
@@ -112,11 +126,42 @@ function summary(agent: AgentRow, actor: AgentActor, role: string): AgentSummary
   };
 }
 
-function detail(agent: AgentRow, actor: AgentActor, role: string): AgentDetailDto {
+function hostOf(url: string) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
+type GrantRow = { revokedAt: Date | null; scopes: string[] } | null;
+
+function accessFor(agent: AgentRow, actor: AgentActor, grant: GrantRow): AgentAccessDto {
+  const dataTools = agent.kind === "nocode"
+    ? agent.tools.filter((tool): tool is AgentToolId => (AGENT_TOOL_IDS as readonly string[]).includes(tool) && tool !== "post_message")
+    : [];
+  const scopes = agent.kind === "nocode" ? agentScopesFor(agent.tools) : [];
+  let state: AgentAccessDto["state"];
+  if (agent.createdById === actor.id) state = "creator";
+  else if (!scopes.length) state = "not_needed";
+  else if (!grant || grant.revokedAt) state = "needed";
+  else state = scopes.every((scope) => grant.scopes.includes(scope)) ? "allowed" : "update_needed";
+  return {
+    dataTools,
+    outsideServers: agent.kind === "nocode"
+      ? agent.mcpConnections.map((connection) => ({ host: hostOf(connection.url), name: connection.name }))
+      : [],
+    postsMessages: agent.kind === "nocode" && agent.tools.includes("post_message"),
+    state,
+  };
+}
+
+function detail(agent: AgentRow, actor: AgentActor, role: string, grant: GrantRow): AgentDetailDto {
   const base = summary(agent, actor, role);
   const editable = base.canEdit;
   return {
     ...base,
+    access: accessFor(agent, actor, grant),
     instructions: editable ? agent.instructions : "",
     knowledgeFiles: editable
       ? agent.knowledgeFiles.map((file) => ({
@@ -246,15 +291,35 @@ export async function listAgentDirectory(actor: AgentActor) {
   return rows.map((row) => summary(row, actor, membership.role));
 }
 
-/** Every bot in the organization, so chat can badge agent messages. */
+/**
+ * Bots the viewer may know about, so chat can badge agent messages: the
+ * viewer's own agents and workspace agents, including ones turned off or
+ * removed (their old messages still need a badge). Other people's private
+ * agents are left out. `active` is false when the agent no longer answers.
+ */
 export async function listAgentBots(actor: AgentActor) {
   const membership = await actorMembership(actor);
   const rows = await prisma.agent.findMany({
-    select: { avatarColor: true, avatarDataUri: true, botRcUserId: true, botRcUsername: true, id: true, name: true },
-    where: { botRcUserId: { not: null }, organizationId: membership.organizationId },
+    select: {
+      archivedAt: true,
+      avatarColor: true,
+      avatarDataUri: true,
+      botRcUserId: true,
+      botRcUsername: true,
+      id: true,
+      name: true,
+      status: true,
+    },
+    where: {
+      botRcUserId: { not: null },
+      organizationId: membership.organizationId,
+      OR: [{ createdById: actor.id }, { visibility: "workspace" }],
+    },
   });
   return rows.map((row) => ({
+    active: !row.archivedAt && row.status === "published",
     agentId: row.id,
+    archived: Boolean(row.archivedAt),
     avatarColor: ((AGENT_AVATAR_COLORS as readonly string[]).includes(row.avatarColor) ? row.avatarColor : "red") as AgentAvatarColor,
     hasAvatar: Boolean(row.avatarDataUri),
     name: row.name,
@@ -263,9 +328,56 @@ export async function listAgentBots(actor: AgentActor) {
   }));
 }
 
+function findGrant(agent: { oauthClientId: string | null }, actor: AgentActor) {
+  if (!agent.oauthClientId) return Promise.resolve(null);
+  return prisma.agentGrant.findUnique({
+    select: { revokedAt: true, scopes: true },
+    where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id } },
+  });
+}
+
 export async function getAgentDetail(actor: AgentActor, id: string) {
   const { agent, membership } = await requireAgent(actor, id);
-  return detail(agent, actor, membership.role);
+  return detail(agent, actor, membership.role, await findGrant(agent, actor));
+}
+
+/**
+ * The person allows a published agent to use their OpenMeet data with
+ * exactly the scopes its tools need now. Adding a tool later asks again.
+ */
+export async function allowAgentAccess(actor: AgentActor, id: string) {
+  const { agent, membership } = await requireAgent(actor, id);
+  if (agent.kind !== "nocode" || !agent.oauthClientId) {
+    throw new MessagingError("This agent does not use your OpenMeet data.", 400, "invalid_arguments");
+  }
+  if (agent.status !== "published" && agent.createdById !== actor.id) {
+    throw new MessagingError("This agent is turned off.", 409, "agent_unpublished");
+  }
+  const scopes = agentScopesFor(agent.tools);
+  await prisma.agentGrant.upsert({
+    create: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, organizationId: membership.organizationId, scopes },
+    update: { organizationId: membership.organizationId, revokedAt: null, scopes },
+    where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id } },
+  });
+  return getAgentDetail(actor, id);
+}
+
+export async function revokeAgentAccess(actor: AgentActor, id: string) {
+  const { agent } = await requireAgent(actor, id);
+  if (agent.oauthClientId) {
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.agentGrant.updateMany({
+        data: { revokedAt: now },
+        where: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, revokedAt: null },
+      }),
+      prisma.agentAccessToken.updateMany({
+        data: { revokedAt: now },
+        where: { grant: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id }, revokedAt: null },
+      }),
+    ]);
+  }
+  return getAgentDetail(actor, id);
 }
 
 /* ---------------------------------------------------------------- writes */
@@ -351,14 +463,15 @@ export async function updateAgent(actor: AgentActor, id: string, raw: unknown) {
 }
 
 export async function publishAgent(actor: AgentActor, id: string, published: boolean) {
-  const { agent } = await requireAgent(actor, id, { edit: true });
+  // Turning an agent off is moderation; turning it on is the creator's call.
+  const { agent } = await requireAgent(actor, id, published ? { edit: true } : { moderate: true });
   if (published) await ensureAgentBot(agent);
   await prisma.agent.update({ data: { status: published ? "published" : "draft" }, where: { id: agent.id } });
   return getAgentDetail(actor, id);
 }
 
 export async function archiveAgent(actor: AgentActor, id: string) {
-  const { agent } = await requireAgent(actor, id, { edit: true });
+  const { agent } = await requireAgent(actor, id, { moderate: true });
   const now = new Date();
   await prisma.$transaction([
     prisma.agent.update({ data: { archivedAt: now, status: "draft" }, where: { id: agent.id } }),
@@ -418,7 +531,7 @@ export async function uninstallAgentFromRoom(actor: AgentActor, id: string, room
   const { agent, membership } = await requireAgent(actor, id);
   const install = agent.installs.find((entry) => entry.roomId === roomId);
   if (!install) throw messagingNotFound("The agent is not in that conversation.");
-  if (install.installedById !== actor.id && !canEdit(agent, actor, membership.role)) {
+  if (install.installedById !== actor.id && !canModerate(agent, actor, membership.role)) {
     await requireJoinedRoom(actor, roomId);
   }
   await removeAgentBotFromRoom(agent, { id: roomId, kind: install.roomKind as "channel" | "direct" | "private" });
@@ -492,7 +605,7 @@ async function refreshMcpTools(connectionId: string) {
     });
     return null;
   } catch (error) {
-    const message = error instanceof Error ? error.message.slice(0, 300) : "Could not reach the server.";
+    const message = describeOutboundError(error);
     await prisma.agentMcpConnection.update({
       data: { lastCheckedAt: new Date(), lastError: message },
       where: { id: connectionId },

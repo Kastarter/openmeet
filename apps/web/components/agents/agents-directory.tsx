@@ -14,7 +14,7 @@ import {
   TabsTrigger,
   toast,
 } from "@openmeet/ui";
-import { Bot, Hash, MessageSquare, Plug, Plus, Search, Settings2, Webhook } from "lucide-react";
+import { Bot, Hash, Info, MessageSquare, Plug, Plus, Search, Settings2, Webhook } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -109,7 +109,19 @@ export function AgentsDirectory() {
               >
                 {published ? "Edit" : "Finish setup"}
               </Button>
-            ) : null}
+            ) : (
+              <Button
+                appearance="ghost"
+                className="min-h-9 text-foreground"
+                nativeButton={false}
+                render={<Link href={`/agents/${agent.id}`} />}
+                size="sm"
+                startIcon={<Info className="size-4" />}
+                variant="secondary"
+              >
+                Details
+              </Button>
+            )}
           </>
         }
         avatar={
