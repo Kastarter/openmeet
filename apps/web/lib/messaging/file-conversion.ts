@@ -58,9 +58,55 @@ export function findLibreOffice(): Promise<string | null> {
   return path;
 }
 
-// LibreOffice does not like parallel runs; one conversion at a time per process.
-let queue: Promise<unknown> = Promise.resolve();
+// Each run gets its own LibreOffice profile, so a few can run side by side.
+// A small cap keeps one slow file from blocking every other preview without
+// letting a burst start dozens of office processes.
+const MAX_PARALLEL_CONVERSIONS = 2;
+let running = 0;
+const waiting: Array<() => void> = [];
 const inFlight = new Map<string, Promise<Buffer>>();
+
+async function withConversionSlot<T>(task: () => Promise<T>) {
+  if (running >= MAX_PARALLEL_CONVERSIONS) await new Promise<void>((resolve) => waiting.push(resolve));
+  running += 1;
+  try {
+    return await task();
+  } finally {
+    running -= 1;
+    waiting.shift()?.();
+  }
+}
+
+// The cache is pruned at most every 10 minutes: entries older than a week go,
+// then the oldest until the folder is under the size cap.
+const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const CACHE_MAX_BYTES = 500 * 1024 * 1024;
+const PRUNE_EVERY_MS = 10 * 60_000;
+let lastPruneAt = 0;
+
+async function pruneCache() {
+  if (Date.now() - lastPruneAt < PRUNE_EVERY_MS) return;
+  lastPruneAt = Date.now();
+  const names = await readdir(CACHE_DIR).catch(() => [] as string[]);
+  const entries = (
+    await Promise.all(
+      names.map(async (name) => {
+        const file = path.join(CACHE_DIR, name);
+        const info = await stat(file).catch(() => null);
+        return info?.isFile() ? { file, mtimeMs: info.mtimeMs, size: info.size } : null;
+      }),
+    )
+  )
+    .filter((entry): entry is { file: string; mtimeMs: number; size: number } => Boolean(entry))
+    .sort((left, right) => left.mtimeMs - right.mtimeMs);
+  let total = entries.reduce((sum, entry) => sum + entry.size, 0);
+  const cutoff = Date.now() - CACHE_MAX_AGE_MS;
+  for (const entry of entries) {
+    if (entry.mtimeMs >= cutoff && total <= CACHE_MAX_BYTES) break;
+    await rm(entry.file, { force: true }).catch(() => undefined);
+    total -= entry.size;
+  }
+}
 
 function runSoffice(binary: string, args: string[]) {
   return new Promise<void>((resolve, reject) => {
@@ -140,11 +186,9 @@ export async function convertMessagingFile(input: {
 
   const job = (async () => {
     const bytes = await input.bytes();
-    const run = queue.then(() => convert(binary, bytes, input.extension, input.format));
-    queue = run.catch(() => undefined);
     let output: Buffer;
     try {
-      output = await run;
+      output = await withConversionSlot(() => convert(binary, bytes, input.extension, input.format));
     } catch {
       throw new MessagingError(
         "This file could not be converted for preview.",
@@ -154,6 +198,7 @@ export async function convertMessagingFile(input: {
     }
     await mkdir(CACHE_DIR, { recursive: true });
     await writeFile(cachePath, output).catch(() => undefined);
+    void pruneCache().catch(() => undefined);
     return output;
   })();
   inFlight.set(key, job);
