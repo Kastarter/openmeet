@@ -1,0 +1,21 @@
+# Local LiveKit server for people without the Homebrew livekit-server binary.
+# DEVELOPMENT ONLY.
+#
+#   LIVEKIT_KEYS="<key>: <secret>" docker compose -f docker/livekit/compose.yml up -d
+#
+# scripts/dev-services.sh sets LIVEKIT_KEYS from apps/web/.env.local.
+name: openmeet-livekit
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.1
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: ${LIVEKIT_KEYS:?set LIVEKIT_KEYS to "<key>: <secret>"}
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:50000-50100:50000-50100/udp"

@@ -308,7 +308,7 @@ function normalizeChannelRoom(room: RcRoomShape, fallbackName = ""): RocketChatR
     id,
     kind: "channel",
     lastMessageAt: normalizeDate(room.lastMessage?.ts),
-    lastMessageText: room.lastMessage?.msg ?? null,
+    lastMessageText: previewText(room.lastMessage),
     mentions: 0,
     name,
     notificationPreference: defaultNotificationPreference(),
@@ -599,6 +599,38 @@ function isStarredForViewer(value: unknown, credentials?: RocketChatCredentials)
   });
 }
 
+/**
+ * One-line preview for room lists: markdown markers (bold, italics, code,
+ * headings, links) are dropped so AI replies do not show `**Title**`.
+ */
+function previewText(message: { msg?: string; t?: string } | null | undefined) {
+  if (!message) return null;
+  if (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t]) {
+    return MEMBERSHIP_SYSTEM_TEXT[message.t];
+  }
+  if (typeof message.msg !== "string") return null;
+  return message.msg
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?:;]|$)/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Rocket.Chat stores the joining user's internal username as the text of
+// membership system messages; show plain words instead (the sender is the
+// person, already resolved to their display name).
+const MEMBERSHIP_SYSTEM_TEXT: Record<string, string> = {
+  au: "added someone to the conversation",
+  uj: "joined the channel",
+  ujt: "joined the team",
+  ul: "left the channel",
+  ult: "left the team",
+  ru: "removed someone from the conversation",
+};
+
 function normalizeMessage(
   message: RcMessageShape,
   credentials?: RocketChatCredentials,
@@ -626,7 +658,7 @@ function normalizeMessage(
     editedAt: normalizeDate(message.editedAt),
     files,
     id: message._id,
-    md: (message.md ?? [])
+    md: (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t] ? [] : (message.md ?? []))
       .map((item) => safeValue(item))
       .filter((item): item is MessagingSafeValue => item !== undefined),
     mentions: (message.mentions ?? [])
@@ -644,7 +676,7 @@ function normalizeMessage(
     sentAt,
     showInChannel: message.tshow === true,
     starred: isStarredForViewer(message.starred, credentials),
-    text: message.msg ?? "",
+    text: (message.t && MEMBERSHIP_SYSTEM_TEXT[message.t]) ?? message.msg ?? "",
     threadId: message.tmid ?? null,
     urls: (message.urls ?? [])
       .map((url) => normalizeUrl(url, message.rid, message._id))
@@ -1041,7 +1073,7 @@ export class RocketChatClient {
         id: subscription.rid,
         kind,
         lastMessageAt: normalizeDate(room?.lastMessage?.ts),
-        lastMessageText: room?.lastMessage?.msg ?? null,
+        lastMessageText: previewText(room?.lastMessage),
         mentions: Math.max(0, subscription.userMentions ?? 0),
         name,
         notificationPreference: normalizeNotificationPreference(subscription),
@@ -1106,7 +1138,7 @@ export class RocketChatClient {
       id: roomId,
       kind: "direct",
       lastMessageAt: normalizeDate(room.lastMessage?.ts),
-      lastMessageText: room.lastMessage?.msg ?? null,
+      lastMessageText: previewText(room.lastMessage),
       mentions: 0,
       name: room.name ?? (peers.join(", ") || "Direct message"),
       notificationPreference: defaultNotificationPreference(),

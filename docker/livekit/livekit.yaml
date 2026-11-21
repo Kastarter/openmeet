@@ -1,0 +1,33 @@
+# LiveKit server config for LOCAL DEVELOPMENT ONLY.
+#
+# API keys are not stored here. Pass them through the LIVEKIT_KEYS environment
+# variable ("<key>: <secret>"), which scripts/dev-services.sh builds from
+# LIVEKIT_API_KEY / LIVEKIT_API_SECRET in apps/web/.env.local. The secret must
+# be at least 32 characters.
+#
+# Production needs TLS (wss://), a TURN server, real node IPs and Redis for
+# multi-node; do not reuse this file there.
+
+port: 7880
+# 0.0.0.0 is needed inside the Docker container; compose publishes the ports on
+# 127.0.0.1 only. scripts/dev-services.sh runs the Homebrew binary with
+# --bind 127.0.0.1 so the dev server is not reachable from the LAN.
+bind_addresses:
+  - "0.0.0.0"
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  # Local dev: advertise the machine's own addresses instead of probing STUN.
+  use_external_ip: false
+
+logging:
+  level: info
+
+room:
+  # The portal's token route creates each room after its access check, so an
+  # old token cannot recreate an ended meeting's room.
+  auto_create: false
+  empty_timeout: 300
+  departure_timeout: 20
