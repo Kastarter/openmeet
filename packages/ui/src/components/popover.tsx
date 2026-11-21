@@ -63,7 +63,7 @@ function PopoverPopup({
           initialFocus={initialFocus ?? pointerAwareFocus}
           data-slot="popover-popup"
           className={cn(
-            "z-50 flex w-72 flex-col gap-4 rounded-md bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none",
+            "z-50 flex max-h-(--available-height) w-72 flex-col gap-4 overflow-y-auto overscroll-contain rounded-md bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none",
             anchoredPopupMotionClass,
             className,
           )}

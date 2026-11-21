@@ -282,7 +282,7 @@ export function TimeZonePicker({
             }}
             autoHighlight
           >
-            <div className="relative border-b border-border">
+            <div className="relative shrink-0 border-b border-border">
               <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Autocomplete.Input
                 ref={inputRef}
@@ -297,7 +297,7 @@ export function TimeZonePicker({
             </Autocomplete.Empty>
             <Autocomplete.List
               ref={listRef}
-              className="relative max-h-[min(18rem,50dvh)] scroll-py-2 overflow-y-auto overscroll-contain p-1 outline-none data-empty:p-0"
+              className="relative max-h-[min(18rem,50dvh)] min-h-0 scroll-py-2 overflow-y-auto overscroll-contain p-1 outline-none data-empty:p-0"
             >
               {(option: TimeZoneOption) => (
                 <Autocomplete.Item

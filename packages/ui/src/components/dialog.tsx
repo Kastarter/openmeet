@@ -105,16 +105,18 @@ const DialogViewport = React.forwardRef<HTMLDivElement, DialogViewportProps>(
 
 export const dialogPopupVariants = cva(
   // A column that never grows past the viewport. Dialog.Body scrolls when content is tall.
-  "group/dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-dialog text-sm text-card-foreground shadow-(--shadow-dialog) outline-none",
+  "group/dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-border bg-dialog text-sm text-card-foreground shadow-(--shadow-dialog) outline-none",
   {
     variants: {
+      // overflow-clip, not overflow-hidden: a hidden box can still be scrolled by
+      // scrollIntoView, which would slide the header out of a centered target's way.
       size: {
-        sm: "overflow-hidden sm:max-w-[430px]",
-        md: "overflow-hidden sm:max-w-[500px]",
-        lg: "overflow-hidden sm:max-w-[560px]",
-        xl: "overflow-hidden sm:max-w-[640px]",
-        form: "overflow-hidden sm:max-w-[640px]",
-        full: "overflow-hidden sm:max-w-[calc(100vw-2rem)]",
+        sm: "overflow-clip sm:max-w-[430px]",
+        md: "overflow-clip sm:max-w-[500px]",
+        lg: "overflow-clip sm:max-w-[560px]",
+        xl: "overflow-clip sm:max-w-[640px]",
+        form: "overflow-clip sm:max-w-[640px]",
+        full: "overflow-clip sm:max-w-[calc(100vw-2rem)]",
       },
       layout: {
         // Original layout: one padded column with gaps between header, body and footer.
@@ -122,7 +124,8 @@ export const dialogPopupVariants = cva(
         // Edge to edge sections: sticky header and footer with their own padding,
         // only Dialog.Body scrolls. Becomes a bottom sheet under 640px.
         sectioned:
-          "gap-0 p-0 max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-h-[calc(100dvh-0.75rem)] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0",
+          // --dialog-keyboard-inset lifts the sheet above an on-screen keyboard (see SheetGrabber).
+          "gap-0 p-0 max-sm:top-auto max-sm:bottom-[var(--dialog-keyboard-inset,0px)] max-sm:left-0 max-sm:max-h-[calc(100dvh-0.75rem-env(safe-area-inset-top)-var(--dialog-keyboard-inset,0px))] max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0",
       },
     },
     defaultVariants: { size: "sm", layout: "padded" },
@@ -208,10 +211,7 @@ function DialogPopup({
         {...props}
         onKeyDown={handleKeyDown}
       >
-        {layout === "sectioned" ? (
-          // Grabber so the phone layout reads as a sheet.
-          <div aria-hidden="true" className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border sm:hidden" />
-        ) : null}
+        {layout === "sectioned" ? <SheetGrabber /> : null}
         {children}
         {withClose ? (
           <Base.Close
@@ -236,6 +236,50 @@ function DialogPopup({
         ) : null}
       </Base.Popup>
     </DialogPortal>
+  );
+}
+
+/* Bottom sheet grabber and keyboard inset */
+
+/**
+ * Grabber so the phone layout reads as a sheet. It also keeps the sheet above
+ * an on-screen keyboard: mobile browsers shrink only the visual viewport when
+ * the keyboard opens, so 100dvh and bottom: 0 would sit behind it.
+ */
+function SheetGrabber() {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const popup = ref.current?.parentElement;
+    const viewport = window.visualViewport;
+    if (!popup || !viewport) return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Only phones get the sheet layout; the grabber is display: none above 640px.
+        const sheet = ref.current?.offsetParent !== null;
+        const inset = sheet
+          ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))
+          : 0;
+        if (inset > 0) popup.style.setProperty("--dialog-keyboard-inset", `${inset}px`);
+        else popup.style.removeProperty("--dialog-keyboard-inset");
+      });
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      className="mx-auto mt-2 h-1 w-9 shrink-0 touch-none rounded-full bg-border sm:hidden"
+    />
   );
 }
 
@@ -382,24 +426,99 @@ function DialogDescription({ className, ...props }: DialogDescriptionProps) {
 
 /* Body and footer */
 
-export type DialogBodyProps = React.HTMLAttributes<HTMLDivElement>;
+export type DialogBodyProps = React.HTMLAttributes<HTMLDivElement> & {
+  ref?: React.Ref<HTMLDivElement>;
+};
 
-function DialogBody({ className, onScroll, ...props }: DialogBodyProps) {
-  // The negative margin and matching padding keep focus rings visible inside the scroll area.
+/**
+ * Marks the body and its popup while content is hidden above or below the fold:
+ * data-overflow-top / data-overflow-bottom on the body (drives the edge fades),
+ * data-scrolled / data-scroll-more on the popup (drives the header and footer
+ * hairlines). Also publishes the scrollbar width so padding stays symmetric.
+ */
+function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>) {
+  React.useLayoutEffect(() => {
+    const body = ref.current;
+    if (!body) return;
+    const popup = body.closest<HTMLElement>("[data-slot=dialog-popup]");
+    let frame = 0;
+    let scrollbar = -1;
+    const measure = () => {
+      const max = body.scrollHeight - body.clientHeight;
+      const top = body.scrollTop > 1;
+      const bottom = max - body.scrollTop > 1;
+      body.toggleAttribute("data-overflow-top", top);
+      body.toggleAttribute("data-overflow-bottom", bottom);
+      popup?.toggleAttribute("data-scrolled", top);
+      popup?.toggleAttribute("data-scroll-more", bottom);
+      // scrollbar-gutter: stable keeps this constant, so it only changes with the
+      // user's scrollbar setting. Overlay scrollbars measure 0.
+      const style = getComputedStyle(body);
+      const width =
+        body.offsetWidth -
+        body.clientWidth -
+        parseFloat(style.borderLeftWidth) -
+        parseFloat(style.borderRightWidth);
+      if (width !== scrollbar) {
+        scrollbar = width;
+        body.style.setProperty("--dialog-scrollbar", `${Math.max(0, width)}px`);
+      }
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    body.addEventListener("scroll", measure, { passive: true });
+    // Content can grow without the body resizing (a Disclosure opening, rows
+    // loading), so watch the children too.
+    const resize = new ResizeObserver(schedule);
+    const observeChildren = () => {
+      resize.disconnect();
+      resize.observe(body);
+      for (const child of Array.from(body.children)) resize.observe(child);
+      schedule();
+    };
+    observeChildren();
+    const mutations = new MutationObserver(observeChildren);
+    mutations.observe(body, { childList: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      body.removeEventListener("scroll", measure);
+      resize.disconnect();
+      mutations.disconnect();
+      popup?.removeAttribute("data-scrolled");
+      popup?.removeAttribute("data-scroll-more");
+    };
+  }, [ref]);
+}
+
+function DialogBody({ className, ref, ...props }: DialogBodyProps) {
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+  useScrollEdges(bodyRef);
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      bodyRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) (ref as React.RefObject<HTMLDivElement | null>).current = node;
+    },
+    [ref],
+  );
   return (
     <div
+      ref={setRef}
       data-slot="dialog-body"
-      onScroll={(event) => {
-        onScroll?.(event);
-        // Lets the sectioned header draw its hairline while content sits under it.
-        event.currentTarget
-          .closest<HTMLElement>("[data-slot=dialog-popup]")
-          ?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 0);
-      }}
       className={cn(
-        "-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto p-1",
-        // Sectioned dialogs: the only scrolling region, padded edge to edge.
-        "group-data-[layout=sectioned]/dialog:m-0 group-data-[layout=sectioned]/dialog:flex-1 group-data-[layout=sectioned]/dialog:overscroll-contain group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:pt-2 group-data-[layout=sectioned]/dialog:pb-5 sm:group-data-[layout=sectioned]/dialog:px-6",
+        // The negative margin and matching padding keep focus rings visible inside the scroll area.
+        // The end margin also absorbs a classic scrollbar so content width never changes.
+        "-m-1 -me-[calc(0.25rem+var(--dialog-scrollbar,0px))] flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain p-1 [scrollbar-gutter:stable]",
+        // Edge fades: content dissolves into the dialog only on a side that has more to scroll to.
+        "[mask-image:linear-gradient(to_bottom,transparent,#000_var(--dialog-fade-top),#000_calc(100%-var(--dialog-fade-bottom)),transparent)] transition-[--dialog-fade-top,--dialog-fade-bottom] duration-150 ease-out data-overflow-top:[--dialog-fade-top:1rem] data-overflow-bottom:[--dialog-fade-bottom:1.5rem] motion-reduce:transition-none",
+        // scrollIntoView and keyboard focus keep targets clear of the fades.
+        "scroll-py-6",
+        // Sectioned dialogs: the only scrolling region, padded edge to edge. The end
+        // padding gives back whatever a classic scrollbar takes.
+        "group-data-[layout=sectioned]/dialog:m-0 group-data-[layout=sectioned]/dialog:flex-1 group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:pe-[max(0.5rem,calc(1.25rem-var(--dialog-scrollbar,0px)))] group-data-[layout=sectioned]/dialog:pt-2 group-data-[layout=sectioned]/dialog:pb-5 sm:group-data-[layout=sectioned]/dialog:px-6 sm:group-data-[layout=sectioned]/dialog:pe-[max(0.5rem,calc(1.5rem-var(--dialog-scrollbar,0px)))]",
         className,
       )}
       {...props}
@@ -438,8 +557,9 @@ function DialogFooter({ className, layout, divider = false, ...props }: DialogFo
       className={cn(
         dialogFooterVariants({ layout: resolved }),
         divider && "border-t border-border pt-4",
-        // Sectioned dialogs: fixed footer strip with a hairline and safe-area padding.
-        "group-data-[layout=sectioned]/dialog:shrink-0 group-data-[layout=sectioned]/dialog:border-t group-data-[layout=sectioned]/dialog:border-border group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:py-3 group-data-[layout=sectioned]/dialog:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:group-data-[layout=sectioned]/dialog:px-6 sm:group-data-[layout=sectioned]/dialog:py-4",
+        // Sectioned dialogs: fixed footer strip with safe-area padding. Its hairline
+        // shows only while there is more body content below it.
+        "group-data-[layout=sectioned]/dialog:shrink-0 group-data-[layout=sectioned]/dialog:border-t group-data-[layout=sectioned]/dialog:border-transparent group-data-[layout=sectioned]/dialog:transition-[border-color] group-data-[layout=sectioned]/dialog:duration-150 group-data-[scroll-more]/dialog:border-border group-data-[layout=sectioned]/dialog:px-5 group-data-[layout=sectioned]/dialog:py-3 group-data-[layout=sectioned]/dialog:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:group-data-[layout=sectioned]/dialog:px-6 sm:group-data-[layout=sectioned]/dialog:py-4",
         // 44px footer buttons on phones.
         "max-sm:group-data-[layout=sectioned]/dialog:[&>button]:min-h-11",
         className,
