@@ -1,15 +1,10 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- Authenticated proxy images cannot be fetched by the unauthenticated Next.js image optimizer. */
 
+import { ChatFileCard, ChatImageAttachment, FileTypeIcon } from "@openmeet/ui";
 import {
   CalendarClock,
   Download,
-  FileArchive,
-  FileAudio,
-  FileText,
-  FileVideo,
-  ImageIcon,
   Users,
   Video,
 } from "lucide-react";
@@ -26,7 +21,15 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import {
+  useFilePreview,
+  type PreviewFile,
+} from "@/components/messaging/file-preview/file-preview-provider";
 import type { MessagingMessageDto } from "@/lib/messaging/contracts";
+import {
+  messagingFileExtension,
+  messagingPreviewKind,
+} from "@/lib/messaging/file-preview-kind";
 import {
   formatMessagingFileSize,
   messagingFileKind,
@@ -283,70 +286,150 @@ function MeetingMessageLink({
   );
 }
 
-function fileIcon(kind: ReturnType<typeof messagingFileKind>) {
-  if (kind === "audio") return <FileAudio aria-hidden="true" size={18} />;
-  if (kind === "video") return <FileVideo aria-hidden="true" size={18} />;
-  if (kind === "image") return <ImageIcon aria-hidden="true" size={18} />;
-  return <FileText aria-hidden="true" size={18} />;
+type AttachmentEntry =
+  | { kind: "attachment"; attachment: MessageContent["attachments"][number]; key: string }
+  | { file: PreviewFile; key: string; kind: "file" };
+
+/**
+ * Every file a message carries, in display order, as viewer entries. Rocket.Chat
+ * describes an uploaded image twice (a file and an attachment with an image
+ * URL); the image attachment wins and the duplicate file is dropped.
+ */
+export function messagePreviewFiles(message: MessageContent): PreviewFile[] {
+  return messageAttachmentEntries(message).flatMap((entry) =>
+    entry.kind === "file" ? [entry.file] : [],
+  );
+}
+
+function messageAttachmentEntries(message: MessageContent): AttachmentEntry[] {
+  const filesById = new Map(
+    message.files.flatMap((file) => (file.id ? [[file.id, file] as const] : [])),
+  );
+  const usedFileIds = new Set<string>();
+  const entries: AttachmentEntry[] = [];
+  message.attachments.forEach((attachment, index) => {
+    const imageId = messagingFileProxyId(attachment.imageUrl);
+    const linkId = [attachment.link, attachment.titleLink]
+      .map(messagingFileProxyId)
+      .find(Boolean);
+    const safeImage = safeMessagingHref(attachment.imageUrl ?? undefined);
+    if (imageId && safeImage) {
+      // Prefer the full file over a generated thumbnail when both exist.
+      const fullId = linkId && filesById.has(linkId) ? linkId : imageId;
+      const file = filesById.get(fullId) ?? filesById.get(imageId);
+      usedFileIds.add(imageId);
+      if (linkId) usedFileIds.add(linkId);
+      const fullUrl =
+        file?.url && messagingFileProxyId(file.url) ? file.url : safeImage;
+      entries.push({
+        file: {
+          name: file?.name ?? attachment.title ?? "image",
+          size: file?.size ?? null,
+          thumbnailUrl: safeImage,
+          type: file?.type ?? "image/png",
+          url: fullUrl,
+        },
+        key: `image-${imageId}-${index}`,
+        kind: "file",
+      });
+      return;
+    }
+    if (linkId && filesById.has(linkId)) return;
+    entries.push({ attachment, key: `attachment-${index}`, kind: "attachment" });
+  });
+  message.files.forEach((file, index) => {
+    if (file.id && usedFileIds.has(file.id)) return;
+    if (!file.url || !messagingFileProxyId(file.url)) return;
+    entries.push({
+      file: { name: file.name, size: file.size, type: file.type, url: file.url },
+      key: file.id ?? `${file.name}-${index}`,
+      kind: "file",
+    });
+  });
+  return entries;
+}
+
+function fileDetail(file: PreviewFile) {
+  const extension = messagingFileExtension(file.name).toUpperCase();
+  return [extension || null, formatMessagingFileSize(file.size)].filter(Boolean).join(" · ");
+}
+
+function DownloadLink({ file, label }: { file: PreviewFile; label: string }) {
+  return (
+    <a
+      aria-label={`${label}: ${file.name}`}
+      className="inline-flex size-9 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      download={file.name}
+      href={file.url}
+      title={label}
+    >
+      <Download aria-hidden="true" size={16} />
+    </a>
+  );
+}
+
+function FileAttachment({
+  file,
+  siblings,
+}: {
+  file: PreviewFile;
+  siblings: PreviewFile[];
+}) {
+  const { copy, openFile } = useFilePreview();
+  const [imageFailed, setImageFailed] = useState(false);
+  const kind = messagingPreviewKind(file.type, file.name);
+  if (kind === "image" && !imageFailed) {
+    return (
+      <ChatImageAttachment
+        alt={file.name}
+        aria-label={`${copy.open}: ${file.name}`}
+        onClick={() => openFile(file, siblings)}
+        onLoadError={() => setImageFailed(true)}
+        src={file.thumbnailUrl ?? file.url}
+        title={file.name}
+      />
+    );
+  }
+  return (
+    <ChatFileCard
+      actions={<DownloadLink file={file} label={copy.download} />}
+      detail={fileDetail(file)}
+      icon={
+        <FileTypeIcon
+          extension={messagingFileExtension(file.name) || undefined}
+          fileType={messagingFileKind(file.type) === "image" ? "image" : undefined}
+          size="md"
+        />
+      }
+      name={file.name}
+      onOpen={() => openFile(file, siblings)}
+      openLabel={copy.open}
+    />
+  );
 }
 
 function MessagingAttachments({ message }: { message: MessageContent }) {
-  const attachmentFileIds = new Set(
-    message.attachments.flatMap((attachment) =>
-      [attachment.imageUrl]
-        .map(messagingFileProxyId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-  const messageFileIds = new Set(
-    message.files.flatMap((file) => (file.id ? [file.id] : [])),
-  );
-  const files = message.files.filter(
-    (file) => !file.id || !attachmentFileIds.has(file.id),
-  );
-  if (!message.attachments.length && !files.length) return null;
+  const entries = messageAttachmentEntries(message);
+  if (!entries.length) return null;
+  const siblings = entries.flatMap((entry) => (entry.kind === "file" ? [entry.file] : []));
 
   return (
-    <div className="portal-messaging-attachments portal-connect-chat-attachments mt-2 grid gap-2">
-      {message.attachments.map((attachment, index) => {
-        const attachmentLinkId = [attachment.link, attachment.titleLink]
-          .map(messagingFileProxyId)
-          .find(Boolean);
-        if (
-          !attachment.imageUrl &&
-          attachmentLinkId &&
-          messageFileIds.has(attachmentLinkId)
-        ) {
-          return null;
+    <div className="portal-messaging-attachments mt-1.5 flex flex-col items-start gap-1.5">
+      {entries.map((entry) => {
+        if (entry.kind === "file") {
+          return <FileAttachment file={entry.file} key={entry.key} siblings={siblings} />;
         }
-        const imageHref = attachment.titleLink ?? attachment.imageUrl;
-        const safeImageHref = safeMessagingHref(imageHref ?? undefined);
-        const safeImageSource = safeMessagingHref(attachment.imageUrl ?? undefined);
+        const { attachment } = entry;
         const safeTitleHref = safeMessagingHref(attachment.titleLink ?? undefined);
         return (
           <div
-            className="portal-messaging-attachment portal-connect-chat-attachment rounded-lg border border-border bg-background/50 p-3"
-            key={`${attachment.title ?? "attachment"}-${index}`}
+            className="portal-messaging-attachment max-w-[520px] border-s-4 border-border-prominent ps-3"
+            key={entry.key}
           >
             {attachment.authorName ? (
               <span className="portal-messaging-attachment-author">
                 {attachment.authorName}
               </span>
-            ) : null}
-            {safeImageSource && safeImageHref ? (
-              <a
-                className="portal-messaging-image-link overflow-hidden rounded-lg border border-border"
-                href={safeImageHref}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <img
-                  alt={attachment.title ?? "Shared image"}
-                  decoding="async"
-                  loading="lazy"
-                  src={safeImageSource}
-                />
-              </a>
             ) : null}
             {attachment.title ? (
               safeTitleHref ? (
@@ -377,78 +460,6 @@ function MessagingAttachments({ message }: { message: MessageContent }) {
               </dl>
             ) : null}
           </div>
-        );
-      })}
-      {files.map((file, index) => {
-        const proxyUrl = file.url && messagingFileProxyId(file.url)
-          ? file.url
-          : null;
-        if (!proxyUrl) return null;
-        const kind = messagingFileKind(file.type);
-        const key = file.id ?? `${file.name}-${index}`;
-        if (kind === "image") {
-          return (
-            <a
-              className="portal-messaging-image-link overflow-hidden rounded-lg border border-border"
-              href={proxyUrl}
-              key={key}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              <img
-                alt={file.name}
-                decoding="async"
-                loading="lazy"
-                src={proxyUrl}
-              />
-            </a>
-          );
-        }
-        if (kind === "video") {
-          return (
-            <video
-              aria-label={file.name}
-              controls
-              key={key}
-              preload="metadata"
-              src={proxyUrl}
-            >
-              <a href={proxyUrl}>Download {file.name}</a>
-            </video>
-          );
-        }
-        if (kind === "audio") {
-          return (
-            <audio
-              aria-label={file.name}
-              controls
-              key={key}
-              preload="metadata"
-              src={proxyUrl}
-            >
-              <a href={proxyUrl}>Download {file.name}</a>
-            </audio>
-          );
-        }
-        const isArchive = file.type?.includes("zip") ?? false;
-        return (
-          <a
-            className="portal-messaging-file-card portal-connect-chat-file-card flex items-center gap-3 rounded-lg border border-border bg-background/50 p-3 transition-colors hover:bg-accent"
-            download={file.name}
-            href={proxyUrl}
-            key={key}
-          >
-            <span className="portal-messaging-file-icon">
-              {isArchive ? <FileArchive aria-hidden="true" size={18} /> : fileIcon(kind)}
-            </span>
-            <span className="portal-messaging-file-copy">
-              <strong>{file.name}</strong>
-              <small>
-                {[file.type, formatMessagingFileSize(file.size)].filter(Boolean).join(" · ")}
-              </small>
-            </span>
-            <Download aria-hidden="true" size={17} />
-          </a>
         );
       })}
     </div>

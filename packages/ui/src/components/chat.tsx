@@ -1,0 +1,726 @@
+"use client";
+
+import { ChevronRight } from "lucide-react";
+import * as React from "react";
+
+import { cn } from "../lib/utils";
+
+/*
+ * Chat primitives: a dense, Slack-like vocabulary for conversation lists,
+ * message rows and the composer frame. They carry layout and states only;
+ * data, menus and behaviour stay with the app.
+ */
+
+/* ------------------------------------------------------------------------ */
+/* Sidebar                                                                  */
+/* ------------------------------------------------------------------------ */
+
+export interface ChatNavSectionProps
+  extends Omit<React.HTMLAttributes<HTMLElement>, "title"> {
+  title: React.ReactNode;
+  /** Controlled open state. */
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Buttons shown at the end of the header row (add, browse, ...). */
+  actions?: React.ReactNode;
+  /** Shown next to the title while the section is collapsed. */
+  collapsedBadge?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+export function ChatNavSection({
+  title,
+  open: openProp,
+  defaultOpen = true,
+  onOpenChange,
+  actions,
+  collapsedBadge,
+  children,
+  className,
+  ...rest
+}: ChatNavSectionProps) {
+  const [uncontrolled, setUncontrolled] = React.useState(defaultOpen);
+  const open = openProp ?? uncontrolled;
+  const contentId = React.useId();
+  const toggle = () => {
+    const next = !open;
+    if (openProp === undefined) setUncontrolled(next);
+    onOpenChange?.(next);
+  };
+
+  return (
+    <section
+      data-slot="chat-nav-section"
+      data-open={open ? "true" : "false"}
+      className={cn("pb-1", className)}
+      {...rest}
+    >
+      <div className="group/section flex h-8 items-center gap-1 pe-1.5 ps-1.5">
+        <button
+          aria-controls={contentId}
+          aria-expanded={open}
+          className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-start text-[13px] font-medium text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={toggle}
+          type="button"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 shrink-0 transition-transform duration-150 rtl:-scale-x-100",
+              open && "rotate-90 rtl:rotate-90",
+            )}
+          />
+          <span className="truncate">{title}</span>
+          {!open && collapsedBadge ? <span className="ms-1">{collapsedBadge}</span> : null}
+        </button>
+        {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
+      </div>
+      <div hidden={!open} id={contentId}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+export interface ChatNavItemProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  /** 16-20px leading visual: an icon, a small avatar or a status glyph. */
+  icon?: React.ReactNode;
+  label: React.ReactNode;
+  active?: boolean;
+  /** Bold label for unread conversations. */
+  unread?: boolean;
+  /** Count shown as a pill at the end. Hidden when 0 or undefined. */
+  count?: number;
+  /** Emphasise the count (mentions, direct messages). */
+  countTone?: "default" | "strong";
+  /** Dimmed label, for muted conversations. */
+  muted?: boolean;
+  /** Controls that appear on hover or focus at the end of the row. */
+  actions?: React.ReactNode;
+  /** Replaces the label, e.g. with an inline rename field. */
+  editor?: React.ReactNode;
+  ref?: React.Ref<HTMLButtonElement>;
+}
+
+/** A 28px conversation row. */
+export function ChatNavItem({
+  icon,
+  label,
+  active,
+  unread,
+  count,
+  countTone = "default",
+  muted,
+  actions,
+  editor,
+  className,
+  ref,
+  ...rest
+}: ChatNavItemProps) {
+  const showCount = typeof count === "number" && count > 0;
+  return (
+    <div
+      data-slot="chat-nav-item"
+      data-active={active ? "true" : undefined}
+      className={cn(
+        "group/item relative mx-1.5 flex h-7 items-center rounded-md text-[14px] transition-colors",
+        active
+          ? "bg-soft-primary text-soft-primary-foreground"
+          : "text-secondary-foreground hover:bg-accent hover:text-foreground",
+        className,
+      )}
+    >
+      {editor ? (
+        <div className="flex min-w-0 flex-1 items-center gap-2 ps-2.5 pe-1">
+          {icon ? <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span> : null}
+          {editor}
+        </div>
+      ) : (
+        <button
+          ref={ref}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md ps-2.5 pe-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "max-sm:min-h-11",
+          )}
+          type="button"
+          {...rest}
+        >
+          {icon ? (
+            <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">
+              {icon}
+            </span>
+          ) : null}
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate",
+              unread && !active && "font-semibold text-foreground",
+              muted && !unread && "opacity-60",
+            )}
+            dir="auto"
+          >
+            {label}
+          </span>
+          {showCount ? (
+            <span
+              className={cn(
+                "ms-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums",
+                countTone === "strong"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-surface-3 text-foreground",
+                actions && "group-hover/item:hidden group-focus-within/item:hidden",
+              )}
+            >
+              {count > 99 ? "99+" : count}
+            </span>
+          ) : null}
+        </button>
+      )}
+      {actions && !editor ? (
+        <div
+          className={cn(
+            "absolute inset-y-0 end-1 hidden items-center gap-0.5",
+            "group-hover/item:flex group-focus-within/item:flex has-[[data-popup-open]]:flex",
+          )}
+        >
+          {actions}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface ChatNavIconButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  ref?: React.Ref<HTMLButtonElement>;
+}
+
+/** 20-24px icon button for section headers and row actions. */
+export function ChatNavIconButton({ label, className, children, ref, ...rest }: ChatNavIconButtonProps) {
+  return (
+    <button
+      ref={ref}
+      aria-label={label}
+      title={label}
+      type="button"
+      className={cn(
+        "inline-flex size-6 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-3.5",
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+export interface ChatNavEmptyProps extends React.HTMLAttributes<HTMLDivElement> {
+  children: React.ReactNode;
+}
+
+export function ChatNavEmpty({ className, children, ...rest }: ChatNavEmptyProps) {
+  return (
+    <div
+      data-slot="chat-nav-empty"
+      className={cn("mx-1.5 px-2.5 py-1.5 text-[13px] leading-snug text-muted-foreground", className)}
+      {...rest}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Message list                                                             */
+/* ------------------------------------------------------------------------ */
+
+export interface ChatMessageRowProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** First message of a group: shows avatar, name and time. */
+  avatar?: React.ReactNode;
+  author?: React.ReactNode;
+  /** Full timestamp for the header (first in group). */
+  time?: React.ReactNode;
+  /** Short time shown in the gutter on hover for grouped rows. */
+  gutterTime?: React.ReactNode;
+  /** Tooltip / accessible full date for the time elements. */
+  timeTitle?: string;
+  /** Extra header items after the time (edited, pinned, app badge). */
+  meta?: React.ReactNode;
+  /** Hover action bar. */
+  toolbar?: React.ReactNode;
+  /** Content below the body: reactions, thread summary. */
+  footer?: React.ReactNode;
+  highlighted?: boolean;
+  /** Mentions of the viewer get a quiet accent bar. */
+  mentioned?: boolean;
+  ref?: React.Ref<HTMLDivElement>;
+}
+
+export function ChatMessageRow({
+  avatar,
+  author,
+  time,
+  gutterTime,
+  timeTitle,
+  meta,
+  toolbar,
+  footer,
+  highlighted,
+  mentioned,
+  className,
+  children,
+  ref,
+  ...rest
+}: ChatMessageRowProps) {
+  const grouped = !author;
+  return (
+    <div
+      ref={ref}
+      data-slot="chat-message-row"
+      data-grouped={grouped ? "true" : "false"}
+      data-highlighted={highlighted ? "true" : undefined}
+      className={cn(
+        "group/message relative grid grid-cols-[36px_minmax(0,1fr)] gap-x-2 px-4 transition-colors sm:px-5",
+        grouped ? "py-0.5" : "pb-0.5 pt-2",
+        "hover:bg-surface-2 focus-within:bg-surface-2",
+        highlighted && "bg-soft-warning hover:bg-soft-warning",
+        mentioned && "before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-warning bg-soft-warning/60",
+        className,
+      )}
+      {...rest}
+    >
+      <div className="flex justify-center">
+        {grouped ? (
+          <time
+            className="invisible mt-[3px] select-none whitespace-nowrap text-[11px] leading-5 text-muted-foreground tabular-nums group-hover/message:visible group-focus-within/message:visible"
+            title={timeTitle}
+          >
+            {gutterTime}
+          </time>
+        ) : (
+          <div className="mt-0.5 size-9 shrink-0 [&_[data-slot=avatar]]:size-9">{avatar}</div>
+        )}
+      </div>
+      <div className="min-w-0">
+        {grouped ? null : (
+          <div className="flex min-w-0 items-baseline gap-2 leading-5">
+            <span className="truncate text-[15px] font-bold text-foreground" dir="auto">
+              {author}
+            </span>
+            <time className="shrink-0 text-[12px] text-muted-foreground tabular-nums" title={timeTitle}>
+              {time}
+            </time>
+            {meta ? <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">{meta}</span> : null}
+          </div>
+        )}
+        <div className="text-[15px] leading-[1.46] text-foreground">{children}</div>
+        {grouped && meta ? (
+          <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">{meta}</div>
+        ) : null}
+        {footer ? <div className="mt-1 flex flex-wrap items-center gap-1">{footer}</div> : null}
+      </div>
+      {toolbar ? (
+        <div
+          className={cn(
+            "absolute -top-4 end-4 z-10 hidden sm:end-5",
+            "group-hover/message:flex group-focus-within/message:flex has-[[data-popup-open]]:flex",
+          )}
+        >
+          {toolbar}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ChatToolbar({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      role="toolbar"
+      data-slot="chat-toolbar"
+      className={cn(
+        "flex items-center gap-0.5 rounded-lg border border-border bg-dialog p-0.5 shadow-[0_1px_3px_var(--shadow-ink)]",
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+export interface ChatToolbarButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  active?: boolean;
+  ref?: React.Ref<HTMLButtonElement>;
+}
+
+export function ChatToolbarButton({ label, active, className, ref, ...rest }: ChatToolbarButtonProps) {
+  return (
+    <button
+      ref={ref}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      type="button"
+      className={cn(
+        "inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
+        active && "bg-accent text-foreground",
+        className,
+      )}
+      {...rest}
+    />
+  );
+}
+
+export interface ChatDividerProps extends React.HTMLAttributes<HTMLDivElement> {
+  label: React.ReactNode;
+  tone?: "date" | "new";
+}
+
+/** Date divider ("Today", "Mon, Nov 17") or the red "New messages" line. */
+export function ChatDivider({ label, tone = "date", className, ...rest }: ChatDividerProps) {
+  if (tone === "new") {
+    return (
+      <div
+        role="separator"
+        data-slot="chat-divider"
+        className={cn("relative my-1 flex items-center px-4 sm:px-5", className)}
+        {...rest}
+      >
+        <span className="h-px flex-1 bg-primary" />
+        <span className="ms-2 text-[11px] font-semibold uppercase tracking-wide text-primary">{label}</span>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="separator"
+      data-slot="chat-divider"
+      className={cn("relative mt-3 mb-1 flex items-center justify-center px-4 sm:px-5", className)}
+      {...rest}
+    >
+      <span className="absolute inset-x-4 top-1/2 h-px bg-border sm:inset-x-5" />
+      <span className="relative rounded-full border border-border bg-background px-3 py-0.5 text-[12px] font-semibold text-foreground">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+export interface ChatReactionPillProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  emoji: React.ReactNode;
+  count: number;
+  mine?: boolean;
+}
+
+export function ChatReactionPill({ emoji, count, mine, className, ...rest }: ChatReactionPillProps) {
+  return (
+    <button
+      aria-pressed={mine}
+      data-slot="chat-reaction"
+      type="button"
+      className={cn(
+        "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+        mine
+          ? "border-primary/50 bg-soft-primary text-soft-primary-foreground"
+          : "border-transparent bg-surface-2 text-secondary-foreground hover:border-border-prominent",
+        className,
+      )}
+      {...rest}
+    >
+      <span aria-hidden="true" className="text-[14px] leading-none">
+        {emoji}
+      </span>
+      <span>{count}</span>
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Composer                                                                 */
+/* ------------------------------------------------------------------------ */
+
+export interface ChatComposerProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Upload chips, quote preview, etc. above the text area. */
+  header?: React.ReactNode;
+  /** Bottom toolbar: formatting, attach, emoji, mention ... and send. */
+  toolbar?: React.ReactNode;
+  dragging?: boolean;
+  dropLabel?: React.ReactNode;
+  ref?: React.Ref<HTMLDivElement>;
+}
+
+/** One rounded box holding chips, the text area and the toolbar. */
+export function ChatComposer({
+  header,
+  toolbar,
+  dragging,
+  dropLabel,
+  className,
+  children,
+  ref,
+  ...rest
+}: ChatComposerProps) {
+  return (
+    <div
+      ref={ref}
+      data-slot="chat-composer"
+      data-dragging={dragging ? "true" : undefined}
+      className={cn(
+        "relative flex flex-col rounded-xl border border-border-prominent bg-background transition-colors",
+        "focus-within:border-[color-mix(in_srgb,var(--foreground)_40%,transparent)]",
+        dragging && "border-primary border-dashed",
+        className,
+      )}
+      {...rest}
+    >
+      {header ? <div className="flex flex-wrap gap-1.5 px-2.5 pt-2.5">{header}</div> : null}
+      {children}
+      {toolbar ? <div className="flex items-center gap-0.5 px-1.5 pb-1.5">{toolbar}</div> : null}
+      {dragging && dropLabel ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/90 text-sm font-medium text-foreground">
+          {dropLabel}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export interface ChatUploadChipProps extends React.HTMLAttributes<HTMLDivElement> {
+  name: string;
+  detail?: React.ReactNode;
+  icon?: React.ReactNode;
+  /** 0-100 while uploading; undefined when idle. */
+  progress?: number;
+  error?: boolean;
+  removeLabel?: string;
+  onRemove?: () => void;
+}
+
+export function ChatUploadChip({
+  name,
+  detail,
+  icon,
+  progress,
+  error,
+  removeLabel = "Remove",
+  onRemove,
+  className,
+  ...rest
+}: ChatUploadChipProps) {
+  return (
+    <div
+      data-slot="chat-upload-chip"
+      className={cn(
+        "relative flex h-11 max-w-60 items-center gap-2 overflow-hidden rounded-lg border bg-surface-1 pe-1.5 ps-2",
+        error ? "border-destructive/60" : "border-border",
+        className,
+      )}
+      {...rest}
+    >
+      {icon ? <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md">{icon}</span> : null}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium text-foreground">{name}</span>
+        {detail ? (
+          <span className={cn("block truncate text-[11px]", error ? "text-destructive" : "text-muted-foreground")}>
+            {detail}
+          </span>
+        ) : null}
+      </span>
+      {onRemove ? (
+        <ChatNavIconButton label={removeLabel} onClick={onRemove}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </ChatNavIconButton>
+      ) : null}
+      {typeof progress === "number" ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-0.5 bg-primary transition-[width]"
+          style={{ width: `${Math.max(2, Math.min(100, progress))}%` }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Attachments                                                              */
+/* ------------------------------------------------------------------------ */
+
+export interface ChatFileCardProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "onClick"> {
+  name: string;
+  detail?: React.ReactNode;
+  icon?: React.ReactNode;
+  /** Opens the in-app preview. */
+  onOpen?: () => void;
+  openLabel?: string;
+  /** Trailing actions, e.g. a download link. */
+  actions?: React.ReactNode;
+}
+
+/** Compact attachment row: the body opens a preview, actions sit at the end. */
+export function ChatFileCard({
+  name,
+  detail,
+  icon,
+  onOpen,
+  openLabel,
+  actions,
+  className,
+  ...rest
+}: ChatFileCardProps) {
+  return (
+    <div
+      data-slot="chat-file-card"
+      className={cn(
+        "group/file flex h-14 w-full max-w-[400px] items-center gap-1 rounded-lg border border-border bg-background pe-1.5 transition-colors hover:border-border-prominent",
+        className,
+      )}
+      {...rest}
+    >
+      <button
+        aria-label={openLabel ? `${openLabel}: ${name}` : name}
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-lg ps-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={onOpen}
+        type="button"
+      >
+        {icon ? <span className="flex shrink-0 items-center">{icon}</span> : null}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-semibold leading-5 text-foreground" dir="auto">
+            {name}
+          </span>
+          {detail ? (
+            <span className="block truncate text-[12px] leading-4 text-muted-foreground">{detail}</span>
+          ) : null}
+        </span>
+      </button>
+      {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
+    </div>
+  );
+}
+
+export interface ChatImageAttachmentProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  src: string;
+  alt: string;
+  /** Called when the image fails to load, so the app can show a file card. */
+  onLoadError?: () => void;
+}
+
+/**
+ * Inline image thumbnail. Reserves a box while loading so the list does not
+ * jump, then sizes to the image within 360 x 280.
+ */
+export function ChatImageAttachment({
+  src,
+  alt,
+  onLoadError,
+  className,
+  ...rest
+}: ChatImageAttachmentProps) {
+  const [loaded, setLoaded] = React.useState(false);
+  const imageRef = React.useCallback((node: HTMLImageElement | null) => {
+    if (node?.complete && node.naturalWidth > 0) setLoaded(true);
+  }, []);
+  return (
+    <button
+      data-slot="chat-image-attachment"
+      data-loaded={loaded ? "true" : "false"}
+      type="button"
+      className={cn(
+        "relative flex w-fit max-w-full overflow-hidden rounded-lg border border-border bg-surface-1 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        !loaded && "h-40 w-60 animate-pulse bg-surface-2",
+        className,
+      )}
+      {...rest}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- authenticated proxy URL */}
+      <img
+        alt={alt}
+        className={cn(
+          "block h-auto max-h-[280px] w-auto max-w-[min(360px,100%)] object-contain",
+          !loaded && "absolute inset-0 opacity-0",
+        )}
+        decoding="async"
+        loading="lazy"
+        onError={() => onLoadError?.()}
+        onLoad={() => setLoaded(true)}
+        ref={imageRef}
+        src={src}
+      />
+    </button>
+  );
+}
+
+export type ChatPresence = "online" | "away" | "busy" | "offline";
+
+export interface ChatNavAvatarProps extends React.HTMLAttributes<HTMLSpanElement> {
+  name: string;
+  src?: string;
+  presence?: ChatPresence | null;
+  presenceLabel?: string;
+}
+
+const PRESENCE_DOT: Record<ChatPresence, string> = {
+  away: "bg-warning",
+  busy: "bg-destructive",
+  offline: "border border-muted-foreground bg-background",
+  online: "bg-success",
+};
+
+/** 20px square avatar with an optional presence dot, for sidebar rows. */
+export function ChatNavAvatar({
+  name,
+  src,
+  presence,
+  presenceLabel,
+  className,
+  ...rest
+}: ChatNavAvatarProps) {
+  const [failed, setFailed] = React.useState(false);
+  const initials = name
+    .trim()
+    .split(/\s+/u)
+    .slice(0, 2)
+    .map((part) => part[0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
+  return (
+    <span
+      data-slot="chat-nav-avatar"
+      className={cn("relative inline-flex size-5 shrink-0", className)}
+      {...rest}
+    >
+      {src && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element -- authenticated avatar route
+        <img
+          alt=""
+          className="size-5 rounded-[5px] object-cover"
+          onError={() => setFailed(true)}
+          src={src}
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="flex size-5 items-center justify-center rounded-[5px] bg-surface-3 text-[9px] font-semibold text-secondary-foreground"
+        >
+          {initials || "?"}
+        </span>
+      )}
+      {presence ? (
+        <span
+          aria-label={presenceLabel}
+          role={presenceLabel ? "img" : undefined}
+          className={cn(
+            "absolute -bottom-0.5 -end-0.5 size-2.5 rounded-full ring-2 ring-[var(--chat-nav-bg,var(--background))]",
+            PRESENCE_DOT[presence],
+          )}
+        />
+      ) : null}
+    </span>
+  );
+}
