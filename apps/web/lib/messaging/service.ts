@@ -2,6 +2,7 @@ import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
+import { generateAiThreadTitle } from "@/lib/messaging/ai-thread-title";
 import type {
   MessagingAiAssistantDto,
   MessagingAiConversationDto,
@@ -779,7 +780,12 @@ export async function listMessagingRooms(actor: MessagingActor) {
       context.identity.rcUserId,
       ...peerUserIds,
     ]);
-    const presenceById = new Map(presence.map((entry) => [entry.userId, entry.status]));
+    const presenceById = new Map(
+      presence.map((entry) => [
+        entry.userId,
+        entry.userId === context.identity.rcUserId ? viewerPresence(entry.status) : entry.status,
+      ]),
+    );
     const selfPresence = presence.find(
       (entry) => entry.userId === context.identity.rcUserId,
     );
@@ -814,7 +820,7 @@ export async function listMessagingRooms(actor: MessagingActor) {
       rooms: mapped,
       self: {
         name: actor.name,
-        presence: selfPresence?.status ?? "offline",
+        presence: viewerPresence(selfPresence?.status),
         rcUserId: context.identity.rcUserId,
         rcUsername: context.identity.rcUsername,
         statusText: selfPresence?.statusText ?? "",
@@ -1320,11 +1326,15 @@ export async function sendAiConversationMessage(
         role: "user",
         userId: actor.id,
       });
-      // The first thing said in a thread is its best label, and it costs no
-      // extra model call. A title the user set is never overwritten.
+      // Only the first exchange names a thread. A derived title applies right
+      // away; the fast model replaces it once the reply exists. A title the
+      // user set is never overwritten.
+      const firstExchange = !history.messages.some(
+        (message) => message.id !== userMessage.id && message.text.trim(),
+      );
       await reconcileAiConversation({
         conversationId: conversation.id,
-        derivedTitle: deriveAiConversationTitle(normalized),
+        derivedTitle: firstExchange ? deriveAiConversationTitle(normalized) : undefined,
         lastMessageAt: new Date(),
         userId: actor.id,
       });
@@ -1392,8 +1402,13 @@ export async function sendAiConversationMessage(
         rcMessageId: sentAssistantMessage.id,
         userId: actor.id,
       });
+      const generatedTitle =
+        firstExchange && !conversation.titleSetByUser
+          ? await generateAiThreadTitle({ assistantReply: replyText, userText: normalized })
+          : null;
       await reconcileAiConversation({
         conversationId: conversation.id,
+        derivedTitle: generatedTitle ?? undefined,
         lastMessageAt: new Date(),
         userId: actor.id,
       });
@@ -1734,6 +1749,16 @@ async function requireBoundMessage(
     messageId,
   );
   return { message, room };
+}
+
+/**
+ * The portal talks to Rocket.Chat over REST and holds no realtime session, so
+ * Rocket.Chat reports the signed-in viewer as offline. Whoever makes this
+ * request is using the app right now, so an "offline" self reads as online.
+ * An explicit away or busy status is kept.
+ */
+function viewerPresence<T extends string>(status: T | null | undefined): T | "online" {
+  return !status || status === "offline" ? "online" : status;
 }
 
 export async function downloadMessagingFile(
@@ -2430,7 +2455,10 @@ export async function listMessagingRoomMembers(actor: MessagingActor, roomId: st
         return {
           ...member,
           portalUserId: portalUserIdByRcUserId.get(member.id) ?? null,
-          presence: currentPresence?.status ?? member.presence,
+          presence:
+            member.id === context.identity.rcUserId
+              ? viewerPresence(currentPresence?.status ?? member.presence)
+              : currentPresence?.status ?? member.presence,
           statusText: currentPresence?.statusText ?? member.statusText,
         };
       }),
@@ -2503,7 +2531,7 @@ export async function getMessagingSelfStatus(actor: MessagingActor) {
       context.identity.rcUserId,
     ]);
     return {
-      status: presence?.status ?? "offline",
+      status: viewerPresence(presence?.status),
       statusText: presence?.statusText ?? "",
     };
   });

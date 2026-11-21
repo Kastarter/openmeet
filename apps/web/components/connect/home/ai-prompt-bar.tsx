@@ -46,10 +46,6 @@ const JSON_HEADERS = {
   "Content-Type": "application/json",
 } as const;
 
-function threadTitle(prompt: string) {
-  return prompt.length > 60 ? `${prompt.slice(0, 57)}…` : prompt;
-}
-
 /**
  * A thread nobody has written in yet is indistinguishable from the one this
  * submit would create, so reuse it. Without this, every stray Home submit
@@ -97,19 +93,8 @@ export function AiPromptBar() {
       const reusable = await findEmptyConversation().catch(() => null);
 
       if (reusable?.roomId) {
-        // Title the reused thread from the prompt so it reads the same in the
-        // chat list as a freshly created one would. Best-effort: a rename
-        // failure is cosmetic, and the assistant derives a title from the
-        // first message anyway.
-        await fetch(
-          `/api/messaging/ai/conversations/${encodeURIComponent(reusable.id)}`,
-          {
-            body: JSON.stringify({ title: threadTitle(prompt) }),
-            headers: JSON_HEADERS,
-            method: "PATCH",
-          },
-        ).catch(() => null);
-
+        // The thread names itself from its first exchange, so no title is
+        // pinned here; a pinned title would count as user-set and block that.
         const reusedParams = new URLSearchParams({
           prompt,
           room: reusable.roomId,
@@ -118,10 +103,8 @@ export function AiPromptBar() {
         return;
       }
 
-      // Title the thread from the prompt so it is recognisable in the chat
-      // list before the assistant has replied.
       const response = await fetch("/api/messaging/ai/conversations", {
-        body: JSON.stringify({ title: threadTitle(prompt) }),
+        body: JSON.stringify({}),
         headers: JSON_HEADERS,
         method: "POST",
       });
