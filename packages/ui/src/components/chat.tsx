@@ -249,7 +249,11 @@ export interface ChatMessageRowProps extends React.HTMLAttributes<HTMLDivElement
   timeTitle?: string;
   /** Extra header items after the time (edited, pinned, app badge). */
   meta?: React.ReactNode;
-  /** Hover action bar. */
+  /**
+   * Action bar. With a mouse it shows on hover and focus. On touch screens
+   * it shows after a long press on the row (or keyboard focus), so a tap on
+   * an attachment or link is never caught by the bar.
+   */
   toolbar?: React.ReactNode;
   /** Content below the body: reactions, thread summary. */
   footer?: React.ReactNode;
@@ -273,19 +277,91 @@ export function ChatMessageRow({
   className,
   children,
   ref,
+  onPointerDown,
+  onClickCapture,
+  onContextMenu,
   ...rest
 }: ChatMessageRowProps) {
   const grouped = !author;
+  const rowRef = React.useRef<HTMLDivElement | null>(null);
+  const pressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClick = React.useRef(false);
+  const [touchActions, setTouchActions] = React.useState(false);
+
+  const setRefs = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      rowRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) (ref as React.RefObject<HTMLDivElement | null>).current = node;
+    },
+    [ref],
+  );
+
+  const cancelPress = React.useCallback(() => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  }, []);
+
+  React.useEffect(() => {
+    if (!touchActions) return;
+    const close = (event: PointerEvent) => {
+      if (!rowRef.current?.contains(event.target as Node)) setTouchActions(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [touchActions]);
+
+  React.useEffect(() => cancelPress, [cancelPress]);
+
   return (
     <div
-      ref={ref}
+      ref={setRefs}
       data-slot="chat-message-row"
+      data-touch-actions={touchActions ? "open" : undefined}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        if (!toolbar || event.pointerType !== "touch") return;
+        cancelPress();
+        const start = { x: event.clientX, y: event.clientY };
+        const target = event.currentTarget;
+        const move = (moveEvent: PointerEvent) => {
+          if (Math.abs(moveEvent.clientX - start.x) > 8 || Math.abs(moveEvent.clientY - start.y) > 8) end();
+        };
+        const end = () => {
+          cancelPress();
+          target.removeEventListener("pointermove", move);
+          target.removeEventListener("pointerup", end);
+          target.removeEventListener("pointercancel", end);
+        };
+        target.addEventListener("pointermove", move);
+        target.addEventListener("pointerup", end);
+        target.addEventListener("pointercancel", end);
+        pressTimer.current = setTimeout(() => {
+          pressTimer.current = null;
+          suppressClick.current = true;
+          setTouchActions(true);
+        }, 450);
+      }}
+      onClickCapture={(event) => {
+        // The click that ends a long press must not open the attachment under it.
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClickCapture?.(event);
+      }}
+      onContextMenu={(event) => {
+        if (touchActions || pressTimer.current) event.preventDefault();
+        onContextMenu?.(event);
+      }}
       data-grouped={grouped ? "true" : "false"}
       data-highlighted={highlighted ? "true" : undefined}
       className={cn(
         "group/message relative grid grid-cols-[36px_minmax(0,1fr)] gap-x-2 px-4 transition-colors sm:px-5",
         grouped ? "py-0.5" : "pb-0.5 pt-2",
-        "hover:bg-surface-2 focus-within:bg-surface-2",
+        "hover:bg-surface-2 focus-within:bg-surface-2 data-[touch-actions=open]:bg-surface-2",
         highlighted && "bg-soft-warning hover:bg-soft-warning",
         mentioned && "before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-warning bg-soft-warning/60",
         className,
@@ -326,7 +402,9 @@ export function ChatMessageRow({
         <div
           className={cn(
             "absolute -top-4 end-4 z-10 hidden sm:end-5",
-            "group-hover/message:flex group-focus-within/message:flex has-[[data-popup-open]]:flex",
+            // group-hover is already limited to hover-capable pointers in Tailwind 4.
+            "group-hover/message:flex [@media(hover:hover)]:group-focus-within/message:flex",
+            "group-has-[:focus-visible]/message:flex group-data-[touch-actions=open]/message:flex has-[[data-popup-open]]:flex",
           )}
         >
           {toolbar}

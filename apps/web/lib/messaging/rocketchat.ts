@@ -631,6 +631,16 @@ const MEMBERSHIP_SYSTEM_TEXT: Record<string, string> = {
   ru: "removed someone from the conversation",
 };
 
+/** Sender username for system messages the portal's service account wrote. */
+export const PORTAL_SYSTEM_USERNAME = "openmeet";
+
+// The portal's service account adds people and agents to rooms. Its internal
+// username must never show, so its system messages are attributed to OpenMeet.
+function portalSystemMessage(message: RcMessageShape) {
+  const admin = process.env.ROCKETCHAT_ADMIN_USER?.trim().toLocaleLowerCase("en");
+  return Boolean(message.t && admin && message.u?.username?.toLocaleLowerCase("en") === admin);
+}
+
 function normalizeMessage(
   message: RcMessageShape,
   credentials?: RocketChatCredentials,
@@ -668,11 +678,13 @@ function normalizeMessage(
     reactions: normalizeReactions(message.reactions, credentials?.username),
     replyCount: message.tcount ?? 0,
     roomId: message.rid,
-    sender: {
-      id: message.u?._id ?? "unknown",
-      name: message.u?.name ?? message.u?.username ?? "Unknown user",
-      username: message.u?.username ?? "unknown",
-    },
+    sender: portalSystemMessage(message)
+      ? { id: message.u?._id ?? "unknown", name: "OpenMeet", username: PORTAL_SYSTEM_USERNAME }
+      : {
+          id: message.u?._id ?? "unknown",
+          name: message.u?.name ?? message.u?.username ?? "Unknown user",
+          username: message.u?.username ?? "unknown",
+        },
     sentAt,
     showInChannel: message.tshow === true,
     starred: isStarredForViewer(message.starred, credentials),
