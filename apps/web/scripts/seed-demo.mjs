@@ -777,15 +777,22 @@ try {
   const calendar = await seedCalendar(db, ids, sessions);
   await seedNotes(db, ids, calendar);
 
+  // Chat and agents need Rocket.Chat. Without it, the rest of the demo still loads.
   let launchRoomId = null;
-  if (!args.has("skip-chat")) {
+  let chatReady = !args.has("skip-chat");
+  if (chatReady) {
     log("Chat");
-    const result = await seedChat(sessions, ids);
-    launchRoomId = result.launchRoomId;
-    backdate(result.posted);
+    try {
+      const result = await seedChat(sessions, ids);
+      launchRoomId = result.launchRoomId;
+      backdate(result.posted);
+    } catch (error) {
+      chatReady = false;
+      log(`  chat: skipped (${error.message}). Is Rocket.Chat running? See scripts/dev-services.sh.`);
+    }
   }
 
-  if (!args.has("skip-agent")) {
+  if (chatReady && !args.has("skip-agent")) {
     log("Agent");
     await seedAgent(db, ids, sessions, launchRoomId);
   }
