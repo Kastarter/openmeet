@@ -46,5 +46,6 @@ export * from "./components/disclosure";
 export * from "./components/token-input";
 export * from "./components/file-dropzone";
 export * from "./components/chat";
+export * from "./components/agent";
 export * from "./components/file-viewer";
 export * from "./components/live-caption";
