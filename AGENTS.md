@@ -42,6 +42,7 @@ packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
 docker/messaging/      Rocket.Chat + MongoDB compose
 docker/livekit/        local LiveKit server config + compose (dev only)
+deploy/                production compose stack, Caddyfile, cloud-init (docs/deploy.md)
 scripts/               start-all.sh / stop-all.sh for the full local stack; dev-services.sh for Postgres, Rocket.Chat, LiveKit
 ```
 
@@ -160,6 +161,13 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 
 - `scripts/worker.mjs` processes recordings and generates notes. `scripts/captions-server.mjs` is the live captions relay. Both run outside the Next.js server. The relay still verifies Jitsi-style JWTs and the portal no longer issues them, so captions are off until the LiveKit captions pipeline lands; `start-all.sh` skips the relay unless `OPENMEET_START_CAPTIONS_RELAY=1`.
 - The relay and portal share `CAPTIONS_FINALIZE_SECRET`, which must stay server-only. Deploy the relay before the portal when the protocol changes.
+
+## Deployment
+
+- `apps/web/Dockerfile` builds the `web` (Next standalone, `NEXT_OUTPUT_STANDALONE=1`) and `worker` targets from the repo root; the worker image also runs `prisma migrate deploy`. Images set no `NEXT_PUBLIC_*` at build, so server code reads them at runtime.
+- `scripts/install.sh` writes `deploy/` files plus a generated `.env` and starts the stack. LiveKit signalling is proxied on `/livekit`; media uses one UDP port, and host and container media ports must match.
+- MinIO no longer publishes container images; the production stack uses RustFS. `apps/web/docker-compose.yml` still references `minio/minio:latest` for dev.
+- Colima only mounts `$HOME`, so a local test install must use a directory under it.
 
 ## Known issues
 
