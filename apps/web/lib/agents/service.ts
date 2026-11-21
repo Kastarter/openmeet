@@ -1,0 +1,608 @@
+import "server-only";
+
+import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
+import { issueAgentClientId, issueAgentSecret, hashAgentSecret } from "@/lib/agent-gateway/crypto";
+import { REGISTERED_AGENT_SCOPES } from "@/lib/agent-gateway/oauth";
+import {
+  addAgentBotToRoom,
+  ensureAgentBot,
+  openAgentDirectMessage,
+  removeAgentBotFromRoom,
+  renameAgentBot,
+  requireJoinedRoom,
+} from "@/lib/agents/bot";
+import {
+  AGENT_AVATAR_COLORS,
+  AGENT_LIMITS,
+  AGENT_TOOL_IDS,
+  type AgentAvatarColor,
+  type AgentDetailDto,
+  type AgentIssuedSecretsDto,
+  type AgentSummaryDto,
+  type AgentToolId,
+} from "@/lib/agents/catalog";
+import { extractAgentKnowledgeText } from "@/lib/agents/knowledge";
+import { listMcpTools } from "@/lib/agents/mcp-client";
+import { loadRuntimeAgent, runNoCodeAgent, type AgentTranscriptLine } from "@/lib/agents/runtime";
+import { sealAgentSecret } from "@/lib/agents/secret-box";
+import { AgentUrlError, parseAgentOutboundUrl } from "@/lib/agents/url-safety";
+import { MessagingError, messagingNotFound } from "@/lib/messaging/errors";
+import { withMessagingAdmin, type MessagingIdentityUser } from "@/lib/messaging/identity";
+import { prisma } from "@/lib/prisma";
+import { enforceRateLimit } from "@/lib/rate-limit";
+
+export type AgentActor = MessagingIdentityUser;
+
+const AGENT_INCLUDE = {
+  createdBy: { select: { name: true } },
+  installs: { orderBy: { createdAt: "asc" as const } },
+  knowledgeFiles: {
+    orderBy: { createdAt: "asc" as const },
+    select: { contentType: true, createdAt: true, fileName: true, id: true, sizeBytes: true, text: true },
+  },
+  mcpConnections: { orderBy: { createdAt: "asc" as const } },
+  oauthClient: { select: { clientId: true } },
+  webhook: true,
+} as const;
+
+type AgentRow = NonNullable<Awaited<ReturnType<typeof findAgentRow>>>;
+
+function findAgentRow(id: string) {
+  return prisma.agent.findFirst({ include: AGENT_INCLUDE, where: { archivedAt: null, id } });
+}
+
+async function actorMembership(actor: AgentActor) {
+  const membership = await prisma.membership.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { organizationId: true, role: true },
+    where: { userId: actor.id },
+  });
+  if (!membership) {
+    throw new MessagingError("Agents need an organization membership.", 403, "membership_required");
+  }
+  return membership;
+}
+
+function canEdit(agent: { createdById: string | null }, actor: AgentActor, role: string) {
+  return agent.createdById === actor.id || role === "admin";
+}
+
+function canUse(agent: { createdById: string | null; status: string; visibility: string }, actor: AgentActor) {
+  return agent.createdById === actor.id || (agent.visibility === "workspace" && agent.status === "published");
+}
+
+async function requireAgent(actor: AgentActor, id: string, { edit = false } = {}) {
+  const membership = await actorMembership(actor);
+  const agent = await findAgentRow(id);
+  if (
+    !agent ||
+    agent.organizationId !== membership.organizationId ||
+    !(canUse(agent, actor) || canEdit(agent, actor, membership.role))
+  ) {
+    throw messagingNotFound("Agent not found.");
+  }
+  if (edit && !canEdit(agent, actor, membership.role)) {
+    throw new MessagingError("Only the agent's creator can change it.", 403, "forbidden");
+  }
+  return { agent, membership };
+}
+
+function summary(agent: AgentRow, actor: AgentActor, role: string): AgentSummaryDto {
+  const editable = canEdit(agent, actor, role);
+  return {
+    avatarColor: (AGENT_AVATAR_COLORS as readonly string[]).includes(agent.avatarColor)
+      ? (agent.avatarColor as AgentAvatarColor)
+      : "red",
+    botUsername: agent.botRcUsername,
+    builtIn: false,
+    canEdit: editable,
+    createdByName: agent.createdBy?.name ?? null,
+    description: agent.description,
+    hasAvatar: Boolean(agent.avatarDataUri),
+    id: agent.id,
+    installs: agent.installs
+      .filter((install) => editable || install.installedById === actor.id)
+      .map((install) => ({ roomId: install.roomId, roomKind: install.roomKind, roomName: install.roomName })),
+    kind: agent.kind === "webhook" ? "webhook" : "nocode",
+    name: agent.name,
+    status: agent.status === "published" ? "published" : "draft",
+    updatedAt: agent.updatedAt.toISOString(),
+    visibility: agent.visibility === "workspace" ? "workspace" : "private",
+  };
+}
+
+function detail(agent: AgentRow, actor: AgentActor, role: string): AgentDetailDto {
+  const base = summary(agent, actor, role);
+  const editable = base.canEdit;
+  return {
+    ...base,
+    instructions: editable ? agent.instructions : "",
+    knowledgeFiles: editable
+      ? agent.knowledgeFiles.map((file) => ({
+          contentType: file.contentType,
+          createdAt: file.createdAt.toISOString(),
+          fileName: file.fileName,
+          id: file.id,
+          sizeBytes: file.sizeBytes,
+          textChars: file.text.length,
+        }))
+      : [],
+    mcpConnections: editable
+      ? agent.mcpConnections.map((connection) => ({
+          authType: connection.authType as AgentDetailDto["mcpConnections"][number]["authType"],
+          id: connection.id,
+          lastCheckedAt: connection.lastCheckedAt?.toISOString() ?? null,
+          lastError: connection.lastError,
+          name: connection.name,
+          oauthClientId: connection.oauthClientId,
+          oauthScope: connection.oauthScope,
+          oauthTokenUrl: connection.oauthTokenUrl,
+          tools: (Array.isArray(connection.toolsCache) ? (connection.toolsCache as Array<{ description: string; name: string }>) : []).map(
+            (tool) => ({ description: tool.description, name: tool.name }),
+          ),
+          transport: connection.transport === "sse" ? "sse" : "streamable-http",
+          url: connection.url,
+        }))
+      : [],
+    modelTier: agent.modelTier === "fast" ? "fast" : "quality",
+    oauthClientId: editable ? (agent.oauthClient?.clientId ?? null) : null,
+    tools: agent.tools.filter((tool): tool is AgentToolId => (AGENT_TOOL_IDS as readonly string[]).includes(tool)),
+    webhook:
+      editable && agent.webhook
+        ? {
+            lastDeliveryAt: agent.webhook.lastDeliveryAt?.toISOString() ?? null,
+            lastError: agent.webhook.lastError,
+            lastStatus: agent.webhook.lastStatus,
+            url: agent.webhook.url,
+          }
+        : null,
+  };
+}
+
+/* ---------------------------------------------------------------- input */
+
+const avatarSchema = z
+  .string()
+  .max(400_000)
+  .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/, "Upload a PNG, JPEG, WebP or GIF image.")
+  .nullable();
+
+const editableFields = {
+  avatarColor: z.enum(AGENT_AVATAR_COLORS),
+  avatarDataUri: avatarSchema,
+  description: z.string().trim().max(AGENT_LIMITS.descriptionMax),
+  instructions: z.string().trim().max(AGENT_LIMITS.instructionsMax),
+  modelTier: z.enum(["quality", "fast"]),
+  name: z.string().trim().min(1, "Give the agent a name.").max(AGENT_LIMITS.nameMax),
+  tools: z.array(z.enum(AGENT_TOOL_IDS)).max(AGENT_TOOL_IDS.length),
+  visibility: z.enum(["private", "workspace"]),
+};
+
+const createSchema = z
+  .object({
+    ...editableFields,
+    avatarColor: editableFields.avatarColor.optional().default("red"),
+    avatarDataUri: avatarSchema.optional().default(null),
+    description: editableFields.description.optional().default(""),
+    instructions: editableFields.instructions.optional().default(""),
+    kind: z.enum(["nocode", "webhook"]),
+    modelTier: editableFields.modelTier.optional().default("quality"),
+    tools: editableFields.tools.optional().default([]),
+    visibility: editableFields.visibility.optional().default("private"),
+    webhookUrl: z.string().trim().max(2_000).optional(),
+  })
+  .strict();
+
+const updateSchema = z
+  .object({
+    ...Object.fromEntries(Object.entries(editableFields).map(([key, value]) => [key, value.optional()])),
+    webhookUrl: z.string().trim().max(2_000).optional(),
+  })
+  .strict() as z.ZodType<
+  Partial<{
+    avatarColor: AgentAvatarColor;
+    avatarDataUri: string | null;
+    description: string;
+    instructions: string;
+    modelTier: "fast" | "quality";
+    name: string;
+    tools: AgentToolId[];
+    visibility: "private" | "workspace";
+    webhookUrl: string;
+  }>
+>;
+
+export function parseAgentInput<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new MessagingError(result.error.issues[0]?.message ?? "Check the agent details.", 400, "invalid_arguments");
+  }
+  return result.data;
+}
+
+function webhookUrlOrThrow(value: string | undefined) {
+  if (!value) throw new MessagingError("Enter the URL OpenMeet should send events to.", 400, "invalid_arguments");
+  try {
+    return parseAgentOutboundUrl(value).toString();
+  } catch (error) {
+    throw new MessagingError(error instanceof AgentUrlError ? error.message : "Enter a valid URL.", 400, "invalid_arguments");
+  }
+}
+
+/* ---------------------------------------------------------------- queries */
+
+export async function listAgentDirectory(actor: AgentActor) {
+  const membership = await actorMembership(actor);
+  const rows = await prisma.agent.findMany({
+    include: AGENT_INCLUDE,
+    orderBy: [{ updatedAt: "desc" }],
+    where: {
+      archivedAt: null,
+      organizationId: membership.organizationId,
+      OR: [{ createdById: actor.id }, { status: "published", visibility: "workspace" }],
+    },
+  });
+  return rows.map((row) => summary(row, actor, membership.role));
+}
+
+/** Every bot in the organization, so chat can badge agent messages. */
+export async function listAgentBots(actor: AgentActor) {
+  const membership = await actorMembership(actor);
+  const rows = await prisma.agent.findMany({
+    select: { avatarColor: true, avatarDataUri: true, botRcUserId: true, botRcUsername: true, id: true, name: true },
+    where: { botRcUserId: { not: null }, organizationId: membership.organizationId },
+  });
+  return rows.map((row) => ({
+    agentId: row.id,
+    avatarColor: ((AGENT_AVATAR_COLORS as readonly string[]).includes(row.avatarColor) ? row.avatarColor : "red") as AgentAvatarColor,
+    hasAvatar: Boolean(row.avatarDataUri),
+    name: row.name,
+    rcUserId: row.botRcUserId!,
+    username: row.botRcUsername!,
+  }));
+}
+
+export async function getAgentDetail(actor: AgentActor, id: string) {
+  const { agent, membership } = await requireAgent(actor, id);
+  return detail(agent, actor, membership.role);
+}
+
+/* ---------------------------------------------------------------- writes */
+
+export async function createAgent(actor: AgentActor, raw: unknown) {
+  const input = parseAgentInput(createSchema, raw);
+  const membership = await actorMembership(actor);
+  await enforceRateLimit({ limit: 20, scope: "agent-create", userId: actor.id, windowMs: 60 * 60_000 });
+  const secrets: AgentIssuedSecretsDto = {};
+  const webhookUrl = input.kind === "webhook" ? webhookUrlOrThrow(input.webhookUrl) : null;
+
+  // No-code agents get a confidential client too, so their tool calls are
+  // attributed in the audit log. Its secret is discarded: client_credentials
+  // is refused for no-code agents anyway.
+  const clientSecret = issueAgentSecret("cs");
+  const signingSecret = input.kind === "webhook" ? issueAgentSecret("whsec") : null;
+  const agent = await prisma.$transaction(async (tx) => {
+    const client = await tx.agentOAuthClient.create({
+      data: {
+        clientId: issueAgentClientId(),
+        clientSecretHash: hashAgentSecret(clientSecret),
+        createdById: actor.id,
+        name: `Agent: ${input.name}`,
+        redirectUris: [],
+      },
+    });
+    const created = await tx.agent.create({
+      data: {
+        avatarColor: input.avatarColor,
+        avatarDataUri: input.avatarDataUri,
+        createdById: actor.id,
+        description: input.description,
+        instructions: input.kind === "nocode" ? input.instructions : "",
+        kind: input.kind,
+        modelTier: input.modelTier,
+        name: input.name,
+        oauthClientId: client.id,
+        organizationId: membership.organizationId,
+        tools: input.kind === "nocode" ? input.tools : [],
+        visibility: input.visibility,
+      },
+    });
+    if (input.kind === "webhook") {
+      await tx.agentGrant.create({
+        data: {
+          agentClientId: client.id,
+          delegatedUserId: actor.id,
+          organizationId: membership.organizationId,
+          scopes: [...REGISTERED_AGENT_SCOPES],
+        },
+      });
+      await tx.agentWebhook.create({
+        data: { agentId: created.id, signingSecret: sealAgentSecret(signingSecret!), url: webhookUrl! },
+      });
+      secrets.clientId = client.clientId;
+      secrets.clientSecret = clientSecret;
+      secrets.signingSecret = signingSecret!;
+    }
+    return created;
+  });
+  return { agent: await getAgentDetail(actor, agent.id), secrets };
+}
+
+export async function updateAgent(actor: AgentActor, id: string, raw: unknown) {
+  const input = parseAgentInput(updateSchema, raw);
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  const { webhookUrl, ...fields } = input;
+  await prisma.agent.update({
+    data: {
+      ...fields,
+      ...(agent.kind === "webhook" ? { instructions: undefined, tools: undefined } : {}),
+    },
+    where: { id: agent.id },
+  });
+  if (webhookUrl !== undefined && agent.kind === "webhook") {
+    await prisma.agentWebhook.update({ data: { url: webhookUrlOrThrow(webhookUrl) }, where: { agentId: agent.id } });
+  }
+  if (fields.name && fields.name !== agent.name) {
+    await renameAgentBot({ ...agent, name: fields.name });
+    await prisma.agentOAuthClient.updateMany({ data: { name: `Agent: ${fields.name}` }, where: { id: agent.oauthClientId ?? "" } });
+  }
+  return getAgentDetail(actor, id);
+}
+
+export async function publishAgent(actor: AgentActor, id: string, published: boolean) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  if (published) await ensureAgentBot(agent);
+  await prisma.agent.update({ data: { status: published ? "published" : "draft" }, where: { id: agent.id } });
+  return getAgentDetail(actor, id);
+}
+
+export async function archiveAgent(actor: AgentActor, id: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.agent.update({ data: { archivedAt: now, status: "draft" }, where: { id: agent.id } }),
+    prisma.agentOAuthClient.updateMany({ data: { revokedAt: now }, where: { id: agent.oauthClientId ?? "" } }),
+    prisma.agentGrant.updateMany({ data: { revokedAt: now }, where: { agentClientId: agent.oauthClientId ?? "", revokedAt: null } }),
+    prisma.agentAccessToken.updateMany({
+      data: { revokedAt: now },
+      where: { grant: { agentClientId: agent.oauthClientId ?? "" }, revokedAt: null },
+    }),
+  ]);
+  for (const install of agent.installs) {
+    await removeAgentBotFromRoom(agent, { id: install.roomId, kind: install.roomKind as "channel" | "private" | "direct" });
+  }
+  if (agent.botRcUserId) {
+    await withMessagingAdmin((client, credentials) =>
+      client.setUserActiveStatus(credentials, { active: false, userId: agent.botRcUserId! }),
+    ).catch((error) => console.warn("Could not deactivate the agent bot", error));
+  }
+}
+
+export async function rotateAgentCredentials(actor: AgentActor, id: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  if (agent.kind !== "webhook" || !agent.oauthClientId) {
+    throw new MessagingError("Only registered agents have API credentials.", 400, "invalid_arguments");
+  }
+  const clientSecret = issueAgentSecret("cs");
+  const signingSecret = issueAgentSecret("whsec");
+  await prisma.$transaction([
+    prisma.agentOAuthClient.update({ data: { clientSecretHash: hashAgentSecret(clientSecret) }, where: { id: agent.oauthClientId } }),
+    prisma.agentAccessToken.updateMany({
+      data: { revokedAt: new Date() },
+      where: { grant: { agentClientId: agent.oauthClientId }, revokedAt: null },
+    }),
+    prisma.agentWebhook.update({ data: { signingSecret: sealAgentSecret(signingSecret) }, where: { agentId: agent.id } }),
+  ]);
+  return { clientId: agent.oauthClient?.clientId, clientSecret, signingSecret } satisfies AgentIssuedSecretsDto;
+}
+
+/* ---------------------------------------------------------------- installs */
+
+export async function installAgentInRoom(actor: AgentActor, id: string, roomId: string) {
+  const { agent } = await requireAgent(actor, id);
+  if (agent.status !== "published") {
+    throw new MessagingError("Publish the agent before adding it to conversations.", 409, "agent_unpublished");
+  }
+  const room = await requireJoinedRoom(actor, roomId);
+  await addAgentBotToRoom(agent, room);
+  await prisma.agentInstall.upsert({
+    create: { agentId: agent.id, installedById: actor.id, roomId: room.id, roomKind: room.kind, roomName: room.displayName },
+    update: { roomName: room.displayName },
+    where: { agentId_roomId: { agentId: agent.id, roomId: room.id } },
+  });
+  return getAgentDetail(actor, id);
+}
+
+export async function uninstallAgentFromRoom(actor: AgentActor, id: string, roomId: string) {
+  const { agent, membership } = await requireAgent(actor, id);
+  const install = agent.installs.find((entry) => entry.roomId === roomId);
+  if (!install) throw messagingNotFound("The agent is not in that conversation.");
+  if (install.installedById !== actor.id && !canEdit(agent, actor, membership.role)) {
+    await requireJoinedRoom(actor, roomId);
+  }
+  await removeAgentBotFromRoom(agent, { id: roomId, kind: install.roomKind as "channel" | "direct" | "private" });
+  await prisma.agentInstall.delete({ where: { id: install.id } });
+  return getAgentDetail(actor, id);
+}
+
+export async function openAgentConversation(actor: AgentActor, id: string) {
+  const { agent } = await requireAgent(actor, id);
+  if (agent.status !== "published") {
+    throw new MessagingError("Publish the agent before messaging it.", 409, "agent_unpublished");
+  }
+  const room = await openAgentDirectMessage(actor, agent);
+  await prisma.agentInstall.upsert({
+    create: { agentId: agent.id, installedById: actor.id, roomId: room.id, roomKind: "direct", roomName: agent.name },
+    update: {},
+    where: { agentId_roomId: { agentId: agent.id, roomId: room.id } },
+  });
+  return { roomId: room.id };
+}
+
+/* ---------------------------------------------------------------- knowledge */
+
+export async function addAgentKnowledgeFile(actor: AgentActor, id: string, file: File) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  if (agent.knowledgeFiles.length >= AGENT_LIMITS.knowledgeFiles) {
+    throw new MessagingError(`An agent can have up to ${AGENT_LIMITS.knowledgeFiles} files.`, 409, "too_many_files");
+  }
+  const text = await extractAgentKnowledgeText(file);
+  await prisma.agentKnowledgeFile.create({
+    data: {
+      agentId: agent.id,
+      contentType: file.type || "application/octet-stream",
+      fileName: file.name.slice(0, 200) || "file",
+      sizeBytes: file.size,
+      text,
+    },
+  });
+  return getAgentDetail(actor, id);
+}
+
+export async function removeAgentKnowledgeFile(actor: AgentActor, id: string, fileId: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  await prisma.agentKnowledgeFile.deleteMany({ where: { agentId: agent.id, id: fileId } });
+  return getAgentDetail(actor, id);
+}
+
+/* ---------------------------------------------------------------- MCP */
+
+const mcpSchema = z
+  .object({
+    authType: z.enum(["none", "bearer", "oauth-client-credentials"]).default("none"),
+    bearerToken: z.string().trim().max(4_000).optional(),
+    name: z.string().trim().min(1, "Name the server.").max(40),
+    oauthClientId: z.string().trim().max(400).optional(),
+    oauthClientSecret: z.string().trim().max(4_000).optional(),
+    oauthScope: z.string().trim().max(400).optional(),
+    oauthTokenUrl: z.string().trim().max(2_000).optional(),
+    transport: z.enum(["streamable-http", "sse"]).default("streamable-http"),
+    url: z.string().trim().min(1, "Enter the server URL.").max(2_000),
+  })
+  .strict();
+
+async function refreshMcpTools(connectionId: string) {
+  const connection = await prisma.agentMcpConnection.findUniqueOrThrow({ where: { id: connectionId } });
+  try {
+    const tools = await listMcpTools(connection);
+    await prisma.agentMcpConnection.update({
+      data: { lastCheckedAt: new Date(), lastError: null, toolsCache: tools as unknown as Prisma.InputJsonValue },
+      where: { id: connectionId },
+    });
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 300) : "Could not reach the server.";
+    await prisma.agentMcpConnection.update({
+      data: { lastCheckedAt: new Date(), lastError: message },
+      where: { id: connectionId },
+    });
+    return message;
+  }
+}
+
+export async function addAgentMcpConnection(actor: AgentActor, id: string, raw: unknown) {
+  const input = parseAgentInput(mcpSchema, raw);
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  if (agent.kind !== "nocode") throw new MessagingError("Only no-code agents use MCP servers.", 400, "invalid_arguments");
+  if (agent.mcpConnections.length >= AGENT_LIMITS.mcpConnections) {
+    throw new MessagingError(`An agent can use up to ${AGENT_LIMITS.mcpConnections} MCP servers.`, 409, "too_many_connections");
+  }
+  let url: string;
+  let tokenUrl: string | null = null;
+  try {
+    url = parseAgentOutboundUrl(input.url).toString();
+    if (input.authType === "oauth-client-credentials") {
+      tokenUrl = parseAgentOutboundUrl(input.oauthTokenUrl ?? "").toString();
+    }
+  } catch (error) {
+    throw new MessagingError(error instanceof AgentUrlError ? error.message : "Enter a valid URL.", 400, "invalid_arguments");
+  }
+  let secret: string | null = null;
+  if (input.authType === "bearer") {
+    if (!input.bearerToken) throw new MessagingError("Enter the bearer token.", 400, "invalid_arguments");
+    secret = input.bearerToken;
+  }
+  if (input.authType === "oauth-client-credentials") {
+    if (!input.oauthClientId || !input.oauthClientSecret) {
+      throw new MessagingError("Enter the OAuth client ID and secret.", 400, "invalid_arguments");
+    }
+    secret = input.oauthClientSecret;
+  }
+  const connection = await prisma.agentMcpConnection.create({
+    data: {
+      agentId: agent.id,
+      authSecret: secret ? sealAgentSecret(secret) : null,
+      authType: input.authType,
+      name: input.name,
+      oauthClientId: input.authType === "oauth-client-credentials" ? input.oauthClientId! : null,
+      oauthScope: input.authType === "oauth-client-credentials" ? input.oauthScope || null : null,
+      oauthTokenUrl: tokenUrl,
+      transport: input.transport,
+      url,
+    },
+  });
+  const error = await refreshMcpTools(connection.id);
+  return { agent: await getAgentDetail(actor, id), error };
+}
+
+export async function refreshAgentMcpConnection(actor: AgentActor, id: string, connectionId: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  if (!agent.mcpConnections.some((entry) => entry.id === connectionId)) throw messagingNotFound("Connection not found.");
+  const error = await refreshMcpTools(connectionId);
+  return { agent: await getAgentDetail(actor, id), error };
+}
+
+export async function removeAgentMcpConnection(actor: AgentActor, id: string, connectionId: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  await prisma.agentMcpConnection.deleteMany({ where: { agentId: agent.id, id: connectionId } });
+  return getAgentDetail(actor, id);
+}
+
+/* ---------------------------------------------------------------- test chat */
+
+const testSchema = z
+  .object({
+    messages: z
+      .array(z.object({ content: z.string().trim().min(1).max(5_000), role: z.enum(["user", "assistant"]) }).strict())
+      .min(1)
+      .max(30),
+  })
+  .strict();
+
+export async function testAgent(actor: AgentActor, id: string, raw: unknown) {
+  const input = parseAgentInput(testSchema, raw);
+  const { agent, membership } = await requireAgent(actor, id, { edit: true });
+  if (agent.kind !== "nocode") throw new MessagingError("Test chat is for no-code agents.", 400, "invalid_arguments");
+  await enforceRateLimit({ limit: 20, scope: "agent-test", userId: actor.id, windowMs: 60_000 });
+  const runtimeAgent = await loadRuntimeAgent(agent.id);
+  if (!runtimeAgent) throw messagingNotFound("Agent not found.");
+  const latest = input.messages.at(-1)!;
+  if (latest.role !== "user") throw new MessagingError("The last message must be yours.", 400, "invalid_arguments");
+  const history: AgentTranscriptLine[] = input.messages.slice(0, -1).map((message) => ({
+    fromAgent: message.role === "assistant",
+    sender: message.role === "assistant" ? agent.name : actor.name,
+    text: message.content,
+  }));
+  try {
+    return await runNoCodeAgent({
+      agent: runtimeAgent,
+      conversation: null,
+      history,
+      invoker: { ...actor, organizationId: membership.organizationId },
+      latestText: latest.content,
+    });
+  } catch (error) {
+    console.error("Agent test run failed", error);
+    throw new MessagingError("The agent could not answer. Try again.", 503, "agent_unavailable", { cause: error });
+  }
+}
+
+export async function agentAvatar(actor: AgentActor, id: string) {
+  const membership = await actorMembership(actor);
+  const agent = await prisma.agent.findFirst({
+    select: { avatarDataUri: true },
+    where: { OR: [{ id }, { botRcUserId: id }], organizationId: membership.organizationId },
+  });
+  return agent?.avatarDataUri ?? null;
+}

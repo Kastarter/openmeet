@@ -12,6 +12,7 @@ import {
   sendMessagingThreadReply,
   setMessagingThreadFollow,
 } from "@/lib/messaging/service";
+import { scheduleAgentTriggers } from "@/lib/agents/after-message";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,7 @@ export async function POST(request: Request, context: ThreadRouteContext) {
     const message = await sendMessagingThreadReply(user, roomId, tmid, text, {
       broadcast,
     });
+    scheduleAgentTriggers(request, user, roomId, message);
     return messagingJson({ data: { message }, ok: true }, { status: 201 });
   }, { write: true });
 }

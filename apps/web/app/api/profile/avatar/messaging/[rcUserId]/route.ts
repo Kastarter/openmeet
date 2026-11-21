@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { agentAvatar } from "@/lib/agents/service";
 import {
   decodeAvatarDataUri,
   findVisibleAvatarByMessagingId,
@@ -13,7 +14,11 @@ export async function GET(_request: Request, { params }: AvatarRouteContext) {
   if (!viewer || viewer.sessionScope === "invite") return new Response(null, { status: 404 });
   const { rcUserId } = await params;
   const target = await findVisibleAvatarByMessagingId(viewer.id, rcUserId.trim());
-  const avatar = decodeAvatarDataUri(target?.avatarDataUri);
+  // Agent bot users have no portal account; their avatar lives on the agent.
+  const avatar = decodeAvatarDataUri(
+    target?.avatarDataUri ??
+      (target ? null : await agentAvatar(viewer, rcUserId.trim().slice(0, 200)).catch(() => null)),
+  );
   // 204, not 404: "this colleague has not uploaded an avatar" is a normal
   // state, not a failure. A 404 makes every avatar-less user log a console
   // error on each render while the UI is already correct (Avatar falls back to

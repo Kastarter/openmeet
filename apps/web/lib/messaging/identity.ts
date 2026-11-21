@@ -45,7 +45,12 @@ function configurationKey() {
 
 export function getMessagingRocketChatClient() {
   const key = configurationKey();
-  if (!state.clientCache || state.clientCache.key !== key) {
+  // The instance check rebuilds the client after a hot reload changed the class.
+  if (
+    !state.clientCache ||
+    state.clientCache.key !== key ||
+    (state.clientCache.client && !(state.clientCache.client instanceof RocketChatClient))
+  ) {
     state.clientCache = { client: createConfiguredRocketChatClient(), key };
     state.adminCredentials = undefined;
     state.userCredentials = new Map();
@@ -74,6 +79,15 @@ async function withAdmin<T>(
     }
     return action(await getAdminCredentials(client, true));
   }
+}
+
+/** Runs an admin Rocket.Chat call with the cached admin session (re-login on expiry). */
+export async function withMessagingAdmin<T>(
+  action: (client: RocketChatClient, credentials: RocketChatCredentials) => Promise<T>,
+) {
+  const client = getMessagingRocketChatClient();
+  if (!client) throw messagingUnavailable();
+  return withAdmin(client, (credentials) => action(client, credentials));
 }
 
 function rcUsernameFor(user: MessagingIdentityUser) {
