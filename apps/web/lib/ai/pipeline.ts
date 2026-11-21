@@ -957,7 +957,11 @@ async function saveBatchTranscript({
       where: { meetingId },
     });
 
-    if (current?.provider === "sautech-live" && current.text.trim()) {
+    // A live caption transcript wins over a later recording transcript.
+    if (
+      (current?.provider === "sautech-live" || current?.provider === "openmeet-live") &&
+      current.text.trim()
+    ) {
       return current;
     }
 

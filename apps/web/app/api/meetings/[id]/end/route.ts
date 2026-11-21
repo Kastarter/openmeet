@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { closeMeetingRoom } from "@/lib/livekit";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
+import { finalizeLiveTranscript } from "@/lib/speech/live-transcript";
 
 export const runtime = "nodejs";
 
@@ -84,6 +85,17 @@ export async function POST(
   // LiveKit failure is logged, not returned: clients also poll meeting status.
   await closeMeetingRoom(visibleMeeting.slug).catch((error: unknown) => {
     console.error("LiveKit room close failed after ending meeting", error);
+  });
+
+  // Notes from the live caption transcript, without a recording. Runs after
+  // the response; the meeting agent also finalizes when it leaves, and both
+  // paths are idempotent per transcript digest.
+  after(async () => {
+    // Let the agent save captions that were in flight when the room closed.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await finalizeLiveTranscript(id).catch((error: unknown) => {
+      console.error("Live transcript finalize failed after ending meeting", error);
+    });
   });
 
   return NextResponse.json({ endedAt: endedAt.toISOString() });
