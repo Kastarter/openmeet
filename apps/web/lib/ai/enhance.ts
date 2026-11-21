@@ -1,13 +1,8 @@
 import "server-only";
 
-import { AnthropicBedrock } from "@anthropic-ai/bedrock-sdk";
-
 import { validateAndNormalizeActionItems } from "@/lib/ai/enhancement-contract.mjs";
 import { shouldRetryAiGenerationError } from "@/lib/ai/generation-retry.mjs";
-import {
-  allamAuthorizationHeaderValue,
-  createProviderHttpError,
-} from "@/lib/ai/provider-http.mjs";
+import { getLlmProvider, responseText, type LlmProvider } from "@/lib/ai/llm";
 import { pipeTablesToBullets } from "@/lib/markdown";
 import {
   formatTemplateSectionsForPrompt,
@@ -51,21 +46,6 @@ interface NotesProvider {
     budget?: EnhancementBudget,
   ): Promise<EnhancedMeetingNotes>;
   name: string;
-}
-
-interface ChatCompletionResponse {
-  choices?: Array<{
-    message?: {
-      content?: string;
-    };
-  }>;
-}
-
-interface AnthropicMessageResponse {
-  content?: Array<{
-    text?: string;
-    type?: string;
-  }>;
 }
 
 interface PromptOptions {
@@ -147,16 +127,6 @@ function readEnv(...keys: string[]) {
   return undefined;
 }
 
-function requiredEnv(...keys: string[]) {
-  const value = readEnv(...keys);
-
-  if (!value) {
-    throw new Error(`${keys.join(" or ")} is required for meeting notes enhancement.`);
-  }
-
-  return value;
-}
-
 function integerEnv({
   fallback,
   key,
@@ -235,17 +205,6 @@ class RetryableProviderResponseError extends Error {
   constructor(message: string, cause?: unknown) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "RetryableProviderResponseError";
-  }
-}
-
-async function parseProviderJson<T>(provider: string, response: Response) {
-  try {
-    return (await response.json()) as T;
-  } catch (error) {
-    throw new RetryableProviderResponseError(
-      `${provider} enhancement returned invalid response JSON.`,
-      error,
-    );
   }
 }
 
@@ -368,25 +327,6 @@ async function generateWithRetry<T>(
   }
 
   throw new Error(`${operation} failed without making a request.`, { cause: lastFailure });
-}
-
-export function getBedrockModelId() {
-  return requiredEnv("BEDROCK_MODEL_ID");
-}
-
-export function createBedrockMessagesClient() {
-  const requiredAwsEnv = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"] as const;
-  const missingEnv = requiredAwsEnv.filter((key) => !process.env[key]?.trim());
-
-  if (missingEnv.length > 0) {
-    throw new Error(`Bedrock requires missing env vars: ${missingEnv.join(", ")}.`);
-  }
-
-  // Legacy InvokeModel path because IAM lacks bedrock-mantle; switch back to AnthropicBedrockMantle if that permission is granted.
-  return new AnthropicBedrock({
-    awsRegion: process.env.AWS_REGION,
-    fetch: globalThis.fetch,
-  });
 }
 
 function buildSystemPrompt() {
@@ -924,228 +864,45 @@ async function enhanceWithValidation(
   throw new Error(`Meeting notes enhancement failed validation after retry: ${lastFailure}`);
 }
 
-class AllamNotesProvider implements NotesProvider {
-  name = "allam";
-
-  async enhance(input: EnhanceInput, budget?: EnhancementBudget) {
-    const apiKey = readEnv("ALLAM_API_KEY", "ALLAM_LLM_API_KEY");
-
-    if (!apiKey) {
-      throw new Error("ALLAM_API_KEY is required for Allam enhancement.");
-    }
-
-    const baseUrl = requiredEnv("ALLAM_BASE_URL", "ALLAM_ENDPOINT")
-      .replace(/\/chat\/completions\/?$/, "")
-      .replace(/\/+$/, "");
-    const model = requiredEnv("ALLAM_MODEL");
-
-    return enhanceWithValidation(`${this.name}:${model}`, input, async (context, validationFeedback) => {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        body: JSON.stringify({
-          messages: [
-            { content: buildSystemPrompt(), role: "system" },
-            { content: buildUserPrompt(input, { validationFeedback }), role: "user" },
-          ],
-          model,
-          temperature: 0.2,
-        }),
-        headers: {
-          Authorization: allamAuthorizationHeaderValue({
-            apiKey,
-            authScheme: readEnv("ALLAM_AUTH_SCHEME"),
-            baseUrl,
-          }),
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-        signal: context.signal,
-      });
-
-      if (!response.ok) {
-        throw createProviderHttpError("Allam", response);
-      }
-
-      const data = await parseProviderJson<ChatCompletionResponse>("Allam", response);
-      return requireProviderContent(
-        "Allam",
-        data.choices?.[0]?.message?.content?.trim(),
-      );
-    }, budget);
-  }
+function notesMaxTokens() {
+  // BEDROCK_MAX_TOKENS is the pre-provider-interface name, still honored.
+  return Number(
+    readEnv("MEETING_NOTES_MAX_TOKENS", "BEDROCK_MAX_TOKENS") ?? 16_000,
+  );
 }
 
-class GroqNotesProvider implements NotesProvider {
-  name = "groq";
+class LlmNotesProvider implements NotesProvider {
+  readonly name: string;
+
+  constructor(private readonly llm: LlmProvider) {
+    this.name = llm.id;
+  }
 
   async enhance(input: EnhanceInput, budget?: EnhancementBudget) {
-    const apiKey = readEnv("GROQ_API_KEY", "GROQ_LLM_API_KEY");
-
-    if (!apiKey) {
-      throw new Error("GROQ_API_KEY is required for Groq enhancement.");
-    }
-
-    const baseUrl = requiredEnv("GROQ_BASE_URL", "GROQ_ENDPOINT")
-      .replace(/\/chat\/completions\/?$/, "")
-      .replace(/\/+$/, "");
-    const model = requiredEnv("GROQ_MODEL", "GROQ_LLM_MODEL");
+    const model = this.llm.modelId("quality");
 
     return enhanceWithValidation(`${this.name}:${model}`, input, async (context, validationFeedback) => {
-      const response = await fetch(`${baseUrl}/chat/completions`, {
-        body: JSON.stringify({
-          messages: [
-            { content: buildSystemPrompt(), role: "system" },
-            { content: buildUserPrompt(input, { validationFeedback }), role: "user" },
-          ],
-          model,
-          temperature: 0.2,
-        }),
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
+      const response = await this.llm.complete({
+        maxTokens: notesMaxTokens(),
+        messages: [
+          {
+            content: buildUserPrompt(input, { validationFeedback }),
+            role: "user",
+          },
+        ],
+        sdkRetries: 0,
         signal: context.signal,
+        system: buildSystemPrompt(),
+        tier: "quality",
       });
 
-      if (!response.ok) {
-        throw createProviderHttpError("Groq", response);
-      }
-
-      const data = await parseProviderJson<ChatCompletionResponse>("Groq", response);
-      return requireProviderContent(
-        "Groq",
-        data.choices?.[0]?.message?.content?.trim(),
-      );
-    }, budget);
-  }
-}
-
-class AnthropicNotesProvider implements NotesProvider {
-  name = "anthropic";
-
-  async enhance(input: EnhanceInput, budget?: EnhancementBudget) {
-    const apiKey = readEnv("ANTHROPIC_API_KEY");
-
-    if (!apiKey) {
-      throw new Error("ANTHROPIC_API_KEY is required for Anthropic enhancement.");
-    }
-
-    const model = requiredEnv("ANTHROPIC_MODEL", "CLAUDE_ENHANCE_MODEL");
-
-    return enhanceWithValidation(`${this.name}:${model}`, input, async (context, validationFeedback) => {
-      const response = await fetch("https://api.anthropic.com/v1/messages", {
-        body: JSON.stringify({
-          max_tokens: Number(process.env.ANTHROPIC_MAX_TOKENS ?? 12_000),
-          messages: [
-            {
-              content: buildUserPrompt(input, { validationFeedback }),
-              role: "user",
-            },
-          ],
-          model,
-          system: buildSystemPrompt(),
-          temperature: 0.2,
-        }),
-        headers: {
-          "Content-Type": "application/json",
-          "anthropic-version": "2023-06-01",
-          "x-api-key": apiKey,
-        },
-        method: "POST",
-        signal: context.signal,
-      });
-
-      if (!response.ok) {
-        throw createProviderHttpError("Anthropic", response);
-      }
-
-      const data = await parseProviderJson<AnthropicMessageResponse>(
-        "Anthropic",
-        response,
-      );
-      const content = data.content
-        ?.filter((block) => block.type === "text" && block.text)
-        .map((block) => block.text)
-        .join("\n")
-        .trim();
-
-      return requireProviderContent("Anthropic", content);
-    }, budget);
-  }
-}
-
-class BedrockNotesProvider implements NotesProvider {
-  name = "bedrock";
-
-  async enhance(input: EnhanceInput, budget?: EnhancementBudget) {
-    const model = getBedrockModelId();
-    const client = createBedrockMessagesClient();
-
-    return enhanceWithValidation(`${this.name}:${model}`, input, async (context, validationFeedback) => {
-      const response = await client.messages.create(
-        {
-          max_tokens: Number(process.env.BEDROCK_MAX_TOKENS ?? 16_000),
-          messages: [
-            {
-              content: buildUserPrompt(input, { validationFeedback }),
-              role: "user",
-            },
-          ],
-          model,
-          system: buildSystemPrompt(),
-        },
-        {
-          maxRetries: 0,
-          signal: context.signal,
-          timeout: context.timeoutMs,
-        },
-      );
-      const content = response.content
-        .filter((block) => block.type === "text")
-        .map((block) => block.text)
-        .join("\n")
-        .trim();
-
-      return requireProviderContent("Bedrock", content);
+      return requireProviderContent(this.name, responseText(response));
     }, budget);
   }
 }
 
 function getNotesProvider(): NotesProvider {
-  const requestedProvider = readEnv("MEETING_NOTES_PROVIDER", "AI_NOTES_PROVIDER")?.toLowerCase();
-
-  if (requestedProvider) {
-    switch (requestedProvider) {
-      case "anthropic":
-        return new AnthropicNotesProvider();
-      case "bedrock":
-        return new BedrockNotesProvider();
-      case "allam":
-        return new AllamNotesProvider();
-      case "groq":
-        return new GroqNotesProvider();
-      default:
-        throw new Error(`Unsupported meeting enhancement provider: ${requestedProvider}.`);
-    }
-  }
-
-  if (readEnv("BEDROCK_MODEL_ID")) {
-    return new BedrockNotesProvider();
-  }
-
-  if (readEnv("ANTHROPIC_API_KEY")) {
-    return new AnthropicNotesProvider();
-  }
-
-  if (readEnv("GROQ_API_KEY")) {
-    return new GroqNotesProvider();
-  }
-
-  if (readEnv("ALLAM_API_KEY", "ALLAM_LLM_API_KEY")) {
-    return new AllamNotesProvider();
-  }
-
-  throw new Error("No meeting enhancement provider is configured.");
+  return new LlmNotesProvider(getLlmProvider());
 }
 
 export async function enhanceMeetingNotes(input: EnhanceInput) {

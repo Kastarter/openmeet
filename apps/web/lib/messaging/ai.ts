@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createBedrockMessagesClient, getBedrockModelId } from "@/lib/ai/enhance";
+import { generateText } from "@/lib/ai/llm";
 import type { MessagingMessageDto } from "@/lib/messaging/contracts";
 import { MessagingError } from "@/lib/messaging/errors";
 
@@ -66,28 +66,17 @@ async function generateMessagingAiText(input: {
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const client = createBedrockMessagesClient();
-    const response = await client.messages.create(
-      {
-        max_tokens: input.maxTokens,
-        messages: [{ content: input.user, role: "user" }],
-        model: getBedrockModelId(),
-        system: input.system,
-      },
-      {
-        maxRetries: 0,
-        signal: controller.signal,
-        timeout: REQUEST_TIMEOUT_MS,
-      },
-    );
-    const text = response.content
-      .map((block) => (block.type === "text" ? block.text : ""))
-      .filter(Boolean)
-      .join("\n")
-      .trim();
+    const { text } = await generateText({
+      maxTokens: input.maxTokens,
+      messages: [{ content: input.user, role: "user" }],
+      sdkRetries: 0,
+      signal: controller.signal,
+      system: input.system,
+      tier: "quality",
+    });
 
     if (!text) {
-      throw new Error("Bedrock returned an empty messaging AI response.");
+      throw new Error("The LLM returned an empty messaging AI response.");
     }
 
     return text;

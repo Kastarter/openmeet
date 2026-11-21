@@ -210,7 +210,7 @@ test("POST persists both messages before creating the provider stream", () => {
   );
   assert.doesNotMatch(
     post.slice(0, post.indexOf("turnState = await persistMeetingChatTurn")),
-    /createBedrockMessagesClient\(|\.messages\.stream\(/,
+    /getLlmProvider\(|\.stream\(\{/,
   );
 });
 
@@ -227,6 +227,7 @@ test("stream cancellation and provider errors finalize durable assistant states"
   );
   const patch = routeSource.slice(routeSource.indexOf("export async function PATCH"));
 
+  assert.match(stream, /getLlmProvider\(\)[\s\S]+?\.stream\(\{[\s\S]+?signal: providerAbortController\.signal/);
   assert.match(stream, /request\.signal\.addEventListener\("abort", abortProvider/);
   assert.match(stream, /await finalizeAssistant\("aborted", "aborted"\)/);
   assert.match(
@@ -267,7 +268,7 @@ test("GET is authorized, rate limited, user-scoped, paginated, and newest-last",
   );
 });
 
-test("an empty meeting record completes locally without a Bedrock call", () => {
+test("an empty meeting record completes locally without an LLM call", () => {
   const post = section(
     routeSource,
     "export async function POST",
@@ -278,7 +279,7 @@ test("an empty meeting record completes locally without a Bedrock call", () => {
   assert.match(emptyBranch, /NO_MEETING_RECORD_RESPONSE/);
   assert.match(emptyBranch, /status: "complete"/);
   assert.match(emptyBranch, /return new Response\(NO_MEETING_RECORD_RESPONSE/);
-  assert.doesNotMatch(emptyBranch, /createBedrockMessagesClient|messages\.stream/);
+  assert.doesNotMatch(emptyBranch, /getLlmProvider|\.stream\(/);
 });
 
 test("the panel hydrates, stops, retries, counts down, and owns 44px controls", () => {

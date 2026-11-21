@@ -16,7 +16,7 @@ const ENV_KEYS = [
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
   "BEDROCK_MODEL_ID",
-  "MEETING_NOTES_PROVIDER",
+  "LLM_PROVIDER",
 ] as const;
 
 type EnvironmentKey = (typeof ENV_KEYS)[number];
@@ -117,15 +117,12 @@ function assertValidBedrockConfiguration(snapshot: EnvironmentSnapshot) {
 }
 
 function selectBedrockProvider() {
-  process.env.MEETING_NOTES_PROVIDER = "bedrock";
+  process.env.LLM_PROVIDER = "bedrock";
 }
 
 function forcePermanentBedrockConfigurationFailure() {
   selectBedrockProvider();
-  delete process.env.AWS_ACCESS_KEY_ID;
-  delete process.env.AWS_REGION;
-  delete process.env.AWS_SECRET_ACCESS_KEY;
-  delete process.env.AWS_SESSION_TOKEN;
+  delete process.env.BEDROCK_MODEL_ID;
 }
 
 async function loadPipeline(): Promise<PipelineModule> {
@@ -388,7 +385,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
 
     try {
       await expect(pipeline.runAiGenerationJob(failedJob.id)).rejects.toThrow(
-        /Bedrock requires missing env vars:.*AWS_ACCESS_KEY_ID.*AWS_SECRET_ACCESS_KEY.*AWS_REGION/u,
+        /BEDROCK_MODEL_ID is required for the configured LLM provider/u,
       );
     } finally {
       restoreEnvironment(environment);
@@ -409,7 +406,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
     });
     expect(terminalFailure?.finishedAt).toBeInstanceOf(Date);
     expect(terminalFailure?.status).not.toBe("running");
-    expect(terminalFailure?.error).toMatch(/Bedrock requires missing env vars/u);
+    expect(terminalFailure?.error).toMatch(/BEDROCK_MODEL_ID is required/u);
     expect(failedNotes).toMatchObject({
       generationId: failedJob.id,
       generationStartedAt: null,
@@ -419,11 +416,11 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
       status: "failed",
     });
     expect(failedNotes?.status).not.toBe("running");
-    expect(failedNotes?.error).toMatch(/Bedrock requires missing env vars/u);
+    expect(failedNotes?.error).toMatch(/BEDROCK_MODEL_ID is required/u);
 
     await loginAsOrganizer(page, fixture);
     await expect(page.getByText("AI notes failed", { exact: true })).toBeVisible();
-    await expect(page.getByText(/Bedrock requires missing env vars/u)).toBeVisible();
+    await expect(page.getByText(/BEDROCK_MODEL_ID is required/u)).toBeVisible();
 
     const summarySection = page
       .locator("section")
