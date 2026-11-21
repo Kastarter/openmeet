@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPublicOrigin } from "mcp-handler";
+import { getBetterAuthBaseUrl } from "@/lib/identity-config";
 import { after } from "next/server";
 import type { MessagingIdentityUser } from "@/lib/messaging/identity";
 import type { RocketChatMessage } from "@/lib/messaging/rocketchat";
@@ -15,7 +16,10 @@ export function scheduleAgentTriggers(
   roomId: string,
   message: RocketChatMessage,
 ) {
-  const apiOrigin = getPublicOrigin(request);
+  // The configured origin wins over request headers: webhook events tell the
+  // receiver where to send its client secret, so a forged X-Forwarded-Host
+  // must not be able to change it.
+  const apiOrigin = new URL(getBetterAuthBaseUrl() ?? getPublicOrigin(request)).origin;
   after(async () => {
     try {
       const { dispatchAgentTriggers } = await import("@/lib/agents/triggers");

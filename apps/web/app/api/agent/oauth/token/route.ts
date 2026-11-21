@@ -18,10 +18,15 @@ function readBasicClientAuth(request: Request) {
   const decoded = Buffer.from(match[1], "base64").toString("utf8");
   const separator = decoded.indexOf(":");
   if (separator <= 0) return null;
-  return {
-    clientId: decodeURIComponent(decoded.slice(0, separator)),
-    clientSecret: decodeURIComponent(decoded.slice(separator + 1)),
-  };
+  try {
+    return {
+      clientId: decodeURIComponent(decoded.slice(0, separator)),
+      clientSecret: decodeURIComponent(decoded.slice(separator + 1)),
+    };
+  } catch {
+    // Malformed percent-encoding is a client error, not a server error.
+    throw new AgentGatewayError("Client authentication failed.", 401, "invalid_client");
+  }
 }
 
 export async function POST(request: Request) {
