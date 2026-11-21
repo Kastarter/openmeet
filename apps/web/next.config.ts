@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 
 function devOriginHost(value: string | undefined) {
   if (!value) {
@@ -23,7 +24,21 @@ const allowedDevOrigins = Array.from(
   ),
 );
 
+// Container builds (apps/web/Dockerfile) set NEXT_OUTPUT_STANDALONE=1 to emit a
+// self-contained server. Tracing starts at the repo root so the workspace
+// package @openmeet/ui is included.
+const standaloneOutput: Partial<NextConfig> =
+  process.env.NEXT_OUTPUT_STANDALONE === "1"
+    ? {
+        output: "standalone",
+        outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
+        // CI runs tsc on its own; the image build skips the duplicate check.
+        typescript: { ignoreBuildErrors: true },
+      }
+    : {};
+
 const nextConfig: NextConfig = {
+  ...standaloneOutput,
   allowedDevOrigins,
   transpilePackages: ["@openmeet/ui"],
   devIndicators: false,

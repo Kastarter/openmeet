@@ -1,0 +1,21 @@
+# Keep the image build context small and free of secrets.
+**/node_modules
+**/.next
+**/.turbo
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
+apps/web/generated
+apps/desktop
+.git
+.github
+docs
+deploy
+docker
+
+# Never send local environment files or keys into an image.
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+**/*.pem
