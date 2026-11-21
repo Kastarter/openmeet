@@ -6,5 +6,7 @@
   <string>OpenMeet uses the camera for video meetings.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>OpenMeet uses the microphone for meetings and voice notes.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>OpenMeet uses screen recording when you share your screen in a meeting.</string>
 </dict>
 </plist>

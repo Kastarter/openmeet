@@ -1,3 +1,91 @@
-<!doctype html><meta charset="utf-8"><title>OpenMeet</title>
-<body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center"><h2>OpenMeet</h2><p>Can't reach the OpenMeet server. Check that it is running and that OPENMEET_SERVER_URL points to it.</p></div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>OpenMeet</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script>
+      // Paint in the theme the web app last reported (cached by setup.js),
+      // so the window does not flash. Without one, follow the system.
+      try {
+        var cached = window.localStorage.getItem("openmeet-desktop-theme");
+        if (cached === "light" || cached === "dark") document.documentElement.dataset.theme = cached;
+      } catch (_) {}
+    </script>
+  </head>
+  <body>
+    <main class="page">
+      <section class="panel" aria-live="polite">
+        <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <path
+            d="M51.73 24.82A21 21 0 0 1 26.57 52.28L12 56L11.72 37.43A21 21 0 0 1 39.18 12.27"
+            stroke="currentColor"
+            stroke-width="8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="32" cy="32" r="5.5" fill="currentColor" />
+        </svg>
+
+        <!-- Connecting to a saved or preconfigured server -->
+        <div class="view" id="view-connecting" hidden>
+          <h1>Connecting</h1>
+          <p class="lead">Opening <span class="host" id="connecting-host"></span></p>
+          <div class="spinner" role="progressbar" aria-label="Connecting"></div>
+        </div>
+
+        <!-- Saved server could not be reached -->
+        <div class="view" id="view-offline" hidden>
+          <h1>Can't reach your server</h1>
+          <p class="lead" id="offline-message"></p>
+          <div class="actions">
+            <button type="button" class="button button-primary" id="retry">Try again</button>
+            <button type="button" class="button button-outline" id="change">Use a different server</button>
+          </div>
+          <p class="note" id="offline-locked" hidden>Your organization manages this address. Contact your IT team if the problem continues.</p>
+        </div>
+
+        <!-- Enter a server address -->
+        <form class="view" id="view-setup" novalidate hidden>
+          <h1 id="setup-title">Connect to OpenMeet</h1>
+          <p class="lead">Enter the address of your organization's OpenMeet server.</p>
+          <div class="field">
+            <label for="server">Server address</label>
+            <input
+              id="server"
+              name="server"
+              type="text"
+              inputmode="url"
+              autocomplete="url"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+              placeholder="meet.example.com"
+              aria-describedby="server-hint server-error"
+              required
+            />
+            <p class="hint" id="server-hint">Ask your IT team if you don't know it.</p>
+            <p class="error" id="server-error" role="alert" hidden></p>
+          </div>
+          <div class="actions">
+            <button type="submit" class="button button-primary" id="connect">Connect</button>
+            <button type="button" class="button button-ghost" id="cancel" hidden>Cancel</button>
+          </div>
+        </form>
+
+        <!-- Server is fixed by the organization -->
+        <div class="view" id="view-locked" hidden>
+          <h1>Server set by your organization</h1>
+          <p class="lead">This app connects to <span class="host" id="locked-host"></span>. Your IT team manages this setting.</p>
+          <div class="actions">
+            <button type="button" class="button button-primary" id="locked-back">Back to OpenMeet</button>
+          </div>
+        </div>
+      </section>
+      <p class="version" id="version"></p>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>
