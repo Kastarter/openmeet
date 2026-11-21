@@ -649,18 +649,33 @@ async function withPortalDirectMessageNames(rooms: readonly RocketChatRoom[]) {
       ],
     },
   });
-  const nameById = new Map(
-    identities.map((identity) => [identity.rcUserId, identity.user.name]),
-  );
-  const nameByUsername = new Map(
-    identities.map((identity) => [identity.rcUsername, identity.user.name]),
-  );
-  const hasAvatarById = new Map(
-    identities.map((identity) => [
-      identity.rcUserId,
-      Boolean(identity.user.avatarDataUri),
-    ]),
-  );
+  // Agent bot users have no portal account; their DMs use the agent's name.
+  const agentBots = await prisma.agent.findMany({
+    select: { avatarDataUri: true, botRcUserId: true, botRcUsername: true, name: true },
+    where: {
+      OR: [
+        ...(peerUserIds.length ? [{ botRcUserId: { in: peerUserIds } }] : []),
+        ...(peerUsernames.length ? [{ botRcUsername: { in: peerUsernames } }] : []),
+      ],
+    },
+  });
+  const people = [
+    ...identities.map((identity) => ({
+      hasAvatar: Boolean(identity.user.avatarDataUri),
+      name: identity.user.name,
+      rcUserId: identity.rcUserId,
+      rcUsername: identity.rcUsername,
+    })),
+    ...agentBots.map((agent) => ({
+      hasAvatar: Boolean(agent.avatarDataUri),
+      name: agent.name,
+      rcUserId: agent.botRcUserId ?? "",
+      rcUsername: agent.botRcUsername ?? "",
+    })),
+  ];
+  const nameById = new Map(people.map((person) => [person.rcUserId, person.name]));
+  const nameByUsername = new Map(people.map((person) => [person.rcUsername, person.name]));
+  const hasAvatarById = new Map(people.map((person) => [person.rcUserId, person.hasAvatar]));
 
   return rooms.map((room) => {
     if (room.kind !== "direct") return room;
@@ -2765,6 +2780,27 @@ export async function listMessagingMentionSuggestions(
       name: users[index].name,
       username: identity.rcUsername,
     }));
+    // Agents added to this room can be @mentioned like people.
+    const agents = await prisma.agent.findMany({
+      select: { botRcUsername: true, id: true, name: true },
+      take: 8,
+      where: {
+        archivedAt: null,
+        botRcUsername: { not: null },
+        installs: { some: { roomId: normalizedRoomId } },
+        organizationId,
+        status: "published",
+        ...(normalized ? { name: { contains: normalized, mode: "insensitive" as const } } : {}),
+      },
+    });
+    suggestions.unshift(
+      ...agents.map((agent) => ({
+        id: `agent:${agent.id}`,
+        kind: "person" as const,
+        name: agent.name,
+        username: agent.botRcUsername!,
+      })),
+    );
     if (await context.client.canUseMentionAll(context.credentials, normalizedRoomId)) {
       const specials = [
         { id: "special:all", kind: "special" as const, name: "Everyone", username: "all" },

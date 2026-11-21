@@ -12,6 +12,7 @@ import {
   createMessagingMentionNotifications,
   sendMessagingMessage,
 } from "@/lib/messaging/service";
+import { scheduleAgentTriggers } from "@/lib/agents/after-message";
 
 export const runtime = "nodejs";
 
@@ -58,6 +59,7 @@ export async function POST(request: Request, context: RoomRouteContext) {
     const text = stringInput(body, "text", { max: 5_000 });
     const threadId = stringInput(body, "threadId", { max: 200, optional: true });
     const message = await sendMessagingMessage(user, roomId, text, threadId);
+    scheduleAgentTriggers(request, user, roomId, message);
     try {
       await createMessagingMentionNotifications(user, roomId, text, message);
     } catch (error) {

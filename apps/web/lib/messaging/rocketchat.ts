@@ -978,6 +978,49 @@ export class RocketChatClient {
     return this.normalizeUser(response.user);
   }
 
+  /** Bot account for a workspace agent. It joins no default channels. */
+  async createBotUser(
+    credentials: RocketChatCredentials,
+    input: { email: string; name: string; password: string; username: string },
+  ): Promise<RocketChatUser> {
+    const response = await this.request<{ user?: RcUserShape }>({
+      body: {
+        email: input.email,
+        joinDefaultChannels: false,
+        name: input.name,
+        password: input.password,
+        requirePasswordChange: false,
+        roles: ["bot"],
+        sendWelcomeEmail: false,
+        username: input.username,
+        verified: true,
+      },
+      credentials,
+      method: "POST",
+      path: "/api/v1/users.create",
+    });
+    if (!response.user) {
+      throw new RocketChatError(
+        "Rocket.Chat bot provisioning returned an invalid response.",
+        502,
+        "rocketchat_invalid_response",
+      );
+    }
+    return this.normalizeUser(response.user);
+  }
+
+  async updateUserName(
+    credentials: RocketChatCredentials,
+    input: { name: string; userId: string },
+  ): Promise<void> {
+    await this.request({
+      body: { data: { name: input.name }, userId: input.userId },
+      credentials,
+      method: "POST",
+      path: "/api/v1/users.update",
+    });
+  }
+
   async setUserActiveStatus(
     credentials: RocketChatCredentials,
     input: { active: boolean; userId: string },
