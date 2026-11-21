@@ -1,1699 +1,643 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RoomEvent, Track, type Participant, type RemoteParticipant, type Room } from "livekit-client";
+import { Button, SegmentedControl, TranscriptEntry, toast } from "@openmeet/ui";
+import { Captions, CaptionsOff } from "lucide-react";
+
+import { useActiveMeetingRoom } from "@/components/meeting/livekit-room";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import { Captions, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
-import {
-  classifyLiveCaptionSocketClose,
-  liveCaptionReconnectDelay,
-  mergeLiveCaptionSegments,
-} from "@/lib/live-captions-protocol.mjs";
-import { getActiveMeetingRoom } from "@/components/meeting/livekit-room";
-
-export type CaptionStatus =
-  | "access-denied"
-  | "connecting"
-  | "error"
-  | "idle"
-  | "listening"
-  | "stopping"
-  | "unavailable"
-  | "unsupported";
-
-export type CaptionTranslationLanguage = "ar" | "en";
-type CaptionTranslationStatus = "idle" | "ready" | "unavailable";
-
-export interface CaptionSegment {
-  id: string;
-  speaker: string;
-  text: string;
-  ts: string;
-}
-
-interface LiveCaptionsConfig {
-  canPublishAudio?: boolean;
-  enabled?: boolean;
-  reconnectEnabled?: boolean;
-  refreshToken?: () => Promise<string | null>;
-  room: string;
-  speaker: string;
-  speakerId: string;
-  token?: string;
-  translationSourceLanguage?: CaptionTranslationLanguage;
-  translationTargetLanguage?: CaptionTranslationLanguage;
-  translationUiLanguage?: CaptionTranslationLanguage;
-}
-
-interface LiveCaptionsCardProps extends LiveCaptionsConfig {
-  captions?: LiveCaptionsController;
-  variant?: "notes" | "room";
-}
-
-interface CaptionsServerMessage {
-  epochId?: string;
-  id?: string;
-  message?: string;
-  reason?: string;
-  retryable?: boolean;
-  segments?: Array<{
-    digest?: string;
-    epochId?: string;
-    id?: string;
-    sequence?: number;
-    speaker?: string;
-    text?: string;
-    timestamp?: string;
-    ts?: string;
-  }>;
-  sequence?: number;
-  speaker?: string;
-  status?: string;
-  sourceCaptionId?: string;
-  targetLanguage?: string;
-  voice?: string;
-  text?: string;
-  ts?: string;
-  type?: string;
-}
-
-type WebkitAudioWindow = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
-
-type CaptureNode = AudioWorkletNode | null;
-
-const CAPTURE_SAMPLE_RATE = 16_000;
-const CAPTURE_FRAME_SAMPLES = 1_600;
-const MAX_BROWSER_WS_BUFFERED_BYTES = 256 * 1024;
-const MAX_FINAL_SEGMENTS = 24;
-const RECONNECT_ERROR_TEXT = "Captions relay is unavailable. Reconnecting…";
-
-const COPY = {
-  ar: {
-    automatic: "تعمل التسميات التوضيحية تلقائيًا بعد الانضمام. يمكنك إيقافها من شريط الأدوات.",
-    captions: "التسميات التوضيحية المباشرة",
-    english: "الإنجليزية",
-    from: "من",
-    liveTranscript: "النص المباشر",
-    relayUnavailable: "التسميات التوضيحية المباشرة غير متاحة بدون مرحل محلي.",
-    start: "ابدأ",
-    stop: "إيقاف",
-    to: "إلى",
-    translated: "الترجمة",
-    translation: "الترجمة المباشرة",
-    translationUnavailable: "الترجمة المباشرة غير متاحة حاليًا. سيبقى النص الأصلي متاحًا.",
-    translationWaiting: "ستظهر الترجمة هنا عندما يتحدث أحد المشاركين.",
-    micLabel: "الميكروفون",
-    micSilent: "لا يصل صوت من الميكروفون — تحقق من جهاز الإدخال.",
-    roleListening: "استماع فقط — صوت المشاركين الآخرين هو ما تتم ترجمته.",
-    voiceLag: "التأخير",
-    voiceOff: "الصوت",
-    voiceOn: "الصوت",
-    voiceUnsupported: "صوت الترجمة غير مدعوم في هذا المتصفح.",
-    arabic: "العربية",
-  },
-  en: {
-    automatic: "Captions turn on automatically after you join. You can stop them from the toolbar.",
-    captions: "Live captions",
-    english: "English",
-    from: "From",
-    liveTranscript: "Live transcript",
-    relayUnavailable: "Live captions are unavailable without the local relay.",
-    start: "Start",
-    stop: "Stop",
-    to: "To",
-    translated: "Translation",
-    translation: "Live translation",
-    translationUnavailable: "Live translation is unavailable right now. The original caption remains available.",
-    translationWaiting: "Translation appears here as soon as someone speaks.",
-    micLabel: "Mic",
-    micSilent: "No audio is reaching the captions mic — check your input device.",
-    roleListening: "Listening only — other participants' speech is what gets transcribed.",
-    voiceLag: "lag",
-    voiceOff: "Voice",
-    voiceOn: "Voice",
-    voiceUnsupported: "Spoken translation is not supported in this browser.",
-    arabic: "Arabic",
-  },
-} as const;
-
-const CAPTIONS_WORKLET_SOURCE = `
-class OpenMeetCaptionsProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.frame = new Int16Array(${CAPTURE_FRAME_SAMPLES});
-    this.frameOffset = 0;
-    this.pendingInput = [];
-    this.ratio = sampleRate / ${CAPTURE_SAMPLE_RATE};
-  }
-
-  pushSample(sample) {
-    const clamped = Math.max(-1, Math.min(1, sample));
-    this.frame[this.frameOffset] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-    this.frameOffset += 1;
-
-    if (this.frameOffset >= ${CAPTURE_FRAME_SAMPLES}) {
-      const payload = this.frame.buffer;
-      this.port.postMessage(payload, [payload]);
-      this.frame = new Int16Array(${CAPTURE_FRAME_SAMPLES});
-      this.frameOffset = 0;
-    }
-  }
-
-  process(inputs) {
-    const input = inputs[0];
-    const channel = input && input[0];
-
-    if (!channel) {
-      return true;
-    }
-
-    for (let index = 0; index < channel.length; index += 1) {
-      this.pendingInput.push(channel[index]);
-    }
-
-    const outputLength = Math.floor(this.pendingInput.length / this.ratio);
-
-    for (let outputIndex = 0; outputIndex < outputLength; outputIndex += 1) {
-      const start = Math.floor(outputIndex * this.ratio);
-      const end = Math.min(Math.floor((outputIndex + 1) * this.ratio), this.pendingInput.length);
-      let total = 0;
-      let count = 0;
-
-      for (let inputIndex = start; inputIndex < end; inputIndex += 1) {
-        total += this.pendingInput[inputIndex];
-        count += 1;
-      }
-
-      this.pushSample(count > 0 ? total / count : 0);
-    }
-
-    const consumed = Math.floor(outputLength * this.ratio);
-    this.pendingInput = this.pendingInput.slice(consumed);
-    return true;
-  }
-}
-
-registerProcessor("openmeet-captions-processor", OpenMeetCaptionsProcessor);
-`;
-
-export interface LiveCaptionsController {
-  active: boolean;
-  available: boolean;
-  errorText: string | null;
-  finalize: () => void;
-  latestText: string;
-  partialSegment: CaptionSegment | null;
-  segments: CaptionSegment[];
-  setTranslationSourceLanguage: (language: CaptionTranslationLanguage) => void;
-  setTranslationTargetLanguage: (language: CaptionTranslationLanguage) => void;
-  start: () => void;
-  status: CaptionStatus;
-  stop: () => void;
-  toggle: () => void;
-  translatedTextByCaptionId: Record<string, string>;
-  translationErrorText: string | null;
-  translationSourceLanguage: CaptionTranslationLanguage;
-  translationStatus: CaptionTranslationStatus;
-  translationTargetLanguage: CaptionTranslationLanguage;
-  translationUiLanguage: CaptionTranslationLanguage;
-  setVoiceEnabled: (enabled: boolean) => void;
-  voiceEnabled: boolean;
-  voiceLagMs: number | null;
-  voiceSupported: boolean;
-  canPublishAudio: boolean;
-  micLevel: number;
-  micPeak: number;
-}
-
-const DUCKED_REMOTE_VOLUME = 0.15;
+  CAPTIONS_TOPIC,
+  MEETING_AGENT_IDENTITY,
+  SPEECH_CONTROL_TOPIC,
+  encodePacket,
+  parseCaptionsPacket,
+  parseTranslationTrackName,
+  type SpeechLanguage,
+} from "@/lib/speech/protocol";
 
 /**
- * Interpreter-style ducking: while spoken translation is on, remote
- * participants play quietly under the synthesized voice. Uses the persistent
- * LiveKit room registered by the call session provider.
+ * Live captions on LiveKit. The meeting agent ("OpenMeet AI") joins the room,
+ * recognizes each speaker and publishes captions as data packets; this hook
+ * collects them, asks the agent for translated audio, subscribes only to the
+ * translated tracks this listener wants, and ducks the original speakers.
+ *
+ * `CallSessionProvider` owns the one controller for the active call; the
+ * stage caption bar and the transcript panel both read it.
  */
-function applyRemoteParticipantVolume(volume: number) {
-  const room = getActiveMeetingRoom();
 
-  if (!room) {
-    return;
-  }
+export type CaptionStatus = "connecting" | "idle" | "listening" | "unavailable";
+export type CaptionDisplayLanguage = "original" | SpeechLanguage;
 
-  for (const participant of room.remoteParticipants.values()) {
-    try {
-      participant.setVolume(volume);
-    } catch {
-      // Tracks may still be subscribing; the reapply interval retries.
-    }
-  }
+export interface CaptionSegment {
+  final: boolean;
+  id: string;
+  language: SpeechLanguage;
+  speakerId: string;
+  speakerName: string;
+  startedAt: number;
+  text: string;
+  translations: Partial<Record<SpeechLanguage, string>>;
 }
 
-function speechSynthesisAvailable() {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
+export interface LiveCaptionsController {
+  /** Overlay and panel are showing captions for this user. */
+  active: boolean;
+  /** The agent is in the room and transcribing. */
+  agentPresent: boolean;
+  /** The server has a speech provider. */
+  available: boolean;
+  displayLanguage: CaptionDisplayLanguage;
+  errorText: string | null;
+  interim: CaptionSegment[];
+  isHost: boolean;
+  listenLanguage: SpeechLanguage | null;
+  segments: CaptionSegment[];
+  setDisplayLanguage: (language: CaptionDisplayLanguage) => void;
+  setListenLanguage: (language: SpeechLanguage | null) => void;
+  setSpeakLanguage: (language: SpeechLanguage | null) => void;
+  speakLanguage: SpeechLanguage | null;
+  status: CaptionStatus;
+  stopForEveryone: () => void;
+  /** Text to show for a segment in the chosen display language. */
+  textFor: (segment: CaptionSegment) => string;
+  toggle: () => void;
 }
 
-function statusLabel(
-  status: CaptionStatus,
-  language: CaptionTranslationLanguage = "en",
-) {
-  const labels = language === "ar"
-    ? {
-        "access-denied": "وصول محدود",
-        connecting: "جارٍ الاتصال",
-        error: "تنبيه",
-        idle: "جاهز",
-        listening: "مباشر",
-        stopping: "جارٍ الإيقاف",
-        unavailable: "غير متاح",
-        unsupported: "غير مدعوم",
-      }
-    : {
-        "access-denied": "Access limited",
-        connecting: "Connecting",
-        error: "Attention",
-        idle: "Ready",
-        listening: "Live",
-        stopping: "Stopping",
-        unavailable: "Unavailable",
-        unsupported: "Unsupported",
-      };
-
-  return labels[status];
+interface UseLiveCaptionsOptions {
+  enabled: boolean;
+  isHost: boolean;
+  meetingId: string;
+  slug: string;
+  userId: string;
 }
 
-function otherTranslationLanguage(language: CaptionTranslationLanguage) {
-  return language === "ar" ? "en" : "ar";
+const MAX_SEGMENTS = 2000;
+const DUCKED_VOLUME = 0.2;
+const STORAGE_KEY = "openmeet.captions";
+
+interface StoredPrefs {
+  display?: CaptionDisplayLanguage;
+  speaks?: SpeechLanguage | null;
+  visible?: boolean;
 }
 
-function initialTranslationSelection({
-  sourceLanguage,
-  targetLanguage,
-}: {
-  sourceLanguage?: CaptionTranslationLanguage;
-  targetLanguage?: CaptionTranslationLanguage;
-}) {
-  const source = sourceLanguage ?? "en";
-  const target = targetLanguage ?? otherTranslationLanguage(source);
-
-  return {
-    sourceLanguage: source,
-    targetLanguage: source === target ? otherTranslationLanguage(source) : target,
-  };
-}
-
-function statusStyle(status: CaptionStatus): CSSProperties {
-  if (status === "listening") {
-    return {
-      background: "var(--success-soft)",
-      color: "var(--success)",
-    };
-  }
-
-  if (status === "connecting" || status === "stopping") {
-    return {
-      background: "var(--warning-soft)",
-      color: "var(--warning)",
-    };
-  }
-
-  if (
-    status === "access-denied" ||
-    status === "error" ||
-    status === "unavailable" ||
-    status === "unsupported"
-  ) {
-    return {
-      background: "var(--danger-soft)",
-      color: "var(--danger)",
-    };
-  }
-
-  return {
-    background: "var(--s2)",
-    color: "var(--secondary-foreground)",
-  };
-}
-
-function cardStyle(variant: LiveCaptionsCardProps["variant"]): CSSProperties | undefined {
-  if (variant === "room") {
-    return undefined;
-  }
-
-  return {
-    background: "var(--card)",
-    border: "1px solid var(--border-subtle)",
-    borderRadius: "var(--r-md)",
-    padding: "13px 14px",
-  };
-}
-
-function buttonStyle(active: boolean, available: boolean): CSSProperties {
-  return {
-    alignItems: "center",
-    background: active ? "var(--danger-soft)" : available ? "var(--teal)" : "var(--s2)",
-    border: active || !available ? "1px solid transparent" : "none",
-    borderRadius: "var(--r-md)",
-    color: active ? "var(--danger)" : available ? "var(--teal-on)" : "var(--secondary-foreground)",
-    cursor: available ? "pointer" : "not-allowed",
-    display: "inline-flex",
-    fontSize: "12px",
-    fontWeight: 700,
-    gap: "6px",
-    height: "32px",
-    padding: "0 10px",
-    whiteSpace: "nowrap",
-  };
-}
-
-function parseServerMessage(event: MessageEvent<string>) {
+function readPrefs(): StoredPrefs {
   try {
-    return JSON.parse(event.data) as CaptionsServerMessage;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as StoredPrefs) : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-function getCaptureSupportError() {
-  const AudioContextCtor =
-    window.AudioContext ?? (window as WebkitAudioWindow).webkitAudioContext;
-
-  if (!navigator.mediaDevices?.getUserMedia || !AudioContextCtor) {
-    return "Live captions need microphone capture. Use a laptop or a browser with microphone support.";
+function writePrefs(update: StoredPrefs) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readPrefs(), ...update }));
+  } catch {
+    // Private mode or blocked storage: preferences last for this page only.
   }
+}
 
-  if (!("AudioWorkletNode" in window)) {
-    return "Live captions are not supported in this browser. Use a laptop or a newer browser.";
+declare global {
+  interface Window {
+    /** Non-production only: caption and translation arrival times for e2e latency checks. */
+    __openMeetCaptionLog?: Array<{
+      at: number;
+      id: string;
+      kind: string;
+      language: string;
+      speakerId?: string;
+      startedAt?: number;
+      text: string;
+    }>;
   }
+}
 
+const LOG_ARRIVALS = process.env.NODE_ENV !== "production";
+
+function isAgent(participant: Participant | undefined) {
+  return Boolean(participant && (participant.isAgent || participant.identity === MEETING_AGENT_IDENTITY));
+}
+
+function findAgent(room: Room | null) {
+  if (!room) return null;
+  for (const participant of room.remoteParticipants.values()) {
+    if (participant.identity === MEETING_AGENT_IDENTITY) return participant;
+  }
   return null;
 }
 
-function getBrowserCaptureSupportError() {
-  if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return null;
-  }
-
-  return getCaptureSupportError();
-}
-
-function formatCaptionTime(ts: string) {
-  const value = new Date(ts);
-  if (!Number.isFinite(value.getTime())) {
-    return "";
-  }
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
-}
-
-function createSegment({
-  id,
-  speaker,
-  text,
-  ts,
-}: {
-  id?: string;
-  speaker: string;
-  text: string;
-  ts?: string;
-}) {
-  const timestamp = ts ?? new Date().toISOString();
-
-  return {
-    id: id ?? `${timestamp}:${speaker}:${text}`,
-    speaker,
-    text,
-    ts: timestamp,
-  };
-}
-
 export function useLiveCaptions({
-  canPublishAudio = true,
-  enabled = true,
-  reconnectEnabled = false,
-  refreshToken,
-  room,
-  speaker,
-  speakerId,
-  token,
-  translationSourceLanguage,
-  translationTargetLanguage,
-  translationUiLanguage = "en",
-}: LiveCaptionsConfig): LiveCaptionsController {
-  const relayUrl = process.env.NEXT_PUBLIC_CAPTIONS_WS_URL ?? "";
-  const configured = Boolean(enabled && relayUrl && token);
-  const configurationErrorText = relayUrl
-    ? "Captions token unavailable."
-    : "Captions relay not configured.";
-  const supportError =
-    configured && canPublishAudio ? getBrowserCaptureSupportError() : null;
-  const available = configured && !supportError;
-  const [status, setStatus] = useState<CaptionStatus>("idle");
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const [partialSegment, setPartialSegment] = useState<CaptionSegment | null>(null);
+  enabled,
+  isHost,
+  meetingId,
+  slug,
+  userId,
+}: UseLiveCaptionsOptions): LiveCaptionsController {
+  const room = useActiveMeetingRoom();
+  const live = enabled && Boolean(room) && Boolean(meetingId);
+  const [available, setAvailable] = useState(false);
+  const [agentPresent, setAgentPresent] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const [displayLanguage, setDisplayLanguageState] = useState<CaptionDisplayLanguage>("original");
+  const [speakLanguage, setSpeakLanguageState] = useState<SpeechLanguage | null>(null);
+  const [listenLanguage, setListenLanguageState] = useState<SpeechLanguage | null>(null);
   const [segments, setSegments] = useState<CaptionSegment[]>([]);
-  const [translation, setTranslation] = useState(() =>
-    initialTranslationSelection({
-      sourceLanguage: translationSourceLanguage,
-      targetLanguage: translationTargetLanguage,
-    }),
-  );
-  const [translatedTextByCaptionId, setTranslatedTextByCaptionId] = useState<
-    Record<string, string>
-  >({});
-  const [translationStatus, setTranslationStatus] =
-    useState<CaptionTranslationStatus>("idle");
-  const [translationErrorText, setTranslationErrorText] = useState<string | null>(
-    null,
-  );
-  const voiceSupported = speechSynthesisAvailable();
-  const [micLevel, setMicLevel] = useState(0);
-  const [micPeak, setMicPeak] = useState(0);
-  const micLevelUpdatedAtRef = useRef(0);
-  const [voiceEnabled, setVoiceEnabledState] = useState(false);
-  const [voiceLagMs, setVoiceLagMs] = useState<number | null>(null);
-  const voiceEnabledRef = useRef(false);
-  const voiceGenerationRef = useRef(0);
-  const pendingUtterancesRef = useRef(0);
-  const spokenCaptionIdsRef = useRef(new Set<string>());
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const mutedOutputRef = useRef<GainNode | null>(null);
-  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const stopTimerRef = useRef<number | null>(null);
-  const reconnectTimerRef = useRef<number | null>(null);
-  const workletRef = useRef<CaptureNode>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const intentionalSocketsRef = useRef(new WeakSet<WebSocket>());
-  const captureGenerationRef = useRef(0);
-  const socketGenerationRef = useRef(0);
-  const reconnectAttemptRef = useRef(0);
-  const reconnectEnabledRef = useRef(reconnectEnabled);
-  const refreshTokenRef = useRef(refreshToken);
-  const tokenRef = useRef(token);
-  const desiredRunningRef = useRef(false);
-  const roomKeyRef = useRef<string | null>(null);
-  const connectionKeyRef = useRef<string | null>(null);
-  const translationRef = useRef(translation);
-  const active =
-    available &&
-    (status === "connecting" || status === "listening" || status === "stopping");
-  const effectiveStatus: CaptionStatus = !configured
-    ? "unavailable"
-    : supportError
-      ? "unsupported"
-      : status;
-  const effectiveErrorText = !configured
-    ? configurationErrorText
-    : supportError ?? errorText;
+  const [interimBySpeaker, setInterimBySpeaker] = useState<Record<string, CaptionSegment>>({});
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const prefsRef = useRef({ listen: listenLanguage, speaks: speakLanguage });
+  const pendingTranslations = useRef(new Map<string, Partial<Record<SpeechLanguage, string>>>());
 
-  const cleanupCapture = useCallback((closeSocket: boolean) => {
-    captureGenerationRef.current += 1;
+  useEffect(() => {
+    prefsRef.current = { listen: listenLanguage, speaks: speakLanguage };
+  });
 
-    if (stopTimerRef.current !== null) {
-      window.clearTimeout(stopTimerRef.current);
-      stopTimerRef.current = null;
-    }
-
-    if (closeSocket && reconnectTimerRef.current !== null) {
-      window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-
-    workletRef.current?.disconnect();
-    workletRef.current = null;
-    mutedOutputRef.current?.disconnect();
-    mutedOutputRef.current = null;
-    sourceRef.current?.disconnect();
-    sourceRef.current = null;
-
-    if (audioContextRef.current) {
-      void audioContextRef.current.close();
-      audioContextRef.current = null;
-    }
-
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    // Deferred: cleanupCapture runs inside effects, where synchronous
-    // setState would cascade renders.
-    window.setTimeout(() => {
-      setMicLevel(0);
-      setMicPeak(0);
-    }, 0);
-
-    if (closeSocket) {
-      desiredRunningRef.current = false;
-      reconnectAttemptRef.current = 0;
-      socketGenerationRef.current += 1;
-      const socket = wsRef.current;
-
-      if (socket) {
-        intentionalSocketsRef.current.add(socket);
-        socket.close(1000, "captions stopped");
-      }
-
-      wsRef.current = null;
-    }
+  // Stored preferences (client only, so read after mount).
+  useEffect(() => {
+    const prefs = readPrefs();
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from localStorage */
+    if (prefs.display) setDisplayLanguageState(prefs.display);
+    if (prefs.speaks !== undefined) setSpeakLanguageState(prefs.speaks);
+    if (prefs.visible === false) setVisible(false);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
-  const updateTranslationSelection = useCallback((selection: {
-    sourceLanguage: CaptionTranslationLanguage;
-    targetLanguage: CaptionTranslationLanguage;
-  }) => {
-    translationRef.current = selection;
-    setTranslation(selection);
-    setTranslatedTextByCaptionId({});
-    setTranslationErrorText(null);
-    setTranslationStatus("idle");
-    spokenCaptionIdsRef.current.clear();
-
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({
-        translation: selection,
-        type: "translation",
-      }));
-    }
-  }, []);
-
-  const speakTranslation = useCallback((text: string, segmentTs?: string) => {
-    if (!voiceEnabledRef.current || !speechSynthesisAvailable()) {
-      return;
-    }
-
-    const synth = window.speechSynthesis;
-
-    // Lag governor: never queue more than one utterance behind the current
-    // one. Falling behind live speech is worse than skipping a clause — the
-    // caption text still carries anything the voice drops.
-    if (pendingUtterancesRef.current >= 2) {
-      voiceGenerationRef.current += 1;
-      pendingUtterancesRef.current = 0;
-      synth.cancel();
-    }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    const targetLanguage = translationRef.current.targetLanguage;
-    utterance.lang = targetLanguage === "ar" ? "ar-SA" : "en-US";
-    utterance.rate = 1.05;
-    const languagePrefix = utterance.lang.slice(0, 2);
-    const voices = synth.getVoices();
-    const preferredVoice =
-      voices.find(
-        (voice) => voice.lang.startsWith(languagePrefix) && voice.localService,
-      ) ?? voices.find((voice) => voice.lang.startsWith(languagePrefix));
-
-    if (preferredVoice) {
-      utterance.voice = preferredVoice;
-    }
-
-    const segmentCapturedAt = segmentTs ? Date.parse(segmentTs) : Number.NaN;
-    utterance.onstart = () => {
-      if (Number.isFinite(segmentCapturedAt)) {
-        const lagMs = Math.max(0, Date.now() - segmentCapturedAt);
-        setVoiceLagMs(lagMs);
-        console.debug(
-          `[live-translation] segment→voice lag ${String(lagMs)}ms (queue ${String(pendingUtterancesRef.current)})`,
+  // Availability and scrollback when the call connects.
+  useEffect(() => {
+    if (!live) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/meetings/${encodeURIComponent(meetingId)}/live-captions?slug=${encodeURIComponent(slug)}`,
+          { cache: "no-store", signal: controller.signal },
         );
+        if (!response.ok) return;
+        const body = (await response.json()) as {
+          available?: boolean;
+          segments?: Array<Omit<CaptionSegment, "final" | "startedAt"> & { startedAt: string }>;
+        };
+        setAvailable(body.available === true);
+        const backlog = (body.segments ?? []).map((segment) => ({
+          ...segment,
+          final: true,
+          startedAt: new Date(segment.startedAt).getTime(),
+        }));
+        setSegments((current) => {
+          const known = new Set(current.map((segment) => segment.id));
+          return [...backlog.filter((segment) => !known.has(segment.id)), ...current].slice(-MAX_SEGMENTS);
+        });
+      } catch {
+        // Offline or aborted; captions still arrive live.
+      }
+    })();
+    return () => controller.abort();
+  }, [live, meetingId, slug]);
+
+  const sendPrefs = useCallback(() => {
+    const current = room;
+    const agent = findAgent(current);
+    if (!current || !agent || current.state !== "connected") return;
+    void current.localParticipant
+      .publishData(
+        encodePacket({ kind: "listen", language: prefsRef.current.listen, speaks: prefsRef.current.speaks }),
+        { destinationIdentities: [agent.identity], reliable: true, topic: SPEECH_CONTROL_TOPIC },
+      )
+      .catch(() => undefined);
+  }, [room]);
+
+  /** Subscribe only to the translated tracks this listener asked for. */
+  const applySubscriptions = useCallback(() => {
+    if (!room) return;
+    const listen = prefsRef.current.listen;
+    for (const participant of room.remoteParticipants.values()) {
+      if (!isAgent(participant)) continue;
+      for (const publication of participant.audioTrackPublications.values()) {
+        const parsed = parseTranslationTrackName(publication.trackName);
+        if (!parsed) continue;
+        const wanted = listen === parsed.language && parsed.speakerId !== userId;
+        if (publication.isDesired !== wanted) publication.setSubscribed(wanted);
+      }
+    }
+  }, [room, userId]);
+
+  // Room wiring: agent presence, caption packets, translated-track subscriptions.
+  useEffect(() => {
+    if (!live || !room) return;
+
+    const syncAgent = () => {
+      setAgentPresent(Boolean(findAgent(room)));
+    };
+    const onConnected = (participant: RemoteParticipant) => {
+      syncAgent();
+      if (participant.identity === MEETING_AGENT_IDENTITY) {
+        // A (re)joined agent has no preferences for us yet.
+        window.setTimeout(sendPrefs, 300);
       }
     };
-    const generation = voiceGenerationRef.current;
-    const settle = () => {
-      if (voiceGenerationRef.current === generation) {
-        pendingUtterancesRef.current = Math.max(
-          0,
-          pendingUtterancesRef.current - 1,
-        );
-      }
-    };
-    utterance.onend = settle;
-    utterance.onerror = settle;
-    pendingUtterancesRef.current += 1;
-    synth.speak(utterance);
-  }, []);
-
-  const setVoiceEnabled = useCallback((enabled: boolean) => {
-    if (enabled && !speechSynthesisAvailable()) {
-      return;
-    }
-
-    voiceEnabledRef.current = enabled;
-    setVoiceEnabledState(enabled);
-
-    if (!enabled) {
-      voiceGenerationRef.current += 1;
-      pendingUtterancesRef.current = 0;
-      setVoiceLagMs(null);
-
-      if (speechSynthesisAvailable()) {
-        window.speechSynthesis.cancel();
-      }
-
-      return;
-    }
-
-    // Some browsers populate the voice list asynchronously; warm it now so the
-    // first utterance already has a resolved voice.
-    void window.speechSynthesis.getVoices();
-  }, []);
-
-  useEffect(() => {
-    if (!voiceEnabled) {
-      return;
-    }
-
-    applyRemoteParticipantVolume(DUCKED_REMOTE_VOLUME);
-    const reapplyTimer = window.setInterval(() => {
-      applyRemoteParticipantVolume(DUCKED_REMOTE_VOLUME);
-    }, 8_000);
-
-    return () => {
-      window.clearInterval(reapplyTimer);
-      applyRemoteParticipantVolume(1);
-
-      if (speechSynthesisAvailable()) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, [voiceEnabled]);
-
-  useEffect(() => {
-    return () => cleanupCapture(true);
-  }, [cleanupCapture]);
-
-  useEffect(() => {
-    reconnectEnabledRef.current = reconnectEnabled;
-    refreshTokenRef.current = refreshToken;
-    tokenRef.current = token;
-  }, [reconnectEnabled, refreshToken, token]);
-
-  useEffect(() => {
-    translationRef.current = translation;
-  }, [translation]);
-
-  useEffect(() => {
-    const nextRoomKey = enabled && room ? room : null;
-    const nextConnectionKey = nextRoomKey
-      ? `${nextRoomKey}\u0000${canPublishAudio ? "publisher" : "subscriber"}\u0000${token ?? ""}`
-      : null;
-
-    if (roomKeyRef.current !== nextRoomKey) {
-      cleanupCapture(true);
-      roomKeyRef.current = nextRoomKey;
-      connectionKeyRef.current = nextConnectionKey;
-      setErrorText(null);
-      setPartialSegment(null);
-      setSegments([]);
-      setTranslatedTextByCaptionId({});
-      setTranslationErrorText(null);
-      setTranslationStatus("idle");
-      setStatus("idle");
-      return;
-    }
-
-    if (connectionKeyRef.current !== nextConnectionKey) {
-      cleanupCapture(true);
-      connectionKeyRef.current = nextConnectionKey;
-      setErrorText(null);
-      setPartialSegment(null);
-      setTranslatedTextByCaptionId({});
-      setTranslationErrorText(null);
-      setTranslationStatus("idle");
-      setStatus("idle");
-    }
-  }, [canPublishAudio, cleanupCapture, enabled, room, token]);
-
-  useEffect(() => {
-    if (!available) {
-      cleanupCapture(true);
-    }
-  }, [available, cleanupCapture]);
-
-  useEffect(() => {
-    if (reconnectEnabled) {
-      return;
-    }
-
-    cleanupCapture(true);
-  }, [cleanupCapture, reconnectEnabled]);
-
-  const handleServerMessage = useCallback((event: MessageEvent<string>) => {
-    const message = parseServerMessage(event);
-
-    if (!message) {
-      return;
-    }
-
-    if (message.type === "status") {
-      if (message.status === "ready") {
-        reconnectAttemptRef.current = 0;
-        setStatus((current) => current === "stopping" ? current : "listening");
-        setErrorText(null);
-        return;
-      }
-
-      if (message.status === "reconnecting" || message.status === "connecting") {
-        setStatus((current) => current === "stopping" ? current : "connecting");
-        return;
-      }
-    }
-
-    if (message.type === "translation-status") {
-      if (message.status === "selected") {
-        setTranslationErrorText(null);
-        setTranslationStatus("idle");
-        return;
-      }
-
-      if (message.status === "unavailable") {
-        setTranslationErrorText(message.reason ?? "provider-unavailable");
-        setTranslationStatus("unavailable");
-      }
-
-      return;
-    }
-
-    if (
-      message.type === "translation" &&
-      message.sourceCaptionId &&
-      message.targetLanguage === translationRef.current.targetLanguage &&
-      message.text
-    ) {
-      const sourceCaptionId = message.sourceCaptionId;
-      setTranslatedTextByCaptionId((current) => ({
-        ...current,
-        [sourceCaptionId]: message.text as string,
-      }));
-      setTranslationErrorText(null);
-      setTranslationStatus("ready");
-
-      if (
-        voiceEnabledRef.current &&
-        message.voice !== "skip" &&
-        !spokenCaptionIdsRef.current.has(sourceCaptionId)
-      ) {
-        spokenCaptionIdsRef.current.add(sourceCaptionId);
-
-        if (spokenCaptionIdsRef.current.size > 200) {
-          spokenCaptionIdsRef.current = new Set(
-            [...spokenCaptionIdsRef.current].slice(-100),
-          );
+    const onData = (
+      payload: Uint8Array,
+      participant?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string,
+    ) => {
+      if (topic !== CAPTIONS_TOPIC || !isAgent(participant)) return;
+      const packet = parseCaptionsPacket(payload);
+      if (!packet) return;
+      if (LOG_ARRIVALS) {
+        window.__openMeetCaptionLog ??= [];
+        if (packet.kind !== "agent-state") {
+          window.__openMeetCaptionLog.push({
+            at: Date.now(),
+            id: packet.id,
+            kind: packet.kind === "caption" ? (packet.final ? "final" : "interim") : "translation",
+            language: packet.language,
+            speakerId: packet.kind === "caption" ? packet.speakerId : undefined,
+            startedAt: packet.kind === "caption" ? packet.startedAt : undefined,
+            text: packet.text,
+          });
         }
-
-        speakTranslation(message.text, message.ts);
       }
 
-      return;
-    }
-
-    if (message.type === "partial" && message.text) {
-      setPartialSegment(createSegment({
-        id: message.id,
-        speaker: message.speaker ?? speaker,
-        text: message.text,
-        ts: message.ts,
-      }));
-      return;
-    }
-
-    if (message.type === "final" && message.text) {
-      const finalSegment = createSegment({
-        id:
-          message.id ??
-          (message.epochId && message.sequence
-            ? `${message.epochId}:${message.sequence}`
-            : undefined),
-        speaker: message.speaker ?? speaker,
-        text: message.text,
-        ts: message.ts,
-      });
-
-      setPartialSegment((current) => (
-        current?.speaker === finalSegment.speaker ? null : current
-      ));
-      setSegments((current) =>
-        mergeLiveCaptionSegments(
-          current,
-          [finalSegment],
-          MAX_FINAL_SEGMENTS,
-        ),
-      );
-      return;
-    }
-
-    if (message.type === "history" && Array.isArray(message.segments)) {
-      setSegments((current) =>
-        mergeLiveCaptionSegments(
-          current,
-          message.segments ?? [],
-          MAX_FINAL_SEGMENTS,
-        ),
-      );
-      return;
-    }
-
-    if (message.type === "finalized") {
-      cleanupCapture(true);
-      setPartialSegment(null);
-      setStatus("idle");
-      return;
-    }
-
-    if (message.type === "error") {
-      if (message.retryable) {
-        setStatus((current) => current === "stopping" ? current : "connecting");
-        setErrorText(message.message ?? "Live captions are reconnecting.");
+      if (packet.kind === "caption") {
+        const segment: CaptionSegment = {
+          final: packet.final,
+          id: packet.id,
+          language: packet.language,
+          speakerId: packet.speakerId,
+          speakerName: packet.speakerName,
+          startedAt: packet.startedAt,
+          text: packet.text,
+          translations: pendingTranslations.current.get(packet.id) ?? {},
+        };
+        if (packet.final) {
+          pendingTranslations.current.delete(packet.id);
+          setSegments((current) => {
+            const index = current.findIndex((item) => item.id === segment.id);
+            if (index >= 0) {
+              const next = [...current];
+              next[index] = { ...segment, translations: { ...current[index].translations, ...segment.translations } };
+              return next;
+            }
+            return [...current, segment].slice(-MAX_SEGMENTS);
+          });
+          setInterimBySpeaker((current) => {
+            if (current[segment.speakerId]?.id !== segment.id) return current;
+            const next = { ...current };
+            delete next[segment.speakerId];
+            return next;
+          });
+        } else {
+          setInterimBySpeaker((current) => ({ ...current, [segment.speakerId]: segment }));
+        }
         return;
       }
 
-      cleanupCapture(true);
-      setStatus("error");
-      setErrorText(message.message ?? "Live caption processing stopped.");
-    }
-  }, [cleanupCapture, speakTranslation, speaker]);
+      if (packet.kind === "translation") {
+        setSegments((current) => {
+          const index = current.findIndex((item) => item.id === packet.id);
+          if (index < 0) {
+            const pending = pendingTranslations.current.get(packet.id) ?? {};
+            pendingTranslations.current.set(packet.id, { ...pending, [packet.language]: packet.text });
+            return current;
+          }
+          const next = [...current];
+          next[index] = {
+            ...next[index],
+            translations: { ...next[index].translations, [packet.language]: packet.text },
+          };
+          return next;
+        });
+      }
+    };
 
-  const start = useCallback(() => {
-    if (active) {
-      return;
-    }
+    syncAgent();
+    applySubscriptions();
+    room
+      .on(RoomEvent.ParticipantConnected, onConnected)
+      .on(RoomEvent.ParticipantDisconnected, syncAgent)
+      .on(RoomEvent.DataReceived, onData)
+      .on(RoomEvent.TrackPublished, applySubscriptions)
+      .on(RoomEvent.TrackSubscribed, applySubscriptions);
+    return () => {
+      room
+        .off(RoomEvent.ParticipantConnected, onConnected)
+        .off(RoomEvent.ParticipantDisconnected, syncAgent)
+        .off(RoomEvent.DataReceived, onData)
+        .off(RoomEvent.TrackPublished, applySubscriptions)
+        .off(RoomEvent.TrackSubscribed, applySubscriptions);
+    };
+  }, [applySubscriptions, live, room, sendPrefs]);
 
-    if (!available) {
-      setStatus("unavailable");
-      setErrorText(configurationErrorText);
-      return;
-    }
+  // Latest language heard from each speaker, for ducking.
+  const speakerLanguages = useMemo(() => {
+    const languages: Record<string, SpeechLanguage> = {};
+    for (const segment of segments) languages[segment.speakerId] = segment.language;
+    return languages;
+  }, [segments]);
 
-    const AudioContextCtor = canPublishAudio
-      ? window.AudioContext ?? (window as WebkitAudioWindow).webkitAudioContext
-      : null;
-
-    if (canPublishAudio) {
-      const supportError = getCaptureSupportError();
-
-      if (supportError || !AudioContextCtor) {
-        setStatus("unsupported");
-        setErrorText(supportError ?? "Live captions are not supported in this browser.");
-        return;
+  // Duck speakers whose speech is being interpreted for this listener.
+  useEffect(() => {
+    if (!live || !room) return;
+    for (const participant of room.remoteParticipants.values()) {
+      if (isAgent(participant)) continue;
+      const language = speakerLanguages[participant.identity];
+      const duck = Boolean(listenLanguage && language && language !== listenLanguage);
+      try {
+        participant.setVolume(duck ? DUCKED_VOLUME : 1, Track.Source.Microphone);
+      } catch {
+        // Track not subscribed yet.
       }
     }
+  }, [listenLanguage, live, room, speakerLanguages]);
 
-    cleanupCapture(true);
-    const socketGeneration = socketGenerationRef.current;
-    desiredRunningRef.current = true;
-    reconnectAttemptRef.current = 0;
-    setStatus("connecting");
-    setErrorText(null);
-
-    function scheduleReconnect(code: number, errorMessage = RECONNECT_ERROR_TEXT) {
-      const attempt = reconnectAttemptRef.current;
-      const delay = liveCaptionReconnectDelay({
-        attempt,
-        code,
-        currentGeneration: socketGenerationRef.current,
-        desiredRunning: desiredRunningRef.current,
-        reconnectEnabled: reconnectEnabledRef.current,
-        socketGeneration,
-      });
-
-      if (delay === null) {
+  const requestCaptions = useCallback(
+    async (enabledForRoom: boolean) => {
+      try {
+        const response = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}/live-captions`, {
+          body: JSON.stringify({ enabled: enabledForRoom, slug }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        });
+        if (!response.ok) {
+          setErrorText(
+            response.status === 503
+              ? "Live captions are not set up on this server."
+              : response.status === 403
+                ? "Only the host can stop captions for everyone."
+                : "Captions could not be changed. Try again.",
+          );
+          return false;
+        }
+        setErrorText(null);
+        return true;
+      } catch {
+        setErrorText("Captions could not be changed. Check your connection.");
         return false;
       }
-
-      reconnectAttemptRef.current = attempt + 1;
-      setStatus("connecting");
-      setErrorText(errorMessage);
-      reconnectTimerRef.current = window.setTimeout(() => {
-        reconnectTimerRef.current = null;
-        void connectSocket(true);
-      }, delay);
-      return true;
-    }
-
-    async function connectSocket(useFreshToken: boolean) {
-      if (
-        !desiredRunningRef.current ||
-        socketGeneration !== socketGenerationRef.current
-      ) {
-        return;
-      }
-
-      let connectionToken = tokenRef.current;
-
-      if (useFreshToken && refreshTokenRef.current) {
-        try {
-          const refreshedToken = await refreshTokenRef.current();
-
-          if (!refreshedToken) {
-            throw new Error("Captions token refresh returned no token.");
-          }
-
-          connectionToken = refreshedToken;
-          tokenRef.current = refreshedToken;
-        } catch {
-          scheduleReconnect(
-            1006,
-            "Captions access refresh is unavailable. Retrying…",
-          );
-          return;
-        }
-      }
-
-      if (
-        !connectionToken ||
-        !desiredRunningRef.current ||
-        socketGeneration !== socketGenerationRef.current
-      ) {
-        return;
-      }
-
-      const captureGeneration = captureGenerationRef.current;
-      const ws = new WebSocket(relayUrl);
-      ws.binaryType = "arraybuffer";
-      wsRef.current = ws;
-
-      const isCurrentSocket = () => (
-        socketGeneration === socketGenerationRef.current && wsRef.current === ws
-      );
-
-      ws.onmessage = (event) => {
-        if (isCurrentSocket()) {
-          handleServerMessage(event);
-        }
-      };
-      ws.onerror = () => {
-        // The close event carries the policy/transport distinction. Classifying
-        // here would briefly misreport an authorization close as relay downtime.
-      };
-      ws.onclose = (event) => {
-        const wasIntentional = intentionalSocketsRef.current.has(ws);
-
-        if (!isCurrentSocket()) {
-          return;
-        }
-
-        cleanupCapture(false);
-        wsRef.current = null;
-
-        if (wasIntentional || !desiredRunningRef.current) {
-          setStatus("idle");
-          return;
-        }
-
-        if (scheduleReconnect(event.code)) {
-          return;
-        }
-
-        desiredRunningRef.current = false;
-        const classification = classifyLiveCaptionSocketClose({
-          code: event.code,
-          reason: event.reason,
-        });
-        setStatus(classification.status);
-        setErrorText(classification.errorText);
-      };
-      ws.onopen = () => {
-        if (!isCurrentSocket()) {
-          return;
-        }
-
-        ws.send(JSON.stringify({
-          displayName: speaker,
-          role: canPublishAudio ? "publisher" : "subscriber",
-          room,
-          speakerId,
-          token: connectionToken,
-          type: "start",
-          translation: translationRef.current,
-        }));
-
-        if (!canPublishAudio || !AudioContextCtor) {
-          return;
-        }
-
-        void (async () => {
-          let stream: MediaStream | null = null;
-          let audioContext: AudioContext | null = null;
-          let workletUrl: string | null = null;
-
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              audio: {
-                channelCount: 1,
-                echoCancellation: true,
-                noiseSuppression: true,
-                sampleRate: CAPTURE_SAMPLE_RATE,
-              },
-              video: false,
-            });
-
-            if (
-              captureGeneration !== captureGenerationRef.current ||
-              wsRef.current !== ws ||
-              ws.readyState !== WebSocket.OPEN
-            ) {
-              stream.getTracks().forEach((track) => track.stop());
-              return;
-            }
-
-            audioContext = new AudioContextCtor();
-            workletUrl = URL.createObjectURL(
-              new Blob([CAPTIONS_WORKLET_SOURCE], { type: "text/javascript" }),
-            );
-            await audioContext.audioWorklet.addModule(workletUrl);
-            URL.revokeObjectURL(workletUrl);
-            workletUrl = null;
-
-            if (
-              captureGeneration !== captureGenerationRef.current ||
-              wsRef.current !== ws ||
-              ws.readyState !== WebSocket.OPEN
-            ) {
-              stream.getTracks().forEach((track) => track.stop());
-              await audioContext.close();
-              return;
-            }
-
-            const source = audioContext.createMediaStreamSource(stream);
-            const worklet = new AudioWorkletNode(
-              audioContext,
-              "openmeet-captions-processor",
-              {
-                numberOfInputs: 1,
-                numberOfOutputs: 1,
-                outputChannelCount: [1],
-              },
-            );
-            const mutedOutput = audioContext.createGain();
-            mutedOutput.gain.value = 0;
-
-            worklet.port.onmessage = (messageEvent: MessageEvent<ArrayBuffer>) => {
-              if (
-                ws.readyState === WebSocket.OPEN &&
-                ws.bufferedAmount <= MAX_BROWSER_WS_BUFFERED_BYTES
-              ) {
-                ws.send(messageEvent.data);
-              }
-
-              // Surface capture loudness so a silent input device is visible
-              // instead of an inexplicably empty transcript.
-              const now = Date.now();
-              if (now - micLevelUpdatedAtRef.current >= 400) {
-                micLevelUpdatedAtRef.current = now;
-                const samples = new Int16Array(messageEvent.data);
-                let sumSquares = 0;
-                for (let index = 0; index < samples.length; index += 8) {
-                  const sample = samples[index] / 0x8000;
-                  sumSquares += sample * sample;
-                }
-                const rms = Math.sqrt(sumSquares / Math.max(1, samples.length / 8));
-                const level = Math.min(1, rms * 8);
-                setMicLevel(level);
-                setMicPeak((peak) => Math.max(level, peak * 0.9));
-              }
-            };
-
-            source.connect(worklet);
-            worklet.connect(mutedOutput);
-            mutedOutput.connect(audioContext.destination);
-
-            audioContextRef.current = audioContext;
-            mutedOutputRef.current = mutedOutput;
-            sourceRef.current = source;
-            streamRef.current = stream;
-            workletRef.current = worklet;
-            await audioContext.resume();
-
-            if (captureGeneration === captureGenerationRef.current && wsRef.current === ws) {
-              setStatus("listening");
-            }
-          } catch (error: unknown) {
-            if (workletUrl) {
-              URL.revokeObjectURL(workletUrl);
-            }
-
-            stream?.getTracks().forEach((track) => track.stop());
-
-            if (audioContext && audioContextRef.current !== audioContext) {
-              await audioContext.close().catch(() => undefined);
-            }
-
-            if (captureGeneration !== captureGenerationRef.current) {
-              return;
-            }
-
-            cleanupCapture(true);
-            setStatus("error");
-            setErrorText(error instanceof Error ? error.message : "Microphone unavailable.");
-          }
-        })();
-      };
-    }
-
-    void connectSocket(false);
-  }, [
-    active,
-    available,
-    canPublishAudio,
-    cleanupCapture,
-    configurationErrorText,
-    handleServerMessage,
-    relayUrl,
-    room,
-    speaker,
-    speakerId,
-  ]);
-
-  const stop = useCallback(() => {
-    if (!active && !streamRef.current && !audioContextRef.current && !wsRef.current) {
-      return;
-    }
-
-    desiredRunningRef.current = false;
-
-    if (reconnectTimerRef.current !== null) {
-      window.clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-
-    setStatus("stopping");
-
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "end" }));
-    }
-
-    cleanupCapture(false);
-
-    if (!wsRef.current) {
-      setStatus("idle");
-      return;
-    }
-
-    stopTimerRef.current = window.setTimeout(() => {
-      const socket = wsRef.current;
-
-      if (socket) {
-        intentionalSocketsRef.current.add(socket);
-        socket.close(1000, "captions stopped");
-      }
-
-      wsRef.current = null;
-      setStatus("idle");
-    }, 7000);
-  }, [active, cleanupCapture]);
-
-  const finalize = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "finalize" }));
-    }
-
-    stop();
-  }, [stop]);
+    },
+    [meetingId, slug],
+  );
 
   const toggle = useCallback(() => {
-    if (active) {
-      stop();
+    if (!available) return;
+    if (visible && agentPresent) {
+      setVisible(false);
+      writePrefs({ visible: false });
       return;
     }
+    setVisible(true);
+    writePrefs({ visible: true });
+    if (!agentPresent) void requestCaptions(true);
+  }, [agentPresent, available, requestCaptions, visible]);
 
-    start();
-  }, [active, start, stop]);
-
-  const setTranslationSourceLanguage = useCallback((sourceLanguage: CaptionTranslationLanguage) => {
-    const current = translationRef.current;
-    updateTranslationSelection({
-      sourceLanguage,
-      targetLanguage:
-        current.targetLanguage === sourceLanguage
-          ? otherTranslationLanguage(sourceLanguage)
-          : current.targetLanguage,
+  const stopForEveryone = useCallback(() => {
+    void requestCaptions(false).then((ok) => {
+      if (ok) toast.success("Captions stop for everyone unless AI notes are on for this meeting.");
     });
-  }, [updateTranslationSelection]);
+  }, [requestCaptions]);
 
-  const setTranslationTargetLanguage = useCallback((targetLanguage: CaptionTranslationLanguage) => {
-    const current = translationRef.current;
-    updateTranslationSelection({
-      sourceLanguage:
-        current.sourceLanguage === targetLanguage
-          ? otherTranslationLanguage(targetLanguage)
-          : current.sourceLanguage,
-      targetLanguage,
-    });
-  }, [updateTranslationSelection]);
+  const setDisplayLanguage = useCallback((language: CaptionDisplayLanguage) => {
+    setDisplayLanguageState(language);
+    writePrefs({ display: language });
+  }, []);
 
-  const latestText = useMemo(() => {
-    if (partialSegment?.text) {
-      return partialSegment.text;
-    }
+  const setSpeakLanguage = useCallback(
+    (language: SpeechLanguage | null) => {
+      setSpeakLanguageState(language);
+      prefsRef.current = { ...prefsRef.current, speaks: language };
+      writePrefs({ speaks: language });
+      sendPrefs();
+    },
+    [sendPrefs],
+  );
 
-    return segments.at(-1)?.text ?? "";
-  }, [partialSegment, segments]);
+  const setListenLanguage = useCallback(
+    (language: SpeechLanguage | null) => {
+      setListenLanguageState(language);
+      prefsRef.current = { ...prefsRef.current, listen: language };
+      sendPrefs();
+      applySubscriptions();
+      if (language && !agentPresent && available) void requestCaptions(true);
+    },
+    [agentPresent, applySubscriptions, available, requestCaptions, sendPrefs],
+  );
+
+  // Leaving the call resets per-call state; preferences stay in storage.
+  useEffect(() => {
+    if (live) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- reset when the call ends */
+    setSegments([]);
+    setInterimBySpeaker({});
+    setAgentPresent(false);
+    setListenLanguageState(null);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [live]);
+
+  const textFor = useCallback(
+    (segment: CaptionSegment) => {
+      if (displayLanguage === "original" || segment.language === displayLanguage) return segment.text;
+      return segment.translations[displayLanguage] ?? segment.text;
+    },
+    [displayLanguage],
+  );
+
+  const interim = useMemo(
+    () => Object.values(interimBySpeaker).sort((a, b) => a.startedAt - b.startedAt),
+    [interimBySpeaker],
+  );
+
+  const status: CaptionStatus = !available
+    ? "unavailable"
+    : !visible
+      ? "idle"
+      : agentPresent
+        ? "listening"
+        : "connecting";
 
   return {
-    active,
-    available: available && status !== "access-denied",
-    errorText: effectiveErrorText,
-    finalize,
-    latestText,
-    partialSegment,
+    active: available && visible && agentPresent,
+    agentPresent,
+    available,
+    displayLanguage,
+    errorText,
+    interim,
+    isHost,
+    listenLanguage,
     segments,
-    setTranslationSourceLanguage,
-    setTranslationTargetLanguage,
-    start,
-    status: effectiveStatus,
-    stop,
+    setDisplayLanguage,
+    setListenLanguage,
+    setSpeakLanguage,
+    speakLanguage,
+    status,
+    stopForEveryone,
+    textFor,
     toggle,
-    translatedTextByCaptionId,
-    translationErrorText,
-    translationSourceLanguage: translation.sourceLanguage,
-    translationStatus,
-    translationTargetLanguage: translation.targetLanguage,
-    translationUiLanguage,
-    setVoiceEnabled,
-    voiceEnabled,
-    voiceLagMs,
-    voiceSupported,
-    canPublishAudio: Boolean(canPublishAudio),
-    micLevel,
-    micPeak,
   };
 }
 
-export function LiveCaptionsCard({
-  captions: externalCaptions,
-  room,
-  speaker,
-  speakerId,
-  token,
-  translationSourceLanguage,
-  translationTargetLanguage,
-  translationUiLanguage,
-  variant = "notes",
-}: LiveCaptionsCardProps) {
-  if (externalCaptions) {
+export function getLiveCaptionsStatusLabel(status: CaptionStatus) {
+  switch (status) {
+    case "listening":
+      return "Turn captions off";
+    case "connecting":
+      return "Starting captions";
+    case "unavailable":
+      return "Live captions are not set up";
+    default:
+      return "Turn captions on";
+  }
+}
+
+const LANGUAGE_TAGS: Record<SpeechLanguage, string> = { ar: "AR", en: "EN" };
+
+function formatClock(timestamp: number) {
+  return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+type LanguageChoice = "ar" | "en" | "none";
+
+function toChoice(value: SpeechLanguage | null): LanguageChoice {
+  return value ?? "none";
+}
+
+function fromChoice(value: LanguageChoice): SpeechLanguage | null {
+  return value === "none" ? null : value;
+}
+
+/** Transcript side panel: caption settings plus the full scrollback. */
+export function LiveCaptionsCard({ captions }: { captions: LiveCaptionsController }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottom = useRef(true);
+  const entries = useMemo(() => [...captions.segments, ...captions.interim], [captions.interim, captions.segments]);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (node && stickToBottom.current) node.scrollTop = node.scrollHeight;
+  }, [entries]);
+
+  if (!captions.available) {
     return (
-      <LiveCaptionsCardView
-        captions={externalCaptions}
-        showInlineControl={false}
-        variant={variant}
-      />
+      <div className="p-4 text-sm text-muted-foreground" data-testid="live-captions-card">
+        Live captions are not set up on this server. An administrator can turn them on with a speech provider.
+      </div>
     );
   }
 
   return (
-    <OwnedLiveCaptionsCard
-      room={room}
-      speaker={speaker}
-      speakerId={speakerId}
-      token={token}
-      translationSourceLanguage={translationSourceLanguage}
-      translationTargetLanguage={translationTargetLanguage}
-      translationUiLanguage={translationUiLanguage}
-      variant={variant}
-    />
-  );
-}
-
-function OwnedLiveCaptionsCard({
-  room,
-  speaker,
-  speakerId,
-  token,
-  translationSourceLanguage,
-  translationTargetLanguage,
-  translationUiLanguage,
-  variant,
-}: LiveCaptionsCardProps) {
-  const captions = useLiveCaptions({
-    room,
-    speaker,
-    speakerId,
-    token,
-    translationSourceLanguage,
-    translationTargetLanguage,
-    translationUiLanguage,
-  });
-
-  return (
-    <LiveCaptionsCardView
-      captions={captions}
-      showInlineControl
-      variant={variant}
-    />
-  );
-}
-
-function LiveCaptionsCardView({
-  captions,
-  showInlineControl,
-  variant,
-}: {
-  captions: LiveCaptionsController;
-  showInlineControl: boolean;
-  variant: LiveCaptionsCardProps["variant"];
-}) {
-  const copy = COPY[captions.translationUiLanguage];
-
-  return (
-    <section
-      className={variant === "room" ? "portal-room-detail-card" : undefined}
-      data-testid="live-captions-card"
-      style={cardStyle(variant)}
-    >
-      <div
-        style={{
-          alignItems: "center",
-          display: "flex",
-          gap: "10px",
-          justifyContent: "space-between",
-        }}
-      >
-        <div
-          style={{
-            alignItems: "center",
-            color: "var(--secondary-foreground)",
-            display: "flex",
-            fontSize: "12.5px",
-            fontWeight: 600,
-            gap: "8px",
-            minWidth: 0,
-          }}
-        >
-          <Captions size={15} stroke="var(--secondary-foreground)" />
-          <span>{variant === "room" ? copy.liveTranscript : copy.captions}</span>
-        </div>
-        <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
-          <span
-            style={{
-              ...statusStyle(captions.status),
-              borderRadius: "var(--r-pill)",
-              fontSize: "10.5px",
-              fontWeight: 700,
-              padding: "2px 8px",
-              whiteSpace: "nowrap",
-            }}
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="live-captions-card">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            appearance={captions.status === "listening" ? "soft" : "solid"}
+            data-testid="live-captions-toggle"
+            onClick={captions.toggle}
+            size="sm"
+            variant={captions.status === "listening" ? "secondary" : "primary"}
           >
-            {statusLabel(captions.status, captions.translationUiLanguage)}
-          </span>
-          {showInlineControl ? (
-            <button
-              disabled={!captions.available}
-              onClick={captions.toggle}
-              style={buttonStyle(captions.active, captions.available)}
-              type="button"
-            >
-              {captions.active ? <MicOff size={13} /> : <Mic size={13} />}
-              {captions.active ? copy.stop : copy.start}
-            </button>
+            {captions.status === "listening" ? <CaptionsOff className="size-4" /> : <Captions className="size-4" />}
+            {captions.status === "listening"
+              ? "Hide captions"
+              : captions.status === "connecting"
+                ? "Starting…"
+                : "Show captions"}
+          </Button>
+          {captions.isHost && captions.agentPresent ? (
+            <Button appearance="ghost" onClick={captions.stopForEveryone} size="sm" variant="secondary">
+              Stop for everyone
+            </Button>
           ) : null}
         </div>
-      </div>
-
-      <div
-        style={{
-          alignItems: "center",
-          borderTop: "1px solid var(--border-subtle)",
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "8px",
-          justifyContent: "space-between",
-          marginTop: "11px",
-          paddingTop: "10px",
-        }}
-      >
-        <span
-          style={{
-            color: "var(--secondary-foreground)",
-            fontSize: "11.5px",
-            fontWeight: 700,
-          }}
-        >
-          {copy.translation}
-        </span>
-        <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
-          <label
-            style={{
-              alignItems: "center",
-              color: "var(--secondary-foreground)",
-              display: "flex",
-              fontSize: "10.5px",
-              gap: "4px",
-            }}
-          >
-            {copy.from}
-            <select
-              aria-label={copy.from}
-              onChange={(event) =>
-                captions.setTranslationSourceLanguage(
-                  event.target.value as CaptionTranslationLanguage,
-                )
-              }
-              style={{ borderRadius: "var(--r-sm)", fontSize: "11px" }}
-              value={captions.translationSourceLanguage}
-            >
-              <option value="en">{copy.english}</option>
-              <option value="ar">{copy.arabic}</option>
-            </select>
-          </label>
-          <label
-            style={{
-              alignItems: "center",
-              color: "var(--secondary-foreground)",
-              display: "flex",
-              fontSize: "10.5px",
-              gap: "4px",
-            }}
-          >
-            {copy.to}
-            <select
-              aria-label={copy.to}
-              onChange={(event) =>
-                captions.setTranslationTargetLanguage(
-                  event.target.value as CaptionTranslationLanguage,
-                )
-              }
-              style={{ borderRadius: "var(--r-sm)", fontSize: "11px" }}
-              value={captions.translationTargetLanguage}
-            >
-              <option value="en">{copy.english}</option>
-              <option value="ar">{copy.arabic}</option>
-            </select>
-          </label>
-          <button
-            aria-pressed={captions.voiceEnabled}
-            disabled={!captions.voiceSupported}
-            onClick={() => captions.setVoiceEnabled(!captions.voiceEnabled)}
-            style={{
-              alignItems: "center",
-              background: captions.voiceEnabled ? "var(--teal)" : "var(--s2)",
-              border: "none",
-              borderRadius: "var(--r-md)",
-              color: captions.voiceEnabled ? "var(--teal-on)" : "var(--secondary-foreground)",
-              cursor: captions.voiceSupported ? "pointer" : "not-allowed",
-              display: "inline-flex",
-              fontSize: "11px",
-              fontWeight: 700,
-              gap: "5px",
-              height: "26px",
-              padding: "0 9px",
-              whiteSpace: "nowrap",
-            }}
-            title={
-              captions.voiceSupported ? copy.voiceOn : copy.voiceUnsupported
-            }
-            type="button"
-          >
-            {captions.voiceEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-            {captions.voiceEnabled ? copy.voiceOn : copy.voiceOff}
-          </button>
-          {captions.voiceEnabled && captions.voiceLagMs !== null ? (
-            <span
-              style={{
-                color: "var(--secondary-foreground)",
-                fontSize: "10.5px",
-                fontVariantNumeric: "tabular-nums",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {copy.voiceLag} {(captions.voiceLagMs / 1000).toFixed(1)}s
-            </span>
-          ) : null}
-        </div>
-        {captions.canPublishAudio && captions.active ? (
-          <div
-            style={{
-              alignItems: "center",
-              display: "flex",
-              flexBasis: "100%",
-              gap: "7px",
-              marginTop: "2px",
-            }}
-          >
-            <span style={{ color: "var(--secondary-foreground)", fontSize: "10.5px" }}>
-              {copy.micLabel}
-            </span>
-            <div
-              aria-hidden
-              style={{
-                background: "var(--s2)",
-                borderRadius: "999px",
-                flex: "0 1 110px",
-                height: "5px",
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  background: captions.micPeak < 0.01 ? "var(--danger)" : "var(--success)",
-                  borderRadius: "999px",
-                  height: "100%",
-                  transition: "width 150ms ease-out",
-                  width: `${String(Math.max(4, Math.round(captions.micLevel * 100)))}%`,
-                }}
-              />
-            </div>
-            {captions.micPeak < 0.01 ? (
-              <span style={{ color: "var(--danger)", fontSize: "10.5px" }}>
-                {copy.micSilent}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        {!captions.canPublishAudio && captions.active ? (
-          <span
-            style={{
-              color: "var(--secondary-foreground)",
-              flexBasis: "100%",
-              fontSize: "10.5px",
-            }}
-          >
-            {copy.roleListening}
-          </span>
-        ) : null}
-        <p
-          aria-live="polite"
-          style={{
-            color:
-              captions.translationStatus === "unavailable"
-                ? "var(--danger)"
-                : "var(--secondary-foreground)",
-            flexBasis: "100%",
-            fontSize: "10.5px",
-            lineHeight: 1.4,
-          }}
-        >
-          {captions.translationStatus === "unavailable"
-            ? copy.translationUnavailable
-            : copy.translationWaiting}
-        </p>
-      </div>
-
-      <div
-        aria-live="polite"
-        // The height cap lives in CSS so the room side panel can drop it and let
-        // the transcript stretch to fill the panel instead of stopping halfway.
-        className={
-          variant === "room"
-            ? "portal-room-transcript-scroll"
-            : "portal-focus-transcript-scroll"
-        }
-        style={{
-          display: "grid",
-          gap: "8px",
-          marginTop: "9px",
-          overflowY: "auto",
-          paddingTop: "10px",
-        }}
-      >
-        {captions.segments.length === 0 && !captions.partialSegment ? (
-          <p
-            style={{
-              color: "var(--secondary-foreground)",
-              fontSize: "11.5px",
-              lineHeight: 1.5,
-            }}
-          >
-            {captions.errorText ??
-              (captions.available
-                ? copy.automatic
-                : copy.relayUnavailable)}
+        <LanguageRow label="Show captions in">
+          <SegmentedControl<CaptionDisplayLanguage>
+            aria-label="Caption language"
+            fullWidth
+            onValueChange={captions.setDisplayLanguage}
+            options={[
+              { label: "Original", value: "original" },
+              { label: "English", value: "en" },
+              { label: "Arabic", value: "ar" },
+            ]}
+            value={captions.displayLanguage}
+          />
+        </LanguageRow>
+        <LanguageRow label="Hear this meeting in">
+          <SegmentedControl<LanguageChoice>
+            aria-label="Hear this meeting in"
+            data-testid="listen-language"
+            fullWidth
+            onValueChange={(value) => captions.setListenLanguage(fromChoice(value))}
+            options={[
+              { label: "Original", value: "none" },
+              { label: "English", value: "en" },
+              { label: "Arabic", value: "ar" },
+            ]}
+            value={toChoice(captions.listenLanguage)}
+          />
+        </LanguageRow>
+        <LanguageRow label="I speak">
+          <SegmentedControl<LanguageChoice>
+            aria-label="Language you speak"
+            fullWidth
+            onValueChange={(value) => captions.setSpeakLanguage(fromChoice(value))}
+            options={[
+              { label: "Detect", value: "none" },
+              { label: "English", value: "en" },
+              { label: "Arabic", value: "ar" },
+            ]}
+            value={toChoice(captions.speakLanguage)}
+          />
+        </LanguageRow>
+        {captions.listenLanguage ? (
+          <p className="text-xs text-muted-foreground">
+            Other speakers are turned down while you hear them translated. Translation adds a few seconds of delay.
           </p>
         ) : null}
-
-        {captions.segments.map((segment, index) => {
-          const previous = captions.segments[index - 1];
-          const showSpeaker = !previous || previous.speaker !== segment.speaker;
-          const translated = captions.translatedTextByCaptionId[segment.id];
-
-          return (
-            <div
-              className="portal-transcript-line"
-              data-continued={showSpeaker ? undefined : "true"}
-              key={segment.id}
-            >
-              {showSpeaker ? (
-                <span aria-hidden="true" className="portal-transcript-avatar">
-                  {segment.speaker.trim().charAt(0).toUpperCase() || "?"}
-                </span>
-              ) : (
-                <span aria-hidden="true" className="portal-transcript-avatar-spacer" />
-              )}
-              <div className="portal-transcript-line-body">
-                {showSpeaker ? (
-                  <span className="portal-transcript-line-head">
-                    <span className="portal-transcript-speaker" dir="auto">
-                      {segment.speaker}
-                    </span>
-                    <time className="portal-transcript-time" dateTime={segment.ts}>
-                      {formatCaptionTime(segment.ts)}
-                    </time>
-                  </span>
-                ) : null}
-                <p className="portal-transcript-text" dir="auto">
-                  {segment.text}
-                </p>
-                {translated ? (
-                  <p
-                    className="portal-transcript-translation"
-                    dir={captions.translationTargetLanguage === "ar" ? "rtl" : "ltr"}
-                  >
-                    <span style={{ fontWeight: 700 }}>{copy.translated}: </span>
-                    {translated}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-
-        {captions.partialSegment ? (
-          <div className="portal-transcript-line" style={{ opacity: 0.72 }}>
-            <span aria-hidden="true" className="portal-transcript-avatar">
-              {captions.partialSegment.speaker.trim().charAt(0).toUpperCase() || "?"}
-            </span>
-            <div className="portal-transcript-line-body">
-              <span className="portal-transcript-line-head">
-                <span className="portal-transcript-speaker" dir="auto">
-                  {captions.partialSegment.speaker}
-                </span>
-              </span>
-              <p className="portal-transcript-text" dir="auto">
-                {captions.partialSegment.text}
-              </p>
-            </div>
-          </div>
-        ) : null}
+        {captions.errorText ? <p className="text-xs text-destructive">{captions.errorText}</p> : null}
       </div>
-    </section>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto py-2"
+        data-testid="live-transcript-list"
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+        }}
+        ref={scrollRef}
+      >
+        {entries.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+            {captions.agentPresent
+              ? "Captions appear here when someone speaks."
+              : "Turn captions on to start the live transcript."}
+          </p>
+        ) : (
+          entries.map((segment) => {
+            const text = captions.textFor(segment);
+            return (
+              <TranscriptEntry
+                data-testid="live-transcript-entry"
+                interim={!segment.final}
+                key={`${segment.final ? "f" : "i"}:${segment.id}`}
+                languageTag={LANGUAGE_TAGS[segment.language]}
+                secondaryText={text !== segment.text ? segment.text : undefined}
+                speaker={segment.speakerName}
+                text={text}
+                time={formatClock(segment.startedAt)}
+              />
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }
 
-export function getLiveCaptionsStatusLabel(status: CaptionStatus) {
-  return statusLabel(status);
+function LanguageRow({ children, label }: { children: React.ReactNode; label: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </div>
+  );
 }

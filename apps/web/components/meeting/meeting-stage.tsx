@@ -250,9 +250,14 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const connectionState = useConnectionState();
   const { canPlayAudio, startAudio } = useAudioPlayback();
-  const cameraTracks = useTracks(
+  const allCameraTracks = useTracks(
     [{ source: Track.Source.Camera, withPlaceholder: true }],
     { onlySubscribed: false },
+  );
+  // Agent participants (the "OpenMeet AI" captions agent) never get a tile.
+  const cameraTracks = useMemo(
+    () => allCameraTracks.filter((trackRef) => !trackRef.participant.isAgent),
+    [allCameraTracks],
   );
   const screenShareTracks = useTracks([Track.Source.ScreenShare], {
     onlySubscribed: false,
@@ -262,7 +267,9 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
 
   // Remember the most recent remote speaker so speaker view does not flicker
   // back to the first tile in every silence (state adjusted during render).
-  const remoteSpeaker = speakers.find((participant) => !participant.isLocal);
+  const remoteSpeaker = speakers.find(
+    (participant) => !participant.isLocal && !participant.isAgent,
+  );
   if (remoteSpeaker && remoteSpeaker.identity !== lastSpeakerIdentity) {
     setLastSpeakerIdentity(remoteSpeaker.identity);
   }

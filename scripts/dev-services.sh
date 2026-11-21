@@ -3,6 +3,11 @@
 #   - Postgres     (apps/web/docker-compose.yml, service "postgres", :5433)
 #   - Rocket.Chat  (docker/messaging/compose.yml, :3100)
 #   - LiveKit      (Homebrew livekit-server, or docker/livekit/compose.yml, :7880)
+#   - Meeting agent (apps/web/scripts/meeting-agent.mjs, control on 127.0.0.1:8791):
+#     live captions and translation. Idles unless SPEECH_PROVIDER is set.
+#   - Dev speech server (apps/web/scripts/dev-speech-server.py, :8792), only when
+#     SPEECH_OPENAI_BASE_URL points at 127.0.0.1:8792 and `uv` is installed
+#     (Apple Silicon: mlx-whisper and macOS voices).
 #
 # Usage: scripts/dev-services.sh start|stop|status
 #
@@ -23,6 +28,10 @@ LIVEKIT_DIR="${ROOT_DIR}/docker/livekit"
 RUN_DIR="${OPENMEET_RUN_DIR:-${TMPDIR:-/tmp}/openmeet-dev}"
 LIVEKIT_PID_FILE="${RUN_DIR}/livekit.pid"
 LIVEKIT_LOG_FILE="${RUN_DIR}/livekit.log"
+AGENT_PID_FILE="${RUN_DIR}/meeting-agent.pid"
+AGENT_LOG_FILE="${RUN_DIR}/meeting-agent.log"
+SPEECH_PID_FILE="${RUN_DIR}/dev-speech.pid"
+SPEECH_LOG_FILE="${RUN_DIR}/dev-speech.log"
 
 mkdir -p "${RUN_DIR}"
 
@@ -144,6 +153,47 @@ stop_livekit() {
   LIVEKIT_KEYS="unused: unused" docker compose -f "${LIVEKIT_DIR}/compose.yml" down >/dev/null 2>&1 || true
 }
 
+# --- Meeting agent and dev speech server --------------------------------------
+
+pid_alive() {
+  [[ -f "$1" ]] || return 1
+  local pid
+  pid="$(tr -d '\r\n' <"$1")"
+  [[ -n "${pid}" ]] && kill -0 "${pid}" >/dev/null 2>&1
+}
+
+start_dev_speech() {
+  [[ "$(env_value "${PORTAL_ENV}" SPEECH_OPENAI_BASE_URL)" == http://127.0.0.1:8792* ]] || return 0
+  if pid_alive "${SPEECH_PID_FILE}" || curl -fsS --max-time 2 http://127.0.0.1:8792/health >/dev/null 2>&1; then
+    printf 'Dev speech server already running\n'
+    return 0
+  fi
+  if ! command -v uv >/dev/null 2>&1; then
+    printf 'Skipping the dev speech server: install uv (https://docs.astral.sh/uv/).\n' >&2
+    return 0
+  fi
+  (cd "${PORTAL_DIR}" && nohup uv run scripts/dev-speech-server.py >"${SPEECH_LOG_FILE}" 2>&1 &
+    printf '%s\n' "$!" >"${SPEECH_PID_FILE}")
+  printf 'Dev speech server starting (log: %s)\n' "${SPEECH_LOG_FILE}"
+}
+
+start_meeting_agent() {
+  if pid_alive "${AGENT_PID_FILE}" || curl -fsS --max-time 2 http://127.0.0.1:8791/health >/dev/null 2>&1; then
+    printf 'Meeting agent already running\n'
+    return 0
+  fi
+  (cd "${PORTAL_DIR}" && nohup node scripts/meeting-agent.mjs >"${AGENT_LOG_FILE}" 2>&1 &
+    printf '%s\n' "$!" >"${AGENT_PID_FILE}")
+  printf 'Meeting agent started (log: %s)\n' "${AGENT_LOG_FILE}"
+}
+
+stop_pid_file() {
+  if pid_alive "$1"; then
+    kill "$(tr -d '\r\n' <"$1")" || true
+  fi
+  rm -f "$1"
+}
+
 # --- Status -----------------------------------------------------------------
 
 probe() {
@@ -166,6 +216,7 @@ status() {
   fi
   probe "Rocket.Chat" "http://127.0.0.1:3100/api/info"
   probe "LiveKit" "http://localhost:7880"
+  probe "Agent" "http://127.0.0.1:8791/health"
   probe "Web" "http://localhost:3001/login"
 }
 
@@ -174,9 +225,13 @@ case "${1:-}" in
     start_postgres
     start_rocketchat
     start_livekit
+    start_dev_speech
+    start_meeting_agent
     status
     ;;
   stop)
+    stop_pid_file "${AGENT_PID_FILE}"
+    stop_pid_file "${SPEECH_PID_FILE}"
     stop_livekit
     stop_rocketchat
     stop_postgres

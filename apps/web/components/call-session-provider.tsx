@@ -618,7 +618,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const floatingTargetRef = useRef<HTMLElement | null>(null);
   const endCallRef = useRef<(options?: EndCallOptions) => void>(() => undefined);
   const endCallCleanupRef = useRef(new Set<() => void>());
-  const captionFinalizeRef = useRef<() => void>(() => undefined);
   const isEndingCallRef = useRef(false);
   const connectGenerationRef = useRef(0);
   const localHangupRequestedRef = useRef(false);
@@ -652,25 +651,14 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [targetVersion, setTargetVersion] = useState(0);
   const [viewMode, setViewMode] = useState<CallViewMode>("room");
   const activeRoom = useActiveMeetingRoom();
-  // Live captions move to a LiveKit-native pipeline (deferred). The relay
-  // client stays wired but unconfigured, so every captions control reports
-  // "unavailable" instead of opening a socket with no credential.
+  // Live captions come from the meeting agent; see components/live-captions-card.tsx.
   const liveCaptions = useLiveCaptions({
-    canPublishAudio: false,
-    enabled: false,
-    reconnectEnabled: false,
-    room: session?.roomName ?? "",
-    speaker: session?.displayName ?? "Participant",
-    speakerId: session?.userId ?? "",
-    token: undefined,
-    translationSourceLanguage: session?.captionSourceLanguage,
-    translationTargetLanguage: session?.captionTargetLanguage,
-    translationUiLanguage: session?.captionUiLanguage,
+    enabled: hasJoined,
+    isHost: session?.isHost ?? false,
+    meetingId: session?.meetingId ?? "",
+    slug: session?.roomName ?? "",
+    userId: session?.userId ?? "",
   });
-
-  useEffect(() => {
-    captionFinalizeRef.current = liveCaptions.finalize;
-  }, [liveCaptions.finalize]);
 
   const registerFrameHost = useCallback((node: HTMLDivElement | null) => {
     frameHostRef.current = node;
@@ -732,8 +720,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               recentConnectionQualityRef.current,
             );
           }
-
-          captionFinalizeRef.current();
 
           endCallCleanupRef.current.forEach((cleanup) => {
             try {
@@ -1144,7 +1130,12 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
 
     const syncParticipantCount = () => {
       if (isCurrent()) {
-        setParticipantCount(room.remoteParticipants.size + 1);
+        // The meeting agent ("OpenMeet AI") is not a person in the call.
+        let humans = 1;
+        room.remoteParticipants.forEach((participant) => {
+          if (!participant.isAgent) humans += 1;
+        });
+        setParticipantCount(humans);
       }
     };
 
@@ -1337,11 +1328,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         handleUnexpectedDisconnect();
       })
       .on(RoomEvent.ParticipantConnected, (participant) => {
-        queueParticipantPresenceNotice("joined", participant);
+        if (!participant.isAgent) queueParticipantPresenceNotice("joined", participant);
         syncParticipantCount();
       })
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
-        queueParticipantPresenceNotice("left", participant);
+        if (!participant.isAgent) queueParticipantPresenceNotice("left", participant);
         syncParticipantCount();
       })
       .on(RoomEvent.LocalTrackPublished, syncLocalState)

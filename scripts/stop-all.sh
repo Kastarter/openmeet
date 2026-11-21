@@ -6,10 +6,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTAL_DIR="${ROOT_DIR}/apps/web"
 PID_FILE="${PORTAL_DIR}/.next/openmeet-dev.pid"
-CAPTIONS_PID_FILE="${PORTAL_DIR}/.next/openmeet-captions.pid"
+AGENT_PID_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.pid"
 WORKER_PID_FILE="${PORTAL_DIR}/.next/openmeet-worker.pid"
 PORTAL_PORT="${PORTAL_PORT:-3000}"
-CAPTIONS_WS_PORT="${CAPTIONS_WS_PORT:-8790}"
+MEETING_AGENT_PORT="${MEETING_AGENT_PORT:-8791}"
 
 process_cwd() {
   local pid="$1"
@@ -104,17 +104,17 @@ stop_portal_dev() {
   stop_portal_listener_on_port "${PORTAL_PORT}" "Portal"
 }
 
-stop_captions_server() {
-  if [[ -f "${CAPTIONS_PID_FILE}" ]]; then
+stop_meeting_agent() {
+  if [[ -f "${AGENT_PID_FILE}" ]]; then
     local pid
-    pid="$(cat "${CAPTIONS_PID_FILE}")"
+    pid="$(cat "${AGENT_PID_FILE}")"
 
-    stop_pid "${pid}" "captions relay"
+    stop_pid "${pid}" "meeting agent"
 
-    rm -f "${CAPTIONS_PID_FILE}"
+    rm -f "${AGENT_PID_FILE}"
   fi
 
-  stop_portal_listener_on_port "${CAPTIONS_WS_PORT}" "Captions relay"
+  stop_portal_listener_on_port "${MEETING_AGENT_PORT}" "Meeting agent"
 }
 
 stop_notes_worker() {
@@ -133,7 +133,7 @@ stop_notes_worker() {
 }
 
 # Let the relay drain and finalize while the portal API is still reachable.
-stop_captions_server
+stop_meeting_agent
 stop_notes_worker
 stop_portal_dev
 

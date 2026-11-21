@@ -569,6 +569,8 @@ model Meeting {
   cancelledAt       DateTime? @db.Timestamptz(3)
   endedAt           DateTime? @db.Timestamptz(3)
   lastActiveAt      DateTime? @db.Timestamptz(3)
+  /// Set when someone in the call turns live captions on; the meeting agent joins while it is set.
+  liveCaptionsRequestedAt DateTime? @db.Timestamptz(3)
   meetingType       MeetingType @default(regular)
   lobbyEnabled      Boolean   @default(false)
   passcode          String?   @db.VarChar(64)
@@ -589,6 +591,7 @@ model Meeting {
   recordings              Recording[]
   transcript              Transcript?
   transcriptEpochs        CaptionTranscriptEpoch[]
+  liveTranscriptSegments  LiveTranscriptSegment[]
   enhancedNotes           EnhancedNotes?
   aiGenerationJobs        AiGenerationJob[]
   emailOutbox             MeetingEmailOutbox[]
@@ -803,6 +806,24 @@ model CaptionTranscriptEpoch {
 
   @@unique([meetingId, digest])
   @@index([meetingId, finalizedAt])
+}
+
+/// One final caption from the meeting agent. Append-only; the Transcript row is
+/// rebuilt from these (provider "openmeet-live").
+model LiveTranscriptSegment {
+  id           String   @id
+  meetingId    String
+  speakerId    String
+  speakerName  String
+  language     String
+  text         String
+  translations Json?
+  startedAt    DateTime @db.Timestamptz(3)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, startedAt])
 }
 
 enum EnhancedNotesStatus {
