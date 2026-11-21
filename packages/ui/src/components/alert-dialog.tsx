@@ -105,7 +105,7 @@ const AlertDialogPopup = React.forwardRef<HTMLDivElement, AlertDialogPopupProps>
           data-slot="alert-dialog-popup"
           data-size={size}
           className={cn(
-            "group/alert-dialog fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-[483px] -translate-x-1/2 -translate-y-1/2 flex-col items-start gap-4 rounded-xl bg-background p-6 shadow-lg ring-1 ring-foreground/10 outline-none sm:w-[483px]",
+            "group/alert-dialog fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-2rem)] overflow-y-auto overscroll-contain max-w-[483px] -translate-x-1/2 -translate-y-1/2 flex-col items-start gap-4 rounded-xl bg-background p-6 shadow-lg ring-1 ring-foreground/10 outline-none sm:w-[483px]",
             size === "sm" && "sm:max-w-sm",
             !disableAnimation && overlayPopupMotionClass,
             className,

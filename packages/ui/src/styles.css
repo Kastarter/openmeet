@@ -502,3 +502,16 @@
     background: var(--muted-foreground);
   }
 }
+
+/* Dialog.Body edge fades. Registered so the mask transitions instead of snapping. */
+@property --dialog-fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --dialog-fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}

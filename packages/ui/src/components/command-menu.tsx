@@ -491,7 +491,7 @@ function CommandMenuBody({
     <CommandContext.Provider value={state}>
       <div
         data-slot="command-menu"
-        className="flex size-full flex-col overflow-hidden bg-background text-foreground"
+        className="flex size-full min-h-0 flex-col overflow-hidden bg-background text-foreground"
       >
         <search aria-label="Command menu search" className="block border-b border-input bg-background">
           <div data-slot="command-menu-input" className="flex h-11 items-center gap-2 px-3">
@@ -536,7 +536,7 @@ function CommandMenuBody({
           aria-label="Results"
           data-slot="command-list"
           style={{ maxHeight: listHeightLimit(maxHeight) }}
-          className="scroll-py-1 overflow-x-hidden overflow-y-auto outline-none"
+          className="min-h-0 scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
         >
           {isEmpty ? (
             <div
@@ -576,7 +576,7 @@ function CommandMenu({ open, onOpenChange, className, ...body }: CommandMenuProp
         <BaseDialog.Popup
           data-slot="dialog-popup"
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 p-0 text-sm outline-none",
+            "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] -translate-x-1/2 -translate-y-1/2 flex-col p-0 text-sm outline-none",
             shellClass,
             "max-w-[calc(100vw-2rem)] sm:max-w-[508px]",
             overlayPopupMotionClass,

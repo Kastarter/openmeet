@@ -348,7 +348,7 @@ export function MediaGalleryDialog({
                     title={copy.emptyMediaTitle}
                   />
                 ) : (
-                  <div className="grid max-h-96 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 md:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
                     {media.map((entry) => {
                       const url = proxyUrl(entry);
                       const isVideo = messagingFileKind(entry.file.type) === "video";
@@ -398,7 +398,7 @@ export function MediaGalleryDialog({
                     title={copy.emptyFilesTitle}
                   />
                 ) : (
-                  <ul className="grid max-h-96 gap-1 overflow-y-auto">
+                  <ul className="grid gap-1">
                     {files.map((entry) => {
                       const url = proxyUrl(entry);
                       const extension = fileExtension(entry.file.name);

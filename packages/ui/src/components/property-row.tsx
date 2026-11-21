@@ -125,6 +125,14 @@ export function PropertyRow({
   );
 }
 
+function scrollableAncestor(node: HTMLElement): HTMLElement | null {
+  for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight) return el;
+  }
+  return null;
+}
+
 /**
  * Scrolls the first invalid row or control inside a container into view and
  * focuses it. Call it after validation fails.
@@ -136,7 +144,18 @@ export function scrollToFirstError(container: HTMLElement | null | undefined): b
   const target = container.querySelector<HTMLElement>('[data-invalid], [aria-invalid="true"]');
   if (!target) return false;
   const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  target.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  const behavior: ScrollBehavior = reduce ? "auto" : "smooth";
+  // Center the field inside its own scroll area (Dialog.Body, a settings pane)
+  // and scroll nothing else, so fixed dialog headers and footers stay put.
+  const scroller = target.closest<HTMLElement>("[data-slot=dialog-body]") ?? scrollableAncestor(target);
+  if (scroller) {
+    const box = scroller.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    const offset = rect.top - box.top + rect.height / 2 - scroller.clientHeight / 2;
+    scroller.scrollTo({ top: scroller.scrollTop + offset, behavior });
+  } else {
+    target.scrollIntoView({ block: "center", behavior });
+  }
   const focusable = target.matches("input, textarea, select, button, [tabindex]")
     ? target
     : target.querySelector<HTMLElement>('[aria-invalid="true"], input:not([type="hidden"]), textarea, select, button');
