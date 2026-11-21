@@ -5,6 +5,7 @@ import { PrismaClient } from "@/generated/prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
+  prismaClass?: typeof PrismaClient;
 };
 
 const connectionString = process.env.DATABASE_URL;
@@ -30,12 +31,20 @@ const adapter = new PrismaPg({
   options: "-c timezone=UTC",
 });
 
+// In development the client is cached across hot reloads. After `prisma
+// generate` the reloaded module brings a new PrismaClient class; drop the old
+// instance then, or new models stay undefined until the dev server restarts.
+// The old pool is left to idle out rather than closed under in-flight queries.
+const cached =
+  globalForPrisma.prismaClass === PrismaClient ? globalForPrisma.prisma : undefined;
+
 export const prisma =
-  globalForPrisma.prisma ??
+  cached ??
   new PrismaClient({
     adapter,
   });
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaClass = PrismaClient;
 }
