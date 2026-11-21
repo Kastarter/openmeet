@@ -102,6 +102,7 @@ function getPageTitle(pathname: string) {
   if (pathname === "/recordings") return "Recordings";
   if (pathname === "/webinars") return "Webinars";
   if (pathname === "/todos") return "Todos";
+  if (pathname.startsWith("/agents")) return "Agents & apps";
   if (pathname.startsWith("/admin")) return "Organization admin";
   if (pathname === "/settings/agents") return "Agent settings";
   if (pathname.startsWith("/settings")) return "Settings";

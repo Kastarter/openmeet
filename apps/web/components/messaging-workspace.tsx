@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  AgentAvatar,
+  AppBadge,
   Avatar,
   BrandIcon,
   Button,
@@ -24,6 +26,7 @@ import { useRouter } from "next/navigation";
 import {
   Archive,
   ArrowLeft,
+  LayoutGrid,
   AtSign,
   Bold,
   ChevronDown,
@@ -135,6 +138,7 @@ import {
   messagePreviewFiles,
 } from "@/components/messaging-message-content";
 import { ProfileAvatar } from "@/components/profile-avatar";
+import { useAgentBots } from "@/components/agents/use-agent-bots";
 import type {
   MessagingConversationListCollectionDto,
   MessagingConversationListDto,
@@ -219,6 +223,9 @@ const UI_EN = {
   addReaction: "Add reaction",
   aiBadge: "AI",
   aiTopic: "Your assistant across OpenMeet",
+  appBadge: "App",
+  agentTopic: "Agent",
+  browseAgents: "Browse agents",
   askAi: "Ask OpenMeet AI anything",
   bold: "Bold",
   chatTitle: "Chat",
@@ -247,6 +254,9 @@ const UI_AR: typeof UI_EN = {
   addReaction: "إضافة تفاعل",
   aiBadge: "AI",
   aiTopic: "مساعدك في OpenMeet",
+  appBadge: "تطبيق",
+  agentTopic: "وكيل",
+  browseAgents: "تصفح الوكلاء",
   askAi: "اسأل OpenMeet AI عن أي شيء",
   bold: "غامق",
   chatTitle: "الدردشة",
@@ -1557,6 +1567,7 @@ export function MessagingWorkspace({
   );
   // Lowercased Rocket.Chat username -> portal display name, so rendered mentions read
   //"@Alex" instead of "@om_alex_1useralex". Room members win over the directory.
+  const agentBots = useAgentBots(access.available);
   const mentionNames = useMemo(() => {
     const names: Record<string, string> = {};
     for (const person of mentionDirectory) {
@@ -1574,8 +1585,11 @@ export function MessagingWorkspace({
         names[member.username.toLocaleLowerCase("en")] = member.name;
       }
     }
+    for (const bot of agentBots.bots) {
+      names[bot.username.toLocaleLowerCase("en")] = bot.name;
+    }
     return names;
-  }, [directory, headerMembers, mentionDirectory, roomMembers]);
+  }, [agentBots, directory, headerMembers, mentionDirectory, roomMembers]);
   // Reverse map for serializing composer drafts: lowercased display name ->
   // Rocket.Chat username. Explicit picker selections (chosenMentionsRef) win over
   // this map so a name collision resolves to the person the user actually chose.
@@ -1655,9 +1669,21 @@ export function MessagingWorkspace({
         ),
     [conversationRooms, locale],
   );
+  const agentBotForRoom = useCallback(
+    (room: MessagingRoomDto) =>
+      room.kind === "direct" && room.peerUserIds.length === 1
+        ? (agentBots.byUserId.get(room.peerUserIds[0]) ?? null)
+        : null,
+    [agentBots],
+  );
+  // Direct messages with an agent live under "Agents & apps", not Direct messages.
   const directRooms = useMemo(
-    () => conversationRooms.filter((room) => room.kind === "direct"),
-    [conversationRooms],
+    () => conversationRooms.filter((room) => room.kind === "direct" && !agentBotForRoom(room)),
+    [agentBotForRoom, conversationRooms],
+  );
+  const agentRooms = useMemo(
+    () => conversationRooms.filter((room) => Boolean(agentBotForRoom(room))),
+    [agentBotForRoom, conversationRooms],
   );
   const timelineGallery = useMemo(
     () => messages.flatMap((message) => messagePreviewFiles(splitVoiceMessage(message).rest)),
@@ -5091,6 +5117,18 @@ export function MessagingWorkspace({
   }
 
   function messageAvatar(message: MessagingMessageDto) {
+    const bot = agentBots.byUserId.get(message.sender.id);
+    if (bot) {
+      return (
+        <AgentAvatar
+          color={bot.avatarColor}
+          decorative
+          name={bot.name}
+          size="md"
+          src={bot.hasAvatar ? `/api/profile/avatar/messaging/${encodeURIComponent(bot.rcUserId)}` : null}
+        />
+      );
+    }
     const assistant = Boolean(message.ai) || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
     if (assistant) {
       return (
@@ -5116,6 +5154,21 @@ export function MessagingWorkspace({
           (mention) => mention.toLocaleLowerCase() === self.rcUsername.toLocaleLowerCase(),
         )
       : false;
+    const fromAgent = agentBots.byUserId.has(message.sender.id);
+    if (fromAgent) {
+      // Agent replies stream in by editing one message, so "edited" means nothing here.
+      return (
+        <>
+          <AppBadge>{ui.appBadge}</AppBadge>
+          {message.pinned ? (
+            <span className="inline-flex items-center gap-0.5">
+              <Pin aria-hidden="true" className="size-3" />
+              {copy.pinned}
+            </span>
+          ) : null}
+        </>
+      );
+    }
     if (!message.editedAt && !message.pinned && !message.ai && !mentioned) return undefined;
     return (
       <>
@@ -5256,6 +5309,32 @@ export function MessagingWorkspace({
           channels={channelRooms}
           copy={sidebarCopy}
           directs={directRooms}
+          appEntries={[
+            {
+              icon: <LayoutGrid aria-hidden="true" />,
+              id: "agents-directory",
+              label: ui.browseAgents,
+              onSelect: () => router.push("/agents"),
+            },
+            ...agentRooms.map((room) => {
+              const bot = agentBotForRoom(room)!;
+              return {
+                icon: (
+                  <AgentAvatar
+                    color={bot.avatarColor}
+                    decorative
+                    name={bot.name}
+                    size="xs"
+                    src={bot.hasAvatar ? `/api/profile/avatar/messaging/${encodeURIComponent(bot.rcUserId)}` : null}
+                  />
+                ),
+                id: room.id,
+                label: bot.name,
+                onSelect: () => selectRoom(room.id),
+                unread: room.unread || undefined,
+              };
+            }),
+          ]}
           header={
             <div className="shrink-0 px-3 pb-2 pt-3">
               <div className="flex h-8 items-center gap-1">
@@ -5462,6 +5541,17 @@ export function MessagingWorkspace({
                     <BrandIcon className="text-primary" icon="mark" size="sm" />
                   ) : selectedRoom.kind === "channel" ? (
                     <Hash aria-hidden="true" />
+                  ) : agentBotForRoom(selectedRoom) ? (
+                    <AgentAvatar
+                      color={agentBotForRoom(selectedRoom)!.avatarColor}
+                      name={selectedRoom.displayName}
+                      size="xs"
+                      src={
+                        agentBotForRoom(selectedRoom)!.hasAvatar
+                          ? `/api/profile/avatar/messaging/${encodeURIComponent(selectedRoom.peerUserIds[0])}`
+                          : null
+                      }
+                    />
                   ) : selectedRoom.kind === "direct" && !roomHasMultiplePeers(selectedRoom) ? (
                     <ChatNavAvatar
                       name={selectedRoom.displayName}
@@ -5486,6 +5576,8 @@ export function MessagingWorkspace({
               <p className="hidden min-w-0 flex-1 truncate text-[13px] text-muted-foreground lg:block" dir="auto">
                 {selectedRoom.kind === "ai"
                   ? ui.aiTopic
+                  : agentBotForRoom(selectedRoom)
+                    ? ui.agentTopic
                   : selectedRoom.kind === "direct" && roomHasMultiplePeers(selectedRoom)
                     ? copy.groupDirect
                     : selectedRoom.kind === "direct"
