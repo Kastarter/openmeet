@@ -1,0 +1,212 @@
+# Deploying OpenMeet
+
+OpenMeet is several services: the web app, a background worker, PostgreSQL,
+Rocket.Chat with MongoDB, a LiveKit media server, and S3-compatible storage.
+The fastest complete deployment is one Linux VM running the bundled Docker
+Compose stack. Platforms without UDP can run part of it; see
+[Platform options](#platform-options).
+
+## One host with the installer
+
+Requirements:
+
+- A Linux VM with a public IP: 2 vCPUs and 4 GB RAM for a small team, 4 vCPUs
+  and 8 GB for about 50 people in calls at once. Ubuntu 24.04 or Debian 12.
+- Docker Engine with Compose v2.24 or newer. The installer checks this.
+- A domain name with an A (and AAAA, if you use IPv6) record pointing at the VM.
+- Open inbound ports:
+
+| Port | Protocol | Used by |
+| --- | --- | --- |
+| 80 | TCP | Certificate issuance and redirect to HTTPS |
+| 443 | TCP and UDP | Web app, LiveKit signalling (`/livekit`), HTTP/3 |
+| 7881 | TCP | LiveKit media over TCP, for networks that block UDP |
+| 7882 | UDP | LiveKit media (one muxed port) |
+| 3478 | UDP | Optional embedded TURN (`LIVEKIT_TURN_ENABLED=true`) |
+
+Install:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/install.sh \
+  | bash -s -- --domain meet.example.com --email admin@example.com
+```
+
+The installer:
+
+1. Checks that Docker and Compose are installed and running.
+2. Creates `/opt/openmeet` (or `~/openmeet` when not run as root) with
+   `docker-compose.yml`, `Caddyfile` and `.env`.
+3. Generates every secret with `openssl rand` on the first run. Re-running it
+   keeps existing values, so it is safe to run again.
+4. Pulls `ghcr.io/kastarter/openmeet-web` and `-worker`, starts the stack and
+   waits until every service is healthy. Migrations run on each start.
+5. Prints the URL and the team access code.
+
+Options: `--dir`, `--version v1.2.3`, `--upgrade`, `--build <checkout>` (build
+images locally instead of pulling), `--set KEY=VALUE`, `--http-port`,
+`--https-port`, `--project`, `--no-start`, `--yes`. Run with `--help` for the
+list.
+
+### First admin steps
+
+1. Open `https://<domain>` and sign in with your name, your email and the access
+   code the installer printed (also `OPENMEET_ACCESS_CODE` in `.env`). Share the
+   code only with your team.
+2. Organization admins need a verified identity. Register an app in Microsoft
+   Entra ID, set `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`,
+   `ENTRA_REDIRECT_URI` (`https://<domain>/api/auth/callback/microsoft`) and
+   `OPENMEET_ADMIN_EMAILS` in `.env`, then run `docker compose up -d`.
+3. Chat works for access-code members because the installer sets
+   `OPENMEET_MESSAGING_PILOT=1`. Set it to `0` once everyone signs in with
+   Microsoft.
+4. AI notes and the assistant need an LLM. Set the `LLM_PROVIDER`, `AWS_*` and
+   `BEDROCK_*` values (or `LLM_OPENAI_*` for an OpenAI-compatible server) from
+   `.env.example`.
+5. Optional: SMTP (`OPENMEET_SMTP_*`) for invite email.
+
+### Upgrades and operations
+
+```sh
+cd /opt/openmeet
+bash <(curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/install.sh) --upgrade
+docker compose ps                 # health of every service
+docker compose logs -f web worker # app logs
+```
+
+Pin a release with `--version v1.2.3` (stored as `OPENMEET_VERSION`). Back up
+the `.env` file and the `postgres_data`, `mongo_data`, `rocketchat_uploads` and
+`storage_data` volumes. `docker compose exec postgres pg_dump -U openmeet
+openmeet` produces a logical dump.
+
+### What runs
+
+`deploy/docker-compose.yml`:
+
+| Service | Image | Notes |
+| --- | --- | --- |
+| caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/` and LiveKit on `/livekit`. |
+| web | `ghcr.io/kastarter/openmeet-web` | Next.js standalone server, health at `/api/health`. |
+| worker | `ghcr.io/kastarter/openmeet-worker` | `scripts/worker.mjs`: AI jobs, email outbox, reminders. |
+| migrate | worker image | `prisma migrate deploy`, then exits. web and worker wait for it. |
+| postgres | `postgres:17` | Internal only. |
+| rocketchat, mongo, mongo-init | Rocket.Chat 8.5, MongoDB 8.2 | Single-node replica set. Internal only; the web app is the only client. |
+| livekit | `livekit/livekit-server:v1.13.11` | Media on 7881/tcp and 7882/udp, `room.auto_create: false`. |
+| storage | `rustfs/rustfs:1.0.6` | S3-compatible storage. MinIO stopped publishing community images, so the stack ships RustFS. Set `S3_ENDPOINT` and the `S3_*` keys to use another S3 service. |
+
+Each service has a health check, and services start in dependency order.
+
+### LiveKit networking
+
+- LiveKit finds the VM's public IP with STUN (`LIVEKIT_USE_EXTERNAL_IP=true`).
+  Behind 1:1 NAT (AWS, GCP, Azure) this works as long as 7881/tcp and 7882/udp
+  are open in the security group. Set `LIVEKIT_NODE_IP` to pin the address.
+- Media uses one UDP port (`udp_port`) instead of a 10,000-port range, so Docker
+  does not need host networking.
+- Clients on networks that block UDP fall back to 7881/tcp. For networks that
+  only allow 443, run LiveKit's TURN/TLS on a second domain (for example
+  `turn.example.com`) with its own certificate and port 443 on a second IP, or
+  use LiveKit Cloud. TURN/TLS is not set up by default because it cannot share
+  port 443 with Caddy on one IP.
+- One LiveKit node handles a few hundred participants. Multi-node needs Redis
+  and is out of scope for this compose file.
+
+### Local test of the full stack
+
+From a checkout, on a Mac or Linux machine with Docker:
+
+```sh
+scripts/install.sh --dir ~/openmeet-test --project openmeet-test \
+  --domain localhost --email admin@example.com --build . \
+  --http-port 8080 --https-port 8443 \
+  --set LIVEKIT_TCP_PORT=17881 --set LIVEKIT_UDP_PORT=17882 --set LIVEKIT_TURN_PORT=13478
+# open https://localhost:8443 (Caddy's internal CA; accept the warning)
+docker compose --project-directory ~/openmeet-test down -v
+```
+
+## Container images
+
+`.github/workflows/images.yml` builds `apps/web/Dockerfile` for `linux/amd64`
+and `linux/arm64`:
+
+- push to `main`: `:main` and `:sha-<short>`
+- tag `v1.2.3`: `:1.2.3`, `:1.2`, `:latest`
+- pull requests: build only
+
+The images contain no domain-specific build values. Server code reads
+`NEXT_PUBLIC_*` values at runtime. `NEXT_PUBLIC_SUPPORT_EMAIL` is used by client
+components, so it only shows when passed as a build arg
+(`--build-arg NEXT_PUBLIC_SUPPORT_EMAIL=...`).
+
+## Platform options
+
+| Platform | Full stack? | How |
+| --- | --- | --- |
+| Any Linux VM (DigitalOcean Droplet, Hetzner Cloud, AWS EC2, Azure, GCP, on-premises) | Yes | The installer, or `deploy/cloud-init.yaml` as user data |
+| Render | No: web, worker, Postgres and Rocket.Chat | `render.yaml` Blueprint, plus LiveKit Cloud and MongoDB Atlas |
+| Railway, Fly.io, Heroku, Vercel, DigitalOcean App Platform, Google Cloud Run | No | Not provided. See below. |
+| Kubernetes | Possible | Not provided yet. LiveKit's Helm chart plus the two images. |
+
+Why most one-click platforms cannot run everything:
+
+- LiveKit media needs inbound UDP (or at least raw TCP on a fixed port). Render,
+  Railway, Heroku, Vercel, Cloud Run and App Platform only route HTTP(S), or TCP
+  through a proxy without UDP. Fly.io supports UDP but not on the shared IPv4
+  address LiveKit needs for WebRTC without extra work.
+- Rocket.Chat needs MongoDB with a replica set. None of these platforms offer a
+  managed MongoDB; MongoDB Atlas works from any of them.
+- The worker is a long-running process, not an HTTP service. Vercel and Cloud
+  Run cannot host it.
+
+### DigitalOcean, Hetzner and other VMs
+
+Create an Ubuntu 24.04 VM (4 GB or more), paste `deploy/cloud-init.yaml` as user
+data after you replace the domain and email, then point DNS at the VM. Open the
+ports in the table above in the provider's firewall. DigitalOcean and Hetzner do
+not offer deploy buttons for arbitrary Docker Compose stacks, so this is the
+one-step path for both.
+
+### Render
+
+`render.yaml` creates `openmeet-web` (from the prebuilt image, health check on
+`/api/health`), `openmeet-worker` (runs migrations as its pre-deploy command),
+`openmeet-chat` (Rocket.Chat as a private service with a disk) and a Postgres
+database. Render asks for:
+
+- `OPENMEET_PORTAL_URL` and `BETTER_AUTH_URL`: the web service URL.
+- `LIVEKIT_URL`, `NEXT_PUBLIC_LIVEKIT_URL`, `LIVEKIT_API_KEY`,
+  `LIVEKIT_API_SECRET`: from a LiveKit Cloud project (or your own LiveKit
+  server). LiveKit Cloud rooms are created by the web app, matching the
+  `auto_create: false` behaviour.
+- `MONGO_URL` for Rocket.Chat: a MongoDB Atlas connection string with a database
+  name.
+- `ROCKETCHAT_URL`: the internal address of `openmeet-chat`, shown on its
+  service page (for example `http://openmeet-chat:3000`).
+
+Trade-offs: paid plans are needed (workers and pre-deploy commands are not on
+the free tier), media traffic goes through LiveKit Cloud and is billed there,
+and chat data lives in Atlas. The worker reaches the web app through its public
+URL.
+
+### Railway
+
+Railway has no UDP, and one-click Railway templates are published from the
+Railway dashboard rather than from files in this repository. You can deploy the
+web and worker images as two services with a Railway Postgres, using LiveKit
+Cloud and an external Rocket.Chat, with the same variables as the Render
+section. No button is provided until a maintained template exists.
+
+## Known gaps
+
+- Recording is not on LiveKit yet. The worker still scans `JIBRI_RECORDINGS_DIR`
+  (an empty volume in the stack) and would call `docker` for ffmpeg, which is not
+  available inside the worker container. Recording will move to LiveKit Egress.
+- The live captions relay is not part of the stack; captions are off until the
+  LiveKit captions pipeline lands.
+- The meeting agent (`apps/web/scripts/meeting-agent.mjs`) is not in the stack
+  yet. It loads TypeScript at runtime and listens on loopback only, so it needs
+  changes before it can run in its own container. `deploy/docker-compose.yml`
+  has a commented block for it.
+- The worker image is about 1.9 GB because it installs every production
+  dependency of the web app. A slimmer dependency set is possible later.
+- The Rocket.Chat admin UI is not exposed. Add a site block to the Caddyfile if
+  you need it.

@@ -1,0 +1,136 @@
+# Render Blueprint for OpenMeet (web app, worker, Postgres, Rocket.Chat).
+#
+# Render has no UDP, so it cannot host the LiveKit media server. Meetings use
+# LiveKit Cloud (or your own LiveKit server elsewhere); set the LIVEKIT_* values
+# when Render asks. Rocket.Chat needs MongoDB with a replica set, which Render
+# does not offer; use a MongoDB Atlas cluster and paste its URI.
+#
+# See docs/deploy.md for the full list of trade-offs. For one host with every
+# service included, use scripts/install.sh instead.
+
+envVarGroups:
+  - name: openmeet-shared
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OPENMEET_SESSION_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: AI_JOB_RUNNER_SECRET
+        generateValue: true
+      - key: CAPTIONS_FINALIZE_SECRET
+        generateValue: true
+      - key: RECORDINGS_INGEST_SECRET
+        generateValue: true
+      - key: OPENMEET_ACCESS_CODE
+        generateValue: true
+      - key: OPENMEET_MESSAGING_PILOT
+        value: "1"
+      # https://<your-service>.onrender.com or your custom domain.
+      - key: OPENMEET_PORTAL_URL
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      # Rocket.Chat's internal address, shown on the openmeet-chat service
+      # page, for example http://openmeet-chat:3000
+      - key: ROCKETCHAT_URL
+        sync: false
+      # LiveKit Cloud project: wss://<project>.livekit.cloud plus an API key pair.
+      - key: LIVEKIT_URL
+        sync: false
+      - key: NEXT_PUBLIC_LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+
+services:
+  - type: web
+    name: openmeet-web
+    runtime: image
+    image:
+      url: ghcr.io/kastarter/openmeet-web:latest
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - fromGroup: openmeet-shared
+      # Rocket.Chat bridge account. openmeet-chat copies these values.
+      - key: ROCKETCHAT_ADMIN_USER
+        value: openmeet-bridge
+      - key: ROCKETCHAT_ADMIN_PASS
+        generateValue: true
+      - key: ROCKETCHAT_CREATE_TOKEN_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: openmeet-db
+          property: connectionString
+
+  - type: worker
+    name: openmeet-worker
+    runtime: image
+    image:
+      url: ghcr.io/kastarter/openmeet-worker:latest
+    plan: starter
+    # The worker image carries the Prisma CLI; migrations run before each deploy.
+    preDeployCommand: npx --no-install prisma migrate deploy
+    envVars:
+      - fromGroup: openmeet-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: openmeet-db
+          property: connectionString
+
+  - type: pserv
+    name: openmeet-chat
+    runtime: image
+    image:
+      url: registry.rocket.chat/rocketchat/rocket.chat:8.5.0
+    plan: standard
+    disk:
+      name: uploads
+      mountPath: /app/uploads
+      sizeGB: 10
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: DEPLOY_METHOD
+        value: docker
+      - key: INITIAL_USER
+        value: "yes"
+      - key: ADMIN_USERNAME
+        value: openmeet-bridge
+      - key: ADMIN_NAME
+        value: OpenMeet Messaging Bridge
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASS
+        fromService:
+          type: web
+          name: openmeet-web
+          envVarKey: ROCKETCHAT_ADMIN_PASS
+      - key: CREATE_TOKENS_FOR_USERS_SECRET
+        fromService:
+          type: web
+          name: openmeet-web
+          envVarKey: ROCKETCHAT_CREATE_TOKEN_SECRET
+      - key: OVERWRITE_SETTING_Accounts_RegistrationForm
+        value: Disabled
+      - key: OVERWRITE_SETTING_Show_Setup_Wizard
+        value: completed
+      - key: OVERWRITE_SETTING_API_Enable_Rate_Limiter_Limit_Calls_Default
+        value: "300"
+      - key: ROOT_URL
+        value: http://openmeet-chat:3000
+      # MongoDB Atlas URI with a database name, for example
+      # mongodb+srv://user:pass@cluster.mongodb.net/rocketchat
+      - key: MONGO_URL
+        sync: false
+
+databases:
+  - name: openmeet-db
+    databaseName: openmeet
+    user: openmeet
+    plan: basic-256mb
