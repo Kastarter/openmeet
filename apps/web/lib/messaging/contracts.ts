@@ -156,6 +156,43 @@ export type MessagingMessageSenderDto = Pick<
   "id" | "name" | "username"
 >;
 
+/**
+ * Room events Rocket.Chat records as system messages. The sender is the
+ * person who acted (or who joined or left); `target` is the person acted on.
+ */
+export type MessagingSystemEventType =
+  | "user-added"
+  | "user-removed"
+  | "user-joined"
+  | "user-left"
+  | "user-muted"
+  | "user-unmuted"
+  | "role-added"
+  | "role-removed"
+  | "room-renamed"
+  | "topic-changed"
+  | "description-changed"
+  | "announcement-changed"
+  | "privacy-changed"
+  | "avatar-changed"
+  | "room-archived"
+  | "room-unarchived"
+  | "read-only-set"
+  | "read-only-removed";
+
+export interface MessagingSystemEventDto {
+  /** Role name for role events (owner, moderator, leader). */
+  role: string | null;
+  /**
+   * The person acted on. `name` is the portal display name, or null when it
+   * could not be resolved; `id` is their Rocket.Chat user id when known.
+   */
+  target: { id: string | null; name: string | null; username: string } | null;
+  type: MessagingSystemEventType;
+  /** New value for setting changes (name, topic, description...). */
+  value: string | null;
+}
+
 export interface MessagingMessageDto {
   attachments: MessagingMessageAttachmentDto[];
   ai: MessagingAiMessageDto | null;
@@ -172,6 +209,8 @@ export interface MessagingMessageDto {
   sentAt: string;
   showInChannel: boolean;
   starred: boolean;
+  /** Set for membership and room-setting events; `text` is a plain fallback. */
+  system: MessagingSystemEventDto | null;
   text: string;
   threadId: string | null;
   urls: MessagingMessageUrlDto[];

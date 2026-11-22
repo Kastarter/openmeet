@@ -1801,7 +1801,7 @@ test("message windows preserve subscription ACLs before resolving a target", asy
   assert.match(service, /export async function listMessagingMessagesAround/);
   assert.match(
     service,
-    /const room = findJoinedRoom\(await roomsForContext\(context\), roomId\);\s*return context\.client\.listMessagesAround/,
+    /const room = findJoinedRoom\(await roomsForContext\(context\), roomId\);\s*const window = await context\.client\.listMessagesAround/,
   );
 });
 
@@ -2308,4 +2308,14 @@ test("the portal persists only the OpenMeet-to-Rocket.Chat identity bridge", asy
     service,
     /context\.client\.searchMessages\(\s*context\.credentials,\s*searchableRooms,/,
   );
+});
+
+test("system messages carry a structured event and never the internal username", async () => {
+  const source = await readFile(new URL("../lib/messaging/rocketchat.ts", import.meta.url), "utf8");
+  assert.match(source, /au: "user-added"/);
+  assert.match(source, /ru: "user-removed"/);
+  assert.match(source, /system: systemEvent\(message\)/);
+  const service = await readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8");
+  assert.match(service, /withSystemMessageNames\(listed\.messages\)/);
+  assert.match(service, /withSystemEventNames\(event\)/);
 });

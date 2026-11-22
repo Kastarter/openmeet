@@ -482,6 +482,93 @@ export function ChatToolbarButton({ label, active, className, ref, ...rest }: Ch
   );
 }
 
+export interface ChatSystemRowProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Small icon for the event, shown in the avatar gutter. */
+  icon?: React.ReactNode;
+  /** Short time after the sentence. */
+  time?: React.ReactNode;
+  /** Full date for the time tooltip. */
+  timeTitle?: string;
+  highlighted?: boolean;
+  ref?: React.Ref<HTMLDivElement>;
+}
+
+/**
+ * One-line room event ("Maya Chen added Alex Rivera"). Aligned with message
+ * rows, quieter than them, with no avatar, name header or action bar.
+ * Wrap names in `ChatSystemName` so they read as people.
+ */
+export function ChatSystemRow({
+  icon,
+  time,
+  timeTitle,
+  highlighted,
+  className,
+  children,
+  ref,
+  ...rest
+}: ChatSystemRowProps) {
+  return (
+    <div
+      ref={ref}
+      data-slot="chat-system-row"
+      data-highlighted={highlighted ? "true" : undefined}
+      className={cn(
+        "grid grid-cols-[36px_minmax(0,1fr)] gap-x-2 px-4 py-1 transition-colors sm:px-5",
+        highlighted && "bg-soft-warning",
+        className,
+      )}
+      {...rest}
+    >
+      <div className="flex justify-center pt-0.5 text-muted-foreground [&_svg]:size-4" aria-hidden="true">
+        {icon}
+      </div>
+      <p className="min-w-0 text-[14px] leading-5 text-secondary-foreground" dir="auto">
+        {children}
+        {time ? (
+          <time className="ms-2 whitespace-nowrap text-[12px] text-muted-foreground tabular-nums" title={timeTitle}>
+            {time}
+          </time>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+export interface ChatSystemNameProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Without onClick the name renders as plain bold text. */
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
+}
+
+/** A person's name inside a `ChatSystemRow`; a button when it opens a profile. */
+export function ChatSystemName({ onClick, className, children, style, ...rest }: ChatSystemNameProps) {
+  if (!onClick) {
+    return (
+      <span className={cn("font-semibold text-foreground", className)} dir="auto">
+        {children}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      dir="auto"
+      onClick={onClick}
+      // Inline text, so app-wide touch rules (inline-block, 44px min-height on
+      // panel buttons) must not turn each name into its own tall box.
+      style={{ display: "inline", minHeight: 0, ...style }}
+      className={cn(
+        // The padding widens the touch area without moving the text.
+        "-my-1 rounded-sm py-1 text-start font-semibold text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
 export interface ChatDividerProps extends React.HTMLAttributes<HTMLDivElement> {
   label: React.ReactNode;
   tone?: "date" | "new";

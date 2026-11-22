@@ -91,6 +91,7 @@ import {
 } from "@/lib/notifications/contracts.mjs";
 import { createMentionNotifications } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
+import { withSystemEventNames, withSystemMessageNames } from "@/lib/messaging/system-names";
 
 export interface MessagingActor extends MessagingIdentityUser {
   organizationId?: string;
@@ -968,7 +969,8 @@ export async function listMessagingMessages(
 ): Promise<RocketChatMessagePage> {
   return runAsMessagingUser(actor, async (context) => {
     const room = findJoinedRoom(await roomsForContext(context), roomId);
-    const page = await context.client.listMessages(context.credentials, room, options);
+    const listed = await context.client.listMessages(context.credentials, room, options);
+    const page = { ...listed, messages: await withSystemMessageNames(listed.messages) };
     if (!(await aiConversationForRoom(actor, room))) return page;
     const assistantCredentials = await context.client.authenticateAdmin();
     return {
@@ -1100,12 +1102,13 @@ export async function listMessagingMessagesAround(
 ) {
   return runAsMessagingUser(actor, async (context) => {
     const room = findJoinedRoom(await roomsForContext(context), roomId);
-    return context.client.listMessagesAround(
+    const window = await context.client.listMessagesAround(
       context.credentials,
       room,
       messageId,
       count,
     );
+    return { ...window, messages: await withSystemMessageNames(window.messages) };
   });
 }
 
@@ -3197,14 +3200,31 @@ export async function addChannelMembers(
     const targetIdentities = await Promise.all(targets.map(ensureMessagingIdentity));
     // groups.invite only works for a member of the private group, which the
     // service account is not; the member adding people invites them directly.
-    const inviterCredentials =
-      room.kind === "private" ? context.credentials : await context.client.authenticateAdmin();
+    // In public channels owners and moderators invite as themselves too, so the
+    // "added" line names them; other members go through the service account,
+    // because Rocket.Chat only lets owners and moderators add people.
+    const canInviteAsSelf =
+      room.kind === "private" ||
+      room.actorRoles.some((role) => role === "owner" || role === "moderator");
+    let inviterCredentials = canInviteAsSelf
+      ? context.credentials
+      : await context.client.authenticateAdmin();
     for (const targetIdentity of targetIdentities) {
-      await context.client.inviteUserToRoom(
-        inviterCredentials,
-        room,
-        targetIdentity.identity.rcUserId,
-      );
+      try {
+        await context.client.inviteUserToRoom(
+          inviterCredentials,
+          room,
+          targetIdentity.identity.rcUserId,
+        );
+      } catch (error) {
+        if (room.kind === "private" || inviterCredentials !== context.credentials) throw error;
+        inviterCredentials = await context.client.authenticateAdmin();
+        await context.client.inviteUserToRoom(
+          inviterCredentials,
+          room,
+          targetIdentity.identity.rcUserId,
+        );
+      }
     }
     return { addedUserIds: targets.map((target) => target.id), roomId: normalizedRoomId };
   });
@@ -3323,10 +3343,17 @@ export async function subscribeToMessagingRoom(
 ) {
   return runAsMessagingUser(actor, async (context) => {
     findJoinedRoom(await roomsForContext(context), roomId);
+    // System events get display names before they are sent; the chain keeps
+    // events in the order Rocket.Chat delivered them.
+    let pending: Promise<void> = Promise.resolve();
     const subscription = context.client.subscribeToRoomEvents(
       context.credentials,
       roomId,
-      onEvent,
+      (event) => {
+        pending = pending
+          .then(async () => onEvent(await withSystemEventNames(event)))
+          .catch((error) => console.warn("[messaging] room event dropped", error));
+      },
       onError,
     );
     try {

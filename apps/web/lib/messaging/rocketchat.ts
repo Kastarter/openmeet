@@ -15,6 +15,8 @@ import type {
   MessagingRoomEventDto,
   MessagingRoomMemberDto,
   MessagingSafeValue,
+  MessagingSystemEventDto,
+  MessagingSystemEventType,
 } from "@/lib/messaging/contracts";
 import {
   buildMessagingFileProxyUrl,
@@ -155,6 +157,8 @@ interface RcMessageShape {
   pinned?: boolean;
   reactions?: Record<string, unknown>;
   rid: string;
+  /** Role name on subscription-role-added/removed system messages. */
+  role?: string;
   starred?: unknown;
   t?: string;
   tcount?: number;
@@ -603,7 +607,7 @@ function isStarredForViewer(value: unknown, credentials?: RocketChatCredentials)
  * One-line preview for room lists: markdown markers (bold, italics, code,
  * headings, links) are dropped so AI replies do not show `**Title**`.
  */
-function previewText(message: { msg?: string; t?: string } | null | undefined) {
+function previewText(message: { msg?: string; role?: string; t?: string } | null | undefined) {
   if (!message) return null;
   const systemText = systemMessageText(message);
   if (systemText !== null) return systemText;
@@ -618,32 +622,88 @@ function previewText(message: { msg?: string; t?: string } | null | undefined) {
     .trim();
 }
 
-// Rocket.Chat stores the joining user's internal username as the text of
-// membership system messages; show plain words instead (the sender is the
-// person, already resolved to their display name).
-const MEMBERSHIP_SYSTEM_TEXT: Record<string, string> = {
-  au: "added someone to the conversation",
-  uj: "joined the channel",
-  ujt: "joined the team",
-  ul: "left the channel",
-  ult: "left the team",
-  ru: "removed someone from the conversation",
+// Rocket.Chat system messages: `t` names the event, and `msg` carries either
+// the internal username of the person acted on or the new setting value.
+// The sender is the person who acted (or who joined or left).
+const SYSTEM_EVENT_WITH_TARGET: Record<string, MessagingSystemEventType> = {
+  "added-user-to-team": "user-added",
+  au: "user-added",
+  "removed-user-from-team": "user-removed",
+  ru: "user-removed",
+  "subscription-role-added": "role-added",
+  "subscription-role-removed": "role-removed",
+  "user-muted": "user-muted",
+  "user-unmuted": "user-unmuted",
 };
 
-// Room setting changes carry the new value as the message text.
-const ROOM_CHANGE_SYSTEM_TEXT: Record<string, (value: string) => string> = {
-  r: (value) => `renamed the channel to ${value}`,
-  room_changed_announcement: (value) => (value ? `changed the announcement to: ${value}` : "removed the announcement"),
-  room_changed_description: (value) => (value ? `changed the description to: ${value}` : "removed the description"),
-  room_changed_topic: (value) => (value ? `changed the topic to: ${value}` : "removed the topic"),
+const SYSTEM_EVENT_WITH_VALUE: Record<string, MessagingSystemEventType> = {
+  r: "room-renamed",
+  room_changed_announcement: "announcement-changed",
+  room_changed_description: "description-changed",
+  room_changed_privacy: "privacy-changed",
+  room_changed_topic: "topic-changed",
 };
 
-function systemMessageText(message: { msg?: string; t?: string }) {
+const SYSTEM_EVENT_PLAIN: Record<string, MessagingSystemEventType> = {
+  room_changed_avatar: "avatar-changed",
+  "room-archived": "room-archived",
+  "room-removed-read-only": "read-only-removed",
+  "room-set-read-only": "read-only-set",
+  "room-unarchived": "room-unarchived",
+  uj: "user-joined",
+  ujt: "user-joined",
+  ul: "user-left",
+  ult: "user-left",
+  ut: "user-joined",
+};
+
+function systemEvent(message: { msg?: string; role?: string; t?: string }): MessagingSystemEventDto | null {
   if (!message.t) return null;
-  const membership = MEMBERSHIP_SYSTEM_TEXT[message.t];
-  if (membership) return membership;
-  const roomChange = ROOM_CHANGE_SYSTEM_TEXT[message.t];
-  return roomChange ? roomChange((message.msg ?? "").trim()) : null;
+  const msg = (message.msg ?? "").trim();
+  const withTarget = SYSTEM_EVENT_WITH_TARGET[message.t];
+  if (withTarget) {
+    return {
+      role: withTarget === "role-added" || withTarget === "role-removed" ? message.role?.trim() || null : null,
+      target: msg ? { id: null, name: null, username: msg } : null,
+      type: withTarget,
+      value: null,
+    };
+  }
+  const withValue = SYSTEM_EVENT_WITH_VALUE[message.t];
+  if (withValue) return { role: null, target: null, type: withValue, value: msg || null };
+  const plain = SYSTEM_EVENT_PLAIN[message.t];
+  return plain ? { role: null, target: null, type: plain, value: null } : null;
+}
+
+/**
+ * Plain-words fallback for a system event (room-list previews, search, copy).
+ * It never contains the internal username; the timeline renders names from
+ * `system` instead.
+ */
+const SYSTEM_EVENT_FALLBACK_TEXT: Record<MessagingSystemEventType, (event: MessagingSystemEventDto) => string> = {
+  "announcement-changed": ({ value }) => (value ? `changed the announcement to: ${value}` : "removed the announcement"),
+  "avatar-changed": () => "changed the channel image",
+  "description-changed": ({ value }) => (value ? `changed the description to: ${value}` : "removed the description"),
+  "privacy-changed": ({ value }) => (value ? `made the channel ${value.toLocaleLowerCase("en")}` : "changed who can join"),
+  "read-only-removed": () => "let everyone post",
+  "read-only-set": () => "made the channel read-only",
+  "role-added": ({ role }) => (role ? `gave someone the ${role} role` : "changed a member's role"),
+  "role-removed": ({ role }) => (role ? `removed someone's ${role} role` : "changed a member's role"),
+  "room-archived": () => "archived the channel",
+  "room-renamed": ({ value }) => (value ? `renamed the channel to ${value}` : "renamed the channel"),
+  "room-unarchived": () => "unarchived the channel",
+  "topic-changed": ({ value }) => (value ? `changed the topic to: ${value}` : "removed the topic"),
+  "user-added": () => "added someone to the conversation",
+  "user-joined": () => "joined the channel",
+  "user-left": () => "left the channel",
+  "user-muted": () => "muted someone",
+  "user-removed": () => "removed someone from the conversation",
+  "user-unmuted": () => "unmuted someone",
+};
+
+function systemMessageText(message: { msg?: string; role?: string; t?: string }) {
+  const event = systemEvent(message);
+  return event ? SYSTEM_EVENT_FALLBACK_TEXT[event.type](event) : null;
 }
 
 /** Sender username for system messages the portal's service account wrote. */
@@ -703,6 +763,7 @@ function normalizeMessage(
     sentAt,
     showInChannel: message.tshow === true,
     starred: isStarredForViewer(message.starred, credentials),
+    system: systemEvent(message),
     text: systemMessageText(message) ?? message.msg ?? "",
     threadId: message.tmid ?? null,
     urls: (message.urls ?? [])

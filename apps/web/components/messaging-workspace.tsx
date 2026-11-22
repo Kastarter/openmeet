@@ -14,6 +14,7 @@ import {
   ChatNavIconButton,
   ChatNavItem,
   ChatReactionPill,
+  ChatSystemRow,
   ChatToolbar,
   ChatToolbarButton,
   ChatUploadChip,
@@ -167,6 +168,12 @@ import type {
   MessagingUserProfileDto,
 } from "@/lib/messaging/contracts";
 import { ProfilePanel, type ProfilePanelLabels } from "@/components/messaging/profile-panel";
+import {
+  SystemMessageSentence,
+  systemEventIcon,
+  systemRunAt,
+  type SystemPerson,
+} from "@/components/messaging/system-message";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
 import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
 import { agentsApi } from "@/components/agents/agents-api";
@@ -3386,6 +3393,7 @@ export function MessagingWorkspace({
           },
           sentAt: new Date().toISOString(),
           showInChannel: false,
+          system: null,
           starred: false,
           text,
           threadId: null,
@@ -4044,13 +4052,61 @@ export function MessagingWorkspace({
   }
 
   function openProfile(message: MessagingMessageDto) {
-    if (self && message.sender.id === self.rcUserId) {
+    openPersonProfile(message.sender.id, senderDisplayName(message));
+  }
+
+  function openPersonProfile(id: string, name: string) {
+    if (self && id === self.rcUserId) {
       setOwnProfileOpen(true);
       return;
     }
     closeThread(false);
     setConversationInfoPanelState(false);
-    setProfilePerson({ id: message.sender.id, name: senderDisplayName(message) });
+    setProfilePerson({ id, name });
+  }
+
+  /** The person who acted in a system event (or who joined or left). */
+  function systemActor(message: MessagingMessageDto): SystemPerson {
+    return {
+      id: hasProfile(message) ? message.sender.id : null,
+      key: `s:${message.sender.id}`,
+      name: senderDisplayName(message),
+      self: message.sender.id === self?.rcUserId,
+    };
+  }
+
+  /** People named by a run of merged system events, without repeats. */
+  function systemPeople(run: MessagingMessageDto[]): SystemPerson[] {
+    const people = new Map<string, SystemPerson>();
+    for (const message of run) {
+      const type = message.system?.type;
+      if (type === "user-joined" || type === "user-left") {
+        const person = systemActor(message);
+        people.set(person.key, person);
+        continue;
+      }
+      const target = message.system?.target;
+      if (!target) continue;
+      const username = target.username.toLocaleLowerCase("en");
+      const isSelf = Boolean(
+        self &&
+          ((target.id && target.id === self.rcUserId) ||
+            username === self.rcUsername.toLocaleLowerCase("en")),
+      );
+      const name =
+        (isSelf && self?.name) ||
+        mentionNames[username] ||
+        target.name ||
+        (username.startsWith("om_") ? ui.someone : target.username);
+      const isAgent = Boolean(target.id && agentBots.byUserId.has(target.id));
+      people.set(`t:${username}`, {
+        id: isAgent ? null : target.id,
+        key: `t:${username}`,
+        name,
+        self: isSelf,
+      });
+    }
+    return [...people.values()];
   }
 
   /** Whether a sender is a person with a profile (not an agent, OpenMeet AI or the system). */
@@ -5338,6 +5394,8 @@ export function MessagingWorkspace({
 
   function groupsWith(previous: MessagingMessageDto | null | undefined, message: MessagingMessageDto) {
     if (!previous) return false;
+    // A room event line never starts or continues a message group.
+    if (previous.system || message.system) return false;
     if (previous.sender.id !== message.sender.id) return false;
     if (!isSameDay(previous.sentAt, message.sentAt)) return false;
     return (
@@ -5357,6 +5415,43 @@ export function MessagingWorkspace({
           (mention) => mention.toLocaleLowerCase() === self.rcUsername.toLocaleLowerCase(),
         )
       : false;
+    const systemRun = systemRunAt(
+      messages,
+      index,
+      (at) =>
+        at === 0 ||
+        newMessagesIndex === at ||
+        !isSameDay(messages[at - 1].sentAt, messages[at].sentAt),
+    );
+    if (systemRun === "merged") return null;
+    if (systemRun && message.system) {
+      return (
+        <Fragment key={message.id}>
+          {showDate ? <ChatDivider label={dayLabel(message.sentAt)} /> : null}
+          {showNew ? <ChatDivider label={ui.newMessages} tone="new" /> : null}
+          <ChatSystemRow
+            data-message-id={message.id}
+            highlighted={systemRun.some((item) => item.id === highlightedMessageId)}
+            icon={systemEventIcon(message.system.type)}
+            ref={(node) => {
+              for (const item of systemRun) registerMessageNode(item.id, node);
+            }}
+            time={timeFormatter.format(sent)}
+            timeTitle={fullDateFormatter.format(sent)}
+          >
+            <SystemMessageSentence
+              actor={systemActor(message)}
+              language={isArabic ? "ar" : "en"}
+              onPersonClick={(person) => person.id && openPersonProfile(person.id, person.name)}
+              people={systemPeople(systemRun)}
+              role={message.system.role}
+              type={message.system.type}
+              value={message.system.value}
+            />
+          </ChatSystemRow>
+        </Fragment>
+      );
+    }
     const senderName = senderDisplayName(message);
     return (
       <Fragment key={message.id}>
