@@ -1,15 +1,17 @@
 "use client";
 
-import { Button, Dialog, SecretValue } from "@openmeet/ui";
-import { TriangleAlert } from "lucide-react";
+import { Button, Dialog } from "@openmeet/ui";
+import { CredentialsPanel } from "@/components/agents/webhook-dev-tools";
 import type { AgentIssuedSecretsDto } from "@/lib/agents/catalog";
 
-/** Shows credentials that the server returns exactly once. */
+/** Shows credentials that the server returns exactly once, after a rotation. */
 export function SecretsDialog({
   onClose,
+  origin,
   secrets,
 }: {
   onClose: () => void;
+  origin: string;
   secrets: AgentIssuedSecretsDto | null;
 }) {
   return (
@@ -17,26 +19,13 @@ export function SecretsDialog({
       <Dialog.Popup layout="sectioned" size="form">
         <Dialog.Header>
           <Dialog.HeaderContent>
-            <Dialog.Title>Copy your agent credentials</Dialog.Title>
+            <Dialog.Title>Copy your new credentials</Dialog.Title>
             <Dialog.Description>
-              Your agent uses the client ID and secret to get an access token, and the signing secret to check that events come from OpenMeet.
+              The old secrets and tokens stopped working. Update your agent with these.
             </Dialog.Description>
           </Dialog.HeaderContent>
         </Dialog.Header>
-        <Dialog.Body>
-          <div className="flex flex-col gap-4">
-            <p className="flex items-start gap-2 rounded-xl bg-soft-warning px-3 py-2.5 text-sm text-soft-warning-foreground">
-              <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              You will not see the secrets again. Store them in your agent&apos;s secret manager now. If you lose them, rotate them.
-            </p>
-            {secrets?.clientId ? <SecretValue label="Client ID" value={secrets.clientId} /> : null}
-            {secrets?.clientSecret ? <SecretValue label="Client secret" value={secrets.clientSecret} /> : null}
-            {secrets?.signingSecret ? <SecretValue label="Signing secret" value={secrets.signingSecret} /> : null}
-            <p className="text-sm text-secondary-foreground">
-              Scopes: <code className="font-mono text-[13px]">agent-conversations:read agent-conversations:write</code>
-            </p>
-          </div>
-        </Dialog.Body>
+        <Dialog.Body>{secrets ? <CredentialsPanel origin={origin} secrets={secrets} /> : null}</Dialog.Body>
         <Dialog.Footer layout="horizontal">
           <Button onClick={onClose}>I saved them</Button>
         </Dialog.Footer>

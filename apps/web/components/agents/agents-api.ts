@@ -3,7 +3,16 @@ import type {
   AgentDetailDto,
   AgentIssuedSecretsDto,
   AgentSummaryDto,
+  AgentWebhookDeliveryDto,
 } from "@/lib/agents/catalog";
+
+export interface AgentTestEventResult {
+  durationMs: number;
+  error: string | null;
+  ok: boolean;
+  responseBody: string | null;
+  status: number | null;
+}
 
 export interface AgentBotDto {
   /** False once the agent is turned off or removed: it no longer answers. */
@@ -44,6 +53,9 @@ export const agentsApi = {
   addMcp: (id: string, body: Record<string, unknown>) =>
     call<{ agent: AgentDetailDto; error: string | null }>(`/api/agents/${id}/mcp`, { json: body, method: "POST" }),
   archive: (id: string) => call<{ archived: true }>(`/api/agents/${id}`, { method: "DELETE" }),
+  deliveries: (id: string) => call<{ deliveries: AgentWebhookDeliveryDto[] }>(`/api/agents/${id}/deliveries`),
+  sendTestEvent: (id: string) =>
+    call<{ result: AgentTestEventResult }>(`/api/agents/${id}/test-event`, { method: "POST" }),
   create: (body: Record<string, unknown>) =>
     call<{ agent: AgentDetailDto; secrets: AgentIssuedSecretsDto }>("/api/agents", { json: body, method: "POST" }),
   allowAccess: (id: string) => call<{ agent: AgentDetailDto }>(`/api/agents/${id}/access`, { method: "POST" }),

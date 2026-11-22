@@ -14,12 +14,13 @@ import {
   TabsTrigger,
   toast,
 } from "@openmeet/ui";
-import { Bot, Hash, Info, MessageSquare, Plug, Plus, Search, Settings2, Webhook } from "lucide-react";
+import { BookOpen, Bot, Hash, Info, MessageSquare, Plug, Plus, Search, Settings2, Webhook } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AddToConversationDialog } from "@/components/agents/add-to-conversation-dialog";
 import { agentAvatarUrl, agentsApi } from "@/components/agents/agents-api";
+import { AGENTS_DOCS_URL, AGENTS_EXAMPLES_URL } from "@/components/agents/agent-snippets";
 import { PageChrome } from "@/components/connect/app-layout";
 import type { AgentSummaryDto } from "@/lib/agents/catalog";
 
@@ -77,11 +78,13 @@ export function AgentsDirectory() {
             {published ? (
               <>
                 <Button
-                  className="min-h-9"
+                  appearance="outline"
+                  className="min-h-9 text-foreground"
                   loading={opening === agent.id}
                   onClick={() => void message(agent)}
                   size="sm"
                   startIcon={<MessageSquare className="size-4" />}
+                  variant="secondary"
                 >
                   Message
                 </Button>
@@ -159,9 +162,11 @@ export function AgentsDirectory() {
     <AgentCard
       actions={
         <Button
-          className="min-h-9"
+          appearance="outline"
+          className="min-h-9 text-foreground"
           nativeButton={false}
           render={<Link href="/chat" />}
+          variant="secondary"
           size="sm"
           startIcon={<MessageSquare className="size-4" />}
         >
@@ -194,7 +199,7 @@ export function AgentsDirectory() {
               {query ? "No agents match your search" : filter === "mine" ? "You have not built an agent yet" : "No shared agents yet"}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Create an agent with instructions and tools, or connect one you already run.
+              Connect an agent you run, or create one without code.
             </p>
           </div>
         ) : null}
@@ -203,27 +208,28 @@ export function AgentsDirectory() {
   };
 
   const headerButtons = (
-  <div className="flex flex-wrap items-center gap-2">
-    <Button
-      appearance="outline"
-      className="text-foreground"
-      nativeButton={false}
-      render={<Link href="/agents/new?kind=webhook" />}
-      size="sm"
-      startIcon={<Webhook className="size-4" />}
-      variant="secondary"
-    >
-      Connect external agent
-    </Button>
-    <Button
-      nativeButton={false}
-      render={<Link href="/agents/new" />}
-      size="sm"
-      startIcon={<Plus className="size-4" />}
-    >
-      Create agent
-    </Button>
-  </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        appearance="outline"
+        className="text-foreground max-md:min-h-11"
+        nativeButton={false}
+        render={<Link href="/agents/new?kind=nocode" />}
+        size="sm"
+        startIcon={<Bot className="size-4" />}
+        variant="secondary"
+      >
+        Create without code
+      </Button>
+      <Button
+        className="max-md:min-h-11"
+        nativeButton={false}
+        render={<Link href="/agents/new" />}
+        size="sm"
+        startIcon={<Plus className="size-4" />}
+      >
+        Connect your agent
+      </Button>
+    </div>
   );
 
   return (
@@ -233,7 +239,7 @@ export function AgentsDirectory() {
           <div>
             <h1 className="text-display-xs font-semibold tracking-tight text-foreground">Agents & apps</h1>
             <p className="mt-1 text-sm text-secondary-foreground">
-              Build agents that help in channels and direct messages, or connect agents you run yourself.
+              Connect the agent you run, in any language or framework. OpenMeet sends it signed events and it replies through the API.
             </p>
           </div>
         }
@@ -280,44 +286,33 @@ export function AgentsDirectory() {
         )}
       </Tabs>
 
-      <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <Link
-          className="flex min-h-11 items-start gap-3 rounded-2xl border border-border p-4 transition-colors hover:bg-surface-2"
-          href="/agents/new"
+      <nav aria-label="Developer resources" className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border pt-4 text-sm">
+        <a
+          className="inline-flex min-h-11 items-center gap-1.5 text-secondary-foreground underline-offset-4 hover:text-foreground hover:underline"
+          href={AGENTS_DOCS_URL}
+          rel="noreferrer"
+          target="_blank"
         >
-          <Bot aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold">Build without code</span>
-            <span className="mt-0.5 block text-sm text-secondary-foreground">
-              Write instructions, pick tools, add files and test it before you publish.
-            </span>
-          </span>
-        </Link>
-        <Link
-          className="flex min-h-11 items-start gap-3 rounded-2xl border border-border p-4 transition-colors hover:bg-surface-2"
-          href="/agents/new?kind=webhook"
+          <BookOpen aria-hidden="true" className="size-4" />
+          Developer guide
+        </a>
+        <a
+          className="inline-flex min-h-11 items-center gap-1.5 text-secondary-foreground underline-offset-4 hover:text-foreground hover:underline"
+          href={AGENTS_EXAMPLES_URL}
+          rel="noreferrer"
+          target="_blank"
         >
-          <Webhook aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold">Bring your own agent</span>
-            <span className="mt-0.5 block text-sm text-secondary-foreground">
-              OpenMeet sends signed events to your endpoint. Your agent replies through the API.
-            </span>
-          </span>
-        </Link>
+          <Webhook aria-hidden="true" className="size-4" />
+          Example agents in Node and Python
+        </a>
         <Link
-          className="flex min-h-11 items-start gap-3 rounded-2xl border border-border p-4 transition-colors hover:bg-surface-2"
+          className="inline-flex min-h-11 items-center gap-1.5 text-secondary-foreground underline-offset-4 hover:text-foreground hover:underline"
           href="/settings/agents"
         >
-          <Plug aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold">Use OpenMeet from AI clients</span>
-            <span className="mt-0.5 block text-sm text-secondary-foreground">
-              OpenMeet is an MCP server. Connect a desktop AI client with OAuth.
-            </span>
-          </span>
+          <Plug aria-hidden="true" className="size-4" />
+          Use OpenMeet from MCP clients
         </Link>
-      </section>
+      </nav>
 
       {installing ? (
         <AddToConversationDialog

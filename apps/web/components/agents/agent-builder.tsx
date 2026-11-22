@@ -6,6 +6,7 @@ import {
   AppBadge,
   Badge,
   Button,
+  CodeBlock,
   FileDropzone,
   Input,
   OptionCard,
@@ -17,6 +18,8 @@ import {
 import {
   Archive,
   ArrowLeft,
+  BookOpen,
+  Code,
   CalendarClock,
   CheckSquare,
   FileText,
@@ -41,13 +44,23 @@ import { AgentOverview } from "@/components/agents/agent-overview";
 import { AgentTestChat } from "@/components/agents/agent-test-chat";
 import { McpConnectionDialog } from "@/components/agents/mcp-connection-dialog";
 import { SecretsDialog } from "@/components/agents/secrets-dialog";
+import {
+  AGENTS_DOCS_URL,
+  AGENTS_EXAMPLES_URL,
+  agentQuickStartSamples,
+  verifySignatureSamples,
+} from "@/components/agents/agent-snippets";
+import { DeliveryLog, EventPicker, ScopePicker, TestEventPanel } from "@/components/agents/webhook-dev-tools";
 import { PageChrome } from "@/components/connect/app-layout";
 import {
   AGENT_AVATAR_COLORS,
   AGENT_LIMITS,
   AGENT_TOOL_IDS,
   AGENT_TOOL_INFO,
+  AGENT_WEBHOOK_OPTIONAL_SCOPES,
   type AgentAvatarColor,
+  type AgentWebhookEventId,
+  type AgentWebhookOptionalScope,
   type AgentDetailDto,
   type AgentIssuedSecretsDto,
   type AgentModelTier,
@@ -100,6 +113,8 @@ type Draft = {
   name: string;
   tools: AgentToolId[];
   visibility: AgentVisibility;
+  webhookEvents: AgentWebhookEventId[];
+  webhookScopes: AgentWebhookOptionalScope[];
   webhookUrl: string;
 };
 
@@ -112,6 +127,10 @@ function draftFrom(agent: AgentDetailDto): Draft {
     name: agent.name,
     tools: agent.tools,
     visibility: agent.visibility,
+    webhookEvents: agent.webhook?.events ?? [],
+    webhookScopes: (agent.webhook?.scopes ?? []).filter((scope): scope is AgentWebhookOptionalScope =>
+      (AGENT_WEBHOOK_OPTIONAL_SCOPES as readonly string[]).includes(scope),
+    ),
     webhookUrl: agent.webhook?.url ?? "",
   };
 }
@@ -135,15 +154,12 @@ function readImage(file: File) {
 
 /* ------------------------------------------------------------------ create */
 
-export function AgentCreateForm({ initialKind }: { initialKind: "nocode" | "webhook" }) {
+export function AgentCreateForm() {
   const router = useRouter();
-  const [kind, setKind] = useState(initialKind);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [webhookUrl, setWebhookUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; secrets: AgentIssuedSecretsDto } | null>(null);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -152,14 +168,12 @@ export function AgentCreateForm({ initialKind }: { initialKind: "nocode" | "webh
     try {
       const result = await agentsApi.create({
         description,
-        kind,
+        instructions: "",
+        kind: "nocode",
         name,
-        ...(kind === "nocode"
-          ? { instructions: "", tools: ["search_messages", "meetings"] }
-          : { webhookUrl }),
+        tools: ["search_messages", "meetings"],
       });
-      if (kind === "webhook") setCreated({ id: result.agent.id, secrets: result.secrets });
-      else router.replace(`/agents/${result.agent.id}`);
+      router.replace(`/agents/${result.agent.id}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The agent could not be created.");
       setSubmitting(false);
@@ -171,13 +185,9 @@ export function AgentCreateForm({ initialKind }: { initialKind: "nocode" | "webh
       <PageChrome
         header={
           <div>
-            <h1 className="text-display-xs font-semibold tracking-tight text-foreground">
-              {kind === "webhook" ? "Connect an external agent" : "Create an agent"}
-            </h1>
+            <h1 className="text-display-xs font-semibold tracking-tight text-foreground">Create without code</h1>
             <p className="mt-1 text-sm text-secondary-foreground">
-              {kind === "webhook"
-                ? "OpenMeet sends your endpoint a signed event when someone mentions or messages the agent."
-                : "Start with a name. You add instructions, tools and files next, and test it before you publish."}
+              OpenMeet runs it for you. Start with a name; you add instructions, tools and files next, and test it before you publish.
             </p>
           </div>
         }
@@ -197,25 +207,14 @@ export function AgentCreateForm({ initialKind }: { initialKind: "nocode" | "webh
         pageTitle="Agents & apps"
       />
       <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
-        <Section title="Type">
-          <SegmentedControl
-            aria-label="Agent type"
-            onValueChange={setKind}
-            options={[
-              { description: "Instructions, OpenMeet tools, MCP servers and files. Runs in OpenMeet.", label: "Build without code", value: "nocode" },
-              { description: "Your own service. Gets signed webhooks and replies through the API.", label: "External agent", value: "webhook" },
-            ]}
-            value={kind}
-            variant="cards"
-          />
-        </Section>
         <Section title="Details">
           <div className="flex flex-col gap-4">
             <Input
+              autoFocus
               label="Name"
               maxLength={AGENT_LIMITS.nameMax}
               onChange={(event) => setName(event.currentTarget.value)}
-              placeholder={kind === "webhook" ? "Release bot" : "Standup helper"}
+              placeholder="Standup helper"
               required
               value={name}
             />
@@ -229,40 +228,30 @@ export function AgentCreateForm({ initialKind }: { initialKind: "nocode" | "webh
               topRight="Optional"
               value={description}
             />
-            {kind === "webhook" ? (
-              <Input
-                description="OpenMeet POSTs JSON events here. Use https in production."
-                label="Event URL"
-                onChange={(event) => setWebhookUrl(event.currentTarget.value)}
-                placeholder="https://agent.example.com/openmeet/events"
-                required
-                type="url"
-                value={webhookUrl}
-              />
-            ) : null}
             {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
           </div>
         </Section>
-        <div className="flex justify-end gap-2">
-          <Button appearance="ghost" className="text-foreground" nativeButton={false} render={<Link href="/agents" />} variant="secondary">
-            Cancel
-          </Button>
-          <Button loading={submitting} type="submit">
-            {kind === "webhook" ? "Register agent" : "Create agent"}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link className="text-sm text-secondary-foreground underline-offset-4 hover:text-foreground hover:underline" href="/agents/new">
+            Have your own code? Connect your agent
+          </Link>
+          <div className="flex gap-2">
+            <Button appearance="ghost" className="text-foreground" nativeButton={false} render={<Link href="/agents" />} variant="secondary">
+              Cancel
+            </Button>
+            <Button loading={submitting} type="submit">
+              Create agent
+            </Button>
+          </div>
         </div>
       </form>
-      <SecretsDialog
-        onClose={() => created && router.replace(`/agents/${created.id}`)}
-        secrets={created?.secrets ?? null}
-      />
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ edit */
 
-export function AgentEditor({ agentId }: { agentId: string }) {
+export function AgentEditor({ agentId, origin }: { agentId: string; origin: string }) {
   const router = useRouter();
   const [agent, setAgent] = useState<AgentDetailDto | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -275,6 +264,7 @@ export function AgentEditor({ agentId }: { agentId: string }) {
   const [secrets, setSecrets] = useState<AgentIssuedSecretsDto | null>(null);
   const [uploading, setUploading] = useState(false);
   const [busyConnection, setBusyConnection] = useState<string | null>(null);
+  const [deliveriesKey, setDeliveriesKey] = useState(0);
   const avatarInput = useRef<HTMLInputElement>(null);
 
   const apply = useCallback((next: AgentDetailDto, resetDraft = false) => {
@@ -309,7 +299,7 @@ export function AgentEditor({ agentId }: { agentId: string }) {
     if (!dirty) return true;
     setSaving(true);
     try {
-      const { webhookUrl, avatarDataUri, ...rest } = draft;
+      const { webhookEvents, webhookScopes, webhookUrl, avatarDataUri, ...rest } = draft;
       const body: Record<string, unknown> = {
         avatarColor: rest.avatarColor,
         description: rest.description,
@@ -317,7 +307,7 @@ export function AgentEditor({ agentId }: { agentId: string }) {
         visibility: rest.visibility,
         ...(agent.kind === "nocode"
           ? { instructions: rest.instructions, modelTier: rest.modelTier, tools: rest.tools }
-          : { webhookUrl }),
+          : { webhookEvents, webhookScopes, webhookUrl }),
         ...(avatarDataUri !== undefined ? { avatarDataUri } : {}),
       };
       const result = await agentsApi.update(agent.id, body);
@@ -724,28 +714,25 @@ export function AgentEditor({ agentId }: { agentId: string }) {
           ) : (
             <>
               <Section description="Where OpenMeet sends events for this agent." title="Endpoint">
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-4">
                   <Input
                     label="Event URL"
                     onChange={(event) => set("webhookUrl", event.currentTarget.value)}
                     type="url"
                     value={draft.webhookUrl}
                   />
-                  {agent.webhook?.lastDeliveryAt ? (
-                    <p className="text-sm text-secondary-foreground">
-                      Last delivery {new Date(agent.webhook.lastDeliveryAt).toLocaleString()}:{" "}
-                      <span className={agent.webhook.lastError ? "text-destructive" : "text-success"}>
-                        {agent.webhook.lastError ?? `HTTP ${agent.webhook.lastStatus}`}
-                      </span>
-                    </p>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">No events sent yet.</p>
-                  )}
+                  <TestEventPanel agentId={agent.id} onSent={() => setDeliveriesKey((key) => key + 1)} />
                 </div>
+              </Section>
+              <Section description="Which conversations reach your endpoint." title="Events">
+                <EventPicker onChange={(next) => set("webhookEvents", next)} value={draft.webhookEvents} />
+              </Section>
+              <Section description="What the agent's access token can do. Changing scopes ends its current tokens." title="Scopes">
+                <ScopePicker onChange={(next) => set("webhookScopes", next)} value={draft.webhookScopes} />
               </Section>
               <Section
                 description="Your agent exchanges these for an access token with the client credentials grant."
-                title="API credentials"
+                title="Credentials"
                 trailing={
                   <Button
                     appearance="outline"
@@ -767,10 +754,12 @@ export function AgentEditor({ agentId }: { agentId: string }) {
                 <div className="flex flex-col gap-3">
                   {agent.oauthClientId ? <SecretValue label="Client ID" value={agent.oauthClientId} /> : null}
                   <p className="text-sm text-secondary-foreground">
-                    Scopes: <code className="font-mono text-[13px]">agent-conversations:read agent-conversations:write</code>.
                     The client secret and signing secret were shown once. Rotating them stops the old ones right away.
                   </p>
                 </div>
+              </Section>
+              <Section description="Every event OpenMeet sent to your endpoint, with the answer it got." title="Deliveries">
+                <DeliveryLog agentId={agent.id} refreshKey={deliveriesKey} />
               </Section>
             </>
           )}
@@ -874,14 +863,14 @@ export function AgentEditor({ agentId }: { agentId: string }) {
               beforeSend={save}
             />
           ) : (
-            <WebhookGuide agent={agent} />
+            <WebhookGuide agent={agent} origin={origin} />
           )}
         </div>
       </div>
 
       <AddToConversationDialog agent={agent} onInstalled={(next) => apply(next)} onOpenChange={setInstallOpen} open={installOpen} />
       {nocode ? <McpConnectionDialog agentId={agent.id} onAdded={(next) => apply(next)} onOpenChange={setMcpOpen} open={mcpOpen} /> : null}
-      <SecretsDialog onClose={() => setSecrets(null)} secrets={secrets} />
+      <SecretsDialog onClose={() => setSecrets(null)} origin={origin} secrets={secrets} />
       <AlertDialog onOpenChange={setArchiveOpen} open={archiveOpen}>
         <AlertDialog.Popup size="sm">
           <AlertDialog.Header>
@@ -915,47 +904,31 @@ export function AgentEditor({ agentId }: { agentId: string }) {
   );
 }
 
-function WebhookGuide({ agent }: { agent: AgentDetailDto }) {
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  const sample = JSON.stringify(
-    {
-      agent: { id: agent.id, name: agent.name, username: agent.botUsername },
-      api: {
-        baseUrl: `${origin}/api/agent/v1`,
-        replyTool: "post_agent_message",
-        tokenUrl: `${origin}/api/agent/oauth/token`,
-      },
-      conversation: { kind: "channel", name: "general", roomId: "…", threadId: null },
-      message: { id: "…", sender: { name: "Alex Morgan" }, text: `@${agent.botUsername ?? "agent"} hello` },
-      type: "agent.mention",
-    },
-    null,
-    2,
-  );
+function WebhookGuide({ agent, origin }: { agent: AgentDetailDto; origin: string }) {
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <h2 className="text-[15px] font-semibold">How it works</h2>
-      <ol className="flex list-decimal flex-col gap-2 ps-5 text-sm text-secondary-foreground">
-        <li>Someone @mentions the agent in a channel, or sends it a direct message.</li>
-        <li>
-          OpenMeet POSTs the event to your URL with <code className="font-mono text-[12px]">X-OpenMeet-Signature: v1=…</code>, an
-          HMAC-SHA256 of <code className="font-mono text-[12px]">timestamp + &quot;.&quot; + body</code> with your signing secret.
-          Reject events older than five minutes.
-        </li>
-        <li>Your agent gets a token with the client credentials grant and calls <code className="font-mono text-[12px]">post_agent_message</code>.</li>
-      </ol>
       <div>
-        <p className="mb-1 text-xs font-medium text-secondary-foreground">Event</p>
-        <pre className="max-h-64 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[12px] leading-5">{sample}</pre>
+        <h2 className="text-[15px] font-semibold">Quick start</h2>
+        <p className="mt-0.5 text-sm text-secondary-foreground">
+          {agent.status === "published"
+            ? "Mention the agent in a channel it was added to, or message it."
+            : "Publish the agent and add it to a channel, then mention it."}
+        </p>
       </div>
+      <CodeBlock samples={agentQuickStartSamples(origin, agent.oauthClientId)} />
       <div>
-        <p className="mb-1 text-xs font-medium text-secondary-foreground">Reply</p>
-        <pre className="overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[12px] leading-5">{`POST ${origin}/api/agent/oauth/token
-grant_type=client_credentials&client_id=…&client_secret=…
-
-POST ${origin}/api/agent/v1/post_agent_message
-Authorization: Bearer <access_token>
-{"roomId": "…", "text": "Hi!", "threadId": null}`}</pre>
+        <p className="mb-2 text-xs font-medium text-secondary-foreground">Verify the signature</p>
+        <CodeBlock samples={verifySignatureSamples()} />
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <a className="inline-flex min-h-11 items-center gap-1.5 text-foreground underline-offset-4 hover:underline" href={AGENTS_DOCS_URL} rel="noreferrer" target="_blank">
+          <BookOpen aria-hidden="true" className="size-4" />
+          Developer guide
+        </a>
+        <a className="inline-flex min-h-11 items-center gap-1.5 text-foreground underline-offset-4 hover:underline" href={AGENTS_EXAMPLES_URL} rel="noreferrer" target="_blank">
+          <Code aria-hidden="true" className="size-4" />
+          Example agents
+        </a>
       </div>
     </section>
   );
