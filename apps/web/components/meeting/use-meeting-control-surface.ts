@@ -31,11 +31,10 @@ export type MeetingControlDialog =
 export type MeetingPrimaryPanel = "ai" | "chat" | "hands" | "participants";
 
 /**
- * meet-only panels with no Connect equivalent. They stay reachable from the
- * dock's More menu and as secondary tabs inside the open panel.
+ * Meeting record panels. They open from the dock's More menu and switch as
+ * tabs inside the open panel.
  */
 export type MeetingSecondaryPanel =
-  | "advisor"
   | "attachments"
   | "notes"
   | "recordings"
@@ -47,23 +46,21 @@ export const MEETING_SECONDARY_PANELS: Array<{
   label: string;
   view: MeetingSecondaryPanel;
 }> = [
-  { label: "Transcript", view: "transcript" },
-  { label: "Brain", view: "advisor" },
-  { label: "Files", view: "attachments" },
   { label: "Notes", view: "notes" },
+  { label: "Transcript", view: "transcript" },
+  { label: "Files", view: "attachments" },
   { label: "Recordings", view: "recordings" },
 ];
 
 export const MEETING_PANEL_TITLES: Record<MeetingPanelView, string> = {
-  advisor: "Meeting brain",
   ai: "Meeting AI",
   attachments: "Files",
   chat: "Meeting chat",
   hands: "Raised hands",
-  notes: "Rough notes",
+  notes: "Notes",
   participants: "Participants",
   recordings: "Recordings",
-  transcript: "Live transcript",
+  transcript: "Transcript",
 };
 
 export function isMeetingSecondaryPanel(

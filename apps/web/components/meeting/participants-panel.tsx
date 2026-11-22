@@ -11,7 +11,6 @@ import {
   toast,
 } from "@openmeet/ui";
 import {
-  Crown,
   Hand,
   Mic,
   MicOff,
@@ -200,7 +199,7 @@ export function MeetingParticipantsPanel({
                       </Button>
                     }
                   >
-                    <DropdownMenu.Popup align="end" width="sm">
+                    <DropdownMenu.Popup align="end" className="w-max min-w-48 bg-dialog">
                       <DropdownMenu.Items>
                         <DropdownMenu.Item
                           icon={<MicOff className="size-4" />}
@@ -213,14 +212,6 @@ export function MeetingParticipantsPanel({
                           onClick={() => askToUnmute(entry)}
                         >
                           Ask to unmute
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          disabled
-                          icon={<Crown className="size-4" />}
-                          shortcut="Soon"
-                          title="Co-host controls are coming soon"
-                        >
-                          Make co-host
                         </DropdownMenu.Item>
                         <DropdownMenu.Separator />
                         <DropdownMenu.Item

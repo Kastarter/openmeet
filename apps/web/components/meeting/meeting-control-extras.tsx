@@ -1,20 +1,8 @@
 "use client";
 
-import { Button, DropdownMenu, Popover } from "@openmeet/ui";
-import {
-  Boxes,
-  Circle,
-  ListOrdered,
-  Maximize,
-  MoreHorizontal,
-  PanelsTopLeft,
-  PanelRight,
-  Settings2,
-  SlidersHorizontal,
-  SmilePlus,
-  Square,
-  UserCog,
-} from "lucide-react";
+import type { ReactNode } from "react";
+import { Badge, Button, DropdownMenu, Popover } from "@openmeet/ui";
+import { MoreHorizontal, SmilePlus } from "lucide-react";
 
 import {
   RECORDING_AVAILABLE,
@@ -35,10 +23,8 @@ import { MeetingDockButton } from "@/components/meeting/meeting-dock";
 import { ReactionOverlay } from "@/components/meeting/reaction-overlay";
 import { StageAgentChip, StageCaptionsBar } from "@/components/meeting/stage-captions-bar";
 import {
-  MEETING_SECONDARY_PANELS,
   QUICK_REACTIONS,
   type MeetingControlSurface,
-  type MeetingPanelView,
 } from "@/components/meeting/use-meeting-control-surface";
 import { WhiteboardPanel } from "@/components/meeting/whiteboard-panel";
 
@@ -108,163 +94,51 @@ export function MeetingDockReactions({
 }
 
 /**
- * Connect's dock overflow menu, grouped Collaboration / Meeting. Everything the
- * old flat extras row exposed as its own dock button now lives here so the dock
- * keeps Connect's button count and order; nothing was dropped.
- *
- * Rendered inside the room dock in `meeting-room-shell.tsx`; all shared state
- * lives in the single `MeetingControlSurface` the shell owns.
+ * The dock's one "More" menu. It is only the trigger and popup; the room shell
+ * composes the items (panels, settings, host controls and, on phones, the
+ * dock buttons that do not fit).
  */
 export function MeetingDockMoreMenu({
-  controlSurface,
-  isHost,
-  onOpenMeetingActions,
-  onOpenPanel,
-  recordingStatus,
-}: Pick<MeetingControlExtrasProps, "controlSurface" | "isHost" | "recordingStatus"> & {
-  onOpenMeetingActions: () => void;
-  onOpenPanel: (panel: MeetingPanelView) => void;
+  badge = 0,
+  children,
+}: {
+  /** Count shown on the trigger, for items that moved in from the dock. */
+  badge?: number;
+  children: ReactNode;
 }) {
-  const isRecording =
-    recordingStatus === "recording" || recordingStatus === "starting";
-  const raisedHandCount = controlSurface.raisedHands.length;
-
-
-  async function toggleFullscreen() {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
-      return;
-    }
-
-    await document.documentElement.requestFullscreen();
-  }
-
   return (
     <DropdownMenu.Simple
       trigger={
         <Button
           appearance="ghost"
-          aria-label="More meeting options"
-          className="size-11 shrink-0 rounded-full"
+          aria-label={badge > 0 ? `More options, ${badge} waiting` : "More options"}
+          className="relative size-11 shrink-0 rounded-full"
           data-testid="meeting-more-options-button"
           shape="round"
           size="icon"
           variant="secondary"
         >
           <MoreHorizontal className="size-5" />
+          {badge > 0 ? (
+            <Badge
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-1 -top-1 min-w-5 justify-center px-1"
+              color="destructive"
+              size="sm"
+            >
+              {badge > 9 ? "9+" : badge}
+            </Badge>
+          ) : null}
         </Button>
       }
     >
-      <DropdownMenu.Popup align="end" side="top" sideOffset={12} width="sm">
-        <DropdownMenu.Items>
-          <DropdownMenu.Group>
-            <DropdownMenu.Label>Collaboration</DropdownMenu.Label>
-            <DropdownMenu.Item
-              icon={<ListOrdered className="size-4" />}
-              onClick={() => onOpenPanel("hands")}
-            >
-              {raisedHandCount > 0 ? `Raised hands (${raisedHandCount})` : "Raised hands"}
-            </DropdownMenu.Item>
-            {/* Shared whiteboard (Excalidraw) and breakout rooms are not built
-                on LiveKit yet; they stay visible but disabled. */}
-            <DropdownMenu.Item
-              disabled
-              icon={<PanelsTopLeft className="size-4" />}
-              shortcut="Soon"
-              title="Shared whiteboard is coming soon"
-            >
-              Whiteboard
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              disabled
-              icon={<Boxes className="size-4" />}
-              shortcut="Soon"
-              title="Breakout rooms are coming soon"
-            >
-              Breakout rooms
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              icon={<UserCog className="size-4" />}
-              onClick={() => {
-                controlSurface.refreshRoster();
-                onOpenPanel("participants");
-              }}
-            >
-              Participants and host controls
-            </DropdownMenu.Item>
-          </DropdownMenu.Group>
-          <DropdownMenu.Separator />
-          {/* meet-only panels. Connect has no equivalent, so they live here
-              rather than taking dock buttons Connect's toolbar does not have. */}
-          <DropdownMenu.Group>
-            <DropdownMenu.Label>Meeting record</DropdownMenu.Label>
-            {MEETING_SECONDARY_PANELS.map((panel) => (
-              <DropdownMenu.Item
-                icon={<PanelRight className="size-4" />}
-                key={panel.view}
-                onClick={() => onOpenPanel(panel.view)}
-              >
-                {panel.label}
-              </DropdownMenu.Item>
-            ))}
-          </DropdownMenu.Group>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Group>
-            <DropdownMenu.Label>Meeting</DropdownMenu.Label>
-            <DropdownMenu.Item
-              icon={<Settings2 className="size-4" />}
-              onClick={() => controlSurface.openDialog("devices")}
-            >
-              Device settings
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              icon={<SlidersHorizontal className="size-4" />}
-              onClick={() => controlSurface.openDialog("options")}
-            >
-              Meeting options
-            </DropdownMenu.Item>
-            {RECORDING_AVAILABLE && isHost ? (
-              <DropdownMenu.Item
-                destructive={isRecording}
-                icon={
-                  isRecording ? (
-                    <Square className="size-4" />
-                  ) : (
-                    <Circle className="size-4" />
-                  )
-                }
-                onClick={() =>
-                  controlSurface.openDialog(
-                    isRecording ? "recording-stop" : "recording-start",
-                  )
-                }
-              >
-                {isRecording ? "Stop recording" : "Start recording"}
-              </DropdownMenu.Item>
-            ) : isHost ? (
-              <DropdownMenu.Item
-                disabled
-                icon={<Circle className="size-4" />}
-                shortcut="Soon"
-                title="Recording is coming soon"
-              >
-                Record meeting
-              </DropdownMenu.Item>
-            ) : null}
-            <DropdownMenu.Item
-              icon={<Maximize className="size-4" />}
-              onClick={() => void toggleFullscreen()}
-            >
-              Fullscreen
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              icon={<SlidersHorizontal className="size-4" />}
-              onClick={onOpenMeetingActions}
-            >
-              More meeting actions
-            </DropdownMenu.Item>
-          </DropdownMenu.Group>
-        </DropdownMenu.Items>
+      <DropdownMenu.Popup
+        align="end"
+        className="w-max min-w-56 max-w-[calc(100vw-2rem)] bg-dialog"
+        side="top"
+        sideOffset={12}
+      >
+        <DropdownMenu.Items>{children}</DropdownMenu.Items>
       </DropdownMenu.Popup>
     </DropdownMenu.Simple>
   );

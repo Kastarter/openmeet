@@ -110,12 +110,19 @@ function errorFromPayload(value: unknown) {
 }
 
 export function InMeetingInvitePicker({
+  hideTrigger = false,
   isOrganizer,
   meetingId,
+  onOpenChange,
+  open: controlledOpen,
   preferredLanguage,
 }: {
+  /** Render only the dialog; the caller opens it through `open`. */
+  hideTrigger?: boolean;
   isOrganizer: boolean;
   meetingId: string;
+  onOpenChange?: (open: boolean) => void;
+  open?: boolean;
   preferredLanguage: string | null;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -124,7 +131,14 @@ export function InMeetingInvitePicker({
   const descriptionId = useId();
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) {
+      setInternalOpen(next);
+    }
+    onOpenChange?.(next);
+  };
   const [people, setPeople] = useState<DirectoryPerson[]>([]);
   const [query, setQuery] = useState("");
   const [requestError, setRequestError] = useState("");
@@ -280,15 +294,17 @@ export function InMeetingInvitePicker({
 
   return (
     <>
-      <button
-        aria-haspopup="dialog"
-        onClick={openDialog}
-        style={triggerStyle}
-        type="button"
-      >
-        <UserPlus aria-hidden="true" size={16} />
-        Invite colleague
-      </button>
+      {hideTrigger ? null : (
+        <button
+          aria-haspopup="dialog"
+          onClick={openDialog}
+          style={triggerStyle}
+          type="button"
+        >
+          <UserPlus aria-hidden="true" size={16} />
+          Invite colleague
+        </button>
+      )}
       {feedback ? (
         <p aria-live="polite" role="status" style={{ margin: "8px 0 0", fontSize: "13px" }}>
           {feedback}

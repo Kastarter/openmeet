@@ -4,7 +4,6 @@ import {
   useEffect,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -13,23 +12,31 @@ import {
   Captions,
   Check,
   ChevronDown,
-  Copy,
+  Circle,
+  Film,
   Hand,
   LayoutGrid,
+  ListOrdered,
   LoaderCircle,
+  LogOut,
   Maximize2,
   MessageCircle,
   Mic,
   MicOff,
   Minimize2,
   MonitorUp,
-  MoreHorizontal,
   Network,
+  NotebookPen,
+  Paperclip,
   PhoneOff,
   Radio,
   RefreshCw,
+  ScrollText,
+  Settings2,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Square,
   Users,
   Video,
   VideoOff,
@@ -52,7 +59,6 @@ import {
 import { MeetingCallEmbed } from "@/components/meeting-call-embed";
 import { MeetingAdmissionPanel } from "@/components/meeting-admission-panel";
 import { MeetingAttachmentsPanel } from "@/components/meeting-attachments-panel";
-import { MeetingBrainAdvisor } from "@/components/meeting-brain-advisor";
 import { MeetingChatPanel } from "@/components/meeting-chat-panel";
 import { InMeetingInvitePicker } from "@/components/in-meeting-invite-picker";
 import {
@@ -70,7 +76,9 @@ import {
   MeetingDockBar,
   MeetingDockButton,
   MeetingDockDivider,
+  useCompactDock,
 } from "@/components/meeting/meeting-dock";
+import { MeetingInfoPopover } from "@/components/meeting/meeting-info-popover";
 import { MeetingParticipantsPanel } from "@/components/meeting/participants-panel";
 import { RaisedHandsPanel } from "@/components/meeting/raised-hands-panel";
 import { StageCaptionsBar } from "@/components/meeting/stage-captions-bar";
@@ -81,6 +89,7 @@ import {
   useMeetingControlSurface,
   type MeetingControlSurface,
   type MeetingPanelView,
+  type MeetingSecondaryPanel,
 } from "@/components/meeting/use-meeting-control-surface";
 import { MeetingNotesPanel } from "@/components/meeting-notes-panel";
 import { MeetingParticipantChatPanel } from "@/components/meeting-participant-chat-panel";
@@ -162,6 +171,13 @@ function noopEvidenceSelect() {
   // No transcript reader in the room; the notes page owns evidence navigation.
 }
 
+const SECONDARY_PANEL_ICONS: Record<MeetingSecondaryPanel, ReactNode> = {
+  attachments: <Paperclip className="size-4" />,
+  notes: <NotebookPen className="size-4" />,
+  recordings: <Film className="size-4" />,
+  transcript: <ScrollText className="size-4" />,
+};
+
 /** Stage layouts the header switcher offers (screen share always focuses). */
 const MEETING_VIEW_OPTIONS: Array<{ label: string; tileView: boolean }> = [
   { label: "Gallery", tileView: true },
@@ -206,14 +222,6 @@ function formatRecordingDate(value: string, timeZone: string) {
   }).format(new Date(value));
 }
 
-function toShareUrl(path: string) {
-  if (typeof window === "undefined") {
-    return path;
-  }
-
-  return new URL(path, window.location.origin).toString();
-}
-
 function canUseScreenShare() {
   if (typeof navigator === "undefined") {
     return true;
@@ -235,79 +243,6 @@ function subscribeToScreenShareSupport(callback: () => void) {
   mediaQuery.addEventListener("change", callback);
 
   return () => mediaQuery.removeEventListener("change", callback);
-}
-
-async function copyText(value: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return;
-  } catch {
-    const textArea = document.createElement("textarea");
-    textArea.value = value;
-    textArea.setAttribute("readonly", "");
-    textArea.style.position = "fixed";
-    textArea.style.opacity = "0";
-    document.body.append(textArea);
-    textArea.select();
-    document.execCommand("copy");
-    textArea.remove();
-  }
-}
-
-function roomActionStyle(
-  variant: "danger" | "primary" | "secondary" = "secondary",
-): CSSProperties {
-  const isPrimary = variant === "primary";
-  const isDanger = variant === "danger";
-
-  return {
-    alignItems: "center",
-    background: isPrimary
-      ? "var(--teal)"
-      : isDanger
-        ? "var(--danger-soft)"
-        : "var(--card)",
-    border: isPrimary ? "none" : "1px solid var(--line2)",
-    borderRadius: "999px",
-    color: isPrimary ? "#fff" : isDanger ? "var(--danger)" : "var(--fg)",
-    cursor: "pointer",
-    display: "inline-flex",
-    fontSize: "13px",
-    fontWeight: 600,
-    gap: "7px",
-    minHeight: "44px",
-    justifyContent: "center",
-    padding: "0 15px",
-    whiteSpace: "nowrap",
-  };
-}
-
-function darkActionStyle(
-  variant: "danger" | "primary" | "secondary" = "secondary",
-): CSSProperties {
-  const isPrimary = variant === "primary";
-  const isDanger = variant === "danger";
-
-  return {
-    alignItems: "center",
-    background: isPrimary
-      ? "var(--teal)"
-      : isDanger
-        ? "rgba(220,38,38,.18)"
-        : "rgba(255,255,255,.08)",
-    border: isPrimary ? "none" : "1px solid rgba(255,255,255,.16)",
-    borderRadius: "999px",
-    color: isDanger ? "#fecaca" : "#f8fafc",
-    cursor: "pointer",
-    display: "inline-flex",
-    fontSize: "13px",
-    fontWeight: 600,
-    gap: "7px",
-    height: "44px",
-    justifyContent: "center",
-    padding: "0 15px",
-    whiteSpace: "nowrap",
-  };
 }
 
 function recordingStatusLabel(status: RecordingStatus) {
@@ -388,107 +323,6 @@ function getHeaderRecordingPresentation(
   }
 
   return null;
-}
-
-function RecordingSessionControl({
-  canStart,
-  dark = false,
-  error,
-  onStart,
-  status,
-}: {
-  canStart: boolean;
-  dark?: boolean;
-  error: string | null;
-  onStart: () => void;
-  status: RecordingStatus;
-}) {
-  const active = status === "recording" || status === "starting";
-  const busy = status === "starting" || status === "stopping";
-  const label = recordingStatusLabel(status);
-  const style = dark
-    ? darkActionStyle(active ? "primary" : status === "failed" ? "danger" : "secondary")
-    : roomActionStyle(active ? "primary" : status === "failed" ? "danger" : "secondary");
-
-  if (status === "idle" || status === "failed") {
-    if (!canStart) {
-      return null;
-    }
-
-    return (
-      <button
-        data-testid="recording-indicator"
-        onClick={onStart}
-        style={style}
-        title={error ?? "Start recording and prepare AI notes"}
-        type="button"
-      >
-        <Radio size={14} />
-        {status === "failed" ? "Retry record" : "Record"}
-      </button>
-    );
-  }
-
-  return (
-    <span
-      aria-live="polite"
-      data-testid="recording-indicator"
-      style={{
-        ...style,
-        cursor: "default",
-        opacity: busy ? 0.88 : 1,
-      }}
-      title={error ?? label}
-    >
-      <span className={active ? "portal-pulse-dot" : undefined} aria-hidden="true" />
-      <Radio size={14} />
-      {label}
-    </span>
-  );
-}
-
-function MobileScreenShareNotice({ dark = false }: { dark?: boolean }) {
-  return (
-    <div
-      data-testid="mobile-screen-share-notice"
-      style={{
-        background: dark ? "rgba(255,255,255,.08)" : "var(--warning-soft)",
-        border: dark ? "1px solid rgba(255,255,255,.16)" : "1px solid transparent",
-        borderRadius: "var(--r-md)",
-        color: dark ? "#fde68a" : "var(--warning)",
-    fontSize: "11.5px",
-        fontWeight: 600,
-        lineHeight: 1.45,
-        padding: "9px 11px",
-      }}
-    >
-      Screen sharing is not supported on mobile browsers. Use a laptop to share.
-    </div>
-  );
-}
-
-function CopyMeetingLinkButton({
-  dark = false,
-  label = "Copy link",
-  path,
-}: {
-  dark?: boolean;
-  label?: string;
-  path: string;
-}) {
-  return (
-    <button
-      onClick={async () => {
-        await copyText(toShareUrl(path));
-        toast.success("Meeting link copied", { duration: 1600 });
-      }}
-      style={dark ? darkActionStyle("secondary") : roomActionStyle("secondary")}
-      type="button"
-    >
-      <Copy size={14} />
-      {label}
-    </button>
-  );
 }
 
 function RecordingSection({
@@ -871,6 +705,7 @@ function MeetingRoomSidePanel({
   onActiveViewChange,
   onClose,
   recordings,
+  secondaryPanels,
   user,
 }: {
   activeView: MeetingPanelView;
@@ -886,6 +721,7 @@ function MeetingRoomSidePanel({
   onActiveViewChange: (view: MeetingPanelView) => void;
   onClose: () => void;
   recordings: MeetingRoomShellProps["recordings"];
+  secondaryPanels: typeof MEETING_SECONDARY_PANELS;
   user: CurrentUser;
 }) {
   const title = MEETING_PANEL_TITLES[activeView];
@@ -957,27 +793,27 @@ function MeetingRoomSidePanel({
               return;
             }
             event.preventDefault();
-            const index = MEETING_SECONDARY_PANELS.findIndex(
+            const index = secondaryPanels.findIndex(
               (tab) => tab.view === activeView,
             );
-            const last = MEETING_SECONDARY_PANELS.length - 1;
+            const last = secondaryPanels.length - 1;
             const next =
               event.key === "Home"
                 ? 0
                 : event.key === "End"
                   ? last
                   : event.key === "ArrowRight"
-                    ? (index + 1) % MEETING_SECONDARY_PANELS.length
-                    : (index - 1 + MEETING_SECONDARY_PANELS.length)
-                      % MEETING_SECONDARY_PANELS.length;
-            onActiveViewChange(MEETING_SECONDARY_PANELS[next].view);
+                    ? (index + 1) % secondaryPanels.length
+                    : (index - 1 + secondaryPanels.length)
+                      % secondaryPanels.length;
+            onActiveViewChange(secondaryPanels[next].view);
             event.currentTarget
               .querySelectorAll<HTMLButtonElement>('[role="tab"]')
               [next]?.focus();
           }}
           role="tablist"
         >
-          {MEETING_SECONDARY_PANELS.map((tab) => (
+          {secondaryPanels.map((tab) => (
             <button
               aria-controls="portal-room-side-content"
               aria-selected={activeView === tab.view}
@@ -1026,14 +862,6 @@ function MeetingRoomSidePanel({
 
         {activeView === "transcript" ? (
           <LiveCaptionsCard captions={captions} />
-        ) : null}
-
-        {activeView === "advisor" ? (
-          <MeetingBrainAdvisor
-            captions={captions}
-            language={user.preferredLanguage === "ar" ? "ar" : "en"}
-            meetingId={meeting.id}
-          />
         ) : null}
 
         {activeView === "attachments" ? (
@@ -1277,7 +1105,6 @@ export function MeetingRoomShell({
     minimizeCall,
     participantCount,
     participantPresenceNotice,
-    recordingError,
     recordingStatus: callRecordingStatus,
     setLobbyEnabled,
     startRecording,
@@ -1311,7 +1138,8 @@ export function MeetingRoomShell({
   // default and Escape returns to it.
   const [activePanel, setActivePanel] = useState<MeetingPanelView | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const compactDock = useCompactDock();
   const [isTogglingLobby, setIsTogglingLobby] = useState(false);
   const [meetingLobbyEnabled, setMeetingLobbyEnabled] = useState(meeting.lobbyEnabled);
   const [waitingCount, setWaitingCount] = useState(0);
@@ -1838,10 +1666,177 @@ export function MeetingRoomShell({
     </>
   );
 
-  // One dock body, rendered by BOTH the focus-mode dock and the normal dock so
-  // the two can never drift. Order is Connect's MeetingToolbar exactly:
-  // mic, camera | screen share, participants, chat | hand, reactions, captions,
-  // AI, more | leave.
+  const secondaryPanels = MEETING_SECONDARY_PANELS.filter(
+    (panel) => panel.view !== "recordings" || recordings.length > 0,
+  );
+  const raisedHandCount = controlSurface.raisedHands.length;
+  const isRecording =
+    callRecordingStatus === "recording" || callRecordingStatus === "starting";
+
+  // The one More menu. Short, grouped like Meet and Zoom: on phones it first
+  // takes the dock buttons that do not fit, then the meeting record panels,
+  // then settings and host controls. Unbuilt features are not listed.
+  const moreMenu = (
+    <MeetingDockMoreMenu badge={compactDock ? waitingCount : 0}>
+      {compactDock ? (
+        <>
+          <DropdownMenu.Group>
+            <DropdownMenu.Item
+              icon={<Users className="size-4" />}
+              onClick={() => {
+                controlSurface.refreshRoster();
+                openPanel("participants");
+              }}
+            >
+              {waitingCount > 0
+                ? `Participants (${waitingCount} waiting)`
+                : `Participants (${participantCount})`}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              icon={<Hand className="size-4" />}
+              onClick={handleToggleRaiseHand}
+            >
+              {isHandRaised ? "Lower hand" : "Raise hand"}
+            </DropdownMenu.Item>
+            {liveCaptions.available ? (
+              <DropdownMenu.Item
+                icon={<Captions className="size-4" />}
+                onClick={liveCaptions.toggle}
+              >
+                {liveCaptions.active ? "Turn off captions" : "Turn on captions"}
+              </DropdownMenu.Item>
+            ) : null}
+            <DropdownMenu.Item
+              icon={<Sparkles className="size-4" />}
+              onClick={() => openPanel("ai")}
+            >
+              Meeting AI
+            </DropdownMenu.Item>
+          </DropdownMenu.Group>
+          <DropdownMenu.Separator />
+        </>
+      ) : null}
+      <DropdownMenu.Group>
+        {secondaryPanels.map((panel) => (
+          <DropdownMenu.Item
+            icon={SECONDARY_PANEL_ICONS[panel.view]}
+            key={panel.view}
+            onClick={() => openPanel(panel.view)}
+          >
+            {panel.label}
+          </DropdownMenu.Item>
+        ))}
+        {raisedHandCount > 0 ? (
+          <DropdownMenu.Item
+            icon={<ListOrdered className="size-4" />}
+            onClick={() => openPanel("hands")}
+          >
+            {`Raised hands (${raisedHandCount})`}
+          </DropdownMenu.Item>
+        ) : null}
+      </DropdownMenu.Group>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Group>
+        <DropdownMenu.Item
+          icon={<Settings2 className="size-4" />}
+          onClick={() => controlSurface.openDialog("devices")}
+        >
+          Audio and video settings
+        </DropdownMenu.Item>
+        {isHost ? (
+          <>
+            <DropdownMenu.Item
+              icon={<SlidersHorizontal className="size-4" />}
+              onClick={() => controlSurface.openDialog("options")}
+            >
+              Meeting options
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              disabled={isTogglingLobby}
+              icon={<ShieldCheck className="size-4" />}
+              onClick={() => void handleToggleLobby()}
+            >
+              {meetingLobbyEnabled ? "Turn off waiting room" : "Turn on waiting room"}
+            </DropdownMenu.Item>
+          </>
+        ) : null}
+        {RECORDING_AVAILABLE && isHost ? (
+          <DropdownMenu.Item
+            destructive={isRecording}
+            icon={isRecording ? <Square className="size-4" /> : <Circle className="size-4" />}
+            onClick={() =>
+              controlSurface.openDialog(isRecording ? "recording-stop" : "recording-start")
+            }
+          >
+            {isRecording ? "Stop recording" : "Start recording"}
+          </DropdownMenu.Item>
+        ) : null}
+        <DropdownMenu.Item
+          icon={<Minimize2 className="size-4" />}
+          onClick={handleMinimize}
+        >
+          Minimize call
+        </DropdownMenu.Item>
+      </DropdownMenu.Group>
+    </MeetingDockMoreMenu>
+  );
+
+  // Hosts who own the meeting get Zoom's choice on Leave; everyone else
+  // leaves in one click.
+  const leaveControl = isOrganizer ? (
+    <DropdownMenu.Simple
+      trigger={
+        <Button
+          appearance="soft"
+          aria-label="Leave meeting"
+          className="size-11 shrink-0 rounded-full"
+          data-testid="room-leave-button"
+          shape="round"
+          size="icon"
+          variant="destructive"
+        >
+          <PhoneOff className="size-5" />
+        </Button>
+      }
+    >
+      <DropdownMenu.Popup
+        align="end"
+        className="w-max min-w-52 bg-dialog"
+        side="top"
+        sideOffset={12}
+      >
+        <DropdownMenu.Items>
+          <DropdownMenu.Item
+            icon={<LogOut className="size-4" />}
+            onClick={handleLeave}
+          >
+            Leave meeting
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            data-testid="room-end-for-all-button"
+            destructive
+            icon={<PhoneOff className="size-4" />}
+            onClick={openEndMeetingConfirm}
+          >
+            End meeting for all
+          </DropdownMenu.Item>
+        </DropdownMenu.Items>
+      </DropdownMenu.Popup>
+    </DropdownMenu.Simple>
+  ) : (
+    <MeetingDockButton
+      destructive
+      label="Leave meeting"
+      onClick={handleLeave}
+      testId="room-leave-button"
+    >
+      <PhoneOff className="size-5" />
+    </MeetingDockButton>
+  );
+
+  // Dock order: mic, camera | share, participants, chat | hand, reactions,
+  // captions, AI, more | leave. Phones keep mic, camera, reactions, chat,
+  // more and leave; the rest moves into More so Leave never scrolls away.
   const controlDockContent = (
     <>
       <MeetingDockButton
@@ -1866,177 +1861,104 @@ export function MeetingRoomShell({
           <Video className="size-5" />
         )}
       </MeetingDockButton>
+      {compactDock ? (
+        <>
+          <MeetingDockReactions controlSurface={controlSurface} />
+          <MeetingDockButton
+            active={activePanel === "chat"}
+            label="Meeting chat"
+            onClick={() => togglePanel("chat")}
+          >
+            <MessageCircle className="size-5" />
+          </MeetingDockButton>
+          {moreMenu}
+        </>
+      ) : (
+        <>
+          <MeetingDockDivider />
+          <MeetingDockButton
+            active={isScreenSharing}
+            disabled={!screenShareSupported}
+            label={
+              screenShareSupported
+                ? isScreenSharing
+                  ? "Stop sharing screen"
+                  : "Share screen"
+                : "Screen sharing is not supported in this browser"
+            }
+            onClick={handleScreenShareRequest}
+          >
+            <MonitorUp className="size-5" />
+          </MeetingDockButton>
+          <MeetingDockButton
+            active={activePanel === "participants"}
+            badge={waitingCount}
+            label={`Participants (${participantCount})`}
+            onClick={() => {
+              controlSurface.refreshRoster();
+              togglePanel("participants");
+            }}
+          >
+            <Users className="size-5" />
+          </MeetingDockButton>
+          <MeetingDockButton
+            active={activePanel === "chat"}
+            label="Meeting chat"
+            onClick={() => togglePanel("chat")}
+          >
+            <MessageCircle className="size-5" />
+          </MeetingDockButton>
+          <MeetingDockDivider />
+          <MeetingDockButton
+            active={isHandRaised}
+            label={isHandRaised ? "Lower hand" : "Raise hand"}
+            onClick={handleToggleRaiseHand}
+          >
+            <Hand className="size-5" />
+          </MeetingDockButton>
+          <MeetingDockReactions controlSurface={controlSurface} />
+          <MeetingDockButton
+            active={liveCaptions.active}
+            disabled={!liveCaptions.available}
+            label={getLiveCaptionsStatusLabel(liveCaptions.status)}
+            onClick={liveCaptions.toggle}
+          >
+            <Captions className="size-5" />
+          </MeetingDockButton>
+          <MeetingDockButton
+            active={activePanel === "ai"}
+            label="Meeting AI"
+            onClick={() => togglePanel("ai")}
+          >
+            <Sparkles className="size-5" />
+          </MeetingDockButton>
+          {moreMenu}
+        </>
+      )}
       <MeetingDockDivider />
-      <MeetingDockButton
-        active={isScreenSharing}
-        disabled={!screenShareSupported}
-        label={
-          screenShareSupported
-            ? isScreenSharing
-              ? "Stop sharing screen"
-              : "Share screen"
-            : "Screen sharing is not supported on this device"
-        }
-        onClick={handleScreenShareRequest}
-      >
-        <MonitorUp className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockButton
-        active={activePanel === "participants"}
-        badge={waitingCount}
-        label={`Participants (${participantCount})`}
-        onClick={() => {
-          controlSurface.refreshRoster();
-          togglePanel("participants");
-        }}
-      >
-        <Users className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockButton
-        active={activePanel === "chat"}
-        label="Meeting chat"
-        onClick={() => togglePanel("chat")}
-      >
-        <MessageCircle className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockDivider />
-      <MeetingDockButton
-        active={isHandRaised}
-        label={isHandRaised ? "Lower hand" : "Raise hand"}
-        onClick={handleToggleRaiseHand}
-      >
-        <Hand className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockReactions controlSurface={controlSurface} />
-      <MeetingDockButton
-        active={liveCaptions.active}
-        disabled={!liveCaptions.available}
-        label={getLiveCaptionsStatusLabel(liveCaptions.status)}
-        onClick={liveCaptions.toggle}
-      >
-        <Captions className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockButton
-        active={activePanel === "ai"}
-        label="Meeting AI"
-        onClick={() => togglePanel("ai")}
-      >
-        <Sparkles className="size-5" />
-      </MeetingDockButton>
-      <MeetingDockMoreMenu
-        controlSurface={controlSurface}
-        isHost={isHost}
-        onOpenMeetingActions={() => setIsOverflowOpen(true)}
-        onOpenPanel={openPanel}
-        recordingStatus={callRecordingStatus}
-      />
-      <MeetingDockDivider />
-      <MeetingDockButton
-        destructive
-        label="Leave meeting"
-        onClick={handleLeave}
-        testId="room-leave-button"
-      >
-        <PhoneOff className="size-5" />
-      </MeetingDockButton>
+      {leaveControl}
     </>
   );
 
-  // z-80 per the ROOM LAYERING CONTRACT in `call-session-provider.tsx`: room
-  // chrome that overlaps the stage must clear the persistent call host (60
-  // docked / 69 floating), which nothing may now raise above 69.
-  const inCallOverflowMenu = isOverflowOpen ? (
-    <div
-      aria-label="More meeting options"
-      className="fixed bottom-24 left-1/2 z-[80] grid w-[min(360px,calc(100vw-2rem))] -translate-x-1/2 gap-3 rounded-2xl border border-border-subtle bg-card p-3 shadow-xl"
-      role="dialog"
-    >
-      <div className="flex flex-wrap gap-2">
-        <CopyMeetingLinkButton path={meetingPath} />
-        <InMeetingInvitePicker
-          isOrganizer={isOrganizer}
-          meetingId={meeting.id}
-          preferredLanguage={user.preferredLanguage}
-        />
-        {RECORDING_AVAILABLE ? (
-          <RecordingSessionControl
-            canStart={isHost}
-            error={recordingError}
-            onStart={() => controlSurface.openDialog("recording-start")}
-            status={callRecordingStatus}
-          />
-        ) : null}
-        <button
-          onClick={() => {
-            setIsOverflowOpen(false);
-            handleMinimize();
-          }}
-          style={roomActionStyle("secondary")}
-          type="button"
-        >
-          <Minimize2 size={14} />
-          Minimize
-        </button>
-        {isHost ? (
-          <button
-            aria-pressed={meetingLobbyEnabled}
-            disabled={isTogglingLobby}
-            onClick={() => void handleToggleLobby()}
-            style={{
-              ...roomActionStyle(meetingLobbyEnabled ? "primary" : "secondary"),
-              cursor: isTogglingLobby ? "wait" : "pointer",
-              opacity: isTogglingLobby ? 0.72 : 1,
-            }}
-            type="button"
-          >
-            <ShieldCheck size={14} />
-            {meetingLobbyEnabled ? "Waiting room on" : "Enable waiting room"}
-          </button>
-        ) : null}
-        {isOrganizer ? (
-          <button
-            data-testid="room-end-for-all-button"
-            onClick={() => {
-              setIsOverflowOpen(false);
-              openEndMeetingConfirm();
-            }}
-            style={roomActionStyle("danger")}
-            type="button"
-          >
-            <PhoneOff size={14} />
-            End for all
-          </button>
-        ) : null}
-      </div>
-      {meeting.agenda || rsvp ? (
-        <div className="grid gap-2 border-t border-border-subtle pt-3">
-          {meeting.agenda ? (
-            <p
-              className="max-h-28 overflow-y-auto whitespace-pre-wrap text-sm leading-6 text-secondary-foreground"
-              dir="auto"
-            >
-              {meeting.agenda}
-            </p>
-          ) : null}
-          {renderRsvpControls()}
-        </div>
-      ) : null}
-    </div>
-  ) : null;
+  const participantLabel =
+    participantCount === 1 ? "1 participant" : `${participantCount} participants`;
 
   return (
     <>
       <div className="flex h-dvh w-full flex-col overflow-hidden bg-background portal-connect-live-room">
-        <header className="relative z-[70] flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border bg-card/90 px-3 backdrop-blur-xl sm:px-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandSymbol className="size-7 shrink-0" />
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold sm:text-base">{meeting.title}</h1>
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <ShieldCheck className="size-3.5 text-success" />
-                Secure meeting
-              </span>
-            </div>
+        <header className="relative z-[70] flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/90 px-3 backdrop-blur-xl sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            <BrandSymbol className="size-6 shrink-0" />
+            <MeetingInfoPopover
+              agenda={meeting.agenda}
+              isOrganizer={isOrganizer}
+              meetingPath={meetingPath}
+              onInvite={() => setIsInviteOpen(true)}
+              organizerName={meeting.organizerName}
+              rsvpControls={renderRsvpControls()}
+              subtitle={`${formatElapsedSeconds(elapsedSeconds)} · ${participantLabel}`}
+              title={meeting.title}
+            />
           </div>
 
           <div className="hidden items-center gap-2 rounded-full bg-secondary px-3 py-1.5 text-xs font-medium md:flex">
@@ -2045,7 +1967,7 @@ export function MeetingRoomShell({
               ·
             </span>
             <Users aria-hidden="true" className="size-3.5" />
-            <span>{participantCount} participants</span>
+            <span>{participantLabel}</span>
             {waitingCount > 0 ? (
               <Button
                 appearance="ghost"
@@ -2177,28 +2099,8 @@ export function MeetingRoomShell({
                 </Button>
               }
             />
-            <Tooltip
-              content="More meeting options"
-              position="bottom"
-              trigger={
-                <Button
-                  appearance="ghost"
-                  aria-expanded={isOverflowOpen}
-                  aria-haspopup="dialog"
-                  aria-label="More meeting options"
-                  onClick={() => setIsOverflowOpen((open) => !open)}
-                  shape="round"
-                  size="icon-sm"
-                  variant="secondary"
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              }
-            />
           </div>
         </header>
-
-        {inCallOverflowMenu}
 
         {/* Connect's room body: a row of [stage column | collaboration aside].
             The stage column is Connect's grid-rows-[minmax(0,1fr)_4.5rem_5rem] —
@@ -2228,7 +2130,6 @@ export function MeetingRoomShell({
 
             <div className="flex min-h-0 flex-col items-center justify-center gap-2 px-3 sm:px-4">
               <StageCaptionsBar captions={liveCaptions} variant="row" />
-              {!screenShareSupported ? <MobileScreenShareNotice /> : null}
             </div>
 
             <div className="flex shrink-0 justify-center px-3 pb-4 pt-2">
@@ -2255,6 +2156,7 @@ export function MeetingRoomShell({
               onActiveViewChange={setActivePanel}
               onClose={closePanel}
               recordings={recordings}
+              secondaryPanels={secondaryPanels}
               user={user}
             />
           ) : null}
@@ -2269,6 +2171,14 @@ export function MeetingRoomShell({
         onToggleScreenShare={handleToggleScreenShare}
       />
       {endMeetingConfirmDialog}
+      <InMeetingInvitePicker
+        hideTrigger
+        isOrganizer={isOrganizer}
+        meetingId={meeting.id}
+        onOpenChange={setIsInviteOpen}
+        open={isInviteOpen}
+        preferredLanguage={user.preferredLanguage}
+      />
     </>
   );
 }

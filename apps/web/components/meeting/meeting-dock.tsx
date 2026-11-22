@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { Badge, Button, Tooltip } from "@openmeet/ui";
 
 /**
@@ -83,10 +83,30 @@ export function MeetingDockBar({ children }: { children: ReactNode }) {
   return (
     <div
       aria-label="Meeting controls"
-      className="pointer-events-auto flex max-w-[calc(100vw-2rem)] items-center gap-1 overflow-x-auto rounded-full border border-border bg-card/95 p-2 shadow-lg backdrop-blur-xl"
+      className="pointer-events-auto flex max-w-[calc(100vw-2rem)] items-center gap-1 overflow-x-auto rounded-full border border-border bg-card/95 p-1.5 shadow-lg backdrop-blur-xl sm:p-2"
       role="toolbar"
     >
       {children}
     </div>
+  );
+}
+
+const COMPACT_DOCK_QUERY = "(max-width: 639px)";
+
+function subscribeToCompactDock(callback: () => void) {
+  const query = window.matchMedia(COMPACT_DOCK_QUERY);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
+/**
+ * True on phone-width screens, where the dock keeps only mic, camera,
+ * reactions, chat, More and Leave so nothing scrolls sideways.
+ */
+export function useCompactDock() {
+  return useSyncExternalStore(
+    subscribeToCompactDock,
+    () => window.matchMedia(COMPACT_DOCK_QUERY).matches,
+    () => false,
   );
 }

@@ -331,9 +331,9 @@ test.describe("LiveKit meeting call", () => {
     const roomIdentity = await guestPage.evaluate(
       () => window.__openMeetLiveKitRoom?.localParticipant.sid,
     );
-    // Minimize from the room header, then use the app navigation to reach Chat.
-    await guestPage.locator("header").getByRole("button", { name: "More meeting options" }).click();
-    await guestPage.getByRole("button", { exact: true, name: "Minimize" }).click();
+    // Minimize from the dock's More menu, then use the app navigation to reach Chat.
+    await guestPage.getByTestId("meeting-more-options-button").click();
+    await guestPage.getByRole("menuitem", { name: "Minimize call" }).click();
     await guestPage.waitForURL((url) => url.pathname === "/");
     await expect(guestPage.getByTestId("minimized-call-widget")).toBeVisible();
     await guestPage
@@ -368,7 +368,9 @@ test.describe("LiveKit meeting call", () => {
     await expect
       .poll(async () => (await remoteMedia(hostPage, guest.name)).present, { timeout: 30_000 })
       .toBe(false);
+    // The organizer's Leave offers "Leave meeting" or "End meeting for all".
     await hostPage.getByTestId("room-leave-button").click();
+    await hostPage.getByRole("menuitem", { name: "Leave meeting" }).click();
     await hostPage.waitForURL((url) => url.pathname.endsWith("/notes"));
   });
 });
