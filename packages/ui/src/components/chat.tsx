@@ -134,7 +134,7 @@ export function ChatNavItem({
     >
       {editor ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 ps-2.5 pe-1">
-          {icon ? <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span> : null}
+          {icon ? <span className="flex size-5 shrink-0 items-center justify-center [&_svg]:size-4">{icon}</span> : null}
           {editor}
         </div>
       ) : (
@@ -149,7 +149,7 @@ export function ChatNavItem({
           {...rest}
         >
           {icon ? (
-            <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">
+            <span className="flex size-5 shrink-0 items-center justify-center [&_svg]:size-4">
               {icon}
             </span>
           ) : null}
@@ -790,13 +790,8 @@ export function ChatNavAvatar({
   ...rest
 }: ChatNavAvatarProps) {
   const [failed, setFailed] = React.useState(false);
-  const initials = name
-    .trim()
-    .split(/\s+/u)
-    .slice(0, 2)
-    .map((part) => part[0] ?? "")
-    .join("")
-    .toLocaleUpperCase();
+  // One letter: two letters at 20px collide with the presence dot.
+  const initials = (Array.from(name.trim())[0] ?? "").toLocaleUpperCase();
   return (
     <span
       data-slot="chat-nav-avatar"
@@ -814,7 +809,7 @@ export function ChatNavAvatar({
       ) : (
         <span
           aria-hidden="true"
-          className="flex size-5 items-center justify-center rounded-[5px] bg-surface-3 text-[9px] font-semibold text-secondary-foreground"
+          className="flex size-5 items-center justify-center rounded-[5px] bg-surface-3 text-[11px] font-semibold leading-none text-secondary-foreground"
         >
           {initials || "?"}
         </span>
@@ -824,7 +819,7 @@ export function ChatNavAvatar({
           aria-label={presenceLabel}
           role={presenceLabel ? "img" : undefined}
           className={cn(
-            "absolute -bottom-0.5 -end-0.5 size-2.5 rounded-full ring-2 ring-[var(--chat-nav-bg,var(--background))]",
+            "absolute -bottom-px -end-px size-2 rounded-full ring-[1.5px] ring-[var(--chat-nav-bg,var(--background))]",
             PRESENCE_DOT[presence],
           )}
         />
