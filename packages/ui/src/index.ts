@@ -32,6 +32,8 @@ export * from "./components/app-shell";
 export * from "./components/sidebar";
 export * from "./components/nav-account-menu";
 export * from "./components/notification-panel";
+export * from "./components/sheet";
+export * from "./components/settings-section";
 export * from "./components/auth-page-layout";
 export * from "./components/empty-state";
 export * from "./components/calendar";

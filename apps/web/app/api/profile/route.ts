@@ -13,6 +13,41 @@ function normalizeDisplayName(value: FormDataEntryValue | null) {
   return value.normalize("NFKC").replace(/\s+/g, " ").trim();
 }
 
+/** The signed-in member's own profile, for the quick profile panel. */
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const profile = await prisma.user.findUnique({
+    select: {
+      createdAt: true,
+      department: true,
+      email: true,
+      image: true,
+      jobTitle: true,
+      managerName: true,
+      name: true,
+      timeZone: true,
+    },
+    where: { id: user.id },
+  });
+  if (!profile) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  return NextResponse.json(
+    {
+      profile: {
+        avatarUrl: profile.image,
+        createdAt: profile.createdAt.toISOString(),
+        department: profile.department,
+        email: profile.email,
+        jobTitle: profile.jobTitle,
+        managerName: profile.managerName,
+        name: profile.name,
+        timeZone: profile.timeZone,
+      },
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}
+
 export async function PATCH(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

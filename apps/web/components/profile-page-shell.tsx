@@ -1,379 +1,113 @@
 "use client";
 
-import {
-  Avatar,
-  Badge,
-  Button,
-  Card,
-  DropdownMenu,
-  Separator,
-} from "@openmeet/ui";
-import {
-  Briefcase,
-  Building2,
-  Calendar,
-  Circle,
-  Clock,
-  LoaderCircle,
-  Mail,
-  Pencil,
-  Users,
-} from "lucide-react";
+import { Avatar, Button, SettingsLinkRow, SettingsSection } from "@openmeet/ui";
+import { Bell, Headphones, Palette, Pencil, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { PageChrome } from "@/components/connect/app-layout";
+import {
+  PresenceMenu,
+  ProfileDetails,
+  type ProfileSummary,
+} from "@/components/profile/profile-parts";
+import { ProfileSheet } from "@/components/profile/profile-sheet";
+import { usePresence } from "@/components/profile/use-presence";
 
-/**
- * Presence values are the same four the portal already speaks to Rocket.Chat
- * through `/api/messaging/status`. This surface deliberately reuses that seam
- * (the sidebar status control uses it too) instead of keeping a second,
- * local-only notion of availability.
- */
-type PresenceStatus = "away" | "busy" | "offline" | "online";
+export type ProfilePageProfile = ProfileSummary;
 
-interface PresenceOption {
-  iconClassName: string;
-  label: string;
-  value: PresenceStatus;
-}
-
-const PRESENCE_OPTIONS: readonly PresenceOption[] = [
-  { iconClassName: "fill-success text-success", label: "Available", value: "online" },
-  { iconClassName: "fill-destructive text-destructive", label: "Busy", value: "busy" },
-  { iconClassName: "fill-warning text-warning", label: "Away", value: "away" },
-  {
-    iconClassName: "fill-muted-foreground text-muted-foreground",
-    label: "Appear offline",
-    value: "offline",
-  },
-];
-
-export interface ProfilePageProfile {
-  avatarUrl: string | null;
-  createdAt: string | null;
-  department: string | null;
-  email: string;
-  jobTitle: string | null;
-  managerName: string | null;
-  name: string;
-  timeZone: string | null;
-}
-
-const NOT_SET = "Not set";
-
-function formatJoined(isoDate: string | null) {
-  if (!isoDate) return null;
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return null;
-  // Fixed locale + UTC so the server and client render identical text.
-  return new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    timeZone: "UTC",
-    year: "numeric",
-  }).format(parsed);
-}
-
-/**
- * Renders "Asia/Riyadh (GMT+3)". The offset is derived from the stored IANA
- * zone rather than from the viewer's clock, so the server and client agree.
- */
-function formatTimeZone(zone: string | null) {
-  if (!zone) return null;
-  try {
-    const offset = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      timeZoneName: "shortOffset",
-    })
-      .formatToParts(new Date())
-      .find((part) => part.type === "timeZoneName")?.value;
-    return offset ? `${zone} (${offset})` : zone;
-  } catch {
-    return zone;
-  }
-}
-
-function DetailRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string | null;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-secondary-foreground">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p
-          className={
-            value
-              ? "truncate text-sm font-medium text-foreground"
-              : "truncate text-sm text-muted-foreground"
-          }
-          title={value ?? undefined}
-        >
-          {value ?? NOT_SET}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function PreferenceLink({
-  label,
-  onNavigate,
-}: {
-  label: string;
-  onNavigate: () => void;
-}) {
-  return (
-    <button
-      className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2.5 text-start text-sm text-foreground transition-colors hover:bg-accent"
-      onClick={onNavigate}
-      type="button"
-    >
-      <span>{label}</span>
-      <Badge color="secondary" size="sm" variant="soft">
-        Settings
-      </Badge>
-    </button>
-  );
-}
+const PREFERENCE_LINKS = [
+  { description: "Microphone, camera and speakers", hash: "audio-video", icon: <Headphones />, label: "Audio and video" },
+  { description: "Email about activity", hash: "notifications", icon: <Bell />, label: "Notifications" },
+  { description: "Theme and language", hash: "appearance", icon: <Palette />, label: "Appearance" },
+  { description: "Sign-in and active sessions", hash: "security", icon: <ShieldCheck />, label: "Account and security" },
+] as const;
 
 export function ProfilePageShell({ profile }: { profile: ProfilePageProfile }) {
   const router = useRouter();
-  const [presenceAvailable, setPresenceAvailable] = useState<boolean | null>(null);
-  const [presence, setPresence] = useState<PresenceStatus>("offline");
-  const [statusText, setStatusText] = useState("");
-  const [pending, setPending] = useState(false);
-  const [presenceError, setPresenceError] = useState(false);
-  const timeZoneLabel = useMemo(
-    () => formatTimeZone(profile.timeZone),
-    [profile.timeZone],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    (async () => {
-      try {
-        const response = await fetch("/api/messaging/status", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          setPresenceAvailable(false);
-          return;
-        }
-        const payload = (await response.json()) as {
-          data?: { status?: string; statusText?: string };
-        };
-        const status = payload.data?.status;
-        if (
-          status === "online" ||
-          status === "away" ||
-          status === "busy" ||
-          status === "offline"
-        ) {
-          setPresence(status);
-        }
-        setStatusText(payload.data?.statusText ?? "");
-        setPresenceAvailable(true);
-      } catch {
-        if (!controller.signal.aborted) setPresenceAvailable(false);
-      }
-    })();
-
-    return () => controller.abort();
-  }, []);
-
-  async function updatePresence(next: PresenceStatus) {
-    if (pending || presence === next) return;
-    setPending(true);
-    setPresenceError(false);
-    try {
-      const response = await fetch("/api/messaging/status", {
-        body: JSON.stringify({ status: next, statusText }),
-        headers: { "content-type": "application/json" },
-        method: "PATCH",
-      });
-      if (!response.ok) throw new Error(`status update failed: ${response.status}`);
-      const payload = (await response.json()) as {
-        data?: { status?: PresenceStatus; statusText?: string };
-      };
-      setPresence(payload.data?.status ?? next);
-      setStatusText(payload.data?.statusText ?? statusText);
-    } catch {
-      setPresenceError(true);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const currentPresence =
-    PRESENCE_OPTIONS.find((option) => option.value === presence) ?? PRESENCE_OPTIONS[3];
+  const presence = usePresence();
+  const editRef = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
   const roleLine = [profile.jobTitle, profile.department].filter(Boolean).join(" · ");
 
   return (
     <>
-      <PageChromeHeader />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr] lg:items-start">
-        <Card padding="md">
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            <Avatar
-              alt={profile.name}
-              fallback={profile.name}
-              indicator={presenceAvailable ? presence : undefined}
-              size="2xl"
-              src={profile.avatarUrl ?? undefined}
-            />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xl font-semibold text-foreground">{profile.name}</h2>
-              <p className="text-sm text-secondary-foreground">
-                {roleLine || "Add your job title in Settings"}
-              </p>
-              {presenceAvailable ? (
-                <div className="mt-2">
-                  <DropdownMenu.Simple
-                    trigger={
-                      <Button
-                        appearance="outline"
-                        aria-label={`Availability: ${currentPresence.label}`}
-                        disabled={pending}
-                        size="sm"
-                        startIcon={
-                          pending ? (
-                            <LoaderCircle className="size-3.5 animate-spin" />
-                          ) : (
-                            <Circle className={`size-3.5 ${currentPresence.iconClassName}`} />
-                          )
-                        }
-                        variant="secondary"
-                      >
-                        {currentPresence.label}
-                      </Button>
-                    }
-                  >
-                    <DropdownMenu.Popup align="start" width="sm">
-                      <DropdownMenu.Items>
-                        <DropdownMenu.Label>Set availability</DropdownMenu.Label>
-                        {PRESENCE_OPTIONS.map((option) => (
-                          <DropdownMenu.Item
-                            icon={<Circle className={`size-3.5 ${option.iconClassName}`} />}
-                            key={option.value}
-                            onClick={() => void updatePresence(option.value)}
-                            shortcut={presence === option.value ? "✓" : undefined}
-                          >
-                            {option.label}
-                          </DropdownMenu.Item>
-                        ))}
-                      </DropdownMenu.Items>
-                    </DropdownMenu.Popup>
-                  </DropdownMenu.Simple>
-                  {statusText ? (
-                    <p className="mt-1.5 text-xs text-muted-foreground" dir="auto">
-                      {statusText}
-                    </p>
-                  ) : null}
-                  {presenceError ? (
-                    <p className="mt-1.5 text-xs text-destructive" role="alert">
-                      Could not update your availability. Try again.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
+      <PageChrome
+        bodyClassName="overflow-y-auto"
+        header={<h1 className="text-display-xs font-semibold tracking-tight text-foreground">Profile</h1>}
+        pageTitle="Profile"
+      />
+      <div className="flex w-full max-w-[720px] flex-col gap-8 pt-2 pb-8">
+        <header className="flex items-start gap-4 sm:gap-5">
+          <Avatar
+            alt={profile.name}
+            className="size-16 sm:size-20 [&_[data-slot=avatar-fallback]]:text-2xl"
+            fallback={profile.name}
+            indicator={presence.available ? presence.status : undefined}
+            indicatorPosition="bottom-right"
+            shape="rounded"
+            size="2xl"
+            src={profile.avatarUrl ?? undefined}
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0">
+                <h1 className="truncate text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                  {profile.name}
+                </h1>
+                <p className="text-sm text-secondary-foreground">
+                  {roleLine || "No job title yet"}
+                </p>
+              </div>
+              <Button
+                appearance="outline"
+                className="max-sm:min-h-11"
+                onClick={() => setEditing(true)}
+                ref={editRef}
+                size="sm"
+                startIcon={<Pencil className="size-3.5" />}
+                variant="secondary"
+              >
+                Edit profile
+              </Button>
             </div>
-            <Button
-              appearance="outline"
-              onClick={() => router.push("/settings")}
-              size="sm"
-              startIcon={<Pencil className="size-4" />}
-              variant="secondary"
-            >
-              Edit profile
-            </Button>
+            {presence.available ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <PresenceMenu presence={presence} />
+                {presence.statusText ? (
+                  <span className="min-w-0 truncate text-sm text-secondary-foreground" dir="auto">
+                    {presence.statusText}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
+        </header>
 
-          <Separator className="my-5" />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <DetailRow
-              icon={<Mail aria-hidden="true" className="size-4" />}
-              label="Email"
-              value={profile.email}
-            />
-            <DetailRow
-              icon={<Briefcase aria-hidden="true" className="size-4" />}
-              label="Job title"
-              value={profile.jobTitle}
-            />
-            <DetailRow
-              icon={<Building2 aria-hidden="true" className="size-4" />}
-              label="Department"
-              value={profile.department}
-            />
-            <DetailRow
-              icon={<Users aria-hidden="true" className="size-4" />}
-              label="Manager"
-              value={profile.managerName}
-            />
-            <DetailRow
-              icon={<Clock aria-hidden="true" className="size-4" />}
-              label="Time zone"
-              value={timeZoneLabel}
-            />
-            <DetailRow
-              icon={<Calendar aria-hidden="true" className="size-4" />}
-              label="Member since"
-              value={formatJoined(profile.createdAt)}
-            />
+        <SettingsSection title="About">
+          <div className="px-4 py-1">
+            <ProfileDetails profile={profile} />
           </div>
-        </Card>
+        </SettingsSection>
 
-        <Card padding="md">
-          <Card.Header>
-            <Card.Title>Preferences</Card.Title>
-            <Card.Description>Quick links to update how you work.</Card.Description>
-          </Card.Header>
-          <Card.Content className="grid gap-1" padding="none">
-            <PreferenceLink
-              label="Audio & video devices"
-              onNavigate={() => router.push("/settings")}
+        <SettingsSection title="Preferences">
+          {PREFERENCE_LINKS.map((link) => (
+            <SettingsLinkRow
+              description={link.description}
+              icon={link.icon}
+              key={link.hash}
+              label={link.label}
+              onClick={() => router.push(`/settings#${link.hash}`)}
             />
-            <PreferenceLink
-              label="Notification preferences"
-              onNavigate={() => router.push("/settings")}
-            />
-            <PreferenceLink
-              label="Account & security"
-              onNavigate={() => router.push("/settings")}
-            />
-          </Card.Content>
-        </Card>
+          ))}
+        </SettingsSection>
       </div>
+      <ProfileSheet
+        fallback={{ email: profile.email, image: profile.avatarUrl, name: profile.name }}
+        finalFocus={editRef}
+        onOpenChange={setEditing}
+        open={editing}
+        startEditing
+      />
     </>
-  );
-}
-
-function PageChromeHeader() {
-  return (
-    <PageChrome
-      bodyClassName="overflow-y-auto"
-      header={
-        <div>
-          <h1 className="text-display-xs font-semibold tracking-tight text-foreground">
-            Profile
-          </h1>
-          <p className="mt-1 text-sm text-secondary-foreground">
-            How you appear to your team across OpenMeet.
-          </p>
-        </div>
-      }
-      pageTitle="Profile"
-    />
   );
 }

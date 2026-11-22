@@ -20,7 +20,6 @@ import {
 } from "@openmeet/ui";
 import {
   ChevronRight,
-  Circle,
   HelpCircle,
   LogOut,
   Settings,
@@ -29,8 +28,11 @@ import {
   Video,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { logoutAction } from "@/app/actions";
+import { PresenceDot } from "@/components/profile/profile-parts";
+import { ProfileSheet } from "@/components/profile/profile-sheet";
+import { PRESENCE_OPTIONS, presenceOption, usePresence } from "@/components/profile/use-presence";
 
 type AppUser = {
   email: string;
@@ -38,49 +40,6 @@ type AppUser = {
   name: string;
   personalRoomSlug: string;
 };
-
-/**
- * Presence states shared with the real messaging presence seam
- * (`GET`/`PATCH /api/messaging/status`). These are the same four values the
- * legacy `SidebarStatusControl` writes, so both surfaces stay consistent.
- */
-type PresenceStatus = "away" | "busy" | "offline" | "online";
-
-const AVAILABILITY_OPTIONS: readonly {
-  iconClassName: string;
-  label: string;
-  value: PresenceStatus;
-}[] = [
-  {
-    iconClassName: "fill-success text-success",
-    label: "Available",
-    value: "online",
-  },
-  {
-    iconClassName: "fill-destructive text-destructive",
-    label: "Busy",
-    value: "busy",
-  },
-  {
-    iconClassName: "fill-warning text-warning",
-    label: "Away",
-    value: "away",
-  },
-  {
-    iconClassName: "fill-muted-foreground text-muted-foreground",
-    label: "Appear offline",
-    value: "offline",
-  },
-];
-
-function isPresenceStatus(value: unknown): value is PresenceStatus {
-  return (
-    value === "online" ||
-    value === "away" ||
-    value === "busy" ||
-    value === "offline"
-  );
-}
 
 async function copyText(value: string) {
   try {
@@ -107,80 +66,11 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
   const { state } = useSidebar();
   const themeContext = useThemeOptional();
   const [signOutOpen, setSignOutOpen] = useState(false);
-  const [presenceAvailable, setPresenceAvailable] = useState(false);
-  const [presence, setPresence] = useState<PresenceStatus>("offline");
-  const statusTextRef = useRef("");
+  const presence = usePresence();
+  const [profileOpen, setProfileOpen] = useState(false);
   const personalRoomPath = `/m/${user.personalRoomSlug}`;
-
-  // Real presence seam: the same endpoint the messaging status control uses, so
-  // availability chosen here is the workspace-wide Rocket.Chat presence rather
-  // than browser-local state.
-  useEffect(() => {
-    const controller = new AbortController();
-
-    void (async () => {
-      try {
-        const response = await fetch("/api/messaging/status", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          setPresenceAvailable(false);
-          return;
-        }
-        const payload = (await response.json()) as {
-          data?: { status?: string; statusText?: string };
-        };
-        if (isPresenceStatus(payload.data?.status)) {
-          setPresence(payload.data.status);
-        }
-        statusTextRef.current = payload.data?.statusText ?? "";
-        setPresenceAvailable(true);
-      } catch {
-        if (!controller.signal.aborted) {
-          setPresenceAvailable(false);
-        }
-      }
-    })();
-
-    return () => controller.abort();
-  }, []);
-
-  const updateAvailability = useCallback(
-    async (next: PresenceStatus) => {
-      const previous = presence;
-      if (next === previous) return;
-      setPresence(next);
-      try {
-        const response = await fetch("/api/messaging/status", {
-          body: JSON.stringify({
-            status: next,
-            statusText: statusTextRef.current,
-          }),
-          headers: { "content-type": "application/json" },
-          method: "PATCH",
-        });
-        if (!response.ok) {
-          throw new Error(`status update failed: ${response.status}`);
-        }
-        const payload = (await response.json()) as {
-          data?: { status?: string; statusText?: string };
-        };
-        if (isPresenceStatus(payload.data?.status)) {
-          setPresence(payload.data.status);
-        }
-        statusTextRef.current = payload.data?.statusText ?? statusTextRef.current;
-      } catch {
-        setPresence(previous);
-        toast.error("Could not update your availability");
-      }
-    },
-    [presence],
-  );
-
-  const currentAvailability =
-    AVAILABILITY_OPTIONS.find((option) => option.value === presence) ??
-    AVAILABILITY_OPTIONS[0];
+  const presenceAvailable = presence.available === true;
+  const currentAvailability = presenceOption(presence.status);
 
   async function copyPersonalRoom() {
     await copyText(toShareUrl(personalRoomPath));
@@ -196,7 +86,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
           <Avatar
             alt={user.name}
             fallback={user.name}
-            indicator={presenceAvailable ? presence : undefined}
+            indicator={presenceAvailable ? presence.status : undefined}
             shape="rounded"
             size="sm"
             src={user.image ?? undefined}
@@ -221,9 +111,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
                     className="w-full justify-start"
                     endIcon={<ChevronRight className="ml-auto size-4" />}
                     size="sm"
-                    startIcon={
-                      <Circle className={`size-3.5 ${currentAvailability.iconClassName}`} />
-                    }
+                    startIcon={<PresenceDot className={currentAvailability.dotClassName} />}
                     variant="secondary"
                   >
                     Availability
@@ -233,12 +121,12 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
                 <DropdownMenu.Popup align="end" side="right" width="sm">
                   <DropdownMenu.Items>
                     <DropdownMenu.Label>Availability</DropdownMenu.Label>
-                    {AVAILABILITY_OPTIONS.map((option) => (
+                    {PRESENCE_OPTIONS.map((option) => (
                       <DropdownMenu.Item
-                        icon={<Circle className={`size-3.5 ${option.iconClassName}`} />}
+                        icon={<PresenceDot className={option.dotClassName} />}
                         key={option.value}
-                        onClick={() => void updateAvailability(option.value)}
-                        shortcut={presence === option.value ? "✓" : undefined}
+                        onClick={() => void presence.setStatus(option.value)}
+                        shortcut={presence.status === option.value ? "✓" : undefined}
                       >
                         {option.label}
                       </DropdownMenu.Item>
@@ -251,7 +139,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
         ) : null}
         <NavAccountMenuSeparator />
         <NavAccountMenuSection>
-          <NavAccountMenuItem icon={<UserCircle />} onSelect={() => router.push("/profile")}>
+          <NavAccountMenuItem icon={<UserCircle />} onSelect={() => setProfileOpen(true)}>
             Profile
           </NavAccountMenuItem>
           <NavAccountMenuItem icon={<Settings />} onSelect={() => router.push("/settings")}>
@@ -299,6 +187,12 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
           </Button>
         </NavAccountMenuFooter>
       </NavAccountMenuContent>
+
+      <ProfileSheet
+        fallback={{ email: user.email, image: user.image, name: user.name }}
+        onOpenChange={setProfileOpen}
+        open={profileOpen}
+      />
 
       <AlertDialog onOpenChange={setSignOutOpen} open={signOutOpen}>
         <AlertDialog.Popup size="sm">
