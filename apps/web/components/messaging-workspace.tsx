@@ -5697,7 +5697,7 @@ export function MessagingWorkspace({
           }
           presenceLabel={(presence) => presenceText(presence)}
           renderRoomMenu={(room) => renderRoomMenu(room)}
-          selectedRoomId={selectedRoomId}
+          selectedRoomId={newMessageOpen ? null : selectedRoomId}
         />
       </aside>
 

@@ -379,7 +379,11 @@ export function FilePreviewProvider({
         </span>
       ) : null}
       {position && source ? (
-        <span className="ms-2 text-[13px] tabular-nums text-muted-foreground max-sm:hidden">{position}</span>
+        <span className="ms-2 text-[13px] tabular-nums text-muted-foreground max-sm:hidden">
+          {copy.filePosition
+            .replace("{index}", String((state?.index ?? 0) + 1))
+            .replace("{count}", String(count))}
+        </span>
       ) : null}
       <span className="flex-1" />
       <a

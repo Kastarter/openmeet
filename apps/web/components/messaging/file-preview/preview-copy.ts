@@ -25,6 +25,7 @@ export interface PreviewCopy {
   noPreview: string;
   noPreviewDetail: string;
   of: string;
+  filePosition: string;
   open: string;
   previewFailed: string;
   previewFailedDetail: string;
@@ -63,6 +64,7 @@ export const PREVIEW_COPY_EN: PreviewCopy = {
   noPreview: "Preview not available",
   noPreviewDetail: "This file type cannot be shown here. Download it to open it on your device.",
   of: "of",
+  filePosition: "File {index} of {count}",
   open: "Open preview",
   previewFailed: "Preview not available",
   previewFailedDetail: "The file could not be shown here. You can still download it.",
@@ -101,6 +103,7 @@ export const PREVIEW_COPY_AR: PreviewCopy = {
   noPreview: "المعاينة غير متاحة",
   noPreviewDetail: "لا يمكن عرض هذا النوع من الملفات هنا. نزّله لفتحه على جهازك.",
   of: "من",
+  filePosition: "ملف {index} من {count}",
   open: "فتح المعاينة",
   previewFailed: "المعاينة غير متاحة",
   previewFailedDetail: "تعذر عرض الملف هنا. لا يزال بإمكانك تنزيله.",

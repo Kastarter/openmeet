@@ -237,14 +237,17 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
   return (
     <section aria-live="polite" className="portal-chat-ai-actions">
       <div className="portal-chat-ai-row">
-        <button
-          className="portal-chat-ai-button"
-          disabled={props.disabled || Boolean(busyAction) || !props.draft.trim()}
-          onClick={() => void request("refine")}
-          type="button"
-        >
-          {busyAction === "refine" ? labels.refining : labels.refineDraft}
-        </button>
+        {/* Shown only once there is a draft to refine, never as a greyed chip. */}
+        {props.draft.trim() || busyAction === "refine" ? (
+          <button
+            className="portal-chat-ai-button"
+            disabled={props.disabled || Boolean(busyAction) || !props.draft.trim()}
+            onClick={() => void request("refine")}
+            type="button"
+          >
+            {busyAction === "refine" ? labels.refining : labels.refineDraft}
+          </button>
+        ) : null}
         {props.showSummary ? (
           <button
             className="portal-chat-ai-button"
