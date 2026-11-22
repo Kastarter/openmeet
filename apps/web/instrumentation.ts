@@ -1,0 +1,8 @@
+/** Runs once when a Next.js server starts. */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Queued agent webhook retries resume after a restart without waiting for
+  // a new event.
+  const { ensureAgentWebhookRetryLoop } = await import("@/lib/agents/webhook-retry-loop");
+  ensureAgentWebhookRetryLoop();
+}

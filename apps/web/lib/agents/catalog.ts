@@ -101,17 +101,23 @@ export const AGENT_WEBHOOK_OPTIONAL_SCOPES = [
 export type AgentWebhookOptionalScope = (typeof AGENT_WEBHOOK_OPTIONAL_SCOPES)[number];
 
 export interface AgentWebhookDeliveryDto {
+  /** 1 for the first try; retries of the same event count up. */
+  attempt: number;
   createdAt: string;
   durationMs: number;
   error: string | null;
   eventId: string;
   eventType: string;
   id: string;
+  /** Set when this attempt failed and another one is queued. */
+  nextAttemptAt: string | null;
   ok: boolean;
   responseBody: string | null;
   status: number | null;
   test: boolean;
 }
+
+export const AGENT_WEBHOOK_MAX_ATTEMPTS = 5;
 
 export type AgentKind = "nocode" | "webhook";
 export type AgentVisibility = "private" | "workspace";

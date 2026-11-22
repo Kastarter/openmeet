@@ -1274,6 +1274,7 @@ model Agent {
   mcpConnections AgentMcpConnection[]
   webhook        AgentWebhook?
   deliveries     AgentWebhookDelivery[]
+  webhookRetries AgentWebhookRetry[]
 
   @@index([organizationId, archivedAt])
   @@index([createdById])
@@ -1365,6 +1366,10 @@ model AgentWebhookDelivery {
   /// True for "Send test event" deliveries.
   test         Boolean  @default(false)
   ok           Boolean
+  /// 1 for the first try; retries of the same event count up.
+  attempt      Int      @default(1)
+  /// Set when this attempt failed and another one is queued for that time.
+  nextAttemptAt DateTime? @db.Timestamptz(3)
   status       Int?
   error        String?
   durationMs   Int
@@ -1375,4 +1380,25 @@ model AgentWebhookDelivery {
   agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
   @@index([agentId, createdAt])
+}
+
+/// A failed webhook delivery waiting for its next attempt. Removed once the
+/// event is delivered or given up. Claimed by pushing nextAttemptAt forward.
+model AgentWebhookRetry {
+  id            String   @id @default(cuid())
+  agentId       String
+  eventId       String   @unique
+  eventType     String
+  /// The event JSON, re-signed with a fresh timestamp on every attempt.
+  body          String   @db.Text
+  invokerId     String
+  /// The number the next attempt will carry.
+  attempt       Int
+  nextAttemptAt DateTime @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([nextAttemptAt])
+  @@index([agentId])
 }

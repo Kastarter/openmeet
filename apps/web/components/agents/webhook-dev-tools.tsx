@@ -7,6 +7,7 @@ import { agentsApi, type AgentTestEventResult } from "@/components/agents/agents
 import { agentQuickStartSamples } from "@/components/agents/agent-snippets";
 import {
   AGENT_WEBHOOK_BASE_SCOPES,
+  AGENT_WEBHOOK_MAX_ATTEMPTS,
   AGENT_WEBHOOK_EVENTS,
   AGENT_WEBHOOK_EVENT_INFO,
   AGENT_WEBHOOK_OPTIONAL_SCOPES,
@@ -170,6 +171,44 @@ export function TestEventPanel({ agentId, onSent }: { agentId: string; onSent?: 
   );
 }
 
+/** Attempts of one event, newest first, in the order their latest attempt arrived. */
+function groupByEvent(deliveries: AgentWebhookDeliveryDto[]) {
+  const groups = new Map<string, AgentWebhookDeliveryDto[]>();
+  for (const delivery of deliveries) {
+    const group = groups.get(delivery.eventId);
+    if (group) group.push(delivery);
+    else groups.set(delivery.eventId, [delivery]);
+  }
+  return [...groups.values()];
+}
+
+function eventState(attempts: AgentWebhookDeliveryDto[]) {
+  const latest = attempts[0];
+  if (latest.ok) {
+    return {
+      color: "success" as const,
+      dot: "bg-success",
+      label: latest.attempt > 1 ? `Delivered on attempt ${latest.attempt}` : "Delivered",
+      short: `Attempt ${latest.attempt}`,
+    };
+  }
+  if (latest.nextAttemptAt) {
+    const seconds = Math.max(0, Math.round((new Date(latest.nextAttemptAt).getTime() - Date.now()) / 1000));
+    return {
+      color: "warning" as const,
+      dot: "bg-warning",
+      label: `Failed attempt ${latest.attempt}; retrying ${seconds > 0 ? `in ${seconds}s` : "now"}`,
+      short: "Retrying",
+    };
+  }
+  return {
+    color: "destructive" as const,
+    dot: "bg-destructive",
+    label: latest.attempt > 1 ? `Failed after ${latest.attempt} attempts` : "Failed, not retried",
+    short: `Failed ×${latest.attempt}`,
+  };
+}
+
 function timeAgo(iso: string) {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (seconds < 60) return `${seconds}s ago`;
@@ -205,7 +244,9 @@ export function DeliveryLog({ agentId, refreshKey }: { agentId: string; refreshK
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Last 50 deliveries, newest first.</p>
+        <p className="text-xs text-muted-foreground">
+          Last 50 attempts, newest first. Failed events are retried up to {AGENT_WEBHOOK_MAX_ATTEMPTS} times.
+        </p>
         <Button
           appearance="ghost"
           aria-label="Refresh deliveries"
@@ -226,46 +267,67 @@ export function DeliveryLog({ agentId, refreshKey }: { agentId: string; refreshK
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border">
-          {deliveries.map((delivery) => (
-            <li key={delivery.id}>
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
-                  <span
-                    aria-label={delivery.ok ? "Delivered" : "Failed"}
-                    className={`size-2 shrink-0 rounded-full ${delivery.ok ? "bg-success" : "bg-destructive"}`}
-                    role="img"
-                  />
-                  <code className="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={delivery.eventType}>
-                    {delivery.eventType}
-                  </code>
-                  <span className="w-10 shrink-0">
-                    {delivery.test ? (
+          {groupByEvent(deliveries).map((attempts) => {
+            const latest = attempts[0];
+            const state = eventState(attempts);
+            return (
+              <li key={latest.eventId}>
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-3 py-2 text-sm hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+                    <span
+                      aria-label={state.label}
+                      className={`size-2 shrink-0 rounded-full ${state.dot}`}
+                      role="img"
+                    />
+                    <code className="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={latest.eventType}>
+                      {latest.eventType}
+                    </code>
+                    {latest.test ? (
                       <Badge color="secondary" size="sm" variant="soft">
                         Test
                       </Badge>
                     ) : null}
-                  </span>
-                  <span className="w-10 shrink-0 text-end tabular-nums text-secondary-foreground">
-                    {delivery.status ?? "None"}
-                  </span>
-                  <span className="w-16 shrink-0 text-end tabular-nums text-secondary-foreground max-sm:hidden">
-                    {delivery.durationMs} ms
-                  </span>
-                  <span className="w-16 shrink-0 text-end text-xs text-muted-foreground">{timeAgo(delivery.createdAt)}</span>
-                </summary>
-                <div className="flex flex-col gap-1 border-t border-border-subtle bg-surface-1 px-3 py-2 text-xs">
-                  <p className="text-secondary-foreground">
-                    {statusLabel(delivery)} · {delivery.durationMs} ms · <span className="break-all font-mono">{delivery.eventId}</span> ·{" "}
-                    {new Date(delivery.createdAt).toLocaleString()}
-                  </p>
-                  {delivery.error ? <p className="text-destructive">{delivery.error}</p> : null}
-                  <pre className="max-h-40 overflow-auto font-mono text-[12px] leading-5 text-secondary-foreground">
-                    {delivery.responseBody || "Empty response body."}
-                  </pre>
-                </div>
-              </details>
-            </li>
-          ))}
+                    {latest.attempt > 1 || latest.nextAttemptAt ? (
+                      <Badge color={state.color} size="sm" variant="soft">
+                        {state.short}
+                      </Badge>
+                    ) : null}
+                    <span className="w-10 shrink-0 text-end tabular-nums text-secondary-foreground">
+                      {latest.status ?? "None"}
+                    </span>
+                    <span className="w-16 shrink-0 text-end tabular-nums text-secondary-foreground max-sm:hidden">
+                      {latest.durationMs} ms
+                    </span>
+                    <span className="w-16 shrink-0 text-end text-xs text-muted-foreground">{timeAgo(latest.createdAt)}</span>
+                  </summary>
+                  <div className="flex flex-col gap-2 border-t border-border-subtle bg-surface-1 px-3 py-2 text-xs">
+                    <p className="text-secondary-foreground">
+                      {state.label} · <span className="break-all font-mono">{latest.eventId}</span>
+                    </p>
+                    <ol className="flex flex-col gap-2">
+                      {attempts.map((delivery) => (
+                        <li className="flex flex-col gap-1" key={delivery.id}>
+                          <p className="text-secondary-foreground">
+                            <span className="font-medium text-foreground">
+                              Attempt {delivery.attempt} of {AGENT_WEBHOOK_MAX_ATTEMPTS}
+                            </span>{" "}
+                            · {statusLabel(delivery)} · {delivery.durationMs} ms ·{" "}
+                            {new Date(delivery.createdAt).toLocaleString()}
+                          </p>
+                          {delivery.error ? <p className="text-destructive">{delivery.error}</p> : null}
+                          {delivery.responseBody ? (
+                            <pre className="max-h-40 overflow-auto font-mono text-[12px] leading-5 text-secondary-foreground">
+                              {delivery.responseBody}
+                            </pre>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

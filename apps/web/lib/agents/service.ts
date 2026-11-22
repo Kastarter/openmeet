@@ -829,12 +829,14 @@ export async function listAgentDeliveries(actor: AgentActor, id: string): Promis
     where: { agentId: agent.id },
   });
   return rows.map((row) => ({
+    attempt: row.attempt,
     createdAt: row.createdAt.toISOString(),
     durationMs: row.durationMs,
     error: row.error,
     eventId: row.eventId,
     eventType: row.eventType,
     id: row.id,
+    nextAttemptAt: row.nextAttemptAt?.toISOString() ?? null,
     ok: row.ok,
     responseBody: row.responseBody,
     status: row.status,
