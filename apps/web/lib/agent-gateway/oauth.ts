@@ -8,6 +8,7 @@ import {
   verifyPkceS256,
 } from "@/lib/agent-gateway/crypto";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
+import { AGENT_WEBHOOK_BASE_SCOPES, AGENT_WEBHOOK_OPTIONAL_SCOPES } from "@/lib/agents/catalog";
 import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
 import {
   normalizeAgentScopes,
@@ -480,11 +481,23 @@ async function exchangeRefreshToken(
   });
 }
 
-/** Scopes a registered agent's confidential client may hold. */
-export const REGISTERED_AGENT_SCOPES = [
-  "agent-conversations:read",
-  "agent-conversations:write",
-] as const;
+/** Scopes a registered agent's confidential client always holds. */
+export const REGISTERED_AGENT_SCOPES = AGENT_WEBHOOK_BASE_SCOPES;
+
+/**
+ * Read scopes a creator may add to a registered agent. They run as the
+ * creator, so the agent can read what the creator can read.
+ */
+export const REGISTERED_AGENT_OPTIONAL_SCOPES = AGENT_WEBHOOK_OPTIONAL_SCOPES;
+
+const REGISTERED_AGENT_SCOPE_SET = new Set<string>([
+  ...REGISTERED_AGENT_SCOPES,
+  ...REGISTERED_AGENT_OPTIONAL_SCOPES,
+]);
+
+export function isRegisteredAgentScope(scope: string) {
+  return REGISTERED_AGENT_SCOPE_SET.has(scope);
+}
 
 /**
  * client_credentials for confidential clients that OpenMeet issued to a
@@ -514,13 +527,6 @@ async function exchangeClientCredentials(
   ) {
     throw new AgentGatewayError("Client authentication failed.", 401, "invalid_client");
   }
-  const requested = form.get("scope")?.trim();
-  const scopes = requested
-    ? [...new Set(requested.split(/\s+/))]
-    : [...REGISTERED_AGENT_SCOPES];
-  if (scopes.some((scope) => !(REGISTERED_AGENT_SCOPES as readonly string[]).includes(scope))) {
-    throw new AgentGatewayError("The requested scope is not available to agent clients.", 400, "invalid_scope");
-  }
   const grant = await prisma.agentGrant.findUnique({
     where: {
       agentClientId_delegatedUserId: {
@@ -530,6 +536,13 @@ async function exchangeClientCredentials(
     },
   });
   if (!grant || grant.revokedAt) throw oauthInvalidGrant();
+  // The grant holds the scopes the creator chose for the agent.
+  const allowed = grant.scopes.filter(isRegisteredAgentScope);
+  const requested = form.get("scope")?.trim();
+  const scopes = requested ? [...new Set(requested.split(/\s+/))] : allowed;
+  if (scopes.some((scope) => !allowed.includes(scope))) {
+    throw new AgentGatewayError("The requested scope is not granted to this agent.", 400, "invalid_scope");
+  }
 
   const accessToken = issueAgentSecret("ac");
   const now = new Date();

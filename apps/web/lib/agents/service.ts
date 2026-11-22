@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { issueAgentClientId, issueAgentSecret, hashAgentSecret } from "@/lib/agent-gateway/crypto";
 import { REGISTERED_AGENT_SCOPES } from "@/lib/agent-gateway/oauth";
+import { deliverAgentWebhook, buildAgentWebhookEvent } from "@/lib/agents/webhook";
 import {
   addAgentBotToRoom,
   ensureAgentBot,
@@ -16,7 +17,11 @@ import {
   AGENT_AVATAR_COLORS,
   AGENT_LIMITS,
   AGENT_TOOL_IDS,
+  AGENT_WEBHOOK_EVENTS,
+  AGENT_WEBHOOK_OPTIONAL_SCOPES,
   type AgentAvatarColor,
+  type AgentWebhookDeliveryDto,
+  type AgentWebhookEventId,
   type AgentAccessDto,
   type AgentDetailDto,
   type AgentIssuedSecretsDto,
@@ -43,7 +48,12 @@ const AGENT_INCLUDE = {
     select: { contentType: true, createdAt: true, fileName: true, id: true, sizeBytes: true, text: true },
   },
   mcpConnections: { orderBy: { createdAt: "asc" as const } },
-  oauthClient: { select: { clientId: true } },
+  oauthClient: {
+    select: {
+      clientId: true,
+      grants: { select: { delegatedUserId: true, revokedAt: true, scopes: true } },
+    },
+  },
   webhook: true,
 } as const;
 
@@ -196,6 +206,12 @@ function detail(agent: AgentRow, actor: AgentActor, role: string, grant: GrantRo
     webhook:
       editable && agent.webhook
         ? {
+            events: agent.webhook.events.filter((event): event is AgentWebhookEventId =>
+              (AGENT_WEBHOOK_EVENTS as readonly string[]).includes(event),
+            ),
+            scopes:
+              agent.oauthClient?.grants.find((grant) => grant.delegatedUserId === agent.createdById && !grant.revokedAt)
+                ?.scopes ?? [],
             lastDeliveryAt: agent.webhook.lastDeliveryAt?.toISOString() ?? null,
             lastError: agent.webhook.lastError,
             lastStatus: agent.webhook.lastStatus,
@@ -235,6 +251,8 @@ const createSchema = z
     modelTier: editableFields.modelTier.optional().default("quality"),
     tools: editableFields.tools.optional().default([]),
     visibility: editableFields.visibility.optional().default("private"),
+    webhookEvents: z.array(z.enum(AGENT_WEBHOOK_EVENTS)).min(1, "Pick at least one event.").optional(),
+    webhookScopes: z.array(z.enum(AGENT_WEBHOOK_OPTIONAL_SCOPES)).optional(),
     webhookUrl: z.string().trim().max(2_000).optional(),
   })
   .strict();
@@ -242,6 +260,8 @@ const createSchema = z
 const updateSchema = z
   .object({
     ...Object.fromEntries(Object.entries(editableFields).map(([key, value]) => [key, value.optional()])),
+    webhookEvents: z.array(z.enum(AGENT_WEBHOOK_EVENTS)).min(1, "Pick at least one event.").optional(),
+    webhookScopes: z.array(z.enum(AGENT_WEBHOOK_OPTIONAL_SCOPES)).optional(),
     webhookUrl: z.string().trim().max(2_000).optional(),
   })
   .strict() as z.ZodType<
@@ -254,6 +274,8 @@ const updateSchema = z
     name: string;
     tools: AgentToolId[];
     visibility: "private" | "workspace";
+    webhookEvents: AgentWebhookEventId[];
+    webhookScopes: Array<(typeof AGENT_WEBHOOK_OPTIONAL_SCOPES)[number]>;
     webhookUrl: string;
   }>
 >;
@@ -426,11 +448,16 @@ export async function createAgent(actor: AgentActor, raw: unknown) {
           agentClientId: client.id,
           delegatedUserId: actor.id,
           organizationId: membership.organizationId,
-          scopes: [...REGISTERED_AGENT_SCOPES],
+          scopes: [...REGISTERED_AGENT_SCOPES, ...(input.webhookScopes ?? [])],
         },
       });
       await tx.agentWebhook.create({
-        data: { agentId: created.id, signingSecret: sealAgentSecret(signingSecret!), url: webhookUrl! },
+        data: {
+          agentId: created.id,
+          events: input.webhookEvents ?? ["mention", "direct_message"],
+          signingSecret: sealAgentSecret(signingSecret!),
+          url: webhookUrl!,
+        },
       });
       secrets.clientId = client.clientId;
       secrets.clientSecret = clientSecret;
@@ -444,7 +471,7 @@ export async function createAgent(actor: AgentActor, raw: unknown) {
 export async function updateAgent(actor: AgentActor, id: string, raw: unknown) {
   const input = parseAgentInput(updateSchema, raw);
   const { agent } = await requireAgent(actor, id, { edit: true });
-  const { webhookUrl, ...fields } = input;
+  const { webhookEvents, webhookScopes, webhookUrl, ...fields } = input;
   await prisma.agent.update({
     data: {
       ...fields,
@@ -452,8 +479,33 @@ export async function updateAgent(actor: AgentActor, id: string, raw: unknown) {
     },
     where: { id: agent.id },
   });
-  if (webhookUrl !== undefined && agent.kind === "webhook") {
-    await prisma.agentWebhook.update({ data: { url: webhookUrlOrThrow(webhookUrl) }, where: { agentId: agent.id } });
+  if (agent.kind === "webhook" && (webhookUrl !== undefined || webhookEvents !== undefined)) {
+    await prisma.agentWebhook.update({
+      data: {
+        ...(webhookUrl !== undefined ? { url: webhookUrlOrThrow(webhookUrl) } : {}),
+        ...(webhookEvents !== undefined ? { events: webhookEvents } : {}),
+      },
+      where: { agentId: agent.id },
+    });
+  }
+  if (agent.kind === "webhook" && webhookScopes !== undefined && agent.oauthClientId && agent.createdById) {
+    const next = [...REGISTERED_AGENT_SCOPES, ...new Set(webhookScopes)];
+    const current = agent.oauthClient?.grants.find((grant) => grant.delegatedUserId === agent.createdById)?.scopes ?? [];
+    const changed = next.length !== current.length || next.some((scope) => !current.includes(scope));
+    if (changed) {
+      // Tokens already issued carry the old scopes, so they stop working and
+      // the agent exchanges its credentials again.
+      await prisma.$transaction([
+        prisma.agentGrant.updateMany({
+          data: { scopes: next },
+          where: { agentClientId: agent.oauthClientId, delegatedUserId: agent.createdById, revokedAt: null },
+        }),
+        prisma.agentAccessToken.updateMany({
+          data: { revokedAt: new Date() },
+          where: { grant: { agentClientId: agent.oauthClientId }, revokedAt: null },
+        }),
+      ]);
+    }
   }
   if (fields.name && fields.name !== agent.name) {
     await renameAgentBot({ ...agent, name: fields.name });
@@ -718,4 +770,74 @@ export async function agentAvatar(actor: AgentActor, id: string) {
     where: { OR: [{ id }, { botRcUserId: id }], organizationId: membership.organizationId },
   });
   return agent?.avatarDataUri ?? null;
+}
+
+/* ---------------------------------------------------------------- webhook developer tools */
+
+function requireWebhookAgent(agent: AgentRow) {
+  if (agent.kind !== "webhook") {
+    throw new MessagingError("Only external agents have an endpoint.", 400, "invalid_arguments");
+  }
+}
+
+/**
+ * Sends a signed agent.ping with sample data to the agent's endpoint, the
+ * same way a real event is sent, and returns what the endpoint answered.
+ */
+export async function sendAgentTestEvent(actor: AgentActor, id: string, apiOrigin: string) {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  requireWebhookAgent(agent);
+  await enforceRateLimit({ limit: 10, scope: "agent-test-event", userId: actor.id, windowMs: 60_000 });
+  const username = agent.botRcUsername ?? "your-agent";
+  const result = await deliverAgentWebhook({
+    agent,
+    event: buildAgentWebhookEvent({
+      agent: { id: agent.id, name: agent.name, username: agent.botRcUsername },
+      api: {
+        baseUrl: new URL("/api/agent/v1", apiOrigin).toString(),
+        replyTool: "post_agent_message",
+        tokenUrl: new URL("/api/agent/oauth/token", apiOrigin).toString(),
+      },
+      context: [],
+      conversation: { kind: "channel", name: "test", roomId: "test-room", threadId: null },
+      message: {
+        id: "test-message",
+        sender: { name: actor.name, username: "test-sender" },
+        sentAt: new Date().toISOString(),
+        text: `@${username} This is a test event from OpenMeet.`,
+      },
+      type: "agent.ping",
+    }),
+    invokerId: actor.id,
+    test: true,
+  });
+  return {
+    durationMs: result.durationMs,
+    error: result.error,
+    ok: result.ok,
+    responseBody: result.responseBody,
+    status: result.status,
+  };
+}
+
+export async function listAgentDeliveries(actor: AgentActor, id: string): Promise<AgentWebhookDeliveryDto[]> {
+  const { agent } = await requireAgent(actor, id, { edit: true });
+  requireWebhookAgent(agent);
+  const rows = await prisma.agentWebhookDelivery.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    where: { agentId: agent.id },
+  });
+  return rows.map((row) => ({
+    createdAt: row.createdAt.toISOString(),
+    durationMs: row.durationMs,
+    error: row.error,
+    eventId: row.eventId,
+    eventType: row.eventType,
+    id: row.id,
+    ok: row.ok,
+    responseBody: row.responseBody,
+    status: row.status,
+    test: row.test,
+  }));
 }

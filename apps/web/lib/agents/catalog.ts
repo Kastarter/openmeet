@@ -73,6 +73,46 @@ export const AGENT_LIMITS = {
   nameMax: 60,
 } as const;
 
+/** Event subscriptions an external agent can choose. Test pings always go out. */
+export const AGENT_WEBHOOK_EVENTS = ["mention", "direct_message", "channel_message"] as const;
+export type AgentWebhookEventId = (typeof AGENT_WEBHOOK_EVENTS)[number];
+
+export const AGENT_WEBHOOK_EVENT_INFO: Record<AgentWebhookEventId, { description: string; label: string; type: string }> = {
+  channel_message: {
+    description: "Every message in channels the agent was added to. Busy channels send a lot.",
+    label: "All messages in its channels",
+    type: "agent.message",
+  },
+  direct_message: { description: "Every message someone sends the agent directly.", label: "Direct messages", type: "agent.direct_message" },
+  mention: { description: "Someone writes @agent in a channel it was added to.", label: "Mentions", type: "agent.mention" },
+};
+
+/** Scopes an external agent always gets. */
+export const AGENT_WEBHOOK_BASE_SCOPES = ["agent-conversations:read", "agent-conversations:write"] as const;
+/** Read scopes the creator can add. They run as the creator. Keep in sync with lib/agent-gateway/oauth.ts. */
+export const AGENT_WEBHOOK_OPTIONAL_SCOPES = [
+  "people:read",
+  "availability:read",
+  "meetings:read",
+  "notes:read",
+  "action-items:read",
+  "messages:read",
+] as const;
+export type AgentWebhookOptionalScope = (typeof AGENT_WEBHOOK_OPTIONAL_SCOPES)[number];
+
+export interface AgentWebhookDeliveryDto {
+  createdAt: string;
+  durationMs: number;
+  error: string | null;
+  eventId: string;
+  eventType: string;
+  id: string;
+  ok: boolean;
+  responseBody: string | null;
+  status: number | null;
+  test: boolean;
+}
+
 export type AgentKind = "nocode" | "webhook";
 export type AgentVisibility = "private" | "workspace";
 export type AgentModelTier = "fast" | "quality";
@@ -139,6 +179,9 @@ export interface AgentDetailDto extends AgentSummaryDto {
   oauthClientId: string | null;
   tools: AgentToolId[];
   webhook: {
+    events: AgentWebhookEventId[];
+    /** Every scope the agent's token can hold, base scopes included. */
+    scopes: string[];
     lastDeliveryAt: string | null;
     lastError: string | null;
     lastStatus: number | null;

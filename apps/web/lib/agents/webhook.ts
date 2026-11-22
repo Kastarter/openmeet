@@ -21,8 +21,56 @@ export type AgentWebhookEvent = {
   createdAt: string;
   id: string;
   message: { id: string; sender: { name: string; username: string }; sentAt: string; text: string };
-  type: "agent.direct_message" | "agent.mention" | "agent.ping";
+  type: AgentWebhookEventType;
 };
+
+export type AgentWebhookEventType = "agent.direct_message" | "agent.mention" | "agent.message" | "agent.ping";
+
+const DELIVERIES_KEPT = 50;
+const RESPONSE_BODY_CHARS = 1_000;
+
+async function readTrimmedBody(response: Response) {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (text.length < RESPONSE_BODY_CHARS) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return text.length > RESPONSE_BODY_CHARS ? `${text.slice(0, RESPONSE_BODY_CHARS)}…` : text;
+}
+
+async function recordDelivery(row: {
+  agentId: string;
+  durationMs: number;
+  error: string | null;
+  eventId: string;
+  eventType: string;
+  responseBody: string | null;
+  status: number | null;
+  test: boolean;
+}) {
+  try {
+    await prisma.agentWebhookDelivery.create({ data: { ...row, ok: !row.error } });
+    const stale = await prisma.agentWebhookDelivery.findMany({
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+      skip: DELIVERIES_KEPT,
+      where: { agentId: row.agentId },
+    });
+    if (stale.length) {
+      await prisma.agentWebhookDelivery.deleteMany({ where: { id: { in: stale.map((entry) => entry.id) } } });
+    }
+  } catch (caught) {
+    console.error("Could not record the webhook delivery", caught);
+  }
+}
 
 export function signAgentWebhook(secret: string, timestamp: string, body: string) {
   return `v1=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
@@ -38,18 +86,21 @@ export async function deliverAgentWebhook({
   agent,
   event,
   invokerId,
+  test = false,
 }: {
   agent: { id: string; oauthClientId: string | null; organizationId: string };
   event: AgentWebhookEvent;
   invokerId: string;
+  test?: boolean;
 }) {
   const webhook = await prisma.agentWebhook.findUnique({ where: { agentId: agent.id } });
-  if (!webhook) return { ok: false, status: null as number | null };
+  if (!webhook) return { durationMs: 0, error: "No endpoint is set.", ok: false, responseBody: null, status: null as number | null };
   const body = JSON.stringify(event);
   const timestamp = String(Math.floor(Date.now() / 1_000));
   const startedAt = Date.now();
   let status: number | null = null;
   let error: string | null = null;
+  let responseBody: string | null = null;
   try {
     const url = await assertAgentOutboundUrlAllowed(webhook.url);
     const response = await agentOutboundFetch(url, {
@@ -66,11 +117,22 @@ export async function deliverAgentWebhook({
       signal: AbortSignal.timeout(10_000),
     });
     status = response.status;
-    await response.body?.cancel().catch(() => undefined);
+    responseBody = await readTrimmedBody(response).catch(() => null);
     if (!response.ok) error = `The endpoint answered HTTP ${response.status}.`;
   } catch (caught) {
     error = describeOutboundError(caught, "Delivery failed.");
   }
+  const durationMs = Date.now() - startedAt;
+  await recordDelivery({
+    agentId: agent.id,
+    durationMs,
+    error,
+    eventId: event.id,
+    eventType: event.type,
+    responseBody,
+    status,
+    test,
+  });
   await prisma.agentWebhook.update({
     data: { lastDeliveryAt: new Date(), lastError: error, lastStatus: status },
     where: { id: webhook.id },
@@ -83,7 +145,7 @@ export async function deliverAgentWebhook({
           argsHash: hashAgentArguments({ event: event.id, type: event.type }),
           completedAt: new Date(),
           delegatedUserId: invokerId,
-          durationMs: Date.now() - startedAt,
+          durationMs,
           errorCode: error ? "webhook_failed" : null,
           organizationId: agent.organizationId,
           outcome: error ? "failed" : "succeeded",
@@ -93,5 +155,5 @@ export async function deliverAgentWebhook({
       })
       .catch((caught) => console.error("Could not write the webhook audit row", caught));
   }
-  return { error, ok: !error, status };
+  return { durationMs, error, ok: !error, responseBody, status };
 }

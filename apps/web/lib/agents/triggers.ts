@@ -8,7 +8,7 @@ import {
   type AgentTranscriptLine,
   type RuntimeAgent,
 } from "@/lib/agents/runtime";
-import { buildAgentWebhookEvent, deliverAgentWebhook } from "@/lib/agents/webhook";
+import { buildAgentWebhookEvent, deliverAgentWebhook, type AgentWebhookEventType } from "@/lib/agents/webhook";
 import type { RocketChatMessage } from "@/lib/messaging/rocketchat";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit } from "@/lib/rate-limit";
@@ -157,7 +157,21 @@ export async function dispatchAgentTriggers({
       if (!agent?.botRcUsername || agent.organizationId !== membership.organizationId) return;
       if (message.sender.id === agent.botRcUserId) return;
       const direct = install.roomKind === "direct";
-      if (!direct && !mentionsBot(message, agent.botRcUsername)) return;
+      const mentioned = !direct && mentionsBot(message, agent.botRcUsername);
+      let eventType: AgentWebhookEventType = direct ? "agent.direct_message" : "agent.mention";
+      if (agent.kind === "webhook") {
+        const events = await prisma.agentWebhook
+          .findUnique({ select: { events: true }, where: { agentId: agent.id } })
+          .then((row) => row?.events ?? []);
+        if (direct) {
+          if (!events.includes("direct_message")) return;
+        } else if (!(mentioned && events.includes("mention"))) {
+          if (!events.includes("channel_message")) return;
+          eventType = "agent.message";
+        }
+      } else if (!direct && !mentioned) {
+        return;
+      }
 
       const conversation = {
         roomId,
@@ -167,6 +181,9 @@ export async function dispatchAgentTriggers({
       };
       const retryAfter = await allowRun(agent.id, user.id);
       if (retryAfter !== null) {
+        // Ordinary channel traffic is dropped quietly; only someone who asked
+        // the agent directly gets a notice.
+        if (eventType === "agent.message") return;
         // Say it once per room per minute, not once per message over the limit.
         const notice = await consumeRateLimit({
           limit: 1,
@@ -205,7 +222,7 @@ export async function dispatchAgentTriggers({
               sentAt: message.sentAt,
               text: message.text,
             },
-            type: direct ? "agent.direct_message" : "agent.mention",
+            type: eventType,
           }),
           invokerId: user.id,
         });
