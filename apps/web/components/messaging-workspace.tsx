@@ -167,6 +167,7 @@ import type {
   MessagingUserProfileDto,
 } from "@/lib/messaging/contracts";
 import { ProfilePanel, type ProfilePanelLabels } from "@/components/messaging/profile-panel";
+import { ProfileSheet } from "@/components/profile/profile-sheet";
 import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
 import { agentsApi } from "@/components/agents/agents-api";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
@@ -1531,6 +1532,8 @@ export function MessagingWorkspace({
   const [roomDocumentsPanel, setRoomDocumentsPanel] = useState(false);
   const [conversationInfoPanel, setConversationInfoPanelState] = useState(false);
   const [profilePerson, setProfilePerson] = useState<{ id: string; name: string } | null>(null);
+  // Your own name opens the same quick profile as Account menu > Profile.
+  const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [profileAction, setProfileAction] = useState<"call" | "message" | null>(null);
   // The conversation details and a profile share the right side; one at a time.
   const setConversationInfoPanel = useCallback((next: boolean | ((current: boolean) => boolean)) => {
@@ -4041,6 +4044,10 @@ export function MessagingWorkspace({
   }
 
   function openProfile(message: MessagingMessageDto) {
+    if (self && message.sender.id === self.rcUserId) {
+      setOwnProfileOpen(true);
+      return;
+    }
     closeThread(false);
     setConversationInfoPanelState(false);
     setProfilePerson({ id: message.sender.id, name: senderDisplayName(message) });
@@ -6456,6 +6463,12 @@ export function MessagingWorkspace({
           userId={profilePerson.id}
         />
       ) : null}
+
+      <ProfileSheet
+        fallback={{ email: "", image: null, name: self?.name ?? "" }}
+        onOpenChange={setOwnProfileOpen}
+        open={ownProfileOpen}
+      />
 
       {conversationInfoPanel && selectedRoom ? (
         <ConversationInfoPanel
