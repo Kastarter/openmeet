@@ -162,6 +162,11 @@
   --foreground: rgb(255 255 255 / 87%);
   --card-foreground: #ffffff;
   --popover-foreground: rgb(255 255 255 / 60%);
+  /* Without these, menu icons and other text-text-* utilities kept the light
+     values (black at 24% to 87%) and vanished on dark surfaces. */
+  --text-primary: rgb(255 255 255 / 87%);
+  --text-secondary: rgb(255 255 255 / 60%);
+  --text-quaternary: rgb(255 255 255 / 38%);
 
   /* Black text on #FF474C is 6.3:1, white only 3.4:1. */
   --primary: #ff474c;
