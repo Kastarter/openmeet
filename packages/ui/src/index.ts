@@ -49,3 +49,4 @@ export * from "./components/chat";
 export * from "./components/agent";
 export * from "./components/file-viewer";
 export * from "./components/live-caption";
+export * from "./components/code-block";
