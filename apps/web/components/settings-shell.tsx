@@ -331,7 +331,7 @@ export function SettingsShell({
         <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
           <TabsList className="flex-nowrap" variant="bordered">
             <TabsTrigger value="profile">Profile</TabsTrigger>
-            <TabsTrigger value="audio-video">Audio &amp; video</TabsTrigger>
+            <TabsTrigger value="audio-video">Audio and video</TabsTrigger>
             <TabsTrigger value="device-test">Device test</TabsTrigger>
             <TabsTrigger value="meeting-defaults">Meetings</TabsTrigger>
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
@@ -633,7 +633,7 @@ export function SettingsShell({
           </div>
         </TabsContent>
 
-        <TabsContent className="flex flex-col gap-4 pt-5" value="agent-connections">
+        <TabsContent className={`${PANEL_CLASS} flex flex-col gap-4`} value="agent-connections">
           {/* The anchor lives on a wrapper so Base UI keeps owning the panel id
               that links it back to its tab. */}
           <div className="flex flex-col gap-4" id="agent-connections">

@@ -190,7 +190,7 @@ export function AgentsDirectory() {
       filter === "mine" ? agent.canEdit : filter === "workspace" ? agent.visibility === "workspace" && agent.status === "published" : true,
     );
     return (
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-3">
         {filter === "all" && !query ? builtIn : null}
         {list.map(renderCard)}
         {agents && list.length === 0 && (filter !== "all" || query) ? (
