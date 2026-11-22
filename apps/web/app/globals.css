@@ -9074,3 +9074,8 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 .portal-messaging-rich-text ul ul {
   list-style: circle;
 }
+
+/* Leave room under the home page content for the floating call widget. */
+html[data-mini-call] .home-responsive-container:last-child {
+  padding-bottom: 14rem;
+}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useActiveCall } from "@/components/call-session-provider";
 import { useRouter } from "next/navigation";
 import {
   Badge,
@@ -151,6 +152,7 @@ export function HomeActionFeed({
   showHeading = true,
 }: HomeActionFeedProps) {
   const router = useRouter();
+  const activeCall = useActiveCall();
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
 
   async function handleRsvp(action: HomeActionFeedAction) {
@@ -326,6 +328,20 @@ export function HomeActionFeed({
                             variant={style.variant}
                           >
                             {action.label}
+                          </Button>
+                        );
+                      }
+
+                      if (activeCall && action.href === activeCall.meetingPath) {
+                        return (
+                          <Button
+                            appearance="outline"
+                            key={`${card.id}:${action.label}`}
+                            onClick={activeCall.returnToCall}
+                            size="sm"
+                            variant="secondary"
+                          >
+                            Return to call
                           </Button>
                         );
                       }

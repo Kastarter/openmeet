@@ -1,8 +1,9 @@
 "use client";
 
 import { Badge, Button, Card, cn } from "@openmeet/ui";
-import { Check, ChevronRight, TriangleAlert } from "lucide-react";
+import { Check, ChevronRight, Maximize2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useReturnToCall } from "@/components/call-session-provider";
 
 export type UpcomingMeeting = {
   action: "Join" | "Prepare" | "Add agenda";
@@ -47,12 +48,27 @@ export function UpcomingMeetingsCard({ meetings }: { meetings: UpcomingMeeting[]
               </p>
             </div>
 
-            <Button appearance={meeting.action === "Join" ? "solid" : "outline"} variant={meeting.action === "Join" ? "primary" : "secondary"} size="sm" nativeButton={false} render={<Link href={meeting.href} />}>
-              {meeting.action}
-            </Button>
+            <MeetingRowAction meeting={meeting} />
           </div>
         ))}
       </div>
     </Card>
+  );
+}
+
+function MeetingRowAction({ meeting }: { meeting: UpcomingMeeting }) {
+  const returnToCall = useReturnToCall(meeting.id);
+  if (returnToCall) {
+    return (
+      <Button size="sm" startIcon={<Maximize2 className="size-3.5" />} onClick={returnToCall}>
+        Return to call
+      </Button>
+    );
+  }
+  const join = meeting.action === "Join";
+  return (
+    <Button appearance={join ? "solid" : "outline"} variant={join ? "primary" : "secondary"} size="sm" nativeButton={false} render={<Link href={meeting.href} />}>
+      {meeting.action}
+    </Button>
   );
 }

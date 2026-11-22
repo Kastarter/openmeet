@@ -1,8 +1,9 @@
 "use client";
 
 import { Avatar, AvatarGroup, Badge, Button, Card, DropdownMenu } from "@openmeet/ui";
-import { Calendar, Check, CircleEllipsis, FileText, Sparkles } from "lucide-react";
+import { Calendar, Check, CircleEllipsis, FileText, Maximize2, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { useReturnToCall } from "@/components/call-session-provider";
 import { useRouter } from "next/navigation";
 import type { MeetingSummary } from "@/lib/meeting-summaries";
 
@@ -33,6 +34,7 @@ export function UpNextMeetingCard({
   nowIso: string;
 }) {
   const router = useRouter();
+  const returnToCall = useReturnToCall(meeting.id);
   const host = meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet";
 
   return (
@@ -59,7 +61,11 @@ export function UpNextMeetingCard({
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Button size="md" nativeButton={false} render={<Link href={`/m/${meeting.slug}`} />}>Join meeting</Button>
+          {returnToCall ? (
+            <Button size="md" startIcon={<Maximize2 className="size-4" />} onClick={returnToCall}>Return to call</Button>
+          ) : (
+            <Button size="md" nativeButton={false} render={<Link href={`/m/${meeting.slug}`} />}>Join meeting</Button>
+          )}
           <Button size="md" appearance="outline" variant="secondary" nativeButton={false} render={<Link href={`/m/${meeting.slug}/notes`} />}>Open brief</Button>
           <DropdownMenu.Simple trigger={<Button appearance="ghost" variant="secondary" size="icon" aria-label={`More ${meeting.title} options`}><CircleEllipsis className="size-5" /></Button>}>
             <DropdownMenu.Popup align="end" width="sm">

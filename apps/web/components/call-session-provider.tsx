@@ -1555,6 +1555,15 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       pathname !== session?.meetingPath ||
       (!hasStageTarget && !connectionFailure));
 
+  // Pages read this to leave room below their content for the floating call.
+  useEffect(() => {
+    if (!shouldFloat) return;
+    document.documentElement.dataset.miniCall = "";
+    return () => {
+      delete document.documentElement.dataset.miniCall;
+    };
+  }, [shouldFloat]);
+
   useLayoutEffect(() => {
     if (!frameHost) {
       return;
@@ -1756,6 +1765,31 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       </div>
     </CallSessionContext.Provider>
   );
+}
+
+/**
+ * Returns a function that brings back the call for this meeting when you are
+ * already in it, or null. Pages use it to offer "Return to call" instead of
+ * "Join". Safe outside the provider.
+ */
+export function useReturnToCall(meetingId: string): (() => void) | null {
+  const call = useActiveCall();
+  return call && call.meetingId === meetingId ? call.returnToCall : null;
+}
+
+/** The call you are in right now, if any. Safe outside the provider. */
+export function useActiveCall(): {
+  meetingId: string;
+  meetingPath: string;
+  returnToCall: () => void;
+} | null {
+  const context = useContext(CallSessionContext);
+  if (!context?.session || context.status === "idle") return null;
+  return {
+    meetingId: context.session.meetingId,
+    meetingPath: context.session.meetingPath,
+    returnToCall: context.returnToCall,
+  };
 }
 
 export function useCallSession() {
