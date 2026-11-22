@@ -7,7 +7,6 @@ import {
   DropdownMenu,
   NavAccountMenu,
   NavAccountMenuContent,
-  NavAccountMenuFooter,
   NavAccountMenuHeader,
   NavAccountMenuItem,
   NavAccountMenuSection,
@@ -108,7 +107,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
                   <Button
                     appearance="ghost"
                     aria-label={`Availability: ${currentAvailability.label}`}
-                    className="w-full justify-start"
+                    className="w-full justify-start pointer-coarse:min-h-11"
                     endIcon={<ChevronRight className="ml-auto size-4" />}
                     size="sm"
                     startIcon={<PresenceDot className={currentAvailability.dotClassName} />}
@@ -175,17 +174,11 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
           />
         </NavAccountMenuSection>
         <NavAccountMenuSeparator />
-        <NavAccountMenuFooter>
-          <Button
-            className="w-full gap-2"
-            onClick={() => setSignOutOpen(true)}
-            shape="rounded"
-            variant="primary"
-          >
-            <LogOut className="size-4" />
+        <NavAccountMenuSection>
+          <NavAccountMenuItem icon={<LogOut />} onSelect={() => setSignOutOpen(true)}>
             Sign out
-          </Button>
-        </NavAccountMenuFooter>
+          </NavAccountMenuItem>
+        </NavAccountMenuSection>
       </NavAccountMenuContent>
 
       <ProfileSheet

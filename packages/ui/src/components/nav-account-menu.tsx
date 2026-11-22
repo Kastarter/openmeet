@@ -199,7 +199,7 @@ export function NavAccountMenuContent({
           data-slot="nav-account-menu-content"
           aria-label="Account"
           className={cn(
-            "w-[300px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-border bg-popover p-0 text-popover-foreground outline-none",
+            "w-[300px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[14px] border border-border bg-dialog p-0 text-popover-foreground outline-none",
             "shadow-[0_12px_16px_-4px_color-mix(in_srgb,var(--foreground)_8%,transparent),0_4px_6px_-2px_color-mix(in_srgb,var(--foreground)_3%,transparent),0_2px_2px_-1px_color-mix(in_srgb,var(--foreground)_4%,transparent)]",
             "origin-[var(--transform-origin)] transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
             "data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
@@ -311,7 +311,7 @@ export function NavAccountMenuItem({
   const inner = (
     <span
       className={cn(
-        "flex min-h-9 flex-1 items-center gap-2 overflow-hidden rounded-md p-2 transition-[background-color] active:scale-[0.99]",
+        "flex min-h-9 flex-1 items-center gap-2 overflow-hidden rounded-md p-2 transition-[background-color] active:scale-[0.99] pointer-coarse:min-h-11",
         smooth,
       )}
     >
@@ -471,7 +471,7 @@ export function NavAccountMenuThemeSwitch({
 
   return (
     <div data-slot="nav-account-menu-theme-switch" className={cn("flex items-center px-1.5", className)}>
-      <div className="flex items-center gap-2.5 p-2">
+      <div className="flex items-center gap-2.5 p-2 pointer-coarse:min-h-11">
         <Switch.Root
           id={id}
           checked={checked}
