@@ -130,7 +130,7 @@
 
   /* Fonts. The app points --font-family at Inter Variable. */
   --font-family: "Inter", system-ui, sans-serif;
-  --font-family-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-family-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   /* Stacking. Components read these through z-(--z-popover) and friends. */
   --z-base: 0;

@@ -207,7 +207,7 @@ export function ChatNavIconButton({ label, className, children, ref, ...rest }: 
       title={label}
       type="button"
       className={cn(
-        "inline-flex size-6 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-3.5",
+        "relative inline-flex size-6 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-3.5 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5",
         className,
       )}
       {...rest}
