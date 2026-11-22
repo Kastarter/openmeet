@@ -8,7 +8,7 @@ import { getAgentManagementData } from "@/lib/agent-gateway/clients";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 import { AGENT_SCOPE_DETAILS, type AgentScope } from "@/lib/agent-gateway/scopes";
 import { getAgentToolCatalog } from "@/lib/agent-gateway/tools";
-import { getAgentGatewayUrls, getConfiguredAgentOrigin } from "@/lib/agent-gateway/urls";
+import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale";
 import { prisma } from "@/lib/prisma";
 
@@ -41,7 +41,7 @@ export default async function AgentSettingsPage({
     }),
   ]);
   const timeZone = resolveDisplayTimeZone(profile?.timeZone);
-  const portalOrigin = getConfiguredAgentOrigin();
+  const portalOrigin = await getRequestAgentOrigin();
   const urls = getAgentGatewayUrls(portalOrigin);
   const restBaseUrl = new URL("/api/agent/v1", portalOrigin).toString();
   const openApiUrl = new URL("/api/agent/v1/openapi.json", portalOrigin).toString();

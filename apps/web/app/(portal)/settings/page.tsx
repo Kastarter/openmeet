@@ -2,11 +2,7 @@ import type { Metadata } from "next";
 import { SettingsShell } from "@/components/settings-shell";
 import { requireCurrentUser } from "@/lib/auth";
 import { getNotesTemplateOptionsForUser } from "@/lib/ai/templates.server";
-import { getAgentToolCatalog } from "@/lib/agent-gateway/tools";
-import {
-  getAgentGatewayUrls,
-  getConfiguredAgentOrigin,
-} from "@/lib/agent-gateway/urls";
+import { getAgentDeveloperSettings } from "@/lib/agent-gateway/developer-settings";
 import { prisma } from "@/lib/prisma";
 
 export const metadata: Metadata = {
@@ -25,24 +21,11 @@ export default async function SettingsPage() {
 
   // Agent Connections is a tab in Settings and a standalone route; both read
   // the same server-derived gateway URLs and tool catalog so they cannot drift.
-  const portalOrigin = getConfiguredAgentOrigin();
+  const agentConnections = await getAgentDeveloperSettings(user);
 
   return (
     <SettingsShell
-      agentConnections={{
-        openApiUrl: new URL(
-          "/api/agent/v1/openapi.json",
-          portalOrigin,
-        ).toString(),
-        resourceUrl: getAgentGatewayUrls(portalOrigin).resource,
-        restBaseUrl: new URL("/api/agent/v1", portalOrigin).toString(),
-        tools: getAgentToolCatalog().map((tool) => ({
-          description: tool.description,
-          name: tool.name,
-          scope: tool.scope,
-          write: tool.write,
-        })),
-      }}
+      agentConnections={agentConnections}
       customTemplates={customTemplates}
       user={{
         ...user,

@@ -82,7 +82,11 @@ import {
   aiThreadActivity,
 } from "@/components/messaging/chat-sidebar";
 import { EMOJI_PICKER_EMOJIS, EmojiPicker } from "@/components/messaging/emoji-picker";
-import { FilePreviewProvider } from "@/components/messaging/file-preview/file-preview-provider";
+import {
+  FilePreviewProvider,
+  type FilePreviewSource,
+  type PreviewFile,
+} from "@/components/messaging/file-preview/file-preview-provider";
 import { AiLanding } from "@/components/messaging/ai-landing";
 import {
   AiDraftCard,
@@ -117,8 +121,8 @@ import {
 } from "@/components/messaging/call-overlay";
 import { ConversationInfoPanel } from "@/components/messaging/conversation-info-panel";
 import {
-  CreateConversationDialog,
-  type CreateConversationMode,
+  AddPeopleDialog,
+  CreateChannelDialog,
 } from "@/components/messaging/create-conversation-dialog";
 import { InRoomSearch } from "@/components/messaging/in-room-search";
 import { MediaGalleryDialog } from "@/components/messaging/media-gallery-dialog";
@@ -160,7 +164,11 @@ import type {
   MessagingRoomPriorityDto,
   MessagingSearchResultDto,
   MessagingThreadPageDto,
+  MessagingUserProfileDto,
 } from "@/lib/messaging/contracts";
+import { ProfilePanel, type ProfilePanelLabels } from "@/components/messaging/profile-panel";
+import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
+import { agentsApi } from "@/components/agents/agents-api";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
 import {
   formatMessagingFileSize,
@@ -332,6 +340,64 @@ function storeMuteDeadline(roomId: string, hours: number | null) {
   deadlines[roomId] = Date.now() + hours * 3_600_000;
   writeMuteDeadlines(deadlines);
 }
+
+const PROFILE_LABELS: Record<"ar" | "en", ProfilePanelLabels & { viewProfile: string }> = {
+  ar: {
+    call: "اتصال",
+    close: "إغلاق الملف الشخصي",
+    contact: "معلومات التواصل",
+    editProfile: "تعديل الملف الشخصي",
+    email: "البريد الإلكتروني",
+    heading: "الملف الشخصي",
+    loadFailed: "تعذر تحميل الملف الشخصي.",
+    localTime: "{time} بالتوقيت المحلي",
+    message: "رسالة",
+    viewProfile: "عرض الملف الشخصي",
+  },
+  en: {
+    call: "Call",
+    close: "Close profile",
+    contact: "Contact information",
+    editProfile: "Edit profile",
+    email: "Email address",
+    heading: "Profile",
+    loadFailed: "Could not load this profile.",
+    localTime: "{time} local time",
+    message: "Message",
+    viewProfile: "View profile",
+  },
+};
+
+const NEW_MESSAGE_LABELS: Record<"ar" | "en", NewMessageViewLabels> = {
+  ar: {
+    agentBadge: "تطبيق",
+    back: "العودة إلى المحادثات",
+    channel: "قناة",
+    emptyHint: "اختر أشخاصًا أو قناة أو وكيلًا. رسالتك الأولى تبدأ المحادثة.",
+    noMatches: "لا توجد نتائج",
+    placeholder: "ابدأ رسالة جديدة",
+    removeRecipient: "إزالة",
+    send: "إرسال",
+    sendHint: "Enter للإرسال، Shift+Enter لسطر جديد",
+    title: "رسالة جديدة",
+    to: "إلى:",
+    toPlaceholder: "اسم، أو #قناة، أو وكيل",
+  },
+  en: {
+    agentBadge: "App",
+    back: "Back to conversations",
+    channel: "Channel",
+    emptyHint: "Pick people, a channel or an agent. Your first message starts the conversation.",
+    noMatches: "No matches",
+    placeholder: "Start a new message",
+    removeRecipient: "Remove",
+    send: "Send",
+    sendHint: "Enter to send, Shift+Enter for a new line",
+    title: "New message",
+    to: "To:",
+    toPlaceholder: "Name, #channel or agent",
+  },
+};
 
 const PRESENCE_BADGE = {
   away: { color: "warning", en: "Away", ar: "بالخارج" },
@@ -1220,6 +1286,41 @@ function fetchMessagingThread(
   );
 }
 
+/** The message behind a previewed file and its replies, for the viewer's side panel. */
+function FileThreadContext({
+  message,
+  renderMessage,
+  repliesLabel,
+}: {
+  message: MessagingMessageDto;
+  renderMessage: (message: MessagingMessageDto, previous: MessagingMessageDto | null) => ReactNode;
+  repliesLabel: (count: number) => string;
+}) {
+  const [replies, setReplies] = useState<MessagingMessageDto[]>([]);
+  useEffect(() => {
+    if (!message.replyCount) return;
+    const controller = new AbortController();
+    fetchMessagingThread(message.roomId, message.id, 0, controller.signal)
+      .then((page) => setReplies(page.messages.filter((reply) => reply.id !== message.id)))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [message.id, message.replyCount, message.roomId]);
+  return (
+    <>
+      {renderMessage(message, null)}
+      {message.replyCount ? (
+        <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted-foreground">
+          <span className="shrink-0">{repliesLabel(message.replyCount)}</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      ) : null}
+      {replies.map((reply, index) => (
+        <Fragment key={reply.id}>{renderMessage(reply, replies[index - 1] ?? message)}</Fragment>
+      ))}
+    </>
+  );
+}
+
 function MessageEditForm({
   cancelLabel,
   editLabel,
@@ -1428,7 +1529,17 @@ export function MessagingWorkspace({
   const [typingUsers, setTypingUsers] = useState<Record<string, TypingUserState>>({});
   const [pinnedPanel, setPinnedPanel] = useState(false);
   const [roomDocumentsPanel, setRoomDocumentsPanel] = useState(false);
-  const [conversationInfoPanel, setConversationInfoPanel] = useState(false);
+  const [conversationInfoPanel, setConversationInfoPanelState] = useState(false);
+  const [profilePerson, setProfilePerson] = useState<{ id: string; name: string } | null>(null);
+  const [profileAction, setProfileAction] = useState<"call" | "message" | null>(null);
+  // The conversation details and a profile share the right side; one at a time.
+  const setConversationInfoPanel = useCallback((next: boolean | ((current: boolean) => boolean)) => {
+    setConversationInfoPanelState((current) => {
+      const value = typeof next === "function" ? next(current) : next;
+      if (value) setProfilePerson(null);
+      return value;
+    });
+  }, []);
   const [pinnedMessages, setPinnedMessages] = useState<MessagingMessageDto[]>([]);
   const [pinnedLoading, setPinnedLoading] = useState(false);
   const [mentionsPanel, setMentionsPanel] = useState(false);
@@ -1465,8 +1576,8 @@ export function MessagingWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<MessagingSearchResultDto[]>([]);
-  const [createConversationMode, setCreateConversationMode] =
-    useState<CreateConversationMode | null>(null);
+  const [createChannelOpen, setCreateChannelOpen] = useState(false);
+  const [newMessageOpen, setNewMessageOpen] = useState(false);
   const [startingDirectId, setStartingDirectId] = useState<string | null>(null);
   /**
    * Connect's reply-to strip above the composer. Meet's quote action inserts a
@@ -1479,12 +1590,7 @@ export function MessagingWorkspace({
     text: string;
   } | null>(null);
   const [addMembersDialog, setAddMembersDialog] = useState(false);
-  const [directoryQuery, setDirectoryQuery] = useState("");
-  const [directory, setDirectory] = useState<MessagingDirectoryPersonDto[]>([]);
   const [mentionDirectory, setMentionDirectory] = useState<MessagingDirectoryPersonDto[]>([]);
-  const [directoryLoading, setDirectoryLoading] = useState(false);
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-  const [addingMembers, setAddingMembers] = useState(false);
   const [browseDialog, setBrowseDialog] = useState(false);
   const [browseQuery, setBrowseQuery] = useState("");
   const [conversationFilter, setConversationFilter] =
@@ -1591,11 +1697,6 @@ export function MessagingWorkspace({
         names[person.username.toLocaleLowerCase("en")] = person.name;
       }
     }
-    for (const person of directory) {
-      if (person.username && person.name) {
-        names[person.username.toLocaleLowerCase("en")] = person.name;
-      }
-    }
     for (const member of [...(headerMembers?.members ?? []), ...roomMembers]) {
       if (member.username && member.name) {
         names[member.username.toLocaleLowerCase("en")] = member.name;
@@ -1605,19 +1706,19 @@ export function MessagingWorkspace({
       names[bot.username.toLocaleLowerCase("en")] = bot.name;
     }
     return names;
-  }, [agentBots, directory, headerMembers, mentionDirectory, roomMembers]);
+  }, [agentBots, headerMembers, mentionDirectory, roomMembers]);
   // Reverse map for serializing composer drafts: lowercased display name ->
   // Rocket.Chat username. Explicit picker selections (chosenMentionsRef) win over
   // this map so a name collision resolves to the person the user actually chose.
   const mentionUsernames = useMemo(() => {
     const usernames = new Map<string, string>();
-    for (const person of [...mentionDirectory, ...directory, ...roomMembers]) {
+    for (const person of [...mentionDirectory, ...roomMembers]) {
       if (person.username && person.name) {
         usernames.set(person.name.toLocaleLowerCase("en"), person.username);
       }
     }
     return usernames;
-  }, [directory, mentionDirectory, roomMembers]);
+  }, [mentionDirectory, roomMembers]);
   const settingsRoom = useMemo(
     () => rooms.find((room) => room.id === settingsRoomId) ?? null,
     [rooms, settingsRoomId],
@@ -1713,7 +1814,10 @@ export function MessagingWorkspace({
         : copy.agentTurnedOff
       : null;
   const timelineGallery = useMemo(
-    () => messages.flatMap((message) => messagePreviewFiles(splitVoiceMessage(message).rest)),
+    () =>
+      messages.flatMap((message) =>
+        messagePreviewFiles(splitVoiceMessage(message).rest).map((file) => ({ ...file, messageId: message.id })),
+      ),
     [messages],
   );
   const timelineUploads = pendingUploads.filter((entry) => entry.surface === "timeline");
@@ -1764,7 +1868,6 @@ export function MessagingWorkspace({
     [locale],
   );
   const messagesLoading = Boolean(selectedRoomId && loadingMessages);
-  const directoryOpen = addMembersDialog;
   const activeTypingUsers = useMemo(
     () =>
       Object.values(typingUsers).sort(
@@ -2075,6 +2178,7 @@ export function MessagingWorkspace({
           ?.querySelector<HTMLElement>(".portal-messaging-message-actions-trigger") ??
         activeElement;
       threadFocusComposerRef.current = focusComposer;
+      setProfilePerson(null);
       activeThreadIdRef.current = threadId;
       readThreadIdsRef.current.add(threadId);
       setActiveThreadId(threadId);
@@ -2106,6 +2210,7 @@ export function MessagingWorkspace({
   const selectRoom = useCallback(
     (roomId: string | null, messageId: string | null = null, updateUrl = true) => {
       const target = roomId && messageId ? { messageId, roomId } : null;
+      setNewMessageOpen(false);
       // Reselecting the open room does not refetch, so it must not show the loader.
       const reloads = roomId !== selectedRoomIdRef.current || target !== null;
       stopOwnTyping();
@@ -2152,7 +2257,7 @@ export function MessagingWorkspace({
         if (currentPath !== nextPath) window.history.pushState(null, "", nextPath);
       }
     },
-    [clearRemoteTyping, closeThread, rooms, stopOwnTyping],
+    [clearRemoteTyping, closeThread, rooms, setConversationInfoPanel, stopOwnTyping],
   );
 
   function changeSearchQuery(value: string) {
@@ -2713,28 +2818,6 @@ export function MessagingWorkspace({
     };
   }, [searchQuery]);
 
-  useEffect(() => {
-    if (!directoryOpen) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setDirectoryLoading(true);
-      apiJson<{ people: MessagingDirectoryPersonDto[] }>(
-        `/api/messaging/directory?q=${encodeURIComponent(directoryQuery.trim())}`,
-        { signal: controller.signal },
-      )
-        .then((payload) => setDirectory(payload.people))
-        .catch((caught) => {
-          const message = errorText(caught);
-          if (message) setError(message);
-        })
-        .finally(() => setDirectoryLoading(false));
-    }, 250);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [directoryOpen, directoryQuery]);
-
   // Rendered mentions need a username -> display name map for every colleague, not just
   // the ones whose picker or member list happens to be open. The org directory is small
   // for the pilot, so load it once on mount purely for rendering.
@@ -2841,7 +2924,6 @@ export function MessagingWorkspace({
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
         if (
-          addingMembers ||
           joiningChannelId ||
           forwardPending ||
           settingsSaving ||
@@ -2851,7 +2933,6 @@ export function MessagingWorkspace({
           return;
         }
         setAddMembersDialog(false);
-        setSelectedMemberIds([]);
         setBrowseDialog(false);
         setConversationInfoPanel(false);
         setMentionsPanel(false);
@@ -2875,7 +2956,6 @@ export function MessagingWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     addMembersDialog,
-    addingMembers,
     browseDialog,
     conversationInfoPanel,
     conversationActionConfirmation,
@@ -2889,6 +2969,7 @@ export function MessagingWorkspace({
     pinnedPanel,
     roomDocumentsPanel,
     savedPanel,
+    setConversationInfoPanel,
     settingsRoomId,
     settingsSaving,
   ]);
@@ -3411,10 +3492,10 @@ export function MessagingWorkspace({
     }
   }
 
-  async function startRoomCall(mode: "audio" | "video") {
-    if (!selectedRoomId || startingCallRef.current) return;
-    const roomId = selectedRoomId;
-    const room = rooms.find((candidate) => candidate.id === roomId);
+  async function startRoomCall(mode: "audio" | "video", target?: MessagingRoomDto) {
+    const roomId = target?.id ?? selectedRoomId;
+    if (!roomId || startingCallRef.current) return;
+    const room = target ?? rooms.find((candidate) => candidate.id === roomId);
     const controller = new AbortController();
     callAbortRef.current = controller;
     startingCallRef.current = true;
@@ -3933,8 +4014,10 @@ export function MessagingWorkspace({
    * Connect offers a colleague straight from the search box. Meet reuses the
    * existing delegated `POST /api/messaging/dms` seam rather than inventing one.
    */
-  async function startDirectConversation(person: MessagingDirectoryPersonDto) {
-    if (startingDirectId) return;
+  async function startDirectConversation(
+    person: Pick<MessagingDirectoryPersonDto, "id">,
+  ): Promise<MessagingRoomDto | null> {
+    if (startingDirectId) return null;
     setStartingDirectId(person.id);
     setError(null);
     try {
@@ -3947,11 +4030,74 @@ export function MessagingWorkspace({
       changeSearchQuery("");
       setConversationFilter("all");
       onConversationCreated(payload.room);
+      return payload.room;
     } catch (caught) {
       const message = errorText(caught);
       if (message) setError(message);
+      return null;
     } finally {
       setStartingDirectId(null);
+    }
+  }
+
+  function openProfile(message: MessagingMessageDto) {
+    closeThread(false);
+    setConversationInfoPanelState(false);
+    setProfilePerson({ id: message.sender.id, name: senderDisplayName(message) });
+  }
+
+  /** Whether a sender is a person with a profile (not an agent, OpenMeet AI or the system). */
+  function hasProfile(message: MessagingMessageDto) {
+    return (
+      !agentBots.byUserId.has(message.sender.id) &&
+      !message.ai &&
+      message.sender.username !== "openmeet" &&
+      !(selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId)
+    );
+  }
+
+  async function runProfileAction(kind: "call" | "message", profile: MessagingUserProfileDto) {
+    if (profileAction) return;
+    setProfileAction(kind);
+    try {
+      const room = await startDirectConversation({ id: profile.id });
+      if (room && kind === "call") void startRoomCall("audio", room);
+    } finally {
+      setProfileAction(null);
+    }
+  }
+
+  async function openAgentConversation(agentId: string) {
+    setError(null);
+    try {
+      const { roomId } = await agentsApi.openConversation(agentId);
+      const payload = await fetchMessagingRooms();
+      applyRooms(payload);
+      selectRoom(roomId);
+    } catch (caught) {
+      const message = errorText(caught);
+      if (message) setError(message);
+    }
+  }
+
+  /** New message view: open or create the DM (one person) or group DM, then send. */
+  async function sendNewMessage(personIds: string[], text: string) {
+    setError(null);
+    try {
+      const { room } = await apiJson<{ room: MessagingRoomDto }>("/api/messaging/dms", {
+        body: JSON.stringify({ targetUserIds: personIds }),
+        method: "POST",
+      });
+      await apiJson<{ message: MessagingMessageDto }>(
+        `/api/messaging/rooms/${encodeURIComponent(room.id)}/messages`,
+        { body: JSON.stringify({ text }), method: "POST" },
+      );
+      onConversationCreated(room);
+      return true;
+    } catch (caught) {
+      const message = errorText(caught);
+      if (message) setError(message);
+      return false;
     }
   }
 
@@ -4504,57 +4650,7 @@ export function MessagingWorkspace({
 
   function openAddMembersDialog() {
     if (!selectedRoom || selectedRoom.kind === "direct") return;
-    setDirectoryQuery("");
-    setDirectory([]);
-    setSelectedMemberIds([]);
     setAddMembersDialog(true);
-  }
-
-  function closeAddMembersDialog() {
-    if (addingMembers) return;
-    setAddMembersDialog(false);
-    setSelectedMemberIds([]);
-    setDirectoryQuery("");
-  }
-
-  function toggleMemberSelection(userId: string) {
-    setSelectedMemberIds((current) => {
-      if (current.includes(userId)) {
-        return current.filter((candidate) => candidate !== userId);
-      }
-      return current.length < 20 ? [...current, userId] : current;
-    });
-  }
-
-  async function addMembers(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (
-      !selectedRoom ||
-      selectedRoom.kind === "direct" ||
-      !selectedMemberIds.length ||
-      addingMembers
-    ) {
-      return;
-    }
-    setAddingMembers(true);
-    setError(null);
-    try {
-      await apiJson<{ addedUserIds: string[]; roomId: string }>(
-        `/api/messaging/rooms/${encodeURIComponent(selectedRoom.id)}/members`,
-        {
-          body: JSON.stringify({ userIds: selectedMemberIds }),
-          method: "POST",
-        },
-      );
-      setAddMembersDialog(false);
-      setSelectedMemberIds([]);
-      setDirectoryQuery("");
-      void fetchMessagingRooms().then(applyRooms).catch(() => undefined);
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setAddingMembers(false);
-    }
   }
 
   function openBrowseDialog() {
@@ -5019,20 +5115,14 @@ export function MessagingWorkspace({
           deleteLabel={copy.deleteMessage}
           editLabel={copy.editMessage}
           forwardLabel={copy.forward}
-          inline
           message={message}
-          moreReactionsLabel={copy.moreReactions}
           onCopyLink={() => void copyMessageLink(message)}
           onDelete={() => void deleteMessage(message)}
           onEdit={() => startEditingMessage(message, surface)}
           onForward={() => openForwardMessage(message)}
           onPin={() => void togglePinned(message)}
           onQuote={() => quoteMessageIntoComposer(message, surface)}
-          onReply={() =>
-            surface === "thread" ? threadComposerRef.current?.focus() : openThread(message, true)
-          }
           onSave={() => void toggleStarred(message)}
-          onToggleReaction={(emoji) => void toggleReaction(message, emoji)}
           onTranslate={() =>
             setTranslationTarget({
               messageId: message.id,
@@ -5043,13 +5133,9 @@ export function MessagingWorkspace({
           own={own}
           pendingMutation={Boolean(editingMessage) || editPending || Boolean(deletingMessageId)}
           pendingPin={pendingPinIds.has(message.id)}
-          pendingReactions={pendingReactions}
           pendingStar={pendingStarIds.has(message.id)}
           pinLabel={copy.pin}
           quoteLabel={copy.quote}
-          reactLabel={copy.react}
-          removeReactionLabel={copy.removeReaction}
-          replyLabel={copy.reply}
           saveLabel={copy.saveMessage}
           translateLabel={copy.translate}
           unpinLabel={copy.unpin}
@@ -5279,6 +5365,8 @@ export function MessagingWorkspace({
           highlighted={highlightedMessageId === message.id}
           mentioned={mentioned}
           meta={messageMeta(message)}
+          authorActionLabel={`${PROFILE_LABELS[isArabic ? "ar" : "en"].viewProfile}: ${senderName}`}
+          onAuthorClick={hasProfile(message) ? () => openProfile(message) : undefined}
           ref={(node) => registerMessageNode(message.id, node)}
           time={timeFormatter.format(sent)}
           timeTitle={fullDateFormatter.format(sent)}
@@ -5319,6 +5407,8 @@ export function MessagingWorkspace({
         gutterTime={timeFormatter.format(sent).replace(/\s?[AP]M$/iu, "")}
         key={message.id}
         meta={messageMeta(message)}
+        authorActionLabel={`${PROFILE_LABELS[isArabic ? "ar" : "en"].viewProfile}: ${senderDisplayName(message)}`}
+        onAuthorClick={hasProfile(message) ? () => openProfile(message) : undefined}
         time={timeFormatter.format(sent)}
         timeTitle={fullDateFormatter.format(sent)}
         toolbar={renderMessageToolbar(message, "thread")}
@@ -5326,6 +5416,48 @@ export function MessagingWorkspace({
         {renderMessageBody(message, "thread")}
       </ChatMessageRow>
     );
+  }
+
+  function renderContextMessage(message: MessagingMessageDto, previous: MessagingMessageDto | null) {
+    const sent = new Date(message.sentAt);
+    return (
+      <ChatMessageRow
+        author={groupsWith(previous, message) ? undefined : senderDisplayName(message)}
+        avatar={groupsWith(previous, message) ? undefined : messageAvatar(message)}
+        gutterTime={timeFormatter.format(sent).replace(/\s?[AP]M$/iu, "")}
+        meta={messageMeta(message)}
+        time={timeFormatter.format(sent)}
+        timeTitle={fullDateFormatter.format(sent)}
+      >
+        <MessagingMessageContent
+          mentionNames={mentionNames}
+          message={splitVoiceMessage(message).rest}
+          selfUsername={self?.rcUsername}
+        />
+      </ChatMessageRow>
+    );
+  }
+
+  function describePreviewFile(file: PreviewFile): FilePreviewSource | null {
+    const message = file.messageId ? messages.find((candidate) => candidate.id === file.messageId) : null;
+    if (!message) return null;
+    const room = rooms.find((candidate) => candidate.id === message.roomId);
+    const sent = new Date(message.sentAt);
+    return {
+      avatar: messageAvatar(message),
+      onShowInConversation: () => selectRoom(message.roomId, message.id),
+      roomLabel: room ? `${room.kind === "channel" ? "#" : ""}${room.displayName}` : "",
+      senderName: senderDisplayName(message),
+      sentAt: `${dayLabel(message.sentAt)}, ${timeFormatter.format(sent)}`,
+      thread: (
+        <FileThreadContext
+          key={message.id}
+          message={message}
+          renderMessage={renderContextMessage}
+          repliesLabel={(count) => `${count} ${count === 1 ? copy.threadReply : copy.threadReplies}`}
+        />
+      ),
+    };
   }
 
   if (!access.available) {
@@ -5347,11 +5479,11 @@ export function MessagingWorkspace({
   }
 
   return (
-    <FilePreviewProvider gallery={timelineGallery} isArabic={isArabic}>
+    <FilePreviewProvider describe={describePreviewFile} gallery={timelineGallery} isArabic={isArabic}>
     <main
       className="portal-messaging-layout portal-chat-layout h-full min-h-[520px] min-w-0"
-      data-room-open={String(Boolean(selectedRoom))}
-      data-thread-open={String(Boolean(activeThreadId))}
+      data-room-open={String(Boolean(selectedRoom) || newMessageOpen)}
+      data-thread-open={String(Boolean(activeThreadId || profilePerson))}
       id="messages-content"
     >
       <aside
@@ -5398,8 +5530,8 @@ export function MessagingWorkspace({
                 </h1>
                 <ChatNavIconButton
                   className="size-8 [&_svg]:size-4"
-                  label={copy.newGroup}
-                  onClick={() => setCreateConversationMode("direct")}
+                  label={NEW_MESSAGE_LABELS[isArabic ? "ar" : "en"].title}
+                  onClick={() => setNewMessageOpen(true)}
                 >
                   <SquarePen aria-hidden="true" />
                 </ChatNavIconButton>
@@ -5413,14 +5545,8 @@ export function MessagingWorkspace({
                   <DropdownMenu.Popup align="end" dir={isArabic ? "rtl" : "ltr"} width="md">
                     <DropdownMenu.Items>
                       <DropdownMenu.Item
-                        icon={<Users className="size-4" />}
-                        onClick={() => setCreateConversationMode("group")}
-                      >
-                        {copy.newGroup}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
                         icon={<Hash className="size-4" />}
-                        onClick={() => setCreateConversationMode("channel")}
+                        onClick={() => setCreateChannelOpen(true)}
                       >
                         {copy.newChannel}
                       </DropdownMenu.Item>
@@ -5503,8 +5629,8 @@ export function MessagingWorkspace({
           }
           onArchiveThread={(room) => void archiveAiChat(room)}
           onBrowseChannels={openBrowseDialog}
-          onNewChannel={() => setCreateConversationMode("channel")}
-          onNewDirect={() => setCreateConversationMode("direct")}
+          onNewChannel={() => setCreateChannelOpen(true)}
+          onNewDirect={() => setNewMessageOpen(true)}
           onNewThread={() => void createAiChat()}
           onOpenAllThreads={() => setAiThreadsOpen(true)}
           onRenameThread={(room, title) => void renameAiChat(room, title)}
@@ -5572,7 +5698,26 @@ export function MessagingWorkspace({
         aria-label={selectedRoom?.displayName}
         className="portal-messaging-conversation portal-chat-conversation flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
       >
-        {selectedRoom ? (
+        {newMessageOpen ? (
+          <NewMessageView
+            agents={agentBots.bots
+              .filter((bot) => bot.active && !bot.archived)
+              .map((bot) => ({
+                agentId: bot.agentId,
+                avatarColor: bot.avatarColor,
+                hasAvatar: bot.hasAvatar,
+                name: bot.name,
+                rcUserId: bot.rcUserId,
+              }))}
+            isArabic={isArabic}
+            labels={NEW_MESSAGE_LABELS[isArabic ? "ar" : "en"]}
+            onBack={() => setNewMessageOpen(false)}
+            onOpenAgent={(agentId) => void openAgentConversation(agentId)}
+            onOpenRoom={(roomId) => selectRoom(roomId)}
+            onSend={sendNewMessage}
+            rooms={conversationRooms}
+          />
+        ) : selectedRoom ? (
           <>
             <header className="flex h-[52px] shrink-0 items-center gap-1 border-b border-border px-2 sm:px-4">
               <button
@@ -5617,7 +5762,7 @@ export function MessagingWorkspace({
                           : undefined
                       }
                     />
-                  ) : selectedRoom.kind === "direct" || selectedRoom.kind === "group" ? (
+                  ) : selectedRoom.kind === "direct" ? (
                     <Users aria-hidden="true" />
                   ) : (
                     <Lock aria-hidden="true" />
@@ -6296,6 +6441,22 @@ export function MessagingWorkspace({
         roomName={`${selectedRoom?.kind === "channel" ? "#" : ""}${selectedRoom?.displayName ?? ""}`}
       />
 
+      {profilePerson ? (
+        <ProfilePanel
+          className="portal-messaging-thread-drawer border-s border-border"
+          fallbackName={profilePerson.name}
+          isArabic={isArabic}
+          key={profilePerson.id}
+          labels={PROFILE_LABELS[isArabic ? "ar" : "en"]}
+          onCall={(profile) => void runProfileAction("call", profile)}
+          onClose={() => setProfilePerson(null)}
+          onMessage={(profile) => void runProfileAction("message", profile)}
+          pendingAction={profileAction}
+          presenceLabel={(presence) => presenceText(presence)}
+          userId={profilePerson.id}
+        />
+      ) : null}
+
       {conversationInfoPanel && selectedRoom ? (
         <ConversationInfoPanel
           onClose={() => setConversationInfoPanel(false)}
@@ -6734,128 +6895,26 @@ export function MessagingWorkspace({
         </div>
       ) : null}
 
-      <CreateConversationDialog
+      <CreateChannelDialog
         isArabic={isArabic}
-        labels={{
-          cancel: copy.cancel,
-          channelName: copy.channelName,
-          createChannel: copy.createChannel,
-          createGroup: copy.createGroup,
-          createHint: copy.createHint,
-          groupName: copy.groupName,
-          newChannel: copy.newChannel,
-          newGroup: copy.newGroup,
-          noDirectory: copy.noDirectory,
-          removePerson: copy.removePerson,
-          searchPeople: copy.searchPeople,
-          selectColleagues: copy.selectColleagues,
-          selectedPeople: copy.selectedPeople,
-          startConversation: copy.startConversation,
-          startDirect: copy.startDirect,
-        }}
-        mode={createConversationMode ?? "direct"}
-        onClose={() => setCreateConversationMode(null)}
+        onClose={() => setCreateChannelOpen(false)}
         onCreated={onConversationCreated}
-        open={createConversationMode !== null}
+        onMembersAdded={() => void fetchMessagingRooms().then(applyRooms).catch(() => undefined)}
+        open={createChannelOpen}
       />
 
-      {addMembersDialog ? (
-        <div
-          className="portal-messaging-dialog-backdrop"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target) closeAddMembersDialog();
-          }}
-          role="presentation"
-        >
-          <form
-            aria-labelledby="add-members-title"
-            aria-modal="true"
-            className="portal-messaging-dialog portal-messaging-directory-dialog portal-connect-chat-dialog rounded-xl border border-border bg-background shadow-xl"
-            onSubmit={addMembers}
-            role="dialog"
-          >
-            <div className="portal-messaging-dialog-header flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-              <div>
-                <span className="portal-messaging-eyebrow">{copy.selectColleagues}</span>
-                <h2 id="add-members-title">{copy.addMembers}</h2>
-              </div>
-              <button
-                aria-label={copy.cancel}
-                disabled={addingMembers}
-                onClick={closeAddMembersDialog}
-                type="button"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <label className="portal-messaging-search portal-messaging-directory-search relative rounded-full border border-border bg-secondary shadow-none">
-              <Search aria-hidden="true" size={16} />
-              <span className="sr-only">{copy.searchPeople}</span>
-              <input
-                autoComplete="off"
-                name="memberDirectorySearch"
-                onChange={(event) => setDirectoryQuery(event.target.value)}
-                placeholder={copy.searchPeople}
-                type="search"
-                value={directoryQuery}
-              />
-              {directoryLoading ? <LoaderCircle className="portal-messaging-spin" size={15} /> : null}
-            </label>
-            <div className="portal-messaging-directory-list portal-messaging-member-list grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-1.5">
-              {directory.length ? (
-                directory.map((person) => {
-                  const selected = selectedMemberIds.includes(person.id);
-                  return (
-                    <button
-                      aria-pressed={selected}
-                      data-selected={String(selected)}
-                      disabled={
-                        addingMembers ||
-                        (!selected && selectedMemberIds.length >= 20)
-                      }
-                      className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
-                      key={person.id}
-                      onClick={() => toggleMemberSelection(person.id)}
-                      type="button"
-                    >
-                      <span className="portal-messaging-room-avatar" aria-hidden="true">
-                        {initials(person.name)}
-                        <span
-                          className="portal-messaging-presence"
-                          data-presence={person.presence}
-                        />
-                      </span>
-                      <span>
-                        <strong dir="auto">{person.name}</strong>
-                        <small dir="auto">{person.email}</small>
-                      </span>
-                      <span className="portal-messaging-member-check" aria-hidden="true">
-                        {selected ? <Check size={16} /> : <Plus size={16} />}
-                      </span>
-                    </button>
-                  );
-                })
-              ) : directoryLoading ? null : (
-                <p>{copy.noDirectory}</p>
-              )}
-            </div>
-            <div className="portal-messaging-dialog-actions flex justify-end gap-2 border-t border-border px-5 py-4">
-              <button disabled={addingMembers} onClick={closeAddMembersDialog} type="button">
-                {copy.cancel}
-              </button>
-              <button
-                disabled={addingMembers || selectedMemberIds.length === 0}
-                type="submit"
-              >
-                {addingMembers ? (
-                  <LoaderCircle className="portal-messaging-spin" size={16} />
-                ) : null}
-                {copy.addSelected} ({selectedMemberIds.length})
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
+      <AddPeopleDialog
+        excludeIds={
+          new Set(
+            roomMembers.flatMap((member) => (member.portalUserId ? [member.portalUserId] : [])),
+          )
+        }
+        isArabic={isArabic}
+        onAdded={() => void fetchMessagingRooms().then(applyRooms).catch(() => undefined)}
+        onClose={() => setAddMembersDialog(false)}
+        open={addMembersDialog}
+        room={selectedRoom && selectedRoom.kind !== "direct" ? selectedRoom : null}
+      />
 
       {browseDialog ? (
         <div

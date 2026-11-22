@@ -1,5 +1,24 @@
 export interface PreviewCopy {
   close: string;
+  copyLink: string;
+  details: string;
+  detailsDate: string;
+  detailsName: string;
+  detailsPosition: string;
+  detailsSharedBy: string;
+  detailsSharedIn: string;
+  detailsSize: string;
+  detailsType: string;
+  hidePanel: string;
+  in: string;
+  linkCopied: string;
+  linkCopyFailed: string;
+  moreActions: string;
+  openInNewTab: string;
+  page: string;
+  showInConversation: string;
+  showPanel: string;
+  thread: string;
   download: string;
   loadingPreview: string;
   next: string;
@@ -19,6 +38,25 @@ export interface PreviewCopy {
 
 export const PREVIEW_COPY_EN: PreviewCopy = {
   close: "Close preview",
+  copyLink: "Copy link to file",
+  details: "Details",
+  detailsDate: "Shared",
+  detailsName: "Name",
+  detailsPosition: "File",
+  detailsSharedBy: "Shared by",
+  detailsSharedIn: "Shared in",
+  detailsSize: "Size",
+  detailsType: "Type",
+  hidePanel: "Hide side panel",
+  in: "in",
+  linkCopied: "Link copied",
+  linkCopyFailed: "Could not copy the link",
+  moreActions: "More actions",
+  openInNewTab: "Open in new tab",
+  page: "Page {page} of {total}",
+  showInConversation: "Show in conversation",
+  showPanel: "Show side panel",
+  thread: "Thread",
   download: "Download",
   loadingPreview: "Loading preview",
   next: "Next file",
@@ -38,6 +76,25 @@ export const PREVIEW_COPY_EN: PreviewCopy = {
 
 export const PREVIEW_COPY_AR: PreviewCopy = {
   close: "إغلاق المعاينة",
+  copyLink: "نسخ رابط الملف",
+  details: "التفاصيل",
+  detailsDate: "تاريخ المشاركة",
+  detailsName: "الاسم",
+  detailsPosition: "الملف",
+  detailsSharedBy: "شاركه",
+  detailsSharedIn: "شوركت في",
+  detailsSize: "الحجم",
+  detailsType: "النوع",
+  hidePanel: "إخفاء اللوحة الجانبية",
+  in: "في",
+  linkCopied: "تم نسخ الرابط",
+  linkCopyFailed: "تعذر نسخ الرابط",
+  moreActions: "إجراءات أخرى",
+  openInNewTab: "فتح في علامة تبويب جديدة",
+  page: "صفحة {page} من {total}",
+  showInConversation: "عرض في المحادثة",
+  showPanel: "إظهار اللوحة الجانبية",
+  thread: "سلسلة الرسائل",
   download: "تنزيل",
   loadingPreview: "جارٍ تحميل المعاينة",
   next: "الملف التالي",

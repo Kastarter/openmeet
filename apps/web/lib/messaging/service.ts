@@ -2931,7 +2931,12 @@ function mapMessagingUserProfile(
   };
 }
 
-export async function getUserProfile(
+/**
+ * Profile card for anyone in the viewer's organization, looked up by portal
+ * user id or by Rocket.Chat user id (message senders carry the latter).
+ * It also returns the viewer's own profile.
+ */
+export async function getMessagingPersonProfile(
   actor: MessagingActor,
   userId: string,
 ): Promise<MessagingUserProfileDto> {
@@ -2940,13 +2945,41 @@ export async function getUserProfile(
     throw new MessagingError("Provide a valid colleague id.", 400, "invalid_user_id");
   }
   const organizationId = await requireOrganization(actor);
-  const target = await getOrganizationColleague(actor, normalizedUserId, organizationId);
-  const { identity } = await ensureMessagingIdentity(target);
+  const select = {
+    department: true,
+    email: true,
+    id: true,
+    jobTitle: true,
+    name: true,
+    timeZone: true,
+  } as const;
+  const inOrganization = { memberships: { some: { organizationId } } };
+  const linked = await prisma.messagingIdentity.findFirst({
+    select: { rcUserId: true, rcUsername: true, user: { select } },
+    where: { rcUserId: normalizedUserId, user: inOrganization },
+  });
+  const target =
+    linked?.user ??
+    (await prisma.user.findFirst({ select, where: { id: normalizedUserId, ...inOrganization } }));
+  if (!target || target.email.toLocaleLowerCase("en").endsWith("@guest.openmeet.local")) {
+    throw messagingNotFound("That colleague is unavailable.");
+  }
+  const identity = linked
+    ? { rcUserId: linked.rcUserId, rcUsername: linked.rcUsername }
+    : (await ensureMessagingIdentity(target)).identity;
+  const self = target.id === actor.id;
   return runAsMessagingUser(actor, async (context) => {
-    const [presence] = await context.client.getPresence(context.credentials, [
-      identity.rcUserId,
-    ]);
-    return mapMessagingUserProfile(target, identity, presence);
+    const [presence] = await context.client.getPresence(context.credentials, [identity.rcUserId]);
+    const profile = mapMessagingUserProfile(target, identity, presence);
+    return {
+      ...profile,
+      chatUserId: identity.rcUserId,
+      department: target.department,
+      jobTitle: target.jobTitle,
+      presence: self ? viewerPresence(profile.presence) : profile.presence,
+      self,
+      timeZone: target.timeZone,
+    };
   });
 }
 
@@ -3162,10 +3195,13 @@ export async function addChannelMembers(
       ),
     );
     const targetIdentities = await Promise.all(targets.map(ensureMessagingIdentity));
-    const adminCredentials = await context.client.authenticateAdmin();
+    // groups.invite only works for a member of the private group, which the
+    // service account is not; the member adding people invites them directly.
+    const inviterCredentials =
+      room.kind === "private" ? context.credentials : await context.client.authenticateAdmin();
     for (const targetIdentity of targetIdentities) {
       await context.client.inviteUserToRoom(
-        adminCredentials,
+        inviterCredentials,
         room,
         targetIdentity.identity.rcUserId,
       );

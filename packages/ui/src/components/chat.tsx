@@ -260,6 +260,10 @@ export interface ChatMessageRowProps extends React.HTMLAttributes<HTMLDivElement
   highlighted?: boolean;
   /** Mentions of the viewer get a quiet accent bar. */
   mentioned?: boolean;
+  /** Makes the name and avatar buttons, for example to open a profile panel. */
+  onAuthorClick?: () => void;
+  /** Accessible name for the author buttons, such as "View profile: Alex Morgan". */
+  authorActionLabel?: string;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -274,6 +278,8 @@ export function ChatMessageRow({
   footer,
   highlighted,
   mentioned,
+  onAuthorClick,
+  authorActionLabel,
   className,
   children,
   ref,
@@ -377,15 +383,39 @@ export function ChatMessageRow({
             {gutterTime}
           </time>
         ) : (
-          <div className="mt-0.5 size-9 shrink-0 [&_[data-slot=avatar]]:size-9">{avatar}</div>
+          onAuthorClick ? (
+            <button
+              aria-label={authorActionLabel}
+              className="mt-0.5 size-9 shrink-0 rounded-lg outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring [&_[data-slot=avatar]]:size-9"
+              onClick={onAuthorClick}
+              tabIndex={-1}
+              type="button"
+            >
+              {avatar}
+            </button>
+          ) : (
+            <div className="mt-0.5 size-9 shrink-0 [&_[data-slot=avatar]]:size-9">{avatar}</div>
+          )
         )}
       </div>
       <div className="min-w-0">
         {grouped ? null : (
           <div className="flex min-w-0 items-baseline gap-2 leading-5">
-            <span className="truncate text-[15px] font-bold text-foreground" dir="auto">
-              {author}
-            </span>
+            {onAuthorClick ? (
+              <button
+                aria-label={authorActionLabel}
+                className="min-w-0 truncate rounded-sm text-start text-[15px] font-bold text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                dir="auto"
+                onClick={onAuthorClick}
+                type="button"
+              >
+                {author}
+              </button>
+            ) : (
+              <span className="truncate text-[15px] font-bold text-foreground" dir="auto">
+                {author}
+              </span>
+            )}
             <time className="shrink-0 text-[12px] text-muted-foreground tabular-nums" title={timeTitle}>
               {time}
             </time>

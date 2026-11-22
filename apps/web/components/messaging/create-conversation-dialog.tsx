@@ -1,72 +1,23 @@
 "use client";
 
-import { Badge } from "@openmeet/ui";
-import { Check, LoaderCircle, Plus, Search, X } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { Dialog, Input, RecipientPicker, Switch, Textarea, type RecipientOption } from "@openmeet/ui";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
 import { ProfileAvatar } from "@/components/profile-avatar";
-import type {
-  MessagingDirectoryPersonDto,
-  MessagingRoomDto,
-} from "@/lib/messaging/contracts";
+import type { MessagingDirectoryPersonDto, MessagingRoomDto } from "@/lib/messaging/contracts";
 
-const DIRECTORY_DEBOUNCE_MS = 250;
-const MAX_MEMBER_COUNT = 20;
+const DIRECTORY_DEBOUNCE_MS = 200;
+const MAX_PEOPLE = 20;
 
 interface ApiEnvelope<T> {
   data?: T;
-  error?: string;
   message?: string;
   ok: boolean;
 }
 
-interface DirectoryPayload {
-  people: MessagingDirectoryPersonDto[];
-}
-
-export type CreateConversationMode = "channel" | "direct" | "group";
-
-export interface CreateConversationDialogLabels {
-  cancel: string;
-  channelName: string;
-  createChannel: string;
-  createGroup: string;
-  createHint: string;
-  groupName: string;
-  newChannel: string;
-  newGroup: string;
-  noDirectory: string;
-  removePerson: string;
-  searchPeople: string;
-  selectColleagues: string;
-  selectedPeople: string;
-  startConversation: string;
-  startDirect: string;
-}
-
-export interface CreateConversationDialogProps {
-  isArabic: boolean;
-  labels: CreateConversationDialogLabels;
-  mode: CreateConversationMode;
-  onClose: () => void;
-  onCreated: (room: MessagingRoomDto) => void;
-  open: boolean;
-}
-
-function errorText(error: unknown) {
-  if (error instanceof DOMException && error.name === "AbortError") return null;
-  return error instanceof Error ? error.message : "The messaging request failed.";
-}
-
-async function apiJson<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
   const payload = (await response.json()) as ApiEnvelope<T>;
   if (!response.ok || !payload.ok || payload.data === undefined) {
@@ -75,331 +26,394 @@ async function apiJson<T>(
   return payload.data;
 }
 
-export function CreateConversationDialog({
-  isArabic,
-  labels,
-  mode,
-  onClose,
-  onCreated,
-  open,
-}: CreateConversationDialogProps) {
-  const titleId = useId();
-  const [directory, setDirectory] = useState<MessagingDirectoryPersonDto[]>([]);
-  const [directoryLoading, setDirectoryLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [pending, setPending] = useState(false);
+const COPY = {
+  en: {
+    add: "Add",
+    addPeople: "Add people",
+    addPeopleTo: "Add people to {name}",
+    addPeopleHint: "Only people you add can see a private channel.",
+    adding: "Adding",
+    cancel: "Cancel",
+    create: "Create",
+    creating: "Creating",
+    description: "Description",
+    descriptionHint: "What is this channel about?",
+    name: "Name",
+    nameHint: "Lowercase letters, numbers, dots, dashes and underscores. At least 3 characters.",
+    namePlaceholder: "project-falcon",
+    newChannel: "Create a channel",
+    noMatches: "No matches",
+    optional: "Optional",
+    private: "Make private",
+    privateHint: "Only invited people can find and join it.",
+    remove: "Remove",
+    search: "Name or email",
+    skip: "Skip for now",
+    to: "Add:",
+  },
+  ar: {
+    add: "إضافة",
+    addPeople: "إضافة أشخاص",
+    addPeopleTo: "إضافة أشخاص إلى {name}",
+    addPeopleHint: "لا يرى القناة الخاصة إلا من تضيفهم.",
+    adding: "جارٍ الإضافة",
+    cancel: "إلغاء",
+    create: "إنشاء",
+    creating: "جارٍ الإنشاء",
+    description: "الوصف",
+    descriptionHint: "عمّ تدور هذه القناة؟",
+    name: "الاسم",
+    nameHint: "أحرف لاتينية صغيرة وأرقام ونقاط وشرطات. ثلاثة أحرف على الأقل.",
+    namePlaceholder: "project-falcon",
+    newChannel: "إنشاء قناة",
+    noMatches: "لا توجد نتائج",
+    optional: "اختياري",
+    private: "قناة خاصة",
+    privateHint: "لا يمكن العثور عليها أو الانضمام إليها إلا بدعوة.",
+    remove: "إزالة",
+    search: "الاسم أو البريد الإلكتروني",
+    skip: "تخطي الآن",
+    to: "إضافة:",
+  },
+} as const;
+
+/** Same rules as the server's normalizeMessagingChannelName, for the live preview. */
+export function channelSlug(name: string) {
+  return name
+    .normalize("NFKC")
+    .trim()
+    .toLocaleLowerCase("en")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, 80);
+}
+
+function validSlug(slug: string) {
+  return /^[a-z0-9][a-z0-9._-]{1,78}[a-z0-9]$/.test(slug);
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "The messaging request failed.";
+}
+
+/** Search-and-chip picker for adding people to a channel. */
+function PeoplePicker({
+  copy,
+  disabled,
+  excludeIds,
+  inputRef,
+  onChange,
+  selected,
+}: {
+  copy: (typeof COPY)["en"] | (typeof COPY)["ar"];
+  disabled?: boolean;
+  excludeIds?: ReadonlySet<string>;
+  inputRef?: Ref<HTMLInputElement>;
+  onChange: (people: MessagingDirectoryPersonDto[]) => void;
+  selected: MessagingDirectoryPersonDto[];
+}) {
   const [query, setQuery] = useState("");
-  const [selectedPeople, setSelectedPeople] = useState<MessagingDirectoryPersonDto[]>([]);
-
-  const namedConversation = mode !== "direct";
-  const trimmedName = name.trim();
-  const groupReady = mode !== "group" || selectedPeople.length >= 2;
-  const canSubmit =
-    !pending &&
-    selectedPeople.length > 0 &&
-    groupReady &&
-    (!namedConversation || Boolean(trimmedName));
-  const title =
-    mode === "channel"
-      ? labels.newChannel
-      : mode === "group"
-        ? labels.newGroup
-        : labels.startDirect;
-  const submitLabel =
-    mode === "channel"
-      ? labels.createChannel
-      : mode === "group"
-        ? labels.createGroup
-        : labels.startConversation;
+  const [people, setPeople] = useState<MessagingDirectoryPersonDto[]>([]);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
-    setDirectory([]);
-    setDirectoryLoading(false);
-    setError(null);
-    setName("");
-    setQuery("");
-    setSelectedPeople([]);
-  }, [mode, open]);
-
-  useEffect(() => {
-    if (!open) return;
-
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      setDirectoryLoading(true);
-      apiJson<DirectoryPayload>(
+      setLoading(true);
+      apiJson<{ people: MessagingDirectoryPersonDto[] }>(
         `/api/messaging/directory?q=${encodeURIComponent(query.trim())}`,
         { signal: controller.signal },
       )
-        .then((payload) => {
-          if (!controller.signal.aborted) setDirectory(payload.people);
-        })
-        .catch((caught) => {
-          const message = errorText(caught);
-          if (message && !controller.signal.aborted) setError(message);
-        })
+        .then((payload) => setPeople(payload.people))
+        .catch(() => undefined)
         .finally(() => {
-          if (!controller.signal.aborted) setDirectoryLoading(false);
+          if (!controller.signal.aborted) setLoading(false);
         });
-    }, DIRECTORY_DEBOUNCE_MS);
-
+    }, query.trim() ? DIRECTORY_DEBOUNCE_MS : 0);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [open, query]);
+  }, [query]);
 
-  if (!open) return null;
+  const avatar = (person: MessagingDirectoryPersonDto) => (
+    <ProfileAvatar name={person.name} size={20} src={`/api/profile/avatar/messaging/${encodeURIComponent(person.id)}`} />
+  );
+  const chosen = new Set(selected.map((person) => person.id));
+  const needle = query.trim().toLocaleLowerCase();
+  const options: RecipientOption[] = people
+    .filter(
+      (person) =>
+        !chosen.has(person.id) &&
+        !excludeIds?.has(person.id) &&
+        (!needle ||
+          person.name.toLocaleLowerCase().includes(needle) ||
+          person.email.toLocaleLowerCase().includes(needle)),
+    )
+    .slice(0, 8)
+    .map((person) => ({ description: person.email, icon: avatar(person), id: person.id, label: person.name }));
 
-  function closeDialog() {
-    if (pending) return;
-    onClose();
-  }
+  return (
+    <RecipientPicker
+      activeHint="Enter"
+      autoFocus
+      disabled={disabled}
+      emptyText={copy.noMatches}
+      inputRef={inputRef}
+      label={copy.to}
+      loading={loading && Boolean(needle)}
+      onQueryChange={setQuery}
+      onRemove={(id) => onChange(selected.filter((person) => person.id !== id))}
+      onSelect={(option) => {
+        const person = people.find((candidate) => candidate.id === option.id);
+        if (person && selected.length < MAX_PEOPLE) onChange([...selected, person]);
+      }}
+      options={options}
+      placeholder={copy.search}
+      query={query}
+      removeLabel={(option) => `${copy.remove}: ${option.label}`}
+      selected={selected.map((person) => ({ icon: avatar(person), id: person.id, label: person.name }))}
+      suggestOnFocus
+      variant="field"
+    />
+  );
+}
 
-  function removePerson(userId: string) {
-    if (pending) return;
-    setSelectedPeople((current) => current.filter((person) => person.id !== userId));
-  }
+export interface AddPeopleDialogProps {
+  /** Portal user ids already in the room, left out of suggestions. */
+  excludeIds?: ReadonlySet<string>;
+  isArabic: boolean;
+  onAdded?: () => void;
+  onClose: () => void;
+  open: boolean;
+  room: Pick<MessagingRoomDto, "displayName" | "id" | "kind"> | null;
+}
 
-  function togglePerson(person: MessagingDirectoryPersonDto) {
-    if (pending) return;
-    setError(null);
-    setSelectedPeople((current) => {
-      if (current.some((candidate) => candidate.id === person.id)) {
-        return current.filter((candidate) => candidate.id !== person.id);
-      }
-      if (mode === "direct") return [person];
-      return current.length < MAX_MEMBER_COUNT ? [...current, person] : current;
-    });
-  }
+/** The add-people step: header, picker and footer, inside an open dialog. */
+function AddPeopleForm({
+  afterCreate = false,
+  copy,
+  excludeIds,
+  inputRef,
+  onAdded,
+  onClose,
+  room,
+}: {
+  afterCreate?: boolean;
+  copy: (typeof COPY)["en"] | (typeof COPY)["ar"];
+  excludeIds?: ReadonlySet<string>;
+  inputRef?: Ref<HTMLInputElement>;
+  onAdded?: () => void;
+  onClose: () => void;
+  room: Pick<MessagingRoomDto, "displayName" | "id" | "kind">;
+}) {
+  const [selected, setSelected] = useState<MessagingDirectoryPersonDto[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  async function createConversation(event: FormEvent<HTMLFormElement>) {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canSubmit) return;
-
-    const memberUserIds = selectedPeople.map((person) => person.id);
+    if (!selected.length || pending) return;
     setPending(true);
     setError(null);
     try {
-      const payload =
-        mode === "channel"
-          ? await apiJson<{ room: MessagingRoomDto }>("/api/messaging/rooms", {
-              body: JSON.stringify({ memberUserIds, name: trimmedName }),
-              method: "POST",
-            })
-          : mode === "group"
-            ? await apiJson<{ room: MessagingRoomDto }>("/api/messaging/groups", {
-                body: JSON.stringify({ memberUserIds, name: trimmedName }),
-                method: "POST",
-              })
-            : await apiJson<{ room: MessagingRoomDto }>("/api/messaging/dms", {
-                body: JSON.stringify({ targetUserIds: memberUserIds }),
-                method: "POST",
-              });
-      onCreated(payload.room);
+      await apiJson(`/api/messaging/rooms/${encodeURIComponent(room.id)}/members`, {
+        body: JSON.stringify({ userIds: selected.map((person) => person.id) }),
+        method: "POST",
+      });
+      onAdded?.();
       onClose();
     } catch (caught) {
-      const message = errorText(caught);
-      if (message) setError(message);
+      setError(errorText(caught));
     } finally {
       setPending(false);
     }
-  }
+  };
 
+  const roomName = `${room.kind === "channel" ? "#" : ""}${room.displayName}`;
   return (
-    <div
-      className="portal-messaging-dialog-backdrop"
-      dir={isArabic ? "rtl" : "ltr"}
-      onMouseDown={(event) => {
-        if (event.currentTarget === event.target) closeDialog();
-      }}
-      role="presentation"
-    >
-      <form
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className="portal-messaging-dialog portal-messaging-directory-dialog portal-connect-chat-dialog rounded-xl border border-border bg-background shadow-xl"
-        onSubmit={createConversation}
-        role="dialog"
-      >
-        <div className="portal-messaging-dialog-header flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-          <div>
-            <h2 id={titleId}>{title}</h2>
-            <p className="mt-1 text-sm text-secondary-foreground">
-              {mode === "group"
-                ? isArabic
-                  ? "اختر اسماً وشخصين على الأقل لبدء محادثة جماعية."
-                  : "Pick a name and at least two people to start a group conversation."
-                : mode === "channel"
-                  ? labels.createHint
-                  : labels.selectColleagues}
-            </p>
-          </div>
-          <button
-            aria-label={labels.cancel}
-            disabled={pending}
-            onClick={closeDialog}
-            type="button"
-          >
-            <X size={18} />
-          </button>
-        </div>
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void submit(event)}>
+      <Dialog.Header>
+        <Dialog.HeaderContent>
+          <Dialog.Title>{copy.addPeopleTo.replace("{name}", roomName)}</Dialog.Title>
+          {room.kind !== "channel" ? <Dialog.Description>{copy.addPeopleHint}</Dialog.Description> : null}
+        </Dialog.HeaderContent>
+      </Dialog.Header>
+      <Dialog.Body className="min-h-[220px] gap-2">
+        <PeoplePicker
+          copy={copy}
+          disabled={pending}
+          excludeIds={excludeIds}
+          inputRef={inputRef}
+          onChange={setSelected}
+          selected={selected}
+        />
+        {error ? (
+          <p className="text-[13px] text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </Dialog.Body>
+      <Dialog.Footer layout="horizontal">
+        <Dialog.Cancel appearance="ghost" className="max-sm:h-11" disabled={pending}>
+          {afterCreate ? copy.skip : copy.cancel}
+        </Dialog.Cancel>
+        <Dialog.Action className="max-sm:h-11" disabled={!selected.length} loading={pending} type="submit">
+          {pending ? copy.adding : selected.length ? `${copy.add} (${selected.length})` : copy.add}
+        </Dialog.Action>
+      </Dialog.Footer>
+    </form>
+  );
+}
 
-        <div className="flex flex-col gap-4 px-5 py-4">
+/** Add people to a channel: a compact search-and-chip picker. */
+export function AddPeopleDialog({ excludeIds, isArabic, onAdded, onClose, open, room }: AddPeopleDialogProps) {
+  const copy = COPY[isArabic ? "ar" : "en"];
+  const pickerRef = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <Dialog.Popup dir={isArabic ? "rtl" : "ltr"} initialFocus={pickerRef} layout="sectioned" size="md">
+        {room ? (
+          <AddPeopleForm
+            copy={copy}
+            excludeIds={excludeIds}
+            inputRef={pickerRef}
+            key={room.id}
+            onAdded={onAdded}
+            onClose={onClose}
+            room={room}
+          />
+        ) : null}
+      </Dialog.Popup>
+    </Dialog>
+  );
+}
 
-        {namedConversation ? (
-          <>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-medium text-secondary-foreground">
-                {mode === "channel" ? labels.channelName : labels.groupName}
-              </span>
-              <input
+export interface CreateChannelDialogProps {
+  isArabic: boolean;
+  onClose: () => void;
+  /** Called once the channel exists, before the optional add-people step. */
+  onCreated: (room: MessagingRoomDto) => void;
+  /** Called after people were added, so the room list can refresh. */
+  onMembersAdded?: () => void;
+  open: boolean;
+}
+
+/**
+ * New channel: name (with a live #slug), optional description and a private
+ * switch. Adding people is a second, optional step.
+ */
+export function CreateChannelDialog({ isArabic, onClose, onCreated, onMembersAdded, open }: CreateChannelDialogProps) {
+  const copy = COPY[isArabic ? "ar" : "en"];
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
+  const [created, setCreated] = useState<MessagingRoomDto | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const slug = useMemo(() => channelSlug(name), [name]);
+  const slugValid = validSlug(slug);
+
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setDescription("");
+    setIsPrivate(false);
+    setError(null);
+    setTouched(false);
+    setCreated(null);
+  }, [open]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setTouched(true);
+    if (!slugValid || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      const { room } = await apiJson<{ room: MessagingRoomDto }>("/api/messaging/rooms", {
+        body: JSON.stringify({ description: description.trim() || undefined, name: slug, private: isPrivate }),
+        method: "POST",
+      });
+      onCreated(room);
+      setCreated(room);
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const nameError = touched && !slugValid ? copy.nameHint : undefined;
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
+      <Dialog.Popup dir={isArabic ? "rtl" : "ltr"} initialFocus={nameRef} layout="sectioned" size="md">
+        {created ? (
+          // Same dialog, second step, so focus and the backdrop stay put.
+          <AddPeopleForm afterCreate copy={copy} onAdded={onMembersAdded} onClose={onClose} room={created} />
+        ) : (
+          <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={(event) => void submit(event)}>
+            <Dialog.Header>
+              <Dialog.HeaderContent>
+                <Dialog.Title>{copy.newChannel}</Dialog.Title>
+              </Dialog.HeaderContent>
+            </Dialog.Header>
+            <Dialog.Body className="gap-5">
+              <Input
+                autoComplete="off"
+                description={nameError ? undefined : slug && name.trim() !== slug ? `#${slug}` : copy.nameHint}
                 disabled={pending}
+                error={nameError}
+                label={copy.name}
                 maxLength={80}
-                name={mode === "channel" ? "channelName" : "groupName"}
+                name="channelName"
+                onBlur={() => name && setTouched(true)}
                 onChange={(event) => setName(event.target.value)}
-                placeholder={mode === "channel" ? "project-falcon" : undefined}
-                required
+                placeholder={copy.namePlaceholder}
+                ref={nameRef}
+                spellCheck={false}
+                startIcon={<span className="text-[15px] font-medium text-muted-foreground">#</span>}
                 value={name}
               />
-            </label>
-            {mode === "channel" ? (
-              <p className="text-xs text-secondary-foreground">{labels.createHint}</p>
-            ) : null}
-          </>
-        ) : null}
-
-        {selectedPeople.length ? (
-          <div
-            aria-label={labels.selectedPeople}
-            className="portal-connect-chat-selected-members my-3 flex flex-wrap gap-2"
-          >
-            {selectedPeople.map((person) => (
-              <Badge
-                aria-label={`${person.name}: ${labels.removePerson}`}
-                color="primary"
-                key={person.id}
-                size="sm"
-                trailingIcon={
-                  <button
-                    aria-label={`${labels.removePerson}: ${person.name}`}
-                    disabled={pending}
-                    onClick={() => removePerson(person.id)}
-                    style={{
-                      alignItems: "center",
-                      background: "transparent",
-                      border: 0,
-                      color: "inherit",
-                      cursor: pending ? "not-allowed" : "pointer",
-                      display: "inline-flex",
-                      padding: 0,
-                    }}
-                    type="button"
-                  >
-                    <X aria-hidden="true" size={13} />
-                  </button>
-                }
-                variant="soft"
-              >
-                <span dir="auto">{person.name}</span>
-              </Badge>
-            ))}
-          </div>
-        ) : null}
-
-        <label className="portal-messaging-search portal-messaging-directory-search relative rounded-full border border-border bg-secondary shadow-none">
-          <Search aria-hidden="true" size={16} />
-          <span className="sr-only">{labels.searchPeople}</span>
-          <input
-            autoComplete="off"
-            disabled={pending}
-            name="directorySearch"
-            onChange={(event) => {
-              setError(null);
-              setQuery(event.target.value);
-            }}
-            placeholder={labels.searchPeople}
-            type="search"
-            value={query}
-          />
-          {directoryLoading ? <LoaderCircle className="portal-messaging-spin" size={15} /> : null}
-        </label>
-
-        <div className="portal-messaging-directory-list portal-messaging-member-list grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-1.5">
-          {directory.length ? (
-            directory.map((person) => {
-              const selected = selectedPeople.some((candidate) => candidate.id === person.id);
-              return (
-                <button
-                  aria-pressed={selected}
-                  data-selected={String(selected)}
-                  disabled={
-                    pending ||
-                    (!selected &&
-                      (mode === "direct"
-                        ? selectedPeople.length >= 1
-                        : selectedPeople.length >= MAX_MEMBER_COUNT))
-                  }
-                  className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
-                  key={person.id}
-                  onClick={() => togglePerson(person)}
-                  type="button"
-                >
-                  <span className="portal-messaging-room-avatar" aria-hidden="true">
-                    <ProfileAvatar
-                      name={person.name}
-                      size={32}
-                      src={`/api/profile/avatar/messaging/${encodeURIComponent(person.id)}`}
-                    />
-                    <span className="portal-messaging-presence" data-presence={person.presence} />
-                  </span>
-                  <span>
-                    <strong dir="auto">{person.name}</strong>
-                    <small dir="auto">{person.email}</small>
-                  </span>
-                  <span className="portal-messaging-member-check" aria-hidden="true">
-                    {selected ? <Check size={16} /> : <Plus size={16} />}
-                  </span>
-                </button>
-              );
-            })
-          ) : directoryLoading ? null : (
-            <p>{labels.noDirectory}</p>
-          )}
-        </div>
-        </div>
-
-        <div className="portal-messaging-dialog-actions flex justify-end gap-2 border-t border-border px-5 py-4">
-          <button
-            className="rounded-md border border-border px-3 py-2 text-sm font-semibold text-secondary-foreground transition-colors hover:bg-accent"
-            disabled={pending}
-            onClick={closeDialog}
-            type="button"
-          >
-            {labels.cancel}
-          </button>
-          <button
-            className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-            disabled={!canSubmit}
-            type="submit"
-          >
-            {pending ? <LoaderCircle className="portal-messaging-spin" size={16} /> : null}
-            {submitLabel}
-            {mode === "channel" ? "" : ` (${selectedPeople.length})`}
-          </button>
-        </div>
-      </form>
-
-      {error ? (
-        <div className="portal-messaging-error" role="alert">
-          <span>{error}</span>
-          <button aria-label={labels.cancel} onClick={() => setError(null)} type="button">
-            <X size={15} />
-          </button>
-        </div>
-      ) : null}
-    </div>
+              <Textarea
+                disabled={pending}
+                label={copy.description}
+                maxLength={1_000}
+                name="channelDescription"
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder={copy.descriptionHint}
+                rows={2}
+                topRight={<span className="text-[12px] text-muted-foreground">{copy.optional}</span>}
+                value={description}
+              />
+              <Switch
+                checked={isPrivate}
+                description={copy.privateHint}
+                disabled={pending}
+                fieldClassName="[&>label]:flex [&>label]:justify-between"
+                label={copy.private}
+                labelPosition="left"
+                onCheckedChange={setIsPrivate}
+              />
+              {error ? (
+                <p className="text-[13px] text-destructive" role="alert">
+                  {error}
+                </p>
+              ) : null}
+            </Dialog.Body>
+            <Dialog.Footer layout="horizontal">
+              <Dialog.Cancel appearance="ghost" className="max-sm:h-11" disabled={pending}>
+                {copy.cancel}
+              </Dialog.Cancel>
+              <Dialog.Action className="max-sm:h-11" disabled={!name.trim()} loading={pending} type="submit">
+                {pending ? copy.creating : copy.create}
+              </Dialog.Action>
+            </Dialog.Footer>
+          </form>
+        )}
+      </Dialog.Popup>
+    </Dialog>
   );
 }

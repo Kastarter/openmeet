@@ -40,7 +40,7 @@ import { ProfileSettingsForm } from "@/components/profile-settings-form";
 import { AccountSecurityPanel } from "@/components/settings/account-security-panel";
 import {
   AgentConnectionsPanel,
-  type AgentToolRow,
+  type AgentConnectionsPanelProps,
 } from "@/components/settings/agent-connections-panel";
 import { AudioVideoPanel } from "@/components/settings/audio-video-panel";
 import { DeviceTestPanel } from "@/components/settings/device-test-panel";
@@ -99,12 +99,7 @@ interface SettingsUser {
  * this tab and `/settings/agents` share one panel precisely so the published
  * endpoints and scope catalog cannot drift from the real gateway.
  */
-interface AgentConnectionsSettings {
-  openApiUrl: string;
-  resourceUrl: string;
-  restBaseUrl: string;
-  tools: AgentToolRow[];
-}
+type AgentConnectionsSettings = AgentConnectionsPanelProps;
 
 interface SettingsShellProps {
   agentConnections: AgentConnectionsSettings;
@@ -984,34 +979,14 @@ export function SettingsShell({
           {/* The anchor lives on a wrapper so Base UI keeps owning the panel id
               that links it back to its tab. */}
           <div className="flex flex-col gap-4" id="agent-connections">
-            <AgentConnectionsPanel
-              openApiUrl={agentConnections.openApiUrl}
-              resourceUrl={agentConnections.resourceUrl}
-              restBaseUrl={agentConnections.restBaseUrl}
-              tools={agentConnections.tools}
-            />
-
-            <Card padding="md">
-              <Card.Content className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
-                    Delegated grants and audit trail
-                  </p>
-                  <p className="text-sm text-secondary-foreground">
-                    Register OAuth clients, review the agents you have consented
-                    to, revoke access, and inspect every attributed call.
-                  </p>
-                </div>
-                <Button
-                  appearance="outline"
-                  className="min-h-11"
-                  render={<Link href="/settings/agents" />}
-                  variant="secondary"
-                >
-                  Manage agents
-                </Button>
-              </Card.Content>
-            </Card>
+            <AgentConnectionsPanel {...agentConnections} />
+            <p className="text-sm text-secondary-foreground">
+              Register your own OAuth client or read the full audit log in{" "}
+              <Link className="text-foreground underline underline-offset-4" href="/settings/agents">
+                advanced agent settings
+              </Link>
+              .
+            </p>
           </div>
         </TabsContent>
       </Tabs>

@@ -367,8 +367,6 @@ export function ChatSidebar({
                     room,
                     room.kind === "channel" ? (
                       <Hash aria-hidden="true" />
-                    ) : room.kind === "group" ? (
-                      <Users aria-hidden="true" />
                     ) : (
                       <Lock aria-hidden="true" />
                     ),

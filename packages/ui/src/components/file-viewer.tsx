@@ -1,45 +1,50 @@
 "use client";
 
 import { Dialog as Base } from "@base-ui/react/dialog";
-import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
 import { overlayPopupMotionClass } from "./dialog";
 
 /*
- * File viewer: a full-screen lightbox frame for previewing a file before
- * downloading it. It owns the chrome (title bar, actions, previous/next,
- * arrow keys); the app renders the preview itself as children.
+ * File viewer: a dark full-window frame for previewing a file (Slack's file
+ * viewer). It owns the chrome: a header with who shared the file, a large
+ * stage, an optional side panel (thread, details), a bottom toolbar, and
+ * previous/next with the arrow keys. The app renders the preview itself as
+ * children. The frame is always dark, whatever the app theme.
  */
 
 export interface FileViewerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** File name shown in the title bar. */
+  /** First header line: the sender's name, or the file name. */
   title: React.ReactNode;
-  /** Secondary line: size, type, sender, position ("2 of 5"). */
+  /** Second header line: "Today at 2:14 PM in #general · report.pdf". */
   description?: React.ReactNode;
-  /** Leading icon in the title bar. */
+  /** Leading visual in the header: the sender's avatar or a file icon. */
   icon?: React.ReactNode;
-  /** Buttons at the end of the title bar (zoom, download). */
+  /** Buttons at the end of the header, before Close. */
   actions?: React.ReactNode;
+  /** Side panel beside the stage (thread, details). Hidden under 1024px. */
+  aside?: React.ReactNode;
+  /** Bottom toolbar under the stage: zoom, page count, download. */
+  toolbar?: React.ReactNode;
   onPrevious?: () => void;
   onNext?: () => void;
   previousLabel?: string;
   nextLabel?: string;
   closeLabel?: string;
   /**
-   * Also float large previous/next buttons over the stage. Good for images
-   * and video; leave off for text and tables so they do not cover content.
-   * The title bar always has small previous/next buttons.
+   * Float large previous/next buttons over the stage. Good for images and
+   * video; leave off for text and tables so they do not cover content.
    */
   overlayNav?: boolean;
   children?: React.ReactNode;
 }
 
 const navButtonClass =
-  "absolute top-1/2 max-sm:hidden z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-dialog text-foreground shadow-[0_1px_3px_var(--shadow-ink)] outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5";
+  "absolute top-1/2 max-sm:hidden z-10 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-white outline-none transition-colors hover:bg-black/70 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5";
 
 export function FileViewer({
   open,
@@ -48,6 +53,8 @@ export function FileViewer({
   description,
   icon,
   actions,
+  aside,
+  toolbar,
   onPrevious,
   onNext,
   previousLabel = "Previous file",
@@ -58,7 +65,7 @@ export function FileViewer({
 }: FileViewerProps) {
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest("input, textarea, select, [contenteditable=true], video, audio")) return;
+    if (target.closest("input, textarea, select, [contenteditable=true], video, audio, [role=tab]")) return;
     if (event.key === "ArrowLeft" && onPrevious) {
       event.preventDefault();
       onPrevious();
@@ -73,78 +80,109 @@ export function FileViewer({
       <Base.Portal>
         <Base.Backdrop
           data-slot="file-viewer-backdrop"
-          className="fixed inset-0 z-50 bg-black/60 transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none"
+          className="fixed inset-0 z-50 bg-black/70 transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none"
         />
         <Base.Popup
           data-slot="file-viewer"
           onKeyDown={handleKeyDown}
           className={cn(
-            "fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none sm:inset-4 sm:rounded-2xl sm:border sm:border-border sm:shadow-(--shadow-dialog)",
+            "dark fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none sm:inset-6 sm:rounded-xl sm:border sm:border-border sm:shadow-(--shadow-dialog)",
             "overflow-clip",
             overlayPopupMotionClass,
           )}
         >
-          <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-4">
-            {icon ? <span className="flex shrink-0 items-center">{icon}</span> : null}
-            <div className="min-w-0 flex-1">
-              <Base.Title className="truncate text-[15px] font-semibold leading-5" dir="auto">
-                {title}
-              </Base.Title>
-              {description ? (
-                <Base.Description className="truncate text-[12px] leading-4 text-muted-foreground">
-                  {description}
-                </Base.Description>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {onPrevious || onNext ? (
-                <div className="flex items-center">
-                  <FileViewerIconButton disabled={!onPrevious} label={previousLabel} onClick={onPrevious}>
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border ps-3 pe-2 sm:ps-4">
+                {icon ? <span className="flex shrink-0 items-center">{icon}</span> : null}
+                <div className="min-w-0 flex-1">
+                  <Base.Title className="truncate text-[15px] font-bold leading-5" dir="auto">
+                    {title}
+                  </Base.Title>
+                  {description ? (
+                    <Base.Description className="truncate text-[13px] leading-[18px] text-secondary-foreground">
+                      {description}
+                    </Base.Description>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {onPrevious || onNext ? (
+                    <>
+                      <FileViewerIconButton disabled={!onPrevious} label={previousLabel} onClick={onPrevious}>
+                        <ChevronLeft aria-hidden="true" className="rtl:-scale-x-100" />
+                      </FileViewerIconButton>
+                      <FileViewerIconButton disabled={!onNext} label={nextLabel} onClick={onNext}>
+                        <ChevronRight aria-hidden="true" className="rtl:-scale-x-100" />
+                      </FileViewerIconButton>
+                    </>
+                  ) : null}
+                  {actions}
+                  {/* With a side panel, Close sits in the panel; under 1024px the panel is hidden. */}
+                  <FileViewerClose className={aside ? "lg:hidden" : undefined} label={closeLabel} />
+                </div>
+              </header>
+              <div className="relative min-h-0 flex-1 bg-surface-1">
+                {children}
+                {overlayNav && onPrevious ? (
+                  <button
+                    aria-label={previousLabel}
+                    className={cn(navButtonClass, "start-3")}
+                    onClick={onPrevious}
+                    title={previousLabel}
+                    type="button"
+                  >
                     <ChevronLeft aria-hidden="true" className="rtl:-scale-x-100" />
-                  </FileViewerIconButton>
-                  <FileViewerIconButton disabled={!onNext} label={nextLabel} onClick={onNext}>
+                  </button>
+                ) : null}
+                {overlayNav && onNext ? (
+                  <button
+                    aria-label={nextLabel}
+                    className={cn(navButtonClass, "end-3")}
+                    onClick={onNext}
+                    title={nextLabel}
+                    type="button"
+                  >
                     <ChevronRight aria-hidden="true" className="rtl:-scale-x-100" />
-                  </FileViewerIconButton>
+                  </button>
+                ) : null}
+              </div>
+              {toolbar ? (
+                <div
+                  className="flex h-12 shrink-0 items-center gap-1 border-t border-border px-2 pb-[env(safe-area-inset-bottom)] sm:px-3"
+                  data-slot="file-viewer-toolbar"
+                >
+                  {toolbar}
                 </div>
               ) : null}
-              {actions}
-              <Base.Close
-                aria-label={closeLabel}
-                title={closeLabel}
-                className="inline-flex size-11 items-center justify-center rounded-lg text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5"
-              >
-                <XIcon aria-hidden="true" />
-              </Base.Close>
             </div>
-          </header>
-          <div className="relative min-h-0 flex-1 bg-surface-1">
-            {children}
-            {overlayNav && onPrevious ? (
-              <button
-                aria-label={previousLabel}
-                className={cn(navButtonClass, "start-3")}
-                onClick={onPrevious}
-                title={previousLabel}
-                type="button"
+            {aside ? (
+              <div
+                className="flex w-full max-w-[380px] shrink-0 flex-col border-s border-border bg-background max-lg:hidden"
+                data-slot="file-viewer-aside"
               >
-                <ChevronLeft aria-hidden="true" className="rtl:-scale-x-100" />
-              </button>
-            ) : null}
-            {overlayNav && onNext ? (
-              <button
-                aria-label={nextLabel}
-                className={cn(navButtonClass, "end-3")}
-                onClick={onNext}
-                title={nextLabel}
-                type="button"
-              >
-                <ChevronRight aria-hidden="true" className="rtl:-scale-x-100" />
-              </button>
+                {aside}
+              </div>
             ) : null}
           </div>
         </Base.Popup>
       </Base.Portal>
     </Base.Root>
+  );
+}
+
+/** Close button for the viewer. Put one in a custom side panel header. */
+export function FileViewerClose({ label = "Close", className }: { label?: string; className?: string }) {
+  return (
+    <Base.Close
+      aria-label={label}
+      title={label}
+      className={cn(
+        "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11 [&_svg]:size-5",
+        className,
+      )}
+    >
+      <XIcon aria-hidden="true" />
+    </Base.Close>
   );
 }
 
@@ -183,7 +221,7 @@ export interface FileViewerIconButtonProps extends React.ButtonHTMLAttributes<HT
   ref?: React.Ref<HTMLButtonElement>;
 }
 
-/** 44px icon button for the viewer title bar (zoom in, zoom out). */
+/** Icon button for the viewer header and toolbar: 36px, 44px on touch screens. */
 export function FileViewerIconButton({ label, className, ref, ...rest }: FileViewerIconButtonProps) {
   return (
     <button
@@ -192,10 +230,53 @@ export function FileViewerIconButton({ label, className, ref, ...rest }: FileVie
       title={label}
       type="button"
       className={cn(
-        "inline-flex size-11 items-center justify-center rounded-lg text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5",
+        "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-11 [&_svg]:size-[18px]",
         className,
       )}
       {...rest}
     />
+  );
+}
+
+/** Zoom control for the toolbar: minus, the current percent (reset on click), plus. */
+export function FileViewerZoom({
+  percent,
+  onZoomOut,
+  onZoomIn,
+  onReset,
+  zoomOutLabel = "Zoom out",
+  zoomInLabel = "Zoom in",
+  resetLabel = "Fit to screen",
+  canZoomOut = true,
+  canZoomIn = true,
+}: {
+  percent: number;
+  onZoomOut: () => void;
+  onZoomIn: () => void;
+  onReset: () => void;
+  zoomOutLabel?: string;
+  zoomInLabel?: string;
+  resetLabel?: string;
+  canZoomOut?: boolean;
+  canZoomIn?: boolean;
+}) {
+  return (
+    <div className="flex items-center rounded-md border border-border" data-slot="file-viewer-zoom">
+      <FileViewerIconButton className="rounded-e-none" disabled={!canZoomOut} label={zoomOutLabel} onClick={onZoomOut}>
+        <Minus aria-hidden="true" />
+      </FileViewerIconButton>
+      <button
+        aria-label={`${resetLabel} (${percent}%)`}
+        className="h-9 min-w-14 border-x border-border px-2 text-[13px] font-medium tabular-nums text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
+        onClick={onReset}
+        title={resetLabel}
+        type="button"
+      >
+        {percent}%
+      </button>
+      <FileViewerIconButton className="rounded-s-none" disabled={!canZoomIn} label={zoomInLabel} onClick={onZoomIn}>
+        <Plus aria-hidden="true" />
+      </FileViewerIconButton>
+    </div>
   );
 }

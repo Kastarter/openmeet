@@ -4,12 +4,28 @@
 
 import {
   Button,
+  DropdownMenu,
   FileTypeIcon,
   FileViewer,
+  FileViewerClose,
   FileViewerIconButton,
   FileViewerState,
+  FileViewerZoom,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  toast,
 } from "@openmeet/ui";
-import { Download, FileQuestion, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Download,
+  Ellipsis,
+  ExternalLink,
+  FileQuestion,
+  Link2,
+  MessageSquareText,
+  PanelRight,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   createContext,
@@ -28,6 +44,7 @@ import {
   messagingPreviewKind,
   type MessagingPreviewKind,
 } from "@/lib/messaging/file-preview-kind";
+import { absolutePortalUrl, copyText } from "@/lib/clipboard";
 import { formatMessagingFileSize } from "@/lib/messaging/files";
 
 import { PREVIEW_COPY_AR, PREVIEW_COPY_EN, type PreviewCopy } from "./preview-copy";
@@ -48,6 +65,19 @@ export interface PreviewFile {
   type: string | null;
   /** Authenticated portal proxy URL. */
   url: string;
+  /** Message that carries the file, for the header and the thread panel. */
+  messageId?: string;
+}
+
+/** Who shared a file, where, and the conversation around it. */
+export interface FilePreviewSource {
+  avatar: ReactNode;
+  roomLabel: string;
+  senderName: string;
+  sentAt: string;
+  /** The message and its replies, shown in the side panel. */
+  thread?: ReactNode;
+  onShowInConversation?: () => void;
 }
 
 interface FilePreviewContextValue {
@@ -88,12 +118,14 @@ function PreviewBody({
   file,
   fallback,
   kind,
+  onPageChange,
   zoom,
 }: {
   copy: PreviewCopy;
   fallback: ReactNode;
   file: PreviewFile;
   kind: MessagingPreviewKind;
+  onPageChange: (page: number, total: number) => void;
   zoom: number;
 }) {
   const conversion = messagingPreviewConversion(kind);
@@ -128,12 +160,13 @@ function PreviewBody({
         />
       );
     case "pdf":
-      return <PdfPreview copy={copy} fallback={fallback} url={file.url} zoom={zoom} />;
+      return <PdfPreview copy={copy} fallback={fallback} onPageChange={onPageChange} url={file.url} zoom={zoom} />;
     case "office":
       return (
         <PdfPreview
           copy={copy}
           fallback={fallback}
+          onPageChange={onPageChange}
           url={messagingFilePreviewUrl(file.url, conversion ?? "pdf")}
           zoom={zoom}
         />
@@ -167,12 +200,36 @@ function PreviewBody({
   }
 }
 
+const PANEL_STORAGE_KEY = "openmeet.filePreview.panel";
+
+function readPanelPreference() {
+  try {
+    return window.localStorage.getItem(PANEL_STORAGE_KEY) !== "hidden";
+  } catch {
+    return true;
+  }
+}
+
+function DetailRow({ label, children }: { children: ReactNode; label: string }) {
+  return (
+    <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-3 py-1.5 text-[13px]">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words text-foreground" dir="auto">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
 export function FilePreviewProvider({
   children,
+  describe,
   gallery,
   isArabic = false,
 }: {
   children: ReactNode;
+  /** Sender, room and thread for a file, when it came from a message. */
+  describe?: (file: PreviewFile) => FilePreviewSource | null;
   gallery?: readonly PreviewFile[];
   isArabic?: boolean;
 }) {
@@ -180,11 +237,16 @@ export function FilePreviewProvider({
   const [state, setState] = useState<{ files: PreviewFile[]; index: number } | null>(null);
   const [open, setOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(2);
+  const [pageInfo, setPageInfo] = useState<{ page: number; total: number } | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelTab, setPanelTab] = useState<"thread" | "details">("thread");
 
   const openPreview = useCallback((files: PreviewFile[], index: number) => {
     if (!files[index]) return;
     setState({ files, index });
     setZoomIndex(2);
+    setPageInfo(null);
+    setPanelOpen(readPanelPreference());
     setOpen(true);
   }, []);
 
@@ -204,6 +266,7 @@ export function FilePreviewProvider({
   const file = state?.files[state.index] ?? null;
   const kind = file ? messagingPreviewKind(file.type, file.name) : "none";
   const count = state?.files.length ?? 0;
+  const source = file && describe ? describe(file) : null;
   const step = (delta: number) => {
     setState((current) =>
       current
@@ -211,6 +274,26 @@ export function FilePreviewProvider({
         : current,
     );
     setZoomIndex(2);
+    setPageInfo(null);
+  };
+  const togglePanel = () => {
+    setPanelOpen((current) => {
+      try {
+        window.localStorage.setItem(PANEL_STORAGE_KEY, current ? "hidden" : "shown");
+      } catch {
+        // Storage can be blocked; the panel still toggles for this session.
+      }
+      return !current;
+    });
+  };
+  const copyFileLink = async () => {
+    if (!file) return;
+    try {
+      await copyText(absolutePortalUrl(file.url));
+      toast.success(copy.linkCopied, { duration: 1600 });
+    } catch {
+      toast.error(copy.linkCopyFailed);
+    }
   };
 
   const downloadButton = file ? (
@@ -226,63 +309,152 @@ export function FilePreviewProvider({
     </Button>
   ) : null;
 
+  const extension = file ? messagingFileExtension(file.name).toUpperCase() : "";
+  const position = count > 1 ? `${(state?.index ?? 0) + 1} ${copy.of} ${count}` : null;
   const description = file
-    ? [
-        formatMessagingFileSize(file.size),
-        messagingFileExtension(file.name).toUpperCase() || null,
-        count > 1 ? `${(state?.index ?? 0) + 1} ${copy.of} ${count}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+    ? source
+      ? [`${source.sentAt} ${copy.in} ${source.roomLabel}`, file.name].join(" · ")
+      : [formatMessagingFileSize(file.size), extension || null, position].filter(Boolean).join(" · ")
     : undefined;
+
+  const details = file ? (
+    <dl className="px-4 py-3">
+      <DetailRow label={copy.detailsName}>{file.name}</DetailRow>
+      {extension ? <DetailRow label={copy.detailsType}>{extension}</DetailRow> : null}
+      {file.size != null ? <DetailRow label={copy.detailsSize}>{formatMessagingFileSize(file.size)}</DetailRow> : null}
+      {source ? (
+        <>
+          <DetailRow label={copy.detailsSharedBy}>{source.senderName}</DetailRow>
+          <DetailRow label={copy.detailsSharedIn}>{source.roomLabel}</DetailRow>
+          <DetailRow label={copy.detailsDate}>{source.sentAt}</DetailRow>
+        </>
+      ) : null}
+      {position ? <DetailRow label={copy.detailsPosition}>{position}</DetailRow> : null}
+    </dl>
+  ) : null;
+
+  const aside =
+    file && source && panelOpen ? (
+      <Tabs
+        className="flex min-h-0 flex-1 flex-col"
+        onValueChange={(next) => setPanelTab(next as "thread" | "details")}
+        value={source.thread ? panelTab : "details"}
+      >
+        <div className="flex h-14 shrink-0 items-end gap-2 border-b border-border ps-3 pe-2">
+          <TabsList align="start" className="min-w-0 flex-1 border-none" size="sm" variant="bordered">
+            {source.thread ? <TabsTrigger value="thread">{copy.thread}</TabsTrigger> : null}
+            <TabsTrigger value="details">{copy.details}</TabsTrigger>
+          </TabsList>
+          <FileViewerClose className="mb-2.5" label={copy.close} />
+        </div>
+        {source.thread ? (
+          <TabsContent className="min-h-0 flex-1 overflow-y-auto py-2" value="thread">
+            {source.thread}
+          </TabsContent>
+        ) : null}
+        <TabsContent className="min-h-0 flex-1 overflow-y-auto" value="details">
+          {details}
+        </TabsContent>
+      </Tabs>
+    ) : undefined;
+
+  const toolbar = file ? (
+    <>
+      {zoomable(kind) ? (
+        <FileViewerZoom
+          canZoomIn={zoomIndex < ZOOM_STEPS.length - 1}
+          canZoomOut={zoomIndex > 0}
+          onReset={() => setZoomIndex(2)}
+          onZoomIn={() => setZoomIndex((current) => Math.min(ZOOM_STEPS.length - 1, current + 1))}
+          onZoomOut={() => setZoomIndex((current) => Math.max(0, current - 1))}
+          percent={Math.round(ZOOM_STEPS[zoomIndex] * 100)}
+          resetLabel={copy.zoomReset}
+          zoomInLabel={copy.zoomIn}
+          zoomOutLabel={copy.zoomOut}
+        />
+      ) : null}
+      {(kind === "pdf" || kind === "office") && pageInfo ? (
+        <span className="ms-2 whitespace-nowrap text-[13px] tabular-nums text-secondary-foreground" aria-live="polite">
+          {copy.page.replace("{page}", String(pageInfo.page)).replace("{total}", String(pageInfo.total))}
+        </span>
+      ) : null}
+      {position && source ? (
+        <span className="ms-2 text-[13px] tabular-nums text-muted-foreground max-sm:hidden">{position}</span>
+      ) : null}
+      <span className="flex-1" />
+      <a
+        aria-label={copy.download}
+        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+        download={file.name}
+        href={file.url}
+        title={copy.download}
+      >
+        <Download aria-hidden="true" className="size-[18px]" />
+      </a>
+      <a
+        aria-label={copy.openInNewTab}
+        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
+        href={kind === "office" ? messagingFilePreviewUrl(file.url, "pdf") : file.url}
+        rel="noopener noreferrer"
+        target="_blank"
+        title={copy.openInNewTab}
+      >
+        <ExternalLink aria-hidden="true" className="size-[18px]" />
+      </a>
+      {source ? (
+        <FileViewerIconButton
+          aria-pressed={panelOpen}
+          className="max-lg:hidden"
+          label={panelOpen ? copy.hidePanel : copy.showPanel}
+          onClick={togglePanel}
+        >
+          <PanelRight aria-hidden="true" />
+        </FileViewerIconButton>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenu.Trigger
+          render={
+            <FileViewerIconButton label={copy.moreActions}>
+              <Ellipsis aria-hidden="true" />
+            </FileViewerIconButton>
+          }
+        />
+        <DropdownMenu.Popup align="end" className="dark w-56 py-1" side="top" sideOffset={6}>
+          <DropdownMenu.Item className="mx-1 py-1.5 font-medium pointer-coarse:py-3" icon={<Link2 />} onClick={() => void copyFileLink()}>
+            {copy.copyLink}
+          </DropdownMenu.Item>
+          {source?.onShowInConversation ? (
+            <DropdownMenu.Item
+              className="mx-1 py-1.5 font-medium pointer-coarse:py-3"
+              icon={<MessageSquareText />}
+              onClick={() => {
+                setOpen(false);
+                source.onShowInConversation?.();
+              }}
+            >
+              {copy.showInConversation}
+            </DropdownMenu.Item>
+          ) : null}
+        </DropdownMenu.Popup>
+      </DropdownMenu>
+    </>
+  ) : null;
 
   return (
     <FilePreviewContext.Provider value={value}>
       {children}
       {file ? (
         <FileViewer
-          actions={
-            <>
-              {zoomable(kind) ? (
-                <div className="hidden items-center sm:flex">
-                  <FileViewerIconButton
-                    disabled={zoomIndex === 0}
-                    label={copy.zoomOut}
-                    onClick={() => setZoomIndex((current) => Math.max(0, current - 1))}
-                  >
-                    <ZoomOut aria-hidden="true" />
-                  </FileViewerIconButton>
-                  <FileViewerIconButton
-                    disabled={zoomIndex === 2}
-                    label={copy.zoomReset}
-                    onClick={() => setZoomIndex(2)}
-                  >
-                    <Maximize2 aria-hidden="true" />
-                  </FileViewerIconButton>
-                  <FileViewerIconButton
-                    disabled={zoomIndex === ZOOM_STEPS.length - 1}
-                    label={copy.zoomIn}
-                    onClick={() => setZoomIndex((current) => Math.min(ZOOM_STEPS.length - 1, current + 1))}
-                  >
-                    <ZoomIn aria-hidden="true" />
-                  </FileViewerIconButton>
-                </div>
-              ) : null}
-              <span className="hidden sm:inline-flex">{downloadButton}</span>
-              <a
-                aria-label={copy.download}
-                className="inline-flex size-11 items-center justify-center rounded-lg text-secondary-foreground hover:bg-accent sm:hidden"
-                download={file.name}
-                href={file.url}
-                title={copy.download}
-              >
-                <Download aria-hidden="true" className="size-5" />
-              </a>
-            </>
-          }
+          aside={aside}
           closeLabel={copy.close}
           description={description}
-          icon={<FileTypeIcon extension={messagingFileExtension(file.name) || undefined} size="sm" />}
+          icon={
+            source ? (
+              <span className="flex size-9 items-center justify-center overflow-hidden rounded-lg">{source.avatar}</span>
+            ) : (
+              <FileTypeIcon extension={messagingFileExtension(file.name) || undefined} size="sm" />
+            )
+          }
           nextLabel={copy.next}
           onNext={count > 1 ? () => step(1) : undefined}
           onOpenChange={setOpen}
@@ -290,7 +462,8 @@ export function FilePreviewProvider({
           open={open}
           overlayNav={kind === "image" || kind === "video"}
           previousLabel={copy.previous}
-          title={file.name}
+          title={source ? source.senderName : file.name}
+          toolbar={toolbar}
         >
           <PreviewBody
             copy={copy}
@@ -298,6 +471,11 @@ export function FilePreviewProvider({
             file={file}
             key={`${file.url}:${state?.index}`}
             kind={kind}
+            onPageChange={(page, total) =>
+              setPageInfo((current) =>
+                current?.page === page && current.total === total ? current : { page, total },
+              )
+            }
             zoom={ZOOM_STEPS[zoomIndex]}
           />
         </FileViewer>

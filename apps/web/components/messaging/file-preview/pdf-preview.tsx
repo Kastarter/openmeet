@@ -88,6 +88,7 @@ function PdfPage({
   return (
     <div
       className="mx-auto bg-white shadow-[0_1px_4px_var(--shadow-ink)]"
+      data-pdf-page={pageNumber}
       ref={holderRef}
       style={size ? { height: size.height, width: size.width } : { aspectRatio: "1 / 1.414", width: "min(100%, 800px)" }}
     >
@@ -104,11 +105,14 @@ function PdfPage({
 export function PdfPreview({
   copy,
   fallback,
+  onPageChange,
   url,
   zoom,
 }: {
   copy: PreviewCopy;
   fallback: React.ReactNode;
+  /** Current page (the one at the top of the view) and the page count. */
+  onPageChange?: (page: number, total: number) => void;
   url: string;
   zoom: number;
 }) {
@@ -141,6 +145,29 @@ export function PdfPreview({
     };
   }, [url]);
 
+  const total = state.status === "ready" ? Math.min(state.document.numPages, MAX_PAGES) : 0;
+  const onPageChangeRef = useRef(onPageChange);
+  useEffect(() => {
+    onPageChangeRef.current = onPageChange;
+  });
+  useEffect(() => {
+    if (!total) return;
+    const scroller = scrollerRef.current;
+    const report = () => {
+      if (!scroller) return;
+      const pages = scroller.querySelectorAll<HTMLElement>("[data-pdf-page]");
+      const top = scroller.scrollTop + scroller.clientHeight / 2;
+      let current = 1;
+      pages.forEach((page, index) => {
+        if (page.offsetTop <= top) current = index + 1;
+      });
+      onPageChangeRef.current?.(current, total);
+    };
+    report();
+    scroller?.addEventListener("scroll", report, { passive: true });
+    return () => scroller?.removeEventListener("scroll", report);
+  }, [total]);
+
   if (state.status === "loading") {
     return (
       <FileViewerState
@@ -162,11 +189,10 @@ export function PdfPreview({
   const available = (scrollerRef.current?.clientWidth ?? window.innerWidth) - 32;
   const fit = Math.min(1.5, Math.max(0.3, available / state.width));
   const scale = fit * zoom;
-  const pages = Math.min(state.document.numPages, MAX_PAGES);
   return (
-    <div className="h-full overflow-auto px-4 py-4" ref={scrollerRef}>
+    <div className="relative h-full overflow-auto px-4 py-4" ref={scrollerRef}>
       <div className="flex flex-col gap-4">
-        {Array.from({ length: pages }, (_, index) => (
+        {Array.from({ length: total }, (_, index) => (
           <PdfPage document={state.document} key={index + 1} pageNumber={index + 1} scale={scale} />
         ))}
       </div>

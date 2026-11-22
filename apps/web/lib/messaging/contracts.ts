@@ -8,11 +8,19 @@ export type MessagingNotificationLevel = "all" | "mentions" | "nothing";
 
 export interface MessagingUserProfileDto {
   avatarUrl: string;
+  /** Rocket.Chat user id, for chat avatars and matching message senders. */
+  chatUserId?: string;
+  department?: string | null;
   email: string;
   id: string;
+  jobTitle?: string | null;
   name: string;
   presence: MessagingPresence;
+  /** True when this is the signed-in viewer. */
+  self?: boolean;
   statusText: string;
+  /** IANA time zone the person set, for their local time. */
+  timeZone?: string | null;
   username: string;
 }
 

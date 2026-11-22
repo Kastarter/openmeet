@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Badge, Button, Card, Separator } from "@openmeet/ui";
-import { Bot, Check, Copy, ExternalLink, KeyRound } from "lucide-react";
-import { copyText } from "@/lib/clipboard";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { Button, Card, CodeBlock, CopyField, Disclosure, toast } from "@openmeet/ui";
+import { BookOpen, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { revokeAuthorizedAppAction } from "@/app/(portal)/settings/agents/actions";
+import { AGENTS_DOCS_URL, mcpClientSamples } from "@/components/agents/agent-snippets";
+import { AGENT_SCOPE_DETAILS, type AgentScope } from "@/lib/agent-gateway/scopes";
 
 export interface AgentToolRow {
   description: string;
@@ -12,46 +15,57 @@ export interface AgentToolRow {
   write: boolean;
 }
 
+export interface AuthorizedAppRow {
+  grantId: string;
+  name: string;
+  scopes: string[];
+  grantedLabel: string;
+  lastUsedLabel: string;
+}
+
 /**
- * Endpoint/tool-catalog data always arrives from the server (`getAgentGatewayUrls`
- * plus `getAgentToolCatalog`). Nothing here may be hardcoded — this panel is
- * rendered by BOTH `/settings` (Agent Connections tab) and `/settings/agents`,
- * so a hardcoded list would drift from the real gateway on both surfaces.
+ * Endpoint URLs and the tool catalog always come from the server
+ * (`getRequestAgentOrigin` plus `getAgentToolCatalog`), never hardcoded. This
+ * panel is rendered by `/settings` (Agent Connections tab) and `/settings/agents`.
  */
 export interface AgentConnectionsPanelProps {
   openApiUrl: string;
   resourceUrl: string;
   restBaseUrl: string;
   tools: AgentToolRow[];
+  /** Apps you approved over OAuth. Omit to hide the section. */
+  authorizedApps?: AuthorizedAppRow[] | null;
 }
 
-/**
- * Shared card frame for the agent surfaces. `/settings/agents` imports this so
- * the two surfaces cannot drift apart visually.
- */
+/** Shared card frame for the agent settings surfaces. */
 export function AgentSectionCard({
   children,
   description,
   icon,
   title,
+  trailing,
 }: {
   children: ReactNode;
-  description: string;
-  icon: ReactNode;
+  description?: ReactNode;
+  icon?: ReactNode;
   title: string;
+  trailing?: ReactNode;
 }) {
   return (
     <Card>
       <Card.Header>
-        <div className="flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-primary">
-            {icon}
-          </span>
-          <div className="min-w-0">
-            {/* A real heading element — agent-gateway e2e queries these by role. */}
-            <h2 className="text-base font-semibold text-foreground">{title}</h2>
-            <p className="mt-1 text-sm text-secondary-foreground">{description}</p>
+        <div className="flex flex-wrap items-start gap-3">
+          {icon ? (
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-secondary-foreground">
+              {icon}
+            </span>
+          ) : null}
+          <div className="min-w-0 flex-1 basis-60">
+            {/* A real heading element; agent-gateway e2e queries these by role. */}
+            <h2 className="text-[15px] font-semibold text-foreground">{title}</h2>
+            {description ? <p className="mt-0.5 text-sm text-secondary-foreground">{description}</p> : null}
           </div>
+          {trailing}
         </div>
       </Card.Header>
       <Card.Content>{children}</Card.Content>
@@ -59,183 +73,167 @@ export function AgentSectionCard({
   );
 }
 
-/**
- * The copy control is an audited 44px target (PLAT accessibility fix). Keep the
- * explicit `size-11` — Foundation's `icon` size alone is smaller than 44px.
- */
-function EndpointCopyButton({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timeout);
-  }, [copied]);
-
-  const accessibleLabel = copied ? `${label} copied` : `Copy ${label}`;
-
-  return (
-    <Button
-      appearance="outline"
-      aria-label={accessibleLabel}
-      className="size-11 shrink-0"
-      onClick={async () => {
-        await copyText(value);
-        setCopied(true);
-      }}
-      shape="rounded"
-      size="icon"
-      title={accessibleLabel}
-      type="button"
-      variant="secondary"
-    >
-      {copied ? (
-        <Check aria-hidden="true" className="size-4" />
-      ) : (
-        <Copy aria-hidden="true" className="size-4" />
-      )}
-    </Button>
-  );
+function scopeLabel(scope: string) {
+  return AGENT_SCOPE_DETAILS[scope as AgentScope]?.label ?? scope;
 }
 
-function EndpointRow({ children, label }: { children: ReactNode; label: string }) {
+function ScopesTable({ tools }: { tools: AgentToolRow[] }) {
+  const rows = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const tool of tools) groups.set(tool.scope, [...(groups.get(tool.scope) ?? []), tool.name]);
+    return [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
+  }, [tools]);
   return (
-    <div className="flex flex-wrap items-center gap-3 py-3">
-      <span className="w-48 shrink-0 text-sm font-medium text-secondary-foreground">
-        {label}
-      </span>
-      <div className="flex min-w-0 flex-1 items-center gap-2" dir="ltr">
-        {children}
-      </div>
+    <div className="overflow-x-auto rounded-xl border border-border">
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <thead className="bg-surface-1 text-xs text-secondary-foreground">
+          <tr>
+            <th className="px-3 py-2 font-medium" scope="col">Scope</th>
+            <th className="px-3 py-2 font-medium" scope="col">What it allows</th>
+            <th className="px-3 py-2 font-medium" scope="col">Tools</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border-subtle">
+          {rows.map(([scope, names]) => (
+            <tr className="align-top" key={scope}>
+              <td className="whitespace-nowrap px-3 py-2">
+                <code className="font-mono text-[12.5px] text-foreground" translate="no">{scope}</code>
+              </td>
+              <td className="px-3 py-2 text-secondary-foreground">
+                {AGENT_SCOPE_DETAILS[scope as AgentScope]?.description ?? ""}
+              </td>
+              <td className="px-3 py-2">
+                <span className="flex flex-col gap-0.5">
+                  {names.map((name) => (
+                    <code className="font-mono text-[12px] text-secondary-foreground" key={name} translate="no">
+                      {name}
+                    </code>
+                  ))}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function groupToolsByScope(tools: AgentToolRow[]): Array<[string, AgentToolRow[]]> {
-  const groups = tools.reduce<Record<string, AgentToolRow[]>>((result, tool) => {
-    (result[tool.scope] ??= []).push(tool);
-    return result;
-  }, {});
-
-  return Object.entries(groups).sort(([left], [right]) => left.localeCompare(right));
+function AuthorizedApps({ apps }: { apps: AuthorizedAppRow[] }) {
+  const [pending, startTransition] = useTransition();
+  const [revoking, setRevoking] = useState<string | null>(null);
+  if (!apps.length) {
+    return (
+      <p className="rounded-xl border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
+        No apps yet. Add the MCP server URL to a client, sign in and approve it, and it shows up here.
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border">
+      {apps.map((app) => (
+        <li className="flex flex-wrap items-center gap-3 px-3 py-2.5" key={app.grantId}>
+          <div className="min-w-0 flex-1 basis-60">
+            <p className="truncate text-sm font-medium text-foreground">{app.name}</p>
+            <p className="truncate text-xs text-muted-foreground" title={app.scopes.map(scopeLabel).join(", ")}>
+              {app.scopes.length} {app.scopes.length === 1 ? "scope" : "scopes"} · Approved {app.grantedLabel} · Last used{" "}
+              {app.lastUsedLabel}
+            </p>
+          </div>
+          <Button
+            appearance="outline"
+            className="min-h-9"
+            loading={pending && revoking === app.grantId}
+            onClick={() => {
+              setRevoking(app.grantId);
+              startTransition(async () => {
+                try {
+                  await revokeAuthorizedAppAction(app.grantId);
+                  toast.success(`${app.name} can no longer use your account`);
+                } catch {
+                  toast.error("Access could not be revoked. Try again.");
+                }
+              });
+            }}
+            size="sm"
+            variant="destructive"
+          >
+            Revoke
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function AgentConnectionsPanel({
+  authorizedApps,
   openApiUrl,
   resourceUrl,
   restBaseUrl,
   tools,
 }: AgentConnectionsPanelProps) {
-  const toolGroups = useMemo(() => groupToolsByScope(tools), [tools]);
-
   return (
     <>
       <AgentSectionCard
-        description="Connect through MCP Streamable HTTP or the REST API. These routes are public connection details; each endpoint handles authentication."
-        icon={<KeyRound aria-hidden="true" className="size-5" />}
-        title="Endpoints"
+        description="Use OpenMeet from Claude Desktop, Cursor or any MCP client. Clients sign in with OAuth and get only the scopes you approve."
+        title="Connect an MCP client"
+        trailing={
+          <Button
+            appearance="ghost"
+            className="min-h-9 text-foreground"
+            nativeButton={false}
+            render={<a href={AGENTS_DOCS_URL} rel="noreferrer" target="_blank" />}
+            size="sm"
+            startIcon={<BookOpen className="size-4" />}
+            variant="secondary"
+          >
+            Developer guide
+          </Button>
+        }
       >
-        <div className="flex flex-col">
-          <EndpointRow label="MCP Streamable HTTP">
-            <code
-              className="min-w-0 flex-1 truncate rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm text-foreground"
-              translate="no"
-            >
-              {resourceUrl}
-            </code>
-            <EndpointCopyButton label="MCP Streamable HTTP URL" value={resourceUrl} />
-          </EndpointRow>
-          <Separator />
-          <EndpointRow label="REST base">
-            <code
-              className="min-w-0 flex-1 truncate rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm text-foreground"
-              translate="no"
-            >
-              {restBaseUrl}
-            </code>
-            <EndpointCopyButton label="REST base URL" value={restBaseUrl} />
-          </EndpointRow>
-          <Separator />
-          <EndpointRow label="OpenAPI document">
-            <a
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-primary hover:underline"
-              href={openApiUrl}
-              rel="noreferrer"
-              target="_blank"
-              translate="no"
-            >
-              <code className="min-w-0 flex-1 truncate font-mono text-sm">
-                {openApiUrl}
-              </code>
-              <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
-            </a>
-            <EndpointCopyButton label="OpenAPI document URL" value={openApiUrl} />
-          </EndpointRow>
-        </div>
-      </AgentSectionCard>
-
-      <AgentSectionCard
-        description="Use the same audited tool catalog over MCP or REST."
-        icon={<Bot aria-hidden="true" className="size-5" />}
-        title="Connect an agent"
-      >
-        <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm text-secondary-foreground">
-          <li>
-            Register the client and delegate only the scopes it needs through OAuth
-            2.1 with PKCE.
-          </li>
-          <li>Call MCP Streamable HTTP or REST with the issued bearer token.</li>
-          <li>
-            Dry-run every write, then confirm it with the returned token and an
-            idempotency key. Every call is audited.
-          </li>
-        </ol>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-1 px-4 py-3">
-          <Badge color="primary" size="sm" variant="soft">
-            {tools.length} tools
-          </Badge>
-          <span className="text-sm text-secondary-foreground">
-            Read/write scope families (<code dir="ltr">*:read</code> /{" "}
-            <code dir="ltr">*:write</code>) include <code dir="ltr">people:read</code>,{" "}
-            <code dir="ltr">notifications:read</code>, and{" "}
-            <code dir="ltr">calendar:write</code>.
-          </span>
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {toolGroups.map(([scope, scopedTools]) => (
-            <div
-              className="rounded-xl border border-border bg-surface-1 px-4 py-3"
-              key={scope}
-            >
-              <h3>
-                <code
-                  className="font-mono text-sm font-semibold text-primary"
-                  dir="ltr"
-                  translate="no"
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3" dir="ltr">
+            <CopyField label="MCP server URL" value={resourceUrl} />
+            <CopyField label="REST base URL" value={restBaseUrl} />
+            <CopyField
+              actions={
+                <a
+                  aria-label="Open the OpenAPI document"
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-secondary-foreground hover:bg-surface-2 hover:text-foreground"
+                  href={openApiUrl}
+                  rel="noreferrer"
+                  target="_blank"
                 >
-                  {scope}
-                </code>
-              </h3>
-              <ul className="mt-2 flex flex-col gap-1">
-                {scopedTools.map((tool) => (
-                  <li key={tool.name}>
-                    <code
-                      className="font-mono text-sm text-secondary-foreground"
-                      dir="ltr"
-                      title={tool.description}
-                      translate="no"
-                    >
-                      {tool.name}
-                    </code>
-                  </li>
-                ))}
-              </ul>
+                  <ExternalLink aria-hidden="true" className="size-4" />
+                </a>
+              }
+              label="OpenAPI document"
+              value={openApiUrl}
+            />
+          </div>
+          <CodeBlock samples={mcpClientSamples(resourceUrl)} />
+          <p className="text-sm text-secondary-foreground">
+            Writes need a dry run and a confirmation, and every call is in your audit log. Building a bot for chat
+            instead?{" "}
+            <Link className="text-foreground underline underline-offset-4" href="/agents/new">
+              Connect your agent
+            </Link>
+            .
+          </p>
+          <Disclosure summary={`${tools.length} tools`} title="Scopes and tools">
+            <div className="pt-2">
+              <ScopesTable tools={tools} />
             </div>
-          ))}
+          </Disclosure>
         </div>
       </AgentSectionCard>
+
+      {authorizedApps ? (
+        <AgentSectionCard description="Apps you approved. Revoking signs them out right away." title="Authorized apps">
+          <AuthorizedApps apps={authorizedApps} />
+        </AgentSectionCard>
+      ) : null}
     </>
   );
 }
