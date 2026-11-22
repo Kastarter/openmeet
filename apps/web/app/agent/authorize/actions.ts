@@ -8,7 +8,7 @@ import {
   denyAgentAuthorization,
   type AgentAuthorizationQuery,
 } from "@/lib/agent-gateway/oauth";
-import { getAgentGatewayUrls, getConfiguredAgentOrigin } from "@/lib/agent-gateway/urls";
+import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 
 function formQuery(formData: FormData): AgentAuthorizationQuery {
   const keys = [
@@ -57,7 +57,7 @@ export async function approveAgentAuthorizationAction(formData: FormData) {
   try {
     destination = await approveAgentAuthorization({
       query,
-      urls: getAgentGatewayUrls(getConfiguredAgentOrigin()),
+      urls: getAgentGatewayUrls(await getRequestAgentOrigin()),
       user,
     });
   } catch {
@@ -70,7 +70,7 @@ export async function denyAgentAuthorizationAction(formData: FormData) {
   await requireCurrentUser();
   const destination = await denyAgentAuthorization({
     query: formQuery(formData),
-    urls: getAgentGatewayUrls(getConfiguredAgentOrigin()),
+    urls: getAgentGatewayUrls(await getRequestAgentOrigin()),
   });
   redirect(destination);
 }

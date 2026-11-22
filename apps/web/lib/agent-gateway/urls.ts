@@ -1,7 +1,8 @@
 import "server-only";
 
 import { getPublicOrigin } from "mcp-handler";
-import { getBetterAuthBaseUrl } from "@/lib/identity-config";
+import { headers } from "next/headers";
+import { getBetterAuthBaseUrl, getBetterAuthTrustedOrigins } from "@/lib/identity-config";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -9,6 +10,43 @@ const MAX_REDIRECT_URIS = 10;
 
 export function getConfiguredAgentOrigin() {
   return getBetterAuthBaseUrl() ?? "http://localhost:3000";
+}
+
+type HeaderSource = { get(name: string): string | null };
+
+function requestOriginFrom(headers: HeaderSource) {
+  const host = headers.get("host")?.trim();
+  if (!host) return null;
+  const proto = headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "http";
+  try {
+    return new URL(`${proto === "https" ? "https" : "http"}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The origin agents should call. A request origin is used only when it is a
+ * configured trusted origin, or a loopback address outside production (the
+ * dev server often runs on another port than BETTER_AUTH_URL). Anything else
+ * falls back to BETTER_AUTH_URL, so a forged Host cannot redirect agents and
+ * their client secrets.
+ */
+export function resolveAgentOrigin(headers: HeaderSource | null) {
+  const configured = getBetterAuthBaseUrl();
+  const requested = headers ? requestOriginFrom(headers) : null;
+  if (requested) {
+    if (getBetterAuthTrustedOrigins().includes(requested)) return requested;
+    if (process.env.NODE_ENV !== "production" && LOOPBACK_HOSTS.has(new URL(requested).hostname.replace(/^\[|\]$/g, ""))) {
+      return requested;
+    }
+  }
+  return configured ?? requested ?? "http://localhost:3000";
+}
+
+/** resolveAgentOrigin for the current server component or action request. */
+export async function getRequestAgentOrigin() {
+  return resolveAgentOrigin(await headers());
 }
 
 export function getAgentGatewayUrls(origin: string) {
@@ -31,7 +69,8 @@ export function getAgentGatewayUrls(origin: string) {
 }
 
 export function getRequestAgentGatewayUrls(request: Request) {
-  return getAgentGatewayUrls(getBetterAuthBaseUrl() ?? getPublicOrigin(request));
+  if (!getBetterAuthBaseUrl()) return getAgentGatewayUrls(getPublicOrigin(request));
+  return getAgentGatewayUrls(resolveAgentOrigin(request.headers));
 }
 
 export function normalizeAgentRedirectUri(value: string) {

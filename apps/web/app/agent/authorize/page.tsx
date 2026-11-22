@@ -16,7 +16,7 @@ import {
   type AgentAuthorizationQuery,
 } from "@/lib/agent-gateway/oauth";
 import { AGENT_SCOPE_DETAILS } from "@/lib/agent-gateway/scopes";
-import { getAgentGatewayUrls, getConfiguredAgentOrigin } from "@/lib/agent-gateway/urls";
+import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 
 export const metadata: Metadata = {
   title: "Authorize agent",
@@ -96,7 +96,7 @@ export default async function AgentAuthorizePage({
     redirect(`/login?next=${encodeURIComponent(serializeNextPath(query))}`);
   }
 
-  const urls = getAgentGatewayUrls(getConfiguredAgentOrigin());
+  const urls = getAgentGatewayUrls(await getRequestAgentOrigin());
   let request;
   let eligibility;
 
