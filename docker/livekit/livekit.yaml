@@ -11,7 +11,8 @@
 port: 7880
 # 0.0.0.0 is needed inside the Docker container; compose publishes the ports on
 # 127.0.0.1 only. scripts/dev-services.sh runs the Homebrew binary with
-# --bind 127.0.0.1 so the dev server is not reachable from the LAN.
+# --bind 127.0.0.1 plus the LAN address and --node-ip <LAN address>: Chrome
+# never gathers loopback ICE candidates, so a 127.0.0.1 media address fails.
 bind_addresses:
   - "0.0.0.0"
 

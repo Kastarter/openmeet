@@ -117,9 +117,23 @@ start_livekit() {
       printf 'Something already answers on :7880; leaving it alone.\n'
       return 0
     fi
-    # Loopback only: the dev server should not be reachable from the LAN.
+    # Chrome never gathers loopback ICE candidates, so a media address of
+    # 127.0.0.1 fails in a real browser (headless e2e hides this). Advertise
+    # the machine's LAN address for media and bind only loopback plus that
+    # address. Override with OPENMEET_LIVEKIT_NODE_IP.
+    local node_ip="${OPENMEET_LIVEKIT_NODE_IP:-}"
+    if [[ -z "${node_ip}" ]]; then
+      node_ip="$( (ipconfig getifaddr en0 || ipconfig getifaddr en1 || hostname -I 2>/dev/null | awk '{print $1}') 2>/dev/null | head -n1)"
+    fi
+    local bind_args=(--bind 127.0.0.1)
+    if [[ -n "${node_ip}" && "${node_ip}" != "127.0.0.1" ]]; then
+      bind_args+=(--bind "${node_ip}")
+    else
+      node_ip="127.0.0.1"
+      printf 'No LAN address found; LiveKit media will only work in headless browsers.\n' >&2
+    fi
     LIVEKIT_KEYS="${keys}" nohup livekit-server --config "${LIVEKIT_DIR}/livekit.yaml" \
-      --bind 127.0.0.1 --node-ip 127.0.0.1 \
+      "${bind_args[@]}" --node-ip "${node_ip}" \
       >"${LIVEKIT_LOG_FILE}" 2>&1 &
     printf '%s\n' "$!" >"${LIVEKIT_PID_FILE}"
   else
