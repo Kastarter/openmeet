@@ -3,21 +3,18 @@
 import { useId, useState, useTransition } from "react";
 import {
   AlertDialog,
-  Badge,
   Button,
-  Card,
-  EmptyState,
   Input,
   Select,
   SelectItem,
-  Separator,
+  SettingsRow,
+  SettingsSection,
   Textarea,
   toast,
 } from "@openmeet/ui";
 import {
   ArrowDown,
   ArrowUp,
-  FileText,
   Pencil,
   Plus,
   Save,
@@ -221,19 +218,27 @@ export function NotesTemplatesPanel({
   }
 
   return (
-    <Card aria-labelledby="custom-templates-heading" padding="md">
-      <Card.Header>
-        <Card.Title id="custom-templates-heading">
-          Custom note templates
-        </Card.Title>
-        <Card.Description>
-          Owner-scoped templates are available whenever meeting notes are
-          generated or regenerated.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content className="grid gap-5">
+    <>
+      <SettingsSection
+        action={
+          isEditing ? null : (
+            <Button
+              appearance="outline"
+              className="max-sm:min-h-11"
+              onClick={startNewTemplate}
+              size="sm"
+              startIcon={<Plus className="size-4" />}
+              variant="secondary"
+            >
+              New template
+            </Button>
+          )
+        }
+        description="Your own headings for AI notes. Pick one as the default above, or per meeting."
+        title="Custom note templates"
+      >
         {isEditing ? (
-          <div className="grid gap-4 rounded-xl border border-border bg-surface-2 p-4">
+          <div className="grid gap-4 p-4">
             <Field htmlFor={`${fieldPrefix}-title`} label="Title">
               <Input
                 id={`${fieldPrefix}-title`}
@@ -370,75 +375,54 @@ export function NotesTemplatesPanel({
               </Button>
             </div>
           </div>
-        ) : (
-          <div>
-            <Button
-              onClick={startNewTemplate}
-              size="sm"
-              startIcon={<Plus className="size-4" />}
-            >
-              New template
-            </Button>
-          </div>
-        )}
+        ) : null}
 
         {templates.length > 0 ? (
-          <div className="grid gap-2">
-            {templates.map((template, index) => (
-              <div key={template.key}>
-                {index > 0 ? <Separator className="mb-2" /> : null}
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-foreground">
-                      {template.label}
-                    </p>
-                    <p className="mt-0.5 text-sm text-secondary-foreground">
-                      {template.description ||
-                        `${template.sections.length} section${template.sections.length === 1 ? "" : "s"}`}
-                    </p>
-                  </div>
-                  <Badge color="gray" size="sm" variant="soft">
-                    {template.sections.length} section
-                    {template.sections.length === 1 ? "" : "s"}
-                  </Badge>
-                  <Button
-                    appearance="outline"
-                    aria-label={`Edit ${template.label}`}
-                    disabled={isPending}
-                    onClick={() => startEditTemplate(template)}
-                    size="sm"
-                    startIcon={<Pencil className="size-4" />}
-                    variant="secondary"
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    appearance="ghost"
-                    aria-label={`Delete ${template.label}`}
-                    disabled={isPending}
-                    onClick={() => setPendingDelete(template)}
-                    size="sm"
-                    startIcon={<Trash2 className="size-4" />}
-                    variant="destructive"
-                  >
-                    Delete
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            description="Create a template to control the exact headings OpenMeet writes for your meetings."
-            icon={<FileText />}
-            media="featured-icon"
-            size="sm"
-            title="No custom templates yet"
-          />
+          templates.map((template) => (
+            <SettingsRow
+              description={
+                template.description ||
+                `${template.sections.length} section${template.sections.length === 1 ? "" : "s"}`
+              }
+              key={template.key}
+              label={template.label}
+            >
+              <Button
+                appearance="ghost"
+                aria-label={`Edit ${template.label}`}
+                className="max-sm:size-11"
+                disabled={isPending}
+                onClick={() => startEditTemplate(template)}
+                size="icon-sm"
+                variant="secondary"
+              >
+                <Pencil className="size-4" />
+              </Button>
+              <Button
+                appearance="ghost"
+                aria-label={`Delete ${template.label}`}
+                className="max-sm:size-11"
+                disabled={isPending}
+                onClick={() => setPendingDelete(template)}
+                size="icon-sm"
+                variant="secondary"
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </SettingsRow>
+          ))
+        ) : isEditing ? null : (
+          <p className="px-4 py-4 text-[13px] text-muted-foreground">
+            No custom templates yet. Create one to control the exact headings OpenMeet writes.
+          </p>
         )}
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      </Card.Content>
+        {error ? (
+          <p className="px-4 py-3 text-sm text-destructive" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </SettingsSection>
 
       <AlertDialog
         onOpenChange={(open) => {
@@ -484,6 +468,6 @@ export function NotesTemplatesPanel({
           </AlertDialog.Footer>
         </AlertDialog.Popup>
       </AlertDialog>
-    </Card>
+    </>
   );
 }

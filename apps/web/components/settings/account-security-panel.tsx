@@ -1,28 +1,15 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import Link from "next/link";
 import {
   AlertDialog,
   Badge,
   Button,
-  Card,
-  EmptyState,
-  Separator,
-  Switch,
+  SettingsRow,
+  SettingsSection,
   toast,
 } from "@openmeet/ui";
-import {
-  Bot,
-  Laptop,
-  LogOut,
-  Mail,
-  Monitor,
-  ShieldCheck,
-  Smartphone,
-  Tablet,
-  User as UserIcon,
-} from "lucide-react";
+import { Laptop, LogOut, Monitor, Smartphone, Tablet } from "lucide-react";
 import { logoutAction } from "@/app/actions";
 import {
   loadAccountSecurityAction,
@@ -51,6 +38,12 @@ function platformIcon(platform: AccountSessionSummary["platform"]) {
   return <Monitor aria-hidden="true" className="size-5" />;
 }
 
+/** Local and unspecified addresses (::1, 0:0:…:0, 127.x) say nothing useful. */
+function displayableIp(value: string | null) {
+  if (!value) return false;
+  return !/^[0:.]+$/.test(value) && value !== "::1" && !value.startsWith("127.") && !value.startsWith("::ffff:127.");
+}
+
 function formatInstant(value: string) {
   const date = new Date(value);
 
@@ -62,30 +55,6 @@ function formatInstant(value: string) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
-}
-
-function IdentityRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-secondary-foreground">
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm text-secondary-foreground">{label}</span>
-        <span className="block truncate text-sm font-medium text-foreground">
-          {value}
-        </span>
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -170,213 +139,99 @@ export function AccountSecurityPanel({
   );
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card aria-labelledby="account-heading" padding="md">
-        <Card.Header>
-          <Card.Title id="account-heading">Account</Card.Title>
-          <Card.Description>
-            How OpenMeet identifies you across meetings, messaging, and
-            administration.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content className="grid gap-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <IdentityRow
-              icon={<UserIcon aria-hidden="true" className="size-5" />}
-              label="Display name"
-              value={name}
-            />
-            <IdentityRow
-              icon={<Mail aria-hidden="true" className="size-5" />}
-              label="Email"
-              value={email}
-            />
-          </div>
-
-          <Separator />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">Sign-in method</p>
-              <p className="text-sm text-secondary-foreground">
-                {providerLabels.length > 0
-                  ? providerLabels.join(", ")
-                  : "Workspace access code (no linked identity provider)."}
-              </p>
-            </div>
-            <form action={logoutAction}>
-              <Button
-                appearance="outline"
-                size="sm"
-                startIcon={<LogOut className="size-4" />}
-                type="submit"
-                variant="destructive"
-              >
-                Sign out
-              </Button>
-            </form>
-          </div>
-        </Card.Content>
-      </Card>
-
-      <Card aria-labelledby="security-heading" padding="md">
-        <Card.Header>
-          <Card.Title id="security-heading">Security</Card.Title>
-          <Card.Description>
-            Credentials and second factors are held by your OpenMeet identity
-            provider, not by OpenMeet.
-          </Card.Description>
-        </Card.Header>
-        <Card.Content className="grid gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">Password</p>
-              <p className="text-sm text-secondary-foreground">
-                OpenMeet does not store a password for this account. Change it
-                with your identity provider or workspace access code.
-              </p>
-            </div>
+    <div className="flex flex-col gap-8">
+      <SettingsSection title="Account">
+        <SettingsRow
+          description={
+            providerLabels.length > 0
+              ? `${email} · ${providerLabels.join(", ")}`
+              : `${email} · Workspace access code`
+          }
+          label={`Signed in as ${name}`}
+        >
+          <form action={logoutAction}>
             <Button
               appearance="outline"
-              disabled
+              className="max-sm:min-h-11"
               size="sm"
-              startIcon={<ShieldCheck className="size-4" />}
+              startIcon={<LogOut className="size-4" />}
+              type="submit"
               variant="secondary"
             >
-              Change password
+              Sign out
             </Button>
-          </div>
+          </form>
+        </SettingsRow>
+        <SettingsRow
+          description="Your identity provider manages your password and two-factor sign-in. OpenMeet does not store either."
+          label="Password and two-factor"
+        />
+      </SettingsSection>
 
-          <Separator />
-
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
-                Two-factor authentication
-              </p>
-              <p className="text-sm text-secondary-foreground">
-                Enforced by your identity provider. OpenMeet does not manage a
-                second factor and cannot turn one on or off here.
-              </p>
-            </div>
-            <Switch
-              aria-label="Two-factor authentication"
-              checked={false}
-              disabled
-            />
-          </div>
-
-          <Separator />
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-secondary-foreground">
-                <Bot aria-hidden="true" className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">
-                  Agent connections
-                </p>
-                <p className="text-sm text-secondary-foreground">
-                  Register MCP and REST clients, review delegated grants, revoke
-                  access, and inspect the audit trail.
-                </p>
-              </div>
-            </div>
-            <Button
-              appearance="outline"
-              render={<Link href="/settings/agents" />}
-              size="sm"
-              variant="secondary"
-            >
-              Manage agents
-            </Button>
-          </div>
-        </Card.Content>
-      </Card>
-
-      <Card aria-labelledby="sessions-heading" padding="md">
-        <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <Card.Title id="sessions-heading">Active sessions</Card.Title>
-            <Card.Description>
-              Devices currently signed in with your OpenMeet identity.
-            </Card.Description>
-          </div>
-          {otherSessions.length > 0 ? (
+      <SettingsSection
+        action={
+          otherSessions.length > 0 ? (
             <Button
               appearance="ghost"
+              className="max-sm:min-h-11"
               disabled={isPending}
               onClick={() => setSignOutAllOpen(true)}
               size="sm"
-              startIcon={<LogOut className="size-4" />}
               variant="destructive"
             >
-              Sign out of all other devices
+              Sign out other devices
             </Button>
-          ) : null}
-        </Card.Header>
-        <Card.Content className="grid gap-3">
-          {loadFailed ? (
-            <p className="text-sm text-destructive">
-              Active sessions could not be loaded. Reload the page to try again.
-            </p>
-          ) : snapshot == null ? (
-            <p className="text-sm text-secondary-foreground">Loading sessions…</p>
-          ) : sessions.length === 0 ? (
-            <EmptyState
-              description={
-                snapshot.hasIdentitySession
-                  ? "No other device sessions are recorded for this account."
-                  : "This session signs in with a workspace access code, which does not create a device session record."
+          ) : null
+        }
+        description="Devices signed in to your account."
+        title="Active sessions"
+      >
+        {loadFailed ? (
+          <p className="px-4 py-3 text-sm text-destructive">
+            Sessions could not be loaded. Reload the page to try again.
+          </p>
+        ) : snapshot == null ? (
+          <p className="px-4 py-3 text-[13px] text-muted-foreground">Loading sessions…</p>
+        ) : sessions.length === 0 ? (
+          <p className="px-4 py-3 text-[13px] text-muted-foreground">
+            {snapshot.hasIdentitySession
+              ? "No other devices are signed in."
+              : "This session uses a workspace access code, which does not create a device record."}
+          </p>
+        ) : (
+          sessions.map((session) => (
+            <SettingsRow
+              description={`${displayableIp(session.ipAddress) ? `${session.ipAddress} · ` : ""}Last active ${formatInstant(session.lastActiveAt)}`}
+              icon={platformIcon(session.platform)}
+              key={session.id}
+              label={
+                <span className="flex flex-wrap items-center gap-2">
+                  {session.device}
+                  {session.isCurrent ? (
+                    <Badge color="success" size="sm" variant="soft">
+                      This device
+                    </Badge>
+                  ) : null}
+                </span>
               }
-              icon={<Monitor />}
-              media="featured-icon"
-              size="sm"
-              title="No device sessions to show"
-            />
-          ) : (
-            sessions.map((session, index) => (
-              <div key={session.id}>
-                {index > 0 ? <Separator className="mb-3" /> : null}
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-secondary-foreground">
-                    {platformIcon(session.platform)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-foreground">
-                        {session.device}
-                      </p>
-                      {session.isCurrent ? (
-                        <Badge color="success" size="sm" variant="soft">
-                          This device
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <p className="mt-1 text-sm text-secondary-foreground">
-                      {session.ipAddress ? `${session.ipAddress} · ` : ""}
-                      Last active {formatInstant(session.lastActiveAt)}
-                    </p>
-                  </div>
-                  {session.isCurrent ? null : (
-                    <Button
-                      appearance="ghost"
-                      aria-label={`Sign out ${session.device}`}
-                      disabled={isPending}
-                      onClick={() => revokeOne(session)}
-                      size="sm"
-                      variant="destructive"
-                    >
-                      Sign out
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </Card.Content>
-      </Card>
+            >
+              {session.isCurrent ? null : (
+                <Button
+                  appearance="ghost"
+                  aria-label={`Sign out ${session.device}`}
+                  className="max-sm:min-h-11"
+                  disabled={isPending}
+                  onClick={() => revokeOne(session)}
+                  size="sm"
+                  variant="secondary"
+                >
+                  Sign out
+                </Button>
+              )}
+            </SettingsRow>
+          ))
+        )}
+      </SettingsSection>
 
       <AlertDialog onOpenChange={setSignOutAllOpen} open={signOutAllOpen}>
         <AlertDialog.Popup size="sm">

@@ -1,12 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button, Card, Select, SelectItem, Separator } from "@openmeet/ui";
-import { Camera, Mic, ShieldCheck, Volume2 } from "lucide-react";
-import {
-  LabelledControl,
-  ToggleRow,
-} from "@/components/settings/settings-primitives";
+import { useEffect, useId, useState } from "react";
+import { Button, Select, SelectItem, SettingsRow, SettingsSection, Switch } from "@openmeet/ui";
+import { Camera, Mic, Volume2 } from "lucide-react";
+import { notifySaved } from "@/components/profile/profile-parts";
 import {
   MEDIA_PREFERENCE_KEYS,
   readStoredBoolean,
@@ -19,6 +16,7 @@ import {
 function DeviceSelect({
   hint,
   emptyLabel,
+  icon,
   label,
   onChange,
   options,
@@ -26,39 +24,35 @@ function DeviceSelect({
 }: {
   hint?: string;
   emptyLabel: string;
+  icon: React.ReactNode;
   label: string;
   onChange: (deviceId: string) => void;
   options: DeviceOption[];
   value: string;
 }) {
+  const labelId = useId();
   return (
-    <LabelledControl hint={hint} label={label}>
-      {(labelId) =>
-        options.length === 0 ? (
-          <Select
-            aria-labelledby={labelId}
-            disabled
-            placeholder={emptyLabel}
-            value=""
-          >
-            <SelectItem value="">{emptyLabel}</SelectItem>
-          </Select>
-        ) : (
-          <Select
-            aria-labelledby={labelId}
-            onValueChange={onChange}
-            placeholder={emptyLabel}
-            value={value}
-          >
-            {options.map((option) => (
-              <SelectItem key={option.deviceId} value={option.deviceId}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </Select>
-        )
-      }
-    </LabelledControl>
+    <SettingsRow description={hint} icon={icon} label={label} labelId={labelId} stackOnMobile>
+      {options.length === 0 ? (
+        <Select aria-labelledby={labelId} className="@lg:w-72" disabled placeholder={emptyLabel} value="">
+          <SelectItem value="">{emptyLabel}</SelectItem>
+        </Select>
+      ) : (
+        <Select
+          aria-labelledby={labelId}
+          className="@lg:w-72"
+          onValueChange={onChange}
+          placeholder={emptyLabel}
+          value={value}
+        >
+          {options.map((option) => (
+            <SelectItem key={option.deviceId} value={option.deviceId}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </Select>
+      )}
+    </SettingsRow>
   );
 }
 
@@ -103,31 +97,42 @@ export function AudioVideoPanel() {
     };
   }
 
+  function toggle(
+    key: Parameters<typeof persistToggle>[0],
+    setter: (value: boolean) => void,
+  ) {
+    const save = persistToggle(key, setter);
+    return (checked: boolean) => {
+      save(checked);
+      notifySaved();
+    };
+  }
+
   return (
-    <Card aria-labelledby="audio-video-heading" padding="md">
-      <Card.Header>
-        <Card.Title id="audio-video-heading">Audio &amp; Video</Card.Title>
-        <Card.Description>
-          Choose the devices and join behaviour used the next time you enter a
-          meeting. These are saved on this device only.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content className="grid gap-5">
+    <div className="flex flex-col gap-8">
+      <SettingsSection
+        description="Used the next time you join a meeting. Saved on this device."
+        title="Devices"
+      >
         {!supported ? (
-          <p className="text-sm text-secondary-foreground">
-            This browser does not expose media devices, so OpenMeet cannot list
-            your microphone, camera, or speakers here.
+          <p className="px-4 py-3 text-[13px] text-muted-foreground">
+            This browser does not list media devices, so OpenMeet cannot show your microphone,
+            camera or speakers here.
           </p>
         ) : null}
 
         {supported && !labelsAvailable ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-4 py-3">
-            <p className="text-sm text-secondary-foreground">
-              Allow microphone and camera access once so your devices can be
-              listed by name. Nothing is recorded.
-            </p>
+          <SettingsRow
+            description={
+              permissionDenied
+                ? "Access is blocked. Allow the microphone and camera for this site in your browser settings."
+                : "Allow access once so your devices show by name. Nothing is recorded."
+            }
+            label="Device names are hidden"
+          >
             <Button
               appearance="outline"
+              className="max-sm:min-h-11"
               disabled={requesting}
               onClick={() => {
                 setRequesting(true);
@@ -138,88 +143,82 @@ export function AudioVideoPanel() {
               size="sm"
               variant="secondary"
             >
-              {requesting ? "Waiting for permission…" : "Allow access"}
+              {requesting ? "Waiting…" : "Allow access"}
             </Button>
-          </div>
+          </SettingsRow>
         ) : null}
 
-        {permissionDenied ? (
-          <p className="text-sm text-destructive">
-            Access was blocked. Grant microphone and camera permission for this
-            site in your browser settings, then try again.
-          </p>
-        ) : null}
+        <DeviceSelect
+          emptyLabel="No microphone found"
+          icon={<Mic />}
+          label="Microphone"
+          onChange={(deviceId) => {
+            selectDevice("audioInput", deviceId);
+            notifySaved();
+          }}
+          options={devices.audioInputs}
+          value={selection.audioInput}
+        />
+        <DeviceSelect
+          emptyLabel="No camera found"
+          icon={<Camera />}
+          label="Camera"
+          onChange={(deviceId) => {
+            selectDevice("videoInput", deviceId);
+            notifySaved();
+          }}
+          options={devices.videoInputs}
+          value={selection.videoInput}
+        />
+        <DeviceSelect
+          emptyLabel="System default"
+          hint={devices.audioOutputs.length === 0 ? "Your browser picks the speaker." : undefined}
+          icon={<Volume2 />}
+          label="Speaker"
+          onChange={(deviceId) => {
+            selectDevice("audioOutput", deviceId);
+            notifySaved();
+          }}
+          options={devices.audioOutputs}
+          value={selection.audioOutput}
+        />
+      </SettingsSection>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <DeviceSelect
-            emptyLabel="No microphone found"
-            label="Microphone"
-            onChange={(deviceId) => selectDevice("audioInput", deviceId)}
-            options={devices.audioInputs}
-            value={selection.audioInput}
-          />
-          <DeviceSelect
-            emptyLabel="No camera found"
-            label="Camera"
-            onChange={(deviceId) => selectDevice("videoInput", deviceId)}
-            options={devices.videoInputs}
-            value={selection.videoInput}
-          />
-          <DeviceSelect
-            emptyLabel="System default"
-            hint={
-              devices.audioOutputs.length === 0
-                ? "Your browser manages speaker output."
-                : undefined
-            }
-            label="Speaker"
-            onChange={(deviceId) => selectDevice("audioOutput", deviceId)}
-            options={devices.audioOutputs}
-            value={selection.audioOutput}
-          />
-        </div>
-
-        <Separator />
-
-        <div className="grid gap-4">
-          <ToggleRow
+      <SettingsSection title="When I join a meeting">
+        <SettingsRow
+          description="Your microphone stays off until you unmute."
+          htmlFor="settings-start-muted"
+          label="Join with microphone off"
+        >
+          <Switch
             checked={startWithAudioMuted}
-            description="Join every meeting with your microphone off until you unmute."
-            icon={<Mic className="size-5" />}
-            onCheckedChange={persistToggle(
-              MEDIA_PREFERENCE_KEYS.startWithAudioMuted,
-              setStartWithAudioMuted,
-            )}
-            title="Start with microphone muted"
+            id="settings-start-muted"
+            onCheckedChange={toggle(MEDIA_PREFERENCE_KEYS.startWithAudioMuted, setStartWithAudioMuted)}
           />
-          <ToggleRow
+        </SettingsRow>
+        <SettingsRow
+          description="Your camera stays off until you turn it on."
+          htmlFor="settings-start-camera-off"
+          label="Join with camera off"
+        >
+          <Switch
             checked={startWithVideoMuted}
-            description="Join every meeting with your camera off until you turn it on."
-            icon={<Camera className="size-5" />}
-            onCheckedChange={persistToggle(
-              MEDIA_PREFERENCE_KEYS.startWithVideoMuted,
-              setStartWithVideoMuted,
-            )}
-            title="Start with camera off"
+            id="settings-start-camera-off"
+            onCheckedChange={toggle(MEDIA_PREFERENCE_KEYS.startWithVideoMuted, setStartWithVideoMuted)}
           />
-          <ToggleRow
+        </SettingsRow>
+        <SettingsRow
+          description="Reduce background noise from your microphone."
+          htmlFor="settings-noise-suppression"
+          label="Noise suppression"
+        >
+          <Switch
             checked={noiseSuppression}
-            description="Reduce background noise from your microphone during calls."
-            icon={<ShieldCheck className="size-5" />}
-            onCheckedChange={persistToggle(
-              MEDIA_PREFERENCE_KEYS.noiseSuppression,
-              setNoiseSuppression,
-            )}
-            title="Noise suppression"
+            id="settings-noise-suppression"
+            onCheckedChange={toggle(MEDIA_PREFERENCE_KEYS.noiseSuppression, setNoiseSuppression)}
           />
-        </div>
-
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Volume2 aria-hidden="true" className="size-4" />
-          Device choices apply to this browser. Use Device Test to confirm they
-          work before your next meeting.
-        </p>
-      </Card.Content>
-    </Card>
+        </SettingsRow>
+      </SettingsSection>
+    </div>
   );
 }

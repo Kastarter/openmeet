@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Separator } from "@openmeet/ui";
-import { Mic, Play, Video as VideoIcon, VolumeX } from "lucide-react";
+import { Button, SettingsRow, SettingsSection } from "@openmeet/ui";
+import { Mic, Play, Square, Video as VideoIcon, Volume2 } from "lucide-react";
 import {
   useDeviceSelection,
   useMediaDevices,
@@ -229,166 +229,114 @@ export function DeviceTestPanel() {
   const activeBars = Math.round(level * LEVEL_BAR_COUNT);
   const cameraLabel =
     devices.videoInputs.find((device) => device.deviceId === selection.videoInput)
-      ?.label ?? "No camera selected";
+      ?.label ?? "Default camera";
   const microphoneLabel =
     devices.audioInputs.find((device) => device.deviceId === selection.audioInput)
-      ?.label ?? "No microphone selected";
+      ?.label ?? "Default microphone";
   const speakerLabel =
     devices.audioOutputs.find((device) => device.deviceId === selection.audioOutput)
-      ?.label ?? "System default output";
+      ?.label ?? "System default";
 
   return (
-    <Card aria-labelledby="device-test-heading" padding="md">
-      <Card.Header>
-        <Card.Title id="device-test-heading">Device test</Card.Title>
-        <Card.Description>
-          Check your camera, microphone, and speakers before your next meeting.
-          The preview stays in this browser.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content className="grid gap-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            disabled={starting}
-            onClick={() => {
-              if (testing) {
-                stopTest();
-                return;
-              }
-
-              void startTest();
-            }}
-            size="sm"
-            startIcon={testing ? <VolumeX className="size-4" /> : <Play className="size-4" />}
-          >
-            {testing ? "Stop test" : starting ? "Starting…" : "Start test"}
-          </Button>
-          {testing ? (
-            <Badge color="success" size="sm" variant="soft">
-              Live preview
-            </Badge>
-          ) : null}
-        </div>
-
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-secondary-foreground">
-              Camera preview
-            </span>
-            <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-surface-3">
+    <SettingsSection
+      description="Check your camera, microphone and speakers before a meeting. Nothing leaves this browser."
+      title="Device test"
+    >
+      <SettingsRow
+        description={error ? <span className="text-destructive">{error}</span> : `${cameraLabel} · ${microphoneLabel}`}
+        icon={<VideoIcon />}
+        label="Camera and microphone"
+        below={
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)] sm:items-end">
+            <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-surface-2">
               <video
                 aria-label="Camera preview"
-                className={
-                  hasVideo
-                    ? "size-full object-cover"
-                    : "pointer-events-none absolute size-px opacity-0"
-                }
+                className={hasVideo ? "size-full object-cover" : "pointer-events-none absolute size-px opacity-0"}
                 muted
                 playsInline
                 ref={videoRef}
               />
               {!hasVideo ? (
-                <span className="flex flex-col items-center gap-2 text-secondary-foreground">
-                  <VideoIcon aria-hidden="true" className="size-8" />
-                  <span className="text-sm">
-                    {testing ? "No camera track" : "Start the test to preview"}
-                  </span>
+                <span className="text-[13px] text-muted-foreground">
+                  {testing ? "No camera signal" : "Start the test to see your camera"}
                 </span>
               ) : null}
-              <span className="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-full bg-foreground/60 px-2.5 py-1 text-xs font-medium text-background backdrop-blur-md">
-                {cameraLabel}
-              </span>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 text-sm font-medium text-secondary-foreground">
-                  <Mic aria-hidden="true" className="size-4" />
-                  Microphone
+            <div className="flex flex-col gap-1.5">
+              <span className="flex items-center justify-between text-[13px] text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Mic aria-hidden="true" className="size-3.5" />
+                  Input level
                 </span>
-                <span className="text-sm text-muted-foreground">
-                  {testing && hasAudio ? "Listening…" : "Idle"}
-                </span>
-              </div>
+                <span>{testing && hasAudio ? "Listening" : "Idle"}</span>
+              </span>
               <div
                 aria-label="Microphone input level"
                 aria-valuemax={100}
                 aria-valuemin={0}
                 aria-valuenow={Math.round(level * 100)}
-                className="mt-2 flex items-center gap-1"
+                className="flex items-center gap-1"
                 role="meter"
               >
                 {Array.from({ length: LEVEL_BAR_COUNT }, (_, index) => (
                   <span
                     aria-hidden="true"
-                    className={`h-3 w-1.5 rounded-full ${
-                      index < activeBars ? "bg-success" : "bg-muted"
-                    }`}
+                    className={`h-2.5 flex-1 rounded-full ${index < activeBars ? "bg-success" : "bg-surface-3"}`}
                     key={index}
                   />
                 ))}
               </div>
-              <p className="mt-1 truncate text-sm text-muted-foreground">
-                {microphoneLabel}
-              </p>
             </div>
-
-            <Separator />
-
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="flex items-center gap-1.5 text-sm font-medium text-secondary-foreground">
-                  <Play aria-hidden="true" className="size-4" />
-                  Speaker
-                </span>
-                <Button
-                  appearance="ghost"
-                  disabled={speakerStatus === "Playing…"}
-                  onClick={() => {
-                    void playTestTone();
-                  }}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {speakerStatus}
-                </Button>
-              </div>
-              <p className="mt-1 truncate text-sm text-muted-foreground">
-                {speakerLabel}
-              </p>
-            </div>
-
-            <Separator />
-
-            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-              <span className="text-secondary-foreground">Devices detected</span>
-              <span className="text-muted-foreground">
-                {devices.audioInputs.length} microphone
-                {devices.audioInputs.length === 1 ? "" : "s"} ·{" "}
-                {devices.videoInputs.length} camera
-                {devices.videoInputs.length === 1 ? "" : "s"}
-              </span>
-            </div>
-
-            {devices.audioInputs.length === 0 && devices.videoInputs.length === 0 ? (
-              <Button
-                appearance="outline"
-                onClick={() => {
-                  void requestPermission();
-                }}
-                size="sm"
-                variant="secondary"
-              >
-                Allow device access
-              </Button>
-            ) : null}
           </div>
-        </div>
-      </Card.Content>
-    </Card>
+        }
+      >
+        <Button
+          className="max-sm:min-h-11"
+          appearance={testing ? "outline" : "solid"}
+          disabled={starting}
+          onClick={() => {
+            if (testing) {
+              stopTest();
+              return;
+            }
+            void startTest();
+          }}
+          size="sm"
+          startIcon={testing ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+          variant={testing ? "secondary" : "primary"}
+        >
+          {testing ? "Stop" : starting ? "Starting…" : "Start test"}
+        </Button>
+      </SettingsRow>
+      <SettingsRow description={speakerLabel} icon={<Volume2 />} label="Speaker">
+        <Button
+          appearance="outline"
+          className="max-sm:min-h-11"
+          disabled={speakerStatus === "Playing…"}
+          onClick={() => {
+            void playTestTone();
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          {speakerStatus}
+        </Button>
+      </SettingsRow>
+      {supported && devices.audioInputs.length === 0 && devices.videoInputs.length === 0 ? (
+        <SettingsRow description="No devices are listed yet." label="Device access">
+          <Button
+            appearance="outline"
+            className="max-sm:min-h-11"
+            onClick={() => {
+              void requestPermission();
+            }}
+            size="sm"
+            variant="secondary"
+          >
+            Allow access
+          </Button>
+        </SettingsRow>
+      ) : null}
+    </SettingsSection>
   );
 }
