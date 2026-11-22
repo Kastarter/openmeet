@@ -310,14 +310,19 @@ function AppSidebarNavSection({ label, className }: AppSidebarNavSectionProps) {
 }
 AppSidebarNavSection.displayName = "AppSidebar.NavSection";
 
-export interface AppSidebarNavItemProps {
+export interface AppSidebarNavItemProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children"> {
   icon: React.ReactNode;
   label: string;
   isActive?: boolean;
   badge?: string | number;
-  onClick?: () => void;
+  /** Muted keyboard hint on the right while expanded, such as "⌘K". */
+  shortcut?: string;
+  onClick?: React.MouseEventHandler<HTMLElement>;
   href?: string;
   className?: string;
+  /** Lets the item act as a popover or menu trigger. */
+  ref?: React.Ref<HTMLButtonElement>;
 }
 
 function describe(label: string, badge: string | number | undefined) {
@@ -326,7 +331,18 @@ function describe(label: string, badge: string | number | undefined) {
   return `${label}, ${badge}`;
 }
 
-function AppSidebarNavItem({ icon, label, isActive = false, badge, onClick, href, className }: AppSidebarNavItemProps) {
+function AppSidebarNavItem({
+  icon,
+  label,
+  isActive = false,
+  badge,
+  shortcut,
+  onClick,
+  href,
+  className,
+  ref,
+  ...rest
+}: AppSidebarNavItemProps) {
   const collapsed = useCollapsed();
   const classes = cn(
     "relative flex min-h-11 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-2 text-start text-sm font-normal text-foreground/80",
@@ -355,17 +371,28 @@ function AppSidebarNavItem({ icon, label, isActive = false, badge, onClick, href
         {iconNode}
       </a>
     ) : (
-      <button {...common} type="button" onClick={onClick} aria-label={accessibleName}>
+      <button {...rest} {...common} ref={ref} type="button" onClick={onClick} aria-label={accessibleName}>
         {iconNode}
+        {badge != null ? (
+          <span
+            aria-hidden="true"
+            className="absolute end-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular-nums"
+          >
+            {badge}
+          </span>
+        ) : null}
       </button>
     );
-    return <SideTooltip label={label}>{trigger}</SideTooltip>;
+    return <SideTooltip label={shortcut ? `${label}  ${shortcut}` : label}>{trigger}</SideTooltip>;
   }
 
   const content = (
     <>
       {iconNode}
       <span className="flex-1 truncate text-start">{label}</span>
+      {shortcut ? (
+        <kbd className="shrink-0 font-sans text-xs text-muted-foreground tabular-nums">{shortcut}</kbd>
+      ) : null}
       {badge != null ? (
         <span
           aria-hidden="true"
@@ -386,7 +413,9 @@ function AppSidebarNavItem({ icon, label, isActive = false, badge, onClick, href
     </a>
   ) : (
     <button
+      {...rest}
       {...common}
+      ref={ref}
       type="button"
       onClick={onClick}
       aria-label={badge != null ? describe(label, badge) : undefined}
@@ -480,7 +509,7 @@ function AppSidebarRoot({
       {footer != null ? (
         <div
           data-slot="sidebar-footer"
-          className={cn("flex shrink-0 flex-col gap-4 pb-6", collapsed ? "items-center px-2.5" : "px-4", footerClassName)}
+          className={cn("flex shrink-0 flex-col gap-4 pb-6", collapsed ? "items-center px-2.5" : "px-3", footerClassName)}
         >
           {footer}
         </div>

@@ -728,6 +728,7 @@ export async function listNotificationsForUser(
         createdAt: true,
         href: true,
         id: true,
+        meta: true,
         readAt: true,
         title: true,
         type: true,
@@ -750,14 +751,34 @@ export async function listNotificationsForUser(
   const hasMore = rows.length > pageSize;
   const notifications = hasMore ? rows.slice(0, pageSize) : rows;
   const last = notifications.at(-1);
+  // Only the actor's display name and avatar path leave the server; the rest
+  // of `meta` stays internal.
+  const actorIdOf = (meta: unknown) =>
+    meta && typeof meta === "object" && "actorId" in meta && typeof meta.actorId === "string"
+      ? meta.actorId
+      : null;
+  const actorIds = [
+    ...new Set(notifications.map((row) => actorIdOf(row.meta)).filter((id): id is string => Boolean(id))),
+  ];
+  const actors = actorIds.length
+    ? await prisma.user.findMany({
+        select: { id: true, image: true, name: true },
+        where: { id: { in: actorIds } },
+      })
+    : [];
+  const actorById = new Map(actors.map((actor) => [actor.id, actor]));
 
   return {
     nextCursor: hasMore && last ? encodeCursor(last) : null,
-    notifications: notifications.map((notification) => ({
-      ...notification,
-      createdAt: notification.createdAt.toISOString(),
-      readAt: notification.readAt?.toISOString() ?? null,
-    })),
+    notifications: notifications.map(({ meta, ...notification }) => {
+      const actor = actorById.get(actorIdOf(meta) ?? "");
+      return {
+        ...notification,
+        actor: actor ? { image: actor.image, name: actor.name } : null,
+        createdAt: notification.createdAt.toISOString(),
+        readAt: notification.readAt?.toISOString() ?? null,
+      };
+    }),
     unreadCount,
   };
 }

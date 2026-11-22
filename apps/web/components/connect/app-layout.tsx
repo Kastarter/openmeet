@@ -191,11 +191,11 @@ export function AppLayout({
                   (action feed, meeting rows, notes) and from Cmd+K, not from
                   a second nav group. */}
             </AppSidebar.Nav>
-            <AppSidebar.Footer className="flex flex-col gap-2">
-              <div className="flex flex-col items-center justify-center gap-1 border-b border-border/60 pb-2">
+            <AppSidebar.Footer className="gap-2">
+              <AppSidebar.Nav aria-label="Search and activity" className="border-b border-border-subtle pb-2">
                 <GlobalSearch />
                 <NotificationsBell />
-              </div>
+              </AppSidebar.Nav>
               <SidebarAccountMenu isAdmin={isAdmin} user={user} />
             </AppSidebar.Footer>
           </AppSidebar>

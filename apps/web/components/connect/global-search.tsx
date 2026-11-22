@@ -1,14 +1,26 @@
 "use client";
 
-import { Button, Tooltip } from "@openmeet/ui";
+import { AppSidebar, useSidebar } from "@openmeet/ui";
 import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { GlobalSearchDialog } from "@/components/global-search-dialog";
 
-/** Connect's compact AppSidebar trigger backed by the portal's ACL-scoped search. */
+const subscribeNever = () => () => undefined;
+
+function useShortcutLabel() {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"),
+    () => "⌘K",
+  );
+}
+
+/** Sidebar "Search" row backed by the portal's ACL-scoped search. */
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
+  const { isMobile, setOpenMobile } = useSidebar();
+  const shortcut = useShortcutLabel();
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -23,20 +35,14 @@ export function GlobalSearch() {
 
   return (
     <>
-      <Tooltip
-        content="Search (Ctrl+K)"
-        position="right"
-        trigger={
-          <Button
-            appearance="ghost"
-            aria-label="Search OpenMeet"
-            onClick={() => setOpen(true)}
-            size="icon-sm"
-            variant="secondary"
-          >
-            <Search className="size-4" />
-          </Button>
-        }
+      <AppSidebar.NavItem
+        icon={<Search />}
+        label="Search"
+        onClick={() => {
+          if (isMobile) setOpenMobile(false);
+          setOpen(true);
+        }}
+        shortcut={isMobile ? undefined : shortcut}
       />
       <GlobalSearchDialog onOpenChange={setOpen} open={open} />
     </>
