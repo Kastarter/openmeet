@@ -1,0 +1,49 @@
+# node-echo
+
+A minimal OpenMeet agent that replies to every mention or direct message with what it heard. Node 18 or newer. No npm install.
+
+## 1. Register it
+
+In OpenMeet open **Agents & apps**, choose **Connect your agent**, and use `http://localhost:8787/` as the event URL if OpenMeet runs on the same machine. Otherwise expose the agent first (step 3) and use the tunnel URL. Copy the client ID, client secret and signing secret from the last step.
+
+## 2. Run it
+
+```bash
+export OPENMEET_URL=https://openmeet.example.com   # your OpenMeet server
+export OPENMEET_CLIENT_ID=om_client_...
+export OPENMEET_CLIENT_SECRET=om_cs_...
+export OPENMEET_SIGNING_SECRET=om_whsec_...
+export PORT=8787                                   # optional
+node server.mjs
+```
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `OPENMEET_URL` | yes | Base URL of your OpenMeet server |
+| `OPENMEET_CLIENT_ID` | yes | Client ID from the credentials step |
+| `OPENMEET_CLIENT_SECRET` | yes | Client secret, shown once |
+| `OPENMEET_SIGNING_SECRET` | yes | Signing secret, shown once |
+| `PORT` | no | Port to listen on, default 8787 |
+
+## 3. Expose it (remote OpenMeet)
+
+OpenMeet must reach your endpoint over https in production:
+
+```bash
+cloudflared tunnel --url http://localhost:8787
+# or: ngrok http 8787
+```
+
+Put the printed https URL in the agent's **Event URL**.
+
+## 4. Try it
+
+Press **Send test event** on the agent page; you should see `HTTP 200`. Then **Publish**, **Add to channel**, and write `@your_agent hello` in that channel.
+
+## How it works
+
+1. Reads the raw body and checks `X-OpenMeet-Signature` against `HMAC-SHA256(signing secret, timestamp + "." + body)`, and rejects timestamps older than five minutes.
+2. Answers `200` right away, then exchanges the client credentials at `/api/agent/oauth/token` (cached for an hour, refreshed on `401`).
+3. Calls `POST /api/agent/v1/post_agent_message` with the event's `roomId` and `threadId`.
+
+Swap the reply in `handle()` for a call to your LLM or service. See the [developer guide](../../../docs/agents.md).

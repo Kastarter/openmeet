@@ -21,6 +21,7 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#local-development">Development</a> ·
   <a href="docs/deploy.md">Deploy guide</a> ·
+  <a href="docs/agents.md">Build an agent</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -36,7 +37,7 @@
 - **Your server, your data.** Messages, recordings, transcripts and notes stay in your Postgres and object storage. One command installs the whole stack on a Linux VM.
 - **AI that knows your work.** OpenMeet AI answers from your chats, meetings and calendar. Live captions translate English and Arabic during calls, and notes are written when the call ends.
 - **Bring any model.** Every AI call goes through one provider interface: Amazon Bedrock or any OpenAI-compatible server, including models you run yourself.
-- **Open to agents.** Build agents without code, connect MCP servers, or run your own agent behind a signed webhook. OpenMeet is also an MCP server for desktop AI clients.
+- **Open to agents.** Bring your own agent in any language: OpenMeet sends it signed events and it replies through the API. You can also build one without code, and OpenMeet is an MCP server for desktop AI clients.
 - **Open source.** AGPL-3.0. No seat limits, no feature tiers.
 
 ---
@@ -114,8 +115,8 @@ Ask from Home and the answer opens as a thread in chat. OpenMeet AI searches you
 
 ### Agents
 
+- **Your own agents.** Connect an agent you run: pick the events it gets (mentions, DMs, every message in its channels) and its scopes, copy prefilled curl, Node and Python snippets, send a signed test event, and watch the delivery log. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
 - **No-code agents.** Write instructions, pick tools (messages, calendar, meetings, notes, to-dos, posting), connect MCP servers, upload knowledge files, and test in a chat before you publish.
-- **Your own agents.** Register an external agent, receive signed webhook events and reply through the REST API with client credentials.
 - **MCP and API.** OpenMeet is an MCP server at `/api/mcp` and a REST API at `/api/agent/v1`, with OAuth, scopes and an audit log for every tool call.
 
 Agents get their own chat account, can be added to channels and DMs, and answer when someone @mentions them. People other than the creator approve an agent's access to their data first.
