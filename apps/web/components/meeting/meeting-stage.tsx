@@ -36,6 +36,8 @@ const MAX_GRID_TILES = 25;
  * the full layout, so the cut-off is the widget's short height, not width.
  */
 const COMPACT_STAGE_HEIGHT = 280;
+/** The phone call bar's thumbnail: no name label, a small avatar. */
+const TINY_STAGE_HEIGHT = 100;
 
 function useElementSize<T extends HTMLElement>() {
   const ref = useRef<T | null>(null);
@@ -139,10 +141,12 @@ function ParticipantTile({
   compact = false,
   highlight,
   style,
+  tiny = false,
   trackRef,
 }: {
   className?: string;
   compact?: boolean;
+  tiny?: boolean;
   highlight: boolean;
   style?: CSSProperties;
   trackRef: TrackReferenceOrPlaceholder;
@@ -161,7 +165,7 @@ function ParticipantTile({
   const profile = readParticipantProfile(participant);
   const handRaised = Boolean(Number(attributes?.[HAND_RAISED_ATTRIBUTE] ?? 0));
   const displayName = (name || identity || "Participant") + (participant.isLocal ? " (You)" : "");
-  const avatarSize = compact ? "lg" : "2xl";
+  const avatarSize = tiny ? "sm" : compact ? "lg" : "2xl";
 
   return (
     <div
@@ -224,6 +228,7 @@ function ParticipantTile({
         </div>
       ) : null}
 
+      {tiny ? null : (
       <div className="pointer-events-none absolute bottom-2 start-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md bg-black/55 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm">
         {isScreenShare ? (
           <MonitorUp aria-hidden="true" className="size-3.5 shrink-0" />
@@ -234,6 +239,7 @@ function ParticipantTile({
           {isScreenShare ? `${name || identity} is presenting` : displayName}
         </span>
       </div>
+      )}
     </div>
   );
 }
@@ -275,6 +281,7 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
   }
 
   const compact = size.height > 0 && size.height < COMPACT_STAGE_HEIGHT;
+  const tiny = size.height > 0 && size.height < TINY_STAGE_HEIGHT;
   const orderedCameras = useMemo(() => {
     // Local first in the grid, like every other call app; remote order is join order.
     return [...cameraTracks].sort((a, b) => {
@@ -337,6 +344,7 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
             className={cn("min-h-0 min-w-0 flex-1", compact ? "rounded-none" : null)}
             compact={compact}
             highlight={!presenting}
+            tiny={tiny}
             trackRef={focusTrack}
           />
           {showFilmstrip && filmstrip.length > 0 ? (

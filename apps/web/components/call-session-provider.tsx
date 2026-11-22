@@ -30,6 +30,7 @@ import {
   Maximize2,
   PhoneOff,
 } from "lucide-react";
+import { useCompactDock } from "@/components/meeting/meeting-dock";
 import {
   useLiveCaptions,
   type LiveCaptionsController,
@@ -430,6 +431,26 @@ function syncFrameHostToTarget(
     : FRAME_HOST_Z_INDEX_DOCKED;
 }
 
+function describeMiniCallStatus(
+  connectionFailure: CallConnectionFailure | null,
+  status: CallStatus,
+  hasJoined: boolean,
+) {
+  const failed = connectionFailure !== null || status === "error";
+  const label = connectionFailure?.phase === "runtime"
+    ? "Connection lost"
+    : failed
+      ? "Not connected"
+      : hasJoined
+        ? "Live"
+        : "Connecting";
+  return { failed, label };
+}
+
+function MiniCallSurface({ phone, ...props }: { phone: boolean } & Parameters<typeof MinimizedCallWidget>[0]) {
+  return phone ? <PhoneCallBar {...props} /> : <MinimizedCallWidget {...props} />;
+}
+
 function MinimizedCallWidget({
   connectionFailure,
   elapsedSeconds,
@@ -460,14 +481,7 @@ function MinimizedCallWidget({
     offsetY: number;
   } | null>(null);
   const [position, setPosition] = useState(getInitialMiniPosition);
-  const failed = connectionFailure !== null || status === "error";
-  const statusLabel = connectionFailure?.phase === "runtime"
-    ? "Connection lost"
-    : failed
-      ? "Not connected"
-      : hasJoined
-        ? "Live"
-        : "Connecting";
+  const { failed, label: statusLabel } = describeMiniCallStatus(connectionFailure, status, hasJoined);
   const statusTone = failed ? "danger" : "default";
 
   useEffect(() => {
@@ -619,6 +633,193 @@ function MinimizedCallWidget({
 }
 
 
+type PhoneCallBarDock = "bottom" | "top";
+const PHONE_CALL_BAR_DOCK_KEY = "openmeet.call.phone-bar-dock";
+const PHONE_CALL_BAR_GAP_PX = 8;
+const PHONE_CALL_BAR_DRAG_SLOP_PX = 6;
+
+function readPhoneCallBarDock(): PhoneCallBarDock {
+  try {
+    return window.sessionStorage.getItem(PHONE_CALL_BAR_DOCK_KEY) === "top" ? "top" : "bottom";
+  } catch {
+    return "bottom";
+  }
+}
+
+/**
+ * The minimized call on phones: a slim bar docked to the bottom (or, after a
+ * drag, the top) edge. The app shell gives up that strip of the screen
+ * (`--mini-call-bar-space`), so the bar never covers a composer, tab or
+ * button underneath. Return and Leave are 44px targets.
+ */
+function PhoneCallBar({
+  connectionFailure,
+  elapsedSeconds,
+  endCall,
+  hasJoined,
+  onTargetMoved,
+  participantCount,
+  registerFloatingTarget,
+  returnToCall,
+  session,
+  status,
+}: {
+  connectionFailure: CallConnectionFailure | null;
+  elapsedSeconds: number;
+  endCall: (options?: EndCallOptions) => void;
+  hasJoined: boolean;
+  onTargetMoved: () => void;
+  participantCount: number;
+  registerFloatingTarget: (node: HTMLElement | null) => void;
+  returnToCall: () => void;
+  session: CallSessionConfig;
+  status: CallStatus;
+}) {
+  const barRef = useRef<HTMLElement>(null);
+  const dragRef = useRef<{ moved: boolean; pointerId: number; startY: number } | null>(null);
+  const [dock, setDock] = useState<PhoneCallBarDock>(readPhoneCallBarDock);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const { failed, label: statusLabel } = describeMiniCallStatus(connectionFailure, status, hasJoined);
+
+  // Reserve the bar's strip of the screen so page content ends above (or
+  // starts below) it instead of sliding underneath.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const reserve = () => {
+      // offsetTop ignores the drag transform, so this is the docked place.
+      const space =
+        dock === "bottom"
+          ? window.innerHeight - bar.offsetTop + PHONE_CALL_BAR_GAP_PX
+          : bar.offsetTop + bar.offsetHeight + PHONE_CALL_BAR_GAP_PX;
+      root.style.setProperty("--mini-call-bar-space", `${Math.max(0, Math.round(space))}px`);
+      onTargetMoved();
+    };
+    reserve();
+    root.dataset.miniCallDock = dock;
+    const observer = new ResizeObserver(reserve);
+    observer.observe(bar);
+    window.addEventListener("resize", reserve);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reserve);
+      root.style.removeProperty("--mini-call-bar-space");
+      delete root.dataset.miniCallDock;
+    };
+  }, [dock, onTargetMoved]);
+
+  useEffect(() => {
+    onTargetMoved();
+  }, [dragOffset, onTargetMoved]);
+
+  function handlePointerDown(event: PointerEvent<HTMLElement>) {
+    if ((event.target as HTMLElement).closest("button")) return;
+    dragRef.current = { moved: false, pointerId: event.pointerId, startY: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const offset = event.clientY - drag.startY;
+    if (!drag.moved && Math.abs(offset) < PHONE_CALL_BAR_DRAG_SLOP_PX) return;
+    drag.moved = true;
+    setDragOffset(offset);
+  }
+
+  function finishDrag(event: PointerEvent<HTMLElement>, cancelled: boolean) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    const bar = barRef.current;
+    if (drag.moved && !cancelled && bar) {
+      const rect = bar.getBoundingClientRect();
+      // Snap to whichever edge the bar's centre is closer to.
+      const next: PhoneCallBarDock =
+        rect.top + rect.height / 2 < window.innerHeight / 2 ? "top" : "bottom";
+      setDock(next);
+      try {
+        window.sessionStorage.setItem(PHONE_CALL_BAR_DOCK_KEY, next);
+      } catch {
+        // Storage can be unavailable; the bar still docks for this page.
+      }
+    }
+    setDragOffset(null);
+  }
+
+  return (
+    <section
+      aria-label="Minimized active meeting"
+      className="portal-phone-call-bar"
+      data-dock={dock}
+      data-dragging={dragOffset !== null ? "true" : undefined}
+      data-testid="minimized-call-widget"
+      onPointerCancel={(event) => finishDrag(event, true)}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(event) => finishDrag(event, false)}
+      ref={barRef}
+      style={dragOffset !== null ? { transform: `translate3d(0, ${dragOffset}px, 0)` } : undefined}
+    >
+      <div className="portal-mini-call-preview portal-phone-call-bar-preview" ref={registerFloatingTarget}>
+        {hasJoined ? null : (
+          <div aria-hidden="true" className="absolute inset-0 grid place-items-center bg-[#16191d]">
+            <Avatar
+              alt={session.displayName}
+              fallback={session.displayName}
+              shape="circle"
+              size="sm"
+              softColor="slate"
+            />
+          </div>
+        )}
+      </div>
+      {/* Opaque only to the right of the thumbnail: the call video is a layer
+          below this bar and shows through the transparent preview. */}
+      <div className="portal-phone-call-bar-body">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-foreground">{session.title}</p>
+        <p
+          className={cn(
+            "flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums",
+            failed ? "text-destructive" : "text-secondary-foreground",
+          )}
+        >
+          {!failed && hasJoined ? (
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+          ) : null}
+          <span className="truncate">
+            {statusLabel} · {formatElapsedSeconds(elapsedSeconds)}
+            {hasJoined
+              ? ` · ${participantCount === 1 ? "1 person" : `${participantCount} people`}`
+              : ""}
+          </span>
+        </p>
+      </div>
+      <button
+        aria-label="Return to call"
+        className="portal-phone-call-bar-button portal-phone-call-bar-return"
+        onClick={returnToCall}
+        title="Return to call"
+        type="button"
+      >
+        <Maximize2 aria-hidden="true" className="size-5" />
+      </button>
+      <button
+        aria-label="Leave call"
+        className="portal-phone-call-bar-button portal-phone-call-bar-leave"
+        onClick={() => endCall({ navigateTo: notesPathForSession(session) })}
+        title="Leave call"
+        type="button"
+      >
+        <PhoneOff aria-hidden="true" className="size-5" />
+      </button>
+      </div>
+    </section>
+  );
+}
+
 export function CallSessionProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -661,6 +862,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [targetVersion, setTargetVersion] = useState(0);
   const [viewMode, setViewMode] = useState<CallViewMode>("room");
   const activeRoom = useActiveMeetingRoom();
+  const phoneLayout = useCompactDock();
   // Live captions come from the meeting agent; see components/live-captions-card.tsx.
   const liveCaptions = useLiveCaptions({
     enabled: hasJoined,
@@ -1734,7 +1936,8 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     <CallSessionContext.Provider value={value}>
       {children}
       {session && shouldFloat ? (
-        <MinimizedCallWidget
+        <MiniCallSurface
+          phone={phoneLayout}
           connectionFailure={connectionFailure}
           elapsedSeconds={elapsedSeconds}
           endCall={endCall}

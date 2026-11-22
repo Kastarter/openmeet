@@ -2421,6 +2421,99 @@ aside[data-collapsed="true"] .portal-primary-navigation a {
   color: var(--danger);
 }
 
+/* Minimized call on phones: a docked bar (see PhoneCallBar). */
+.portal-phone-call-bar {
+  position: fixed;
+  z-index: 70;
+  right: max(0.5rem, env(safe-area-inset-right));
+  left: max(0.5rem, env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: transparent;
+  box-shadow: var(--portal-card-shadow-lift);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.portal-phone-call-bar-body {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  background: var(--dialog);
+  padding: 7px 7px 7px 12px;
+}
+
+.portal-phone-call-bar[data-dock="bottom"] {
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.portal-phone-call-bar[data-dock="top"] {
+  top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.portal-phone-call-bar[data-dragging="true"] {
+  cursor: grabbing;
+  box-shadow: 0 12px 32px var(--shadow-ink, rgba(0, 0, 0, 0.2));
+}
+
+.portal-mini-call-preview.portal-phone-call-bar-preview {
+  width: 60px;
+  height: 100%;
+  min-height: 58px;
+  /* The call video sits under this transparent box; these radii clip it. */
+  border-radius: calc(1rem - 1px) 0 0 calc(1rem - 1px);
+  background: transparent;
+  cursor: inherit;
+}
+
+.portal-phone-call-bar-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  cursor: pointer;
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.portal-phone-call-bar-button:active {
+  transform: scale(0.96);
+}
+
+.portal-phone-call-bar-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.portal-phone-call-bar-return {
+  border: 1px solid var(--line2);
+  background: var(--dialog);
+  color: var(--fg);
+}
+
+.portal-phone-call-bar-leave {
+  border: 1px solid transparent;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* The app shell gives up the bar's strip, so nothing slides under it. */
+html[data-mini-call-dock="bottom"] [data-slot="app-shell"] {
+  padding-bottom: var(--mini-call-bar-space, 0px);
+}
+
+html[data-mini-call-dock="top"] [data-slot="app-shell"] {
+  padding-top: var(--mini-call-bar-space, 0px);
+}
+
 @keyframes portal-waiting-ring {
   0%,
   100% {
@@ -9075,7 +9168,8 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
   list-style: circle;
 }
 
-/* Leave room under the home page content for the floating call widget. */
-html[data-mini-call] .home-responsive-container:last-child {
+/* Leave room under the home page content for the floating call widget
+ * (desktop; the phone bar reserves its own space). */
+html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-child {
   padding-bottom: 14rem;
 }
