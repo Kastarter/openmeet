@@ -25,12 +25,11 @@ import {
   ScreenSharePresets,
   VideoPresets,
 } from "livekit-client";
-import { toast } from "@openmeet/ui";
+import { Avatar, cn, toast } from "@openmeet/ui";
 import {
   Maximize2,
   PhoneOff,
 } from "lucide-react";
-import { BrandSymbol } from "@/components/brand-logo";
 import {
   useLiveCaptions,
   type LiveCaptionsController,
@@ -432,23 +431,23 @@ function syncFrameHostToTarget(
 }
 
 function MinimizedCallWidget({
-  captionsActive,
   connectionFailure,
   elapsedSeconds,
   endCall,
   hasJoined,
   onTargetMoved,
+  participantCount,
   registerFloatingTarget,
   returnToCall,
   session,
   status,
 }: {
-  captionsActive: boolean;
   connectionFailure: CallConnectionFailure | null;
   elapsedSeconds: number;
   endCall: (options?: EndCallOptions) => void;
   hasJoined: boolean;
   onTargetMoved: () => void;
+  participantCount: number;
   registerFloatingTarget: (node: HTMLElement | null) => void;
   returnToCall: () => void;
   session: CallSessionConfig;
@@ -461,6 +460,15 @@ function MinimizedCallWidget({
     offsetY: number;
   } | null>(null);
   const [position, setPosition] = useState(getInitialMiniPosition);
+  const failed = connectionFailure !== null || status === "error";
+  const statusLabel = connectionFailure?.phase === "runtime"
+    ? "Connection lost"
+    : failed
+      ? "Not connected"
+      : hasJoined
+        ? "Live"
+        : "Connecting";
+  const statusTone = failed ? "danger" : "default";
 
   useEffect(() => {
     function handleResize() {
@@ -546,49 +554,51 @@ function MinimizedCallWidget({
         onPointerUp={handlePointerUp}
         ref={registerFloatingTarget}
       >
-        {/* Once media is live the stage shows through; the placeholder and
-            brand mark only cover the widget while connecting. */}
-        {hasJoined ? null : <div className="portal-mini-call-stage" />}
-        <div className="portal-mini-call-grip" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
+        {/* Once media is live the stage (active speaker, or their initials
+            when the camera is off) shows through. Before that the widget
+            shows your own initials, never the product logo. */}
         {hasJoined ? null : (
-          <div className="portal-mini-call-brand" aria-hidden="true">
-            <BrandSymbol className="size-8" />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 grid place-items-center bg-[#16191d]"
+          >
+            <Avatar
+              alt={session.displayName}
+              fallback={session.displayName}
+              shape="circle"
+              size="lg"
+              softColor="slate"
+            />
           </div>
         )}
-        <span className="portal-mini-call-live">
-          {hasJoined
-            ? "Live"
-            : connectionFailure?.phase === "runtime"
-              ? "Connection lost"
-              : status === "error"
-                ? "Needs access"
-                : "Connecting"}{" "}
-          · {formatElapsedSeconds(elapsedSeconds)}
-        </span>
+        {/* Drag handle: one bar, so it never reads as a "more" menu. */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-2 z-[2] h-1 w-8 -translate-x-1/2 rounded-full bg-white/60 shadow-sm"
+        />
       </div>
-      <div className="portal-mini-call-footer">
+      {/* --card is translucent in dark mode; the widget floats over pages. */}
+      <div className="portal-mini-call-footer" style={{ background: "var(--dialog)" }}>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">
             {session.title}
           </p>
-          <p className="text-xs text-secondary-foreground">
-            {connectionFailure?.phase === "runtime" ? (
-              "Connection needs attention"
-            ) : (
-              <>
-                Still in call with {session.organizerName}
-                {captionsActive ? " · Captions active" : ""}
-              </>
+          <p
+            className={cn(
+              "truncate text-xs tabular-nums",
+              statusTone === "danger" ? "text-destructive" : "text-secondary-foreground",
             )}
+          >
+            {statusLabel} · {formatElapsedSeconds(elapsedSeconds)}
+            {hasJoined
+              ? ` · ${participantCount === 1 ? "1 person" : `${participantCount} people`}`
+              : ""}
           </p>
         </div>
         <button
           className="portal-mini-call-return"
           onClick={returnToCall}
+          style={{ background: "var(--dialog)" }}
           type="button"
         >
           <Maximize2 className="size-4" />
@@ -1716,12 +1726,12 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       {children}
       {session && shouldFloat ? (
         <MinimizedCallWidget
-          captionsActive={liveCaptions.active}
           connectionFailure={connectionFailure}
           elapsedSeconds={elapsedSeconds}
           endCall={endCall}
           hasJoined={hasJoined}
           onTargetMoved={refreshFrameTarget}
+          participantCount={participantCount}
           registerFloatingTarget={registerFloatingTarget}
           returnToCall={returnToCall}
           session={session}
