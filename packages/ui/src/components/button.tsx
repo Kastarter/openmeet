@@ -352,7 +352,9 @@ export function Button({
         disabled={disabled || loading}
         {...rest}
       >
-        {loading ? <Spinner /> : showDone ? <Check /> : children}
+        {/* An icon-only button may pass its icon as `startIcon` instead of
+            children; render it rather than an empty box. */}
+        {loading ? <Spinner /> : showDone ? <Check /> : (children ?? startIcon ?? endIcon)}
       </BaseButton>
     );
   }

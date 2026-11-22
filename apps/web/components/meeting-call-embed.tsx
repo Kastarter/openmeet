@@ -1,29 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, cn } from "@openmeet/ui";
+import { Button, cn } from "@openmeet/ui";
 import {
+  Clock,
+  LoaderCircle,
   Mail,
-  Mic,
-  MicOff,
-  PhoneOff,
   RefreshCw,
   Send,
   ShieldAlert,
-  Video,
-  VideoOff,
 } from "lucide-react";
 import {
-  formatElapsedSeconds,
   useCallSession,
   type CallConnectionFailure,
   type MeetingDeviceLabels,
 } from "@/components/call-session-provider";
-import {
-  BrandLogo,
-  BrandSymbol,
-} from "@/components/brand-logo";
-import { CopyLinkButton } from "@/components/copy-link-button";
 import {
   collectMeetingSupportDiagnostics,
   createMeetingSupportSubmission,
@@ -98,29 +89,17 @@ function startupFailureCopy(code: string) {
   }
 }
 
+/**
+ * One calm connecting state. The room dock already carries mic, camera and
+ * Leave, so this only says what is happening.
+ */
 function WaitingStage({
   awaitingAdmission,
-  displayName,
-  elapsedSeconds,
   hasJoined,
-  isCameraOff,
-  isMuted,
-  meetingPath,
-  onLeave,
-  onToggleAudio,
-  onToggleVideo,
   status,
 }: {
   awaitingAdmission: boolean;
-  displayName: string;
-  elapsedSeconds: number;
   hasJoined: boolean;
-  isCameraOff: boolean;
-  isMuted: boolean;
-  meetingPath: string;
-  onLeave: () => void;
-  onToggleAudio: () => void;
-  onToggleVideo: () => void;
   status: "idle" | "loading" | "ready" | "error";
 }) {
   if (hasJoined || status === "ready") {
@@ -130,75 +109,27 @@ function WaitingStage({
   return (
     <div
       aria-live="polite"
-      className="portal-waiting-stage absolute inset-0 z-20 grid place-items-center overflow-hidden p-6 text-center"
+      className="absolute inset-0 z-20 grid place-items-center bg-card p-6 text-center"
+      data-testid="meeting-connecting-state"
+      role="status"
     >
-      <div className="portal-waiting-ring portal-waiting-ring-one" aria-hidden="true" />
-      <div className="portal-waiting-ring portal-waiting-ring-two" aria-hidden="true" />
-      <div className="relative z-10 grid max-w-lg justify-items-center gap-5">
-        <Badge
-          color={awaitingAdmission ? "warning" : status === "loading" ? "primary" : "success"}
-          size="sm"
-          variant="dot"
-        >
-          {awaitingAdmission ? "Waiting room" : status === "loading" ? "Connecting" : "Ready"}
-        </Badge>
-        <div className="portal-waiting-mark grid place-items-center rounded-full border border-border-subtle bg-card">
-          <BrandSymbol className="size-10" />
-        </div>
-        <div className="grid justify-items-center gap-3">
-          <BrandLogo className="portal-waiting-logo" />
-          <div className="grid gap-2">
-            <h2 className="text-2xl font-semibold tracking-normal text-foreground">
-              {awaitingAdmission ? "Waiting for the host" : "Joining the call"}
-            </h2>
-            <p className="max-w-md text-sm leading-6 text-secondary-foreground">
-              {awaitingAdmission
-                ? `${displayName}, the host will let you in shortly. You will join automatically.`
-                : `${displayName}, your audio and video are connecting.`}
-            </p>
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-secondary-foreground">
-            Live · {formatElapsedSeconds(elapsedSeconds)}
+      <div className="grid max-w-sm justify-items-center gap-3">
+        <span className="grid size-10 place-items-center rounded-full border border-border-subtle bg-secondary text-secondary-foreground">
+          {awaitingAdmission ? (
+            <Clock aria-hidden="true" className="size-5" />
+          ) : (
+            <LoaderCircle aria-hidden="true" className="size-5 animate-spin motion-reduce:animate-none" />
+          )}
+        </span>
+        <div className="grid gap-1">
+          <h2 className="text-base font-semibold text-foreground">
+            {awaitingAdmission ? "Waiting for the host" : "Joining the call"}
+          </h2>
+          <p className="text-sm text-secondary-foreground text-balance">
+            {awaitingAdmission
+              ? "You will join as soon as the host lets you in."
+              : "Connecting your audio and video."}
           </p>
-        </div>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button
-            appearance={isMuted ? "solid" : "outline"}
-            aria-label={isMuted ? "Unmute microphone" : "Mute microphone"}
-            iconOnly
-            onClick={onToggleAudio}
-            size="icon"
-            startIcon={isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-            type="button"
-            variant={isMuted ? "warning" : "secondary"}
-          />
-          <Button
-            appearance={isCameraOff ? "solid" : "outline"}
-            aria-label={isCameraOff ? "Turn camera on" : "Turn camera off"}
-            iconOnly
-            onClick={onToggleVideo}
-            size="icon"
-            startIcon={isCameraOff ? <VideoOff className="size-4" /> : <Video className="size-4" />}
-            type="button"
-            variant={isCameraOff ? "warning" : "secondary"}
-          />
-          <CopyLinkButton
-            appearance="outline"
-            label="Copy invite"
-            path={meetingPath}
-            size="md"
-            variant="secondary"
-          />
-          <Button
-            appearance="solid"
-            onClick={onLeave}
-            size="md"
-            startIcon={<PhoneOff className="size-4" />}
-            type="button"
-            variant="destructive"
-          >
-            Leave
-          </Button>
         </div>
       </div>
     </div>
@@ -236,17 +167,11 @@ export function MeetingCallEmbed({
   const {
     awaitingAdmission,
     connectionFailure,
-    elapsedSeconds,
-    endCall,
     hasJoined,
-    isCameraOff,
-    isMuted,
     registerStageTarget,
     retrySession,
     startSession,
     status,
-    toggleAudio,
-    toggleVideo,
   } = useCallSession();
   const boundedMeetingSlug = useMemo(
     () => getBoundedMeetingSlug(roomName),
@@ -558,15 +483,7 @@ export function MeetingCallEmbed({
     >
       <WaitingStage
         awaitingAdmission={awaitingAdmission}
-        displayName={displayName}
-        elapsedSeconds={elapsedSeconds}
         hasJoined={hasJoined}
-        isCameraOff={isCameraOff}
-        isMuted={isMuted}
-        meetingPath={meetingPath}
-        onLeave={() => endCall({ navigateTo: `${meetingPath}/notes?feedback=1` })}
-        onToggleAudio={toggleAudio}
-        onToggleVideo={toggleVideo}
         status={status}
       />
       <div ref={registerStageNode} className="absolute inset-0 h-full w-full" />
