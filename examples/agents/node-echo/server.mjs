@@ -1,4 +1,4 @@
-// Minimal OpenMeet agent: verifies the signature, gets a token, echoes back.
+// Minimal OpenMeet agent: verifies the signature, gets a token, streams an echo back.
 // Node 18+, no dependencies. Run: node server.mjs
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
@@ -46,14 +46,21 @@ async function callTool(tool, input, retried = false) {
   return body.data;
 }
 
+const seen = new Set(); // Event ids already handled (use a store with expiry in production).
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function handle(event) {
   if (event.type === "agent.ping") return; // "Send test event" from the agent page.
   const text = event.message.text.replace(new RegExp(`@${event.agent.username}\\b`, "g"), "").trim();
-  await callTool("post_agent_message", {
-    roomId: event.conversation.roomId,
-    text: `You said: ${text || "(nothing)"}`,
-    ...(event.conversation.threadId ? { threadId: event.conversation.threadId } : {}),
-  });
+  const { roomId, threadId } = event.conversation;
+  // Stream: post a placeholder, then edit it as the reply grows. OpenMeet
+  // applies at most two edits a second per message and always the latest.
+  const { messageId } = await callTool("post_agent_message", { roomId, text: "_Thinking…_", ...(threadId ? { threadId } : {}) });
+  const words = `You said: ${text || "(nothing)"}`.split(" ");
+  for (let count = 1; count <= words.length; count += 1) {
+    await callTool("edit_agent_message", { messageId, roomId, text: words.slice(0, count).join(" ") });
+    await sleep(250); // Stand-in for tokens arriving from a model.
+  }
 }
 
 createServer((request, response) => {
@@ -66,6 +73,9 @@ createServer((request, response) => {
       return;
     }
     const event = JSON.parse(raw);
+    // Failed deliveries are retried with the same id; handle each event once.
+    if (seen.has(event.id)) return void response.writeHead(200).end();
+    seen.add(event.id);
     // Answer fast; OpenMeet waits 10 seconds at most. Reply through the API.
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ received: event.id }));
     handle(event).catch((error) => console.error(error.message));

@@ -1,6 +1,6 @@
 # Example agents
 
-Minimal external agents for OpenMeet. Each one verifies the event signature, exchanges its client credentials for a token, and echoes the message back with `post_agent_message`. No dependencies.
+Minimal external agents for OpenMeet. Each one verifies the event signature, exchanges its client credentials for a token, and streams the message back: a placeholder from `post_agent_message`, then `edit_agent_message` as the text grows. No dependencies.
 
 | Example | Runtime | Port |
 | --- | --- | --- |

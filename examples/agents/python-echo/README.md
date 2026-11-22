@@ -44,6 +44,7 @@ Press **Send test event** on the agent page; you should see `HTTP 200`. Then **P
 
 1. Reads the raw body and checks `X-OpenMeet-Signature` against `HMAC-SHA256(signing secret, timestamp + "." + body)`, and rejects timestamps older than five minutes.
 2. Answers `200` right away, then exchanges the client credentials at `/api/agent/oauth/token` (cached for an hour, refreshed on `401`).
-3. Calls `POST /api/agent/v1/post_agent_message` with the event's `roomId` and `threadId`.
+3. Skips event ids it has already handled (failed deliveries are retried with the same id).
+4. Streams the reply: posts a `_Thinking…_` placeholder with `post_agent_message` (using the event's `roomId` and `threadId`), then calls `edit_agent_message` word by word until the full echo is shown.
 
 Swap the reply in `handle()` for a call to your LLM or service. See the [developer guide](../../../docs/agents.md).

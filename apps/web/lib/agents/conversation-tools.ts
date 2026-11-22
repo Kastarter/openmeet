@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { runAsAgentBot } from "@/lib/agents/bot";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
+import { RocketChatError } from "@/lib/messaging/rocketchat";
 import type { AgentPrincipal } from "@/lib/agent-gateway/types";
 import { prisma } from "@/lib/prisma";
 
@@ -17,6 +18,14 @@ export const postAgentMessageInputSchema = z
     roomId: z.string().trim().min(1).max(200),
     text: z.string().trim().min(1).max(5_000),
     threadId: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
+export const editAgentMessageInputSchema = z
+  .object({
+    messageId: z.string().trim().min(1).max(200),
+    roomId: z.string().trim().min(1).max(200),
+    text: z.string().trim().min(1).max(5_000),
   })
   .strict();
 
@@ -95,6 +104,88 @@ export async function runPostAgentMessage(rawInput: unknown, principal: AgentPri
     client.sendMessage(credentials, input.roomId, input.text, { threadId: input.threadId }),
   );
   return { messageId: message.id, roomId: message.roomId, sentAt: message.sentAt, threadId: message.threadId };
+}
+
+/**
+ * Streaming: an agent posts a placeholder and edits it as text arrives. Writes
+ * to Rocket.Chat are coalesced per message to one every EDIT_INTERVAL_MS; an
+ * edit that arrives sooner replaces the queued text and returns
+ * `applied: false`, and the latest queued text is written when the interval
+ * ends, so the last edit always lands. Chat hides "edited" on agent messages.
+ */
+const EDIT_INTERVAL_MS = 500;
+const EDIT_STATE_IDLE_MS = 60_000;
+
+type EditState = {
+  agentId: string;
+  lastWriteAt: number;
+  pending: { roomId: string; text: string } | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  verified: boolean;
+  writing: Promise<unknown>;
+};
+
+const editGlobals = globalThis as typeof globalThis & {
+  __openmeetAgentEdits?: Map<string, EditState>;
+};
+const editStates = (editGlobals.__openmeetAgentEdits ??= new Map());
+
+function pruneEditStates(now: number) {
+  for (const [messageId, state] of editStates) {
+    if (!state.pending && !state.timer && now - state.lastWriteAt > EDIT_STATE_IDLE_MS) editStates.delete(messageId);
+  }
+}
+
+export async function runEditAgentMessage(rawInput: unknown, principal: AgentPrincipal) {
+  const input = editAgentMessageInputSchema.parse(rawInput);
+  const agent = await requirePrincipalAgent(principal);
+  requireInstall(agent, input.roomId);
+  const key = `${input.roomId}:${input.messageId}`;
+  const now = Date.now();
+  pruneEditStates(now);
+  let state = editStates.get(key);
+  if (state && state.agentId !== agent.id) state = undefined;
+  if (!state?.verified) {
+    // Only messages this agent's own bot posted can be edited.
+    const message = await runAsAgentBot(agent, ({ client, credentials }) =>
+      client.getMessage(credentials, input.roomId, input.messageId),
+    ).catch((error) => {
+      if (error instanceof RocketChatError && error.status === 404) {
+        throw new AgentGatewayError("That message is not in this conversation.", 404, "message_not_found");
+      }
+      throw error;
+    });
+    if (!agent.botRcUserId || message.sender.id !== agent.botRcUserId) {
+      throw new AgentGatewayError("An agent can only edit messages it posted.", 403, "not_message_author");
+    }
+    state = { agentId: agent.id, lastWriteAt: 0, pending: null, timer: null, verified: true, writing: Promise.resolve() };
+    editStates.set(key, state);
+  }
+  const current = state;
+  const write = (roomId: string, text: string) => {
+    current.lastWriteAt = Date.now();
+    const result = current.writing.then(() =>
+      runAsAgentBot(agent, ({ client, credentials }) => client.updateMessage(credentials, roomId, input.messageId, text)),
+    );
+    current.writing = result.catch(() => undefined);
+    return result;
+  };
+
+  const wait = current.lastWriteAt + EDIT_INTERVAL_MS - now;
+  if (wait > 0 || current.timer) {
+    current.pending = { roomId: input.roomId, text: input.text };
+    current.timer ??= setTimeout(() => {
+      current.timer = null;
+      const next = current.pending;
+      current.pending = null;
+      if (next) {
+        write(next.roomId, next.text).catch((error: unknown) => console.warn("Could not apply a queued agent edit", error));
+      }
+    }, Math.max(wait, 0));
+    return { applied: false, messageId: input.messageId, roomId: input.roomId };
+  }
+  const updated = await write(input.roomId, input.text);
+  return { applied: true, editedAt: updated.editedAt, messageId: updated.id, roomId: updated.roomId };
 }
 
 export async function runReadAgentConversation(rawInput: unknown, principal: AgentPrincipal) {

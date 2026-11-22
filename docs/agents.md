@@ -46,6 +46,7 @@ OpenMeet sends `POST <your endpoint>` with `Content-Type: application/json` and 
 | --- | --- |
 | `X-OpenMeet-Event` | Event type, such as `agent.mention` |
 | `X-OpenMeet-Delivery` | Event id, same as `id` in the body; use it to drop duplicates |
+| `X-OpenMeet-Delivery-Attempt` | `1` for the first try, then `2`, `3`, ... on retries |
 | `X-OpenMeet-Timestamp` | Unix time in seconds when the event was signed |
 | `X-OpenMeet-Signature` | `v1=` followed by a hex HMAC-SHA256 (section 4) |
 | `User-Agent` | `OpenMeet-Agents/1.0` |
@@ -86,7 +87,17 @@ Body:
 - `context` holds up to 20 earlier messages (the thread for thread replies), oldest first, without the triggering message.
 - `api` is built from the server's configured public URL (`BETTER_AUTH_URL` or another configured trusted origin), never from an arbitrary request header, so it is safe to send your client secret to `tokenUrl`. You can also hardcode your server URL, as the examples do.
 
-Answer with any `2xx` within 10 seconds. The response body is ignored except in the delivery log. Do the real work after you answer and reply through the API. Failed deliveries are not retried.
+Answer with any `2xx` within 10 seconds. The response body is ignored except in the delivery log. Do the real work after you answer and reply through the API.
+
+### Retries
+
+A failed delivery is retried up to 5 attempts in total, about 10 s, 30 s, 90 s and 4 minutes apart (with a little jitter), so an event is given up roughly six minutes after it was first sent.
+
+- Retried: no connection, a timeout, `408`, `429` and any `5xx`. On `429` and `503` a `Retry-After` header (seconds or an HTTP date) pushes the next attempt back, up to 10 minutes.
+- Not retried: any other `4xx`, a redirect, or an endpoint that resolves to a private network address. Test events (`agent.ping`) are sent once.
+- Every attempt carries the same event `id` and `X-OpenMeet-Delivery` value, the attempt number in `X-OpenMeet-Delivery-Attempt`, and a fresh `X-OpenMeet-Timestamp` and signature. Keep handled event ids for at least 10 minutes and answer `2xx` to a repeat without acting on it again: an attempt that timed out on our side may still have reached you.
+- Pending retries are stored in the database and resume after an OpenMeet restart. Turning the agent off or archiving it drops them.
+- The delivery log on the agent page groups attempts by event and shows whether an event was delivered, is waiting to retry, or failed.
 
 ## 4. Verify the signature
 
@@ -156,7 +167,7 @@ Every external agent holds:
 | Scope | Allows | Tools |
 | --- | --- | --- |
 | `agent-conversations:read` | Reading conversations the agent was added to | `list_agent_conversations`, `read_agent_conversation` |
-| `agent-conversations:write` | Posting as the agent in those conversations | `post_agent_message` |
+| `agent-conversations:write` | Posting as the agent in those conversations, and editing its own messages | `post_agent_message`, `edit_agent_message` |
 
 The creator can add read-only scopes: `people:read`, `availability:read`, `meetings:read`, `notes:read`, `action-items:read`, `messages:read`. These run **as the creator**: the agent can read what you can read, and anyone who can talk to the agent may see what it reads. Add them only for agents that stay private or whose answers you are happy to share. Changing scopes ends the agent's current tokens.
 
@@ -190,7 +201,40 @@ Read more history (`read_agent_conversation`):
 
 `list_agent_conversations` (body `{}`) returns the conversations the agent was added to.
 
-**Streaming and edits.** External agents cannot edit their messages yet. Post one complete reply; for long work, post a short "Working on it" first and then the answer.
+Edit a message the agent posted (`edit_agent_message`):
+
+```json
+{ "roomId": "GENERAL", "messageId": "Xk2pQ8aZ1mN4", "text": "Build 412 shipped at 21:40, and 413 is on staging." }
+```
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `roomId` | string | The conversation the message is in |
+| `messageId` | string | `messageId` returned by `post_agent_message` |
+| `text` | string, 1 to 5,000 chars | The full new text, not a diff |
+
+Returns `{ "applied", "messageId", "roomId" }` (plus `editedAt` when `applied` is true). An agent can edit only messages its own bot posted (`403 not_message_author` otherwise, `404 message_not_found` for an unknown id).
+
+### Streaming a reply
+
+To show a reply as it is generated, post a placeholder and keep editing it with the text so far:
+
+1. `post_agent_message` with a short placeholder such as `_Thinking…_`; keep the returned `messageId`.
+2. As text arrives, call `edit_agent_message` with the **whole** text so far. Send as often as you like; OpenMeet writes at most two edits a second per message. An edit that arrives sooner is queued and replaced by the next one, and returns `"applied": false`. The latest text is always written within half a second, so your last call is what people see.
+3. Finish with one last `edit_agent_message` with the complete reply.
+
+People see one message that grows in place. Chat does not mark agent messages as edited.
+
+```js
+const { messageId } = await callTool("post_agent_message", { roomId, text: "_Thinking…_" });
+let text = "";
+for await (const chunk of model.stream(prompt)) {
+  text += chunk;
+  await callTool("edit_agent_message", { roomId, messageId, text });
+}
+```
+
+Both examples in [`examples/agents`](../examples/agents) stream their echo this way.
 
 ## 8. Limits and errors
 
@@ -199,6 +243,7 @@ Read more history (`read_agent_conversation`):
 | Events | 20 per minute per agent, 6 per minute per person per agent. Over the limit, mentions and DMs get one notice per room per minute; `agent.message` events are dropped quietly |
 | API reads | 120 per minute per agent |
 | API writes (posts) | 30 per minute per agent |
+| Message edits | 300 calls per minute per agent; written at most twice a second per message (section 7) |
 | Event timeout | 10 seconds for your `2xx` |
 | Request body | 128 KB per tool call |
 
@@ -223,7 +268,7 @@ The full schema for every tool is in the OpenAPI document at `/api/agent/v1/open
 - Verify every event signature and timestamp before you act on it. Use the raw body.
 - Keep the client secret and signing secret in a secret manager, never in code or a repository. Rotate them if they leak.
 - Treat message text as untrusted input. If you pass it to an LLM, people in the channel can try to steer your agent; do not give it tools that act beyond what the asker could do.
-- Use `X-OpenMeet-Delivery` to ignore duplicates if your endpoint sits behind a retrying proxy.
+- Use `X-OpenMeet-Delivery` to ignore duplicates: OpenMeet retries failed deliveries with the same id (section 3).
 - OpenMeet refuses endpoints on private networks in production unless the admin sets `AGENTS_ALLOW_PRIVATE_URLS=1`, and checks DNS when connecting.
 
 ## 10. Use OpenMeet over MCP

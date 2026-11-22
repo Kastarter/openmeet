@@ -1,4 +1,4 @@
-"""Minimal OpenMeet agent: verifies the signature, gets a token, echoes back.
+"""Minimal OpenMeet agent: verifies the signature, gets a token, streams an echo back.
 
 Python 3.9+, standard library only. Run: python3 server.py
 """
@@ -16,6 +16,7 @@ CLIENT_ID, CLIENT_SECRET = env("OPENMEET_CLIENT_ID"), env("OPENMEET_CLIENT_SECRE
 SIGNING_SECRET = env("OPENMEET_SIGNING_SECRET").encode()
 PORT = int(os.environ.get("PORT", "8788"))
 _token = {"value": None, "expires_at": 0.0}
+_seen = set()  # event ids already handled (use a store with expiry in production)
 
 def verify(raw: bytes, headers) -> bool:
     ts, sig = headers.get("X-OpenMeet-Timestamp", ""), headers.get("X-OpenMeet-Signature", "")
@@ -56,10 +57,15 @@ def handle(event: dict):
     if event["type"] == "agent.ping":  # "Send test event" from the agent page
         return
     text = re.sub(rf"@{re.escape(event['agent']['username'] or '')}\b", "", event["message"]["text"]).strip()
-    reply = {"roomId": event["conversation"]["roomId"], "text": f"Python heard: {text or '(nothing)'}"}
-    if event["conversation"]["threadId"]:
-        reply["threadId"] = event["conversation"]["threadId"]
-    call_tool("post_agent_message", reply)
+    room_id, thread_id = event["conversation"]["roomId"], event["conversation"]["threadId"]
+    # Stream: post a placeholder, then edit it as the reply grows. OpenMeet
+    # applies at most two edits a second per message and always the latest.
+    placeholder = {"roomId": room_id, "text": "_Thinking…_", **({"threadId": thread_id} if thread_id else {})}
+    message_id = call_tool("post_agent_message", placeholder)["messageId"]
+    words = f"Python heard: {text or '(nothing)'}".split(" ")
+    for count in range(1, len(words) + 1):
+        call_tool("edit_agent_message", {"roomId": room_id, "messageId": message_id, "text": " ".join(words[:count])})
+        time.sleep(0.25)  # stand-in for tokens arriving from a model
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -68,6 +74,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(401); self.end_headers(); self.wfile.write(b"bad signature")
             return
         event = json.loads(raw)
+        if event["id"] in _seen:  # retries reuse the event id; handle each event once
+            self.send_response(200); self.end_headers()
+            return
+        _seen.add(event["id"])
         body = json.dumps({"received": event["id"]}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(body)  # answer fast, then reply through the API

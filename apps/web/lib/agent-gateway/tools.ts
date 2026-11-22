@@ -64,15 +64,19 @@ import {
 import { prisma } from "@/lib/prisma";
 import {
   listAgentConversationsInputSchema,
+  editAgentMessageInputSchema,
   postAgentMessageInputSchema,
   readAgentConversationInputSchema,
   runListAgentConversations,
+  runEditAgentMessage,
   runPostAgentMessage,
   runReadAgentConversation,
 } from "@/lib/agents/conversation-tools";
 
 const READ_LIMIT = { limit: 120, windowMs: 60_000 } as const;
 const WRITE_LIMIT = { limit: 30, windowMs: 60_000 } as const;
+// Streaming edits have their own budget; the tool coalesces them per message.
+const AGENT_EDIT_LIMIT = { limit: 300, windowMs: 60_000 } as const;
 const EXPLICIT_INSTANT_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -373,6 +377,14 @@ export const AGENT_TOOL_DEFINITIONS = {
     inputSchema: deleteCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Delete calendar event",
+    write: true,
+  },
+  edit_agent_message: {
+    description:
+      "For a registered OpenMeet agent: replace the text of a message the agent itself posted. To stream a reply, post a placeholder with post_agent_message, then edit it as text arrives; edits are applied at most twice a second per message and the latest text always lands.",
+    inputSchema: editAgentMessageInputSchema,
+    scope: "agent-conversations:write",
+    title: "Edit agent message",
     write: true,
   },
   get_availability: {
@@ -1695,6 +1707,8 @@ async function runTool(
       return runCreateChannel(input, principal, dependencies);
     case "delete_calendar_event":
       return runDeleteCalendarEvent(input, principal, dependencies);
+    case "edit_agent_message":
+      return runEditAgentMessage(input, principal);
     case "get_availability":
       return runGetAvailability(input, principal);
     case "get_meeting_notes":
@@ -1768,8 +1782,8 @@ export async function executeAgentTool(
   try {
     requireAgentScope(principal, definition.scope);
     await dependencies.enforceRateLimit({
-      ...(definition.write ? WRITE_LIMIT : READ_LIMIT),
-      scope: definition.write ? "agent-write" : "agent-read",
+      ...(tool === "edit_agent_message" ? AGENT_EDIT_LIMIT : definition.write ? WRITE_LIMIT : READ_LIMIT),
+      scope: tool === "edit_agent_message" ? "agent-edit" : definition.write ? "agent-write" : "agent-read",
       userId: `agent:${principal.clientId}:${principal.grantId}`,
     });
     const result = await runTool(tool, input, principal, dependencies);
