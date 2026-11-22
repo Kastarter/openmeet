@@ -48,5 +48,7 @@ export * from "./components/file-dropzone";
 export * from "./components/chat";
 export * from "./components/agent";
 export * from "./components/file-viewer";
+export * from "./components/recipient-picker";
+export * from "./components/person-panel";
 export * from "./components/live-caption";
 export * from "./components/code-block";
