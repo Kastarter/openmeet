@@ -14,7 +14,6 @@ import {
 import {
   Mic,
   MicOff,
-  Settings2,
   Sparkles,
   Video,
   VideoOff,
@@ -879,24 +878,6 @@ export function MeetingPrejoin({
               pressed={isVideoMuted}
             >
               {isVideoMuted ? <VideoOff className="size-5" /> : <Video className="size-5" />}
-            </PreviewControl>
-            <PreviewControl
-              active={effectsOpen}
-              label="Background & effects"
-              onClick={() => setEffectsOpen(true)}
-              pressed={effectsOpen}
-            >
-              <Sparkles className="size-5" />
-            </PreviewControl>
-            <PreviewControl
-              label="Device settings"
-              onClick={() =>
-                document
-                  .getElementById("prejoin-device-settings")
-                  ?.scrollIntoView({ behavior: "smooth", block: "center" })
-              }
-            >
-              <Settings2 className="size-5" />
             </PreviewControl>
           </div>
           {permissionHint ? (

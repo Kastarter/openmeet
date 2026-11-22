@@ -6,7 +6,7 @@ import type { LiveCaptionsController } from "@/components/live-captions-card";
 
 const MAX_STAGE_CAPTION_LINES = 2;
 
-const DISPLAY_LABELS = { ar: "Arabic", en: "English", original: "Original language" } as const;
+const DISPLAY_LABELS = { ar: "Arabic", en: "English", original: "Original" } as const;
 
 /**
  * Caption bar under (or over) the video stage. The Transcript panel keeps the
@@ -51,15 +51,20 @@ export function StageCaptionsBar({
       <CaptionOverlay
         lines={lines}
         meta={
-          <>
-            <span>{DISPLAY_LABELS[captions.displayLanguage]}</span>
-            {captions.listenLanguage ? (
-              <>
+          // Say nothing for plain captions; name the language only when it differs.
+          captions.displayLanguage !== "original" || captions.listenLanguage ? (
+            <>
+              {captions.displayLanguage !== "original" ? (
+                <span>{DISPLAY_LABELS[captions.displayLanguage]}</span>
+              ) : null}
+              {captions.displayLanguage !== "original" && captions.listenLanguage ? (
                 <span aria-hidden="true">·</span>
+              ) : null}
+              {captions.listenLanguage ? (
                 <span>Hearing {DISPLAY_LABELS[captions.listenLanguage]}</span>
-              </>
-            ) : null}
-          </>
+              ) : null}
+            </>
+          ) : undefined
         }
       />
     </div>
