@@ -8,6 +8,7 @@ import {
 } from "@/lib/meeting-admission";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { listMeetingCallIdentities } from "@/lib/livekit";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
 import {
@@ -346,6 +347,36 @@ export async function POST(
   );
 }
 
+async function admitPeopleAlreadyInCall(
+  meetingId: string,
+  slug: string,
+  hostId: string,
+  decidedAt: Date,
+) {
+  const identities = [...(await listMeetingCallIdentities(slug))].filter((id) => id !== hostId);
+  if (identities.length === 0) return;
+
+  const users = await prisma.user.findMany({ select: { id: true }, where: { id: { in: identities } } });
+  for (const { id } of users) {
+    const latest = await prisma.meetingAdmissionRequest.findFirst({
+      orderBy: { requestedAt: "desc" },
+      select: { status: true },
+      where: { meetingId, requestedById: id },
+    });
+    if (latest?.status === "admitted") continue;
+    await prisma.meetingAdmissionRequest.create({
+      data: {
+        decidedAt,
+        decidedById: hostId,
+        meetingId,
+        requestedAt: decidedAt,
+        requestedById: id,
+        status: "admitted",
+      },
+    });
+  }
+}
+
 export async function PATCH(
   request: Request,
   { params }: MeetingAdmissionRouteContext,
@@ -409,6 +440,17 @@ export async function PATCH(
 
     return { deniedWaitingCount, lobbyEnabled: updatedMeeting.lobbyEnabled };
   });
+
+  if (result.lobbyEnabled) {
+    // People already in the call were let in before the waiting room existed;
+    // record that, so a refresh or reconnect does not send them to wait.
+    await admitPeopleAlreadyInCall(meeting.id, meeting.slug, user.id, decidedAt).catch((error) => {
+      console.error("[meeting-admission] could not admit people already in the call", {
+        error,
+        meetingId: meeting.id,
+      });
+    });
+  }
 
   revalidatePath(`/m/${meeting.slug}`);
 
