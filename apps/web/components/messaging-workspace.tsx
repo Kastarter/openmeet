@@ -64,6 +64,7 @@ import {
   Pencil,
   Phone,
   Pin,
+  Sparkles,
   Plus,
   Search,
   Settings,
@@ -200,6 +201,8 @@ import { displayLocale } from "@/lib/display-locale";
 
 // Other rooms have no realtime stream, so unread counts come from this poll.
 const ROOM_REFRESH_INTERVAL_MS = 15_000;
+/** "Summarize chat" is offered only when the room was opened with this many unread. */
+const SUMMARY_BACKLOG_MESSAGES = 15;
 const TYPING_REFRESH_MS = 2_500;
 const TYPING_IDLE_MS = 3_000;
 const TYPING_REMOTE_EXPIRY_MS = 5_000;
@@ -1635,6 +1638,8 @@ export function MessagingWorkspace({
   );
   const [aiThreadsOpen, setAiThreadsOpen] = useState(false);
   const [newMarker, setNewMarker] = useState<{ count: number; roomId: string } | null>(null);
+  // Bumped by "Summarize chat" in the conversation menu.
+  const [summarizeRequest, setSummarizeRequest] = useState(0);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [membersVersion, setMembersVersion] = useState(0);
@@ -2255,6 +2260,8 @@ export function MessagingWorkspace({
       );
       const nextRoom = rooms.find((room) => room.id === roomId);
       setNewMarker(roomId && nextRoom ? { count: nextRoom.unread, roomId } : null);
+      // A summary asked for in one room must never run again in the next one.
+      setSummarizeRequest(0);
       selectedRoomIdRef.current = roomId;
       messageTargetRef.current = target;
       setSelectedRoomId(roomId);
@@ -6024,6 +6031,12 @@ export function MessagingWorkspace({
                     <DropdownMenu.Items>
                       {selectedRoom.kind !== "ai" ? (
                         <>
+                          <DropdownMenu.Item
+                            icon={<Sparkles className="size-4" />}
+                            onClick={() => setSummarizeRequest((current) => current + 1)}
+                          >
+                            {chatAiLabels.summarizeChat}
+                          </DropdownMenu.Item>
                           <DropdownMenu.Item icon={<Pin className="size-4" />} onClick={() => void openPinnedMessages()}>
                             {copy.pinnedMessages}
                           </DropdownMenu.Item>
@@ -6183,7 +6196,13 @@ export function MessagingWorkspace({
                     }}
                     outputLanguage={outputLanguage}
                     roomId={selectedRoomId ?? ""}
-                    showSummary={Boolean(selectedRoomId)}
+                    // Only worth offering when the person came back to a backlog.
+                    showSummary={Boolean(
+                      selectedRoomId &&
+                        newMarker?.roomId === selectedRoomId &&
+                        newMarker.count >= SUMMARY_BACKLOG_MESSAGES,
+                    )}
+                    summarizeRequest={summarizeRequest}
                   />
                     </div>
                   ) : null}

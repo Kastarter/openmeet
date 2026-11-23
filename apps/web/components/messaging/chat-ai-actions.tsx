@@ -56,6 +56,8 @@ type ChatAiActionsProps =
       outputLanguage: "ar" | "en";
       roomId: string;
       showSummary: boolean;
+      /** Incremented by a menu item to run "Summarize chat" without the chip. */
+      summarizeRequest?: number;
     }
   | {
       active: boolean;
@@ -179,6 +181,8 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
   const [summary, setSummary] = useState<MessagingAiResponseData | null>(null);
   const operationId = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const requestRef = useRef<((action: "refine" | "summarize") => Promise<void>) | null>(null);
+  const summarizeRequest = props.summarizeRequest ?? 0;
 
   useEffect(() => {
     operationId.current += 1;
@@ -191,6 +195,10 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
     setSummary(null);
     return () => controllerRef.current?.abort();
   }, [props.outputLanguage, props.roomId]);
+
+  useEffect(() => {
+    if (summarizeRequest > 0) void requestRef.current?.("summarize");
+  }, [summarizeRequest]);
 
   const request = async (action: "refine" | "summarize") => {
     if (props.disabled || busyAction) return;
@@ -233,12 +241,18 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
 
   const canAcceptPreview = Boolean(preview && props.draft === preview.source && !props.disabled);
   const canUndo = Boolean(accepted && props.draft === accepted.acceptedDraft && !props.disabled);
+  requestRef.current = request;
+  const showRefine = Boolean(props.draft.trim()) || busyAction === "refine";
+  const showSummarize = props.showSummary || busyAction === "summarize";
+
+  // Nothing to offer and nothing to show: take no room above the composer.
+  if (!showRefine && !showSummarize && !error && !preview && !accepted && !summary) return null;
 
   return (
     <section aria-live="polite" className="portal-chat-ai-actions">
       <div className="portal-chat-ai-row">
         {/* Shown only once there is a draft to refine, never as a greyed chip. */}
-        {props.draft.trim() || busyAction === "refine" ? (
+        {showRefine ? (
           <button
             className="portal-chat-ai-button"
             disabled={props.disabled || Boolean(busyAction) || !props.draft.trim()}
@@ -248,7 +262,7 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
             {busyAction === "refine" ? labels.refining : labels.refineDraft}
           </button>
         ) : null}
-        {props.showSummary ? (
+        {showSummarize ? (
           <button
             className="portal-chat-ai-button"
             disabled={props.disabled || Boolean(busyAction) || !props.roomId}
