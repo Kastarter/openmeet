@@ -241,16 +241,12 @@ function readMaxTokens() {
   return Math.max(512, Math.min(16_000, Math.floor(requested)));
 }
 
-async function forbiddenOrNotFound(id: string) {
-  const meeting = await prisma.meeting.findUnique({
-    select: { id: true },
-    where: { id },
-  });
-
-  return chatJson(
-    { error: meeting ? "Forbidden" : "Meeting not found" },
-    { status: meeting ? 403 : 404 },
-  );
+/**
+ * Not found for everyone outside the meeting. A 403 for an existing meeting
+ * would confirm to a non-participant that the id is real.
+ */
+function meetingNotFound() {
+  return chatJson({ error: "Meeting not found" }, { status: 404 });
 }
 
 async function persistMeetingChatTurn({
@@ -932,7 +928,7 @@ export async function POST(request: Request, context: ChatRouteContext) {
   });
 
   if (!meeting) {
-    return forbiddenOrNotFound(id);
+    return meetingNotFound();
   }
 
   const rateLimit = await consumeRateLimit({
@@ -1068,7 +1064,7 @@ export async function GET(request: Request, context: ChatRouteContext) {
   const meeting = await canViewMeeting(user, id);
 
   if (!meeting) {
-    return forbiddenOrNotFound(id);
+    return meetingNotFound();
   }
 
   const url = new URL(request.url);
@@ -1197,7 +1193,7 @@ export async function PATCH(request: Request, context: ChatRouteContext) {
   const meeting = await canViewMeeting(user, id);
 
   if (!meeting) {
-    return forbiddenOrNotFound(id);
+    return meetingNotFound();
   }
 
   await prisma.meetingChatMessage.updateMany({
