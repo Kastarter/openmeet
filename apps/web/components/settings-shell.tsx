@@ -89,6 +89,17 @@ type SettingsTab =
   | "profile"
   | "security";
 
+const SETTINGS_SECTIONS: Array<{ label: string; value: SettingsTab }> = [
+  { label: "Profile", value: "profile" },
+  { label: "Audio and video", value: "audio-video" },
+  { label: "Device test", value: "device-test" },
+  { label: "Meetings", value: "meeting-defaults" },
+  { label: "Notifications", value: "notifications" },
+  { label: "Appearance", value: "appearance" },
+  { label: "Account & security", value: "security" },
+  { label: "Agent connections", value: "agent-connections" },
+];
+
 /**
  * Deep links from elsewhere in the portal (the Meetings page links to
  * `/settings#personal-room`) must still land on the panel that owns the anchor,
@@ -327,16 +338,27 @@ export function SettingsShell({
       />
 
       <Tabs onValueChange={(value) => setTab(value as SettingsTab)} value={tab}>
-        <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
+        {/* Phones: a section picker instead of eight tabs cut off in a
+            sideways scroll. */}
+        <Select
+          aria-label="Settings section"
+          className="w-full sm:hidden"
+          onValueChange={(value) => setTab(value as SettingsTab)}
+          value={tab}
+        >
+          {SETTINGS_SECTIONS.map((section) => (
+            <SelectItem key={section.value} value={section.value}>
+              {section.label}
+            </SelectItem>
+          ))}
+        </Select>
+        <div className="max-w-full overflow-x-auto [scrollbar-width:none] max-sm:hidden">
           <TabsList className="flex-nowrap" variant="bordered">
-            <TabsTrigger value="profile">Profile</TabsTrigger>
-            <TabsTrigger value="audio-video">Audio and video</TabsTrigger>
-            <TabsTrigger value="device-test">Device test</TabsTrigger>
-            <TabsTrigger value="meeting-defaults">Meetings</TabsTrigger>
-            <TabsTrigger value="notifications">Notifications</TabsTrigger>
-            <TabsTrigger value="appearance">Appearance</TabsTrigger>
-            <TabsTrigger value="security">Account &amp; security</TabsTrigger>
-            <TabsTrigger value="agent-connections">Agent connections</TabsTrigger>
+            {SETTINGS_SECTIONS.map((section) => (
+              <TabsTrigger key={section.value} value={section.value}>
+                {section.label}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </div>
 
