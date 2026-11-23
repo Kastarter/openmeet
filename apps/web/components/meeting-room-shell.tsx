@@ -1711,12 +1711,15 @@ export function MeetingRoomShell({
                 {liveCaptions.active ? "Turn off captions" : "Turn on captions"}
               </DropdownMenu.Item>
             ) : null}
-            <DropdownMenu.Item
-              icon={<Sparkles className="size-4" />}
-              onClick={() => openPanel("ai")}
-            >
-              Meeting AI
-            </DropdownMenu.Item>
+            {/* Meeting AI is for workspace members and invitees, not link guests. */}
+            {!user.guest ? (
+              <DropdownMenu.Item
+                icon={<Sparkles className="size-4" />}
+                onClick={() => openPanel("ai")}
+              >
+                Meeting AI
+              </DropdownMenu.Item>
+            ) : null}
           </DropdownMenu.Group>
           <DropdownMenu.Separator />
         </>
@@ -1869,13 +1872,16 @@ export function MeetingRoomShell({
       {compactDock ? (
         <>
           <MeetingDockReactions controlSurface={controlSurface} />
-          <MeetingDockButton
-            active={activePanel === "chat"}
-            label="Meeting chat"
-            onClick={() => togglePanel("chat")}
-          >
-            <MessageCircle className="size-5" />
-          </MeetingDockButton>
+          {/* Link guests get meeting chat once their access to the meeting room lands. */}
+          {!user.guest ? (
+            <MeetingDockButton
+              active={activePanel === "chat"}
+              label="Meeting chat"
+              onClick={() => togglePanel("chat")}
+            >
+              <MessageCircle className="size-5" />
+            </MeetingDockButton>
+          ) : null}
           {moreMenu}
         </>
       ) : (
@@ -1906,13 +1912,16 @@ export function MeetingRoomShell({
           >
             <Users className="size-5" />
           </MeetingDockButton>
-          <MeetingDockButton
-            active={activePanel === "chat"}
-            label="Meeting chat"
-            onClick={() => togglePanel("chat")}
-          >
-            <MessageCircle className="size-5" />
-          </MeetingDockButton>
+          {/* Link guests get meeting chat once their access to the meeting room lands. */}
+          {!user.guest ? (
+            <MeetingDockButton
+              active={activePanel === "chat"}
+              label="Meeting chat"
+              onClick={() => togglePanel("chat")}
+            >
+              <MessageCircle className="size-5" />
+            </MeetingDockButton>
+          ) : null}
           <MeetingDockDivider />
           <MeetingDockButton
             active={isHandRaised}
@@ -1930,13 +1939,15 @@ export function MeetingRoomShell({
           >
             <Captions className="size-5" />
           </MeetingDockButton>
-          <MeetingDockButton
-            active={activePanel === "ai"}
-            label="Meeting AI"
-            onClick={() => togglePanel("ai")}
-          >
-            <Sparkles className="size-5" />
-          </MeetingDockButton>
+          {!user.guest ? (
+            <MeetingDockButton
+              active={activePanel === "ai"}
+              label="Meeting AI"
+              onClick={() => togglePanel("ai")}
+            >
+              <Sparkles className="size-5" />
+            </MeetingDockButton>
+          ) : null}
           {moreMenu}
         </>
       )}
