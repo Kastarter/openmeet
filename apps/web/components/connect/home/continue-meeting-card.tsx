@@ -1,14 +1,16 @@
 "use client";
 
 import { Avatar, Badge, Button, Card } from "@openmeet/ui";
-import { Check, ChevronRight, TriangleAlert } from "lucide-react";
+import { Check, ChevronRight, Minus } from "lucide-react";
 
 export type ContinueMeeting = {
   action?: string;
   avatarAlt: string;
   avatarSrc?: string;
   meta: string;
-  points: string[];
+  /** `done` points get a check; the rest a neutral dash, never a false check. */
+  points: { done: boolean; label: string }[];
+  summaryReady: boolean;
   title: string;
 };
 
@@ -22,15 +24,19 @@ export function ContinueMeetingCard({ meeting, onOpen }: { meeting: ContinueMeet
             <h3 className="truncate text-base font-semibold text-foreground">{meeting.title}</h3>
             <p className="mt-0.5 text-xs text-secondary-foreground">{meeting.meta}</p>
           </div>
-          <Badge variant="soft" color="success" size="sm"><Check className="mr-1 size-3" aria-hidden="true" />Summary ready</Badge>
+          {meeting.summaryReady ? (
+            <Badge variant="soft" color="success" size="sm"><Check className="mr-1 size-3" aria-hidden="true" />Summary ready</Badge>
+          ) : (
+            <Badge variant="soft" color="gray" size="sm">Summary pending</Badge>
+          )}
         </div>
         <ul className="mt-4 flex flex-wrap gap-x-3 gap-y-1.5 text-xs text-secondary-foreground">
           {meeting.points.map((point) => (
-            <li key={point} className="flex items-center gap-1.5">
-              {point.includes("unresolved")
-                ? <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-                : <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />}
-              {point}
+            <li key={point.label} className="flex items-center gap-1.5">
+              {point.done
+                ? <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                : <Minus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+              {point.label}
             </li>
           ))}
         </ul>

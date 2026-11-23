@@ -6,13 +6,18 @@ import Link from "next/link";
 import { useReturnToCall } from "@/components/call-session-provider";
 import { useRouter } from "next/navigation";
 import type { MeetingSummary } from "@/lib/meeting-summaries";
+import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 
-function formatMeetingTime(meeting: MeetingSummary) {
+// Fixed locale and the shared time zone, so server and browser render the
+// same text (a default locale hydrated "12:18 a.m." against "12:18 AM").
+function formatMeetingTime(meeting: MeetingSummary, timeZone: string) {
   const date = new Date(meeting.scheduledAt ?? meeting.createdAt);
   const end = new Date(date.getTime() + meeting.durationMinutes * 60_000);
-  const formatter = new Intl.DateTimeFormat(undefined, {
+  const formatter = new Intl.DateTimeFormat("en", {
     hour: "numeric",
+    hour12: true,
     minute: "2-digit",
+    timeZone,
   });
   return `${formatter.format(date)}–${formatter.format(end)}`;
 }
@@ -35,6 +40,7 @@ export function UpNextMeetingCard({
 }) {
   const router = useRouter();
   const returnToCall = useReturnToCall(meeting.id);
+  const timeZone = useBrowserTimeZone();
   const host = meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet";
 
   return (
@@ -46,7 +52,7 @@ export function UpNextMeetingCard({
         </div>
 
         <h2 className="mt-3 text-xl font-semibold tracking-tight text-foreground">{meeting.title}</h2>
-        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting)} · {host}</p>
+        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting, timeZone)} · {host}</p>
 
         <AvatarGroup className="mt-4" size="md" max={4} aria-label={`${meeting.invites.length} meeting participants`}>
           {meeting.invites.map((invite) => (

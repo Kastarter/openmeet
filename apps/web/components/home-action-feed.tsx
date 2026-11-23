@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 import Link from "next/link";
 import { useActiveCall } from "@/components/call-session-provider";
 import { useRouter } from "next/navigation";
@@ -49,6 +50,15 @@ const KIND_LABELS: Record<HomeActionKind, string> = {
   notification: "Notification",
   recording: "Recording",
 };
+
+// Fixed locale and the shared time zone so the server render and hydration match.
+function formatFullTimestamp(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone,
+  }).format(new Date(value));
+}
 
 function ActionIcon({ kind }: { kind: HomeActionKind }) {
   const className = "size-4";
@@ -154,6 +164,7 @@ export function HomeActionFeed({
   const router = useRouter();
   const activeCall = useActiveCall();
   const [savingActionId, setSavingActionId] = useState<string | null>(null);
+  const timeZone = useBrowserTimeZone();
 
   async function handleRsvp(action: HomeActionFeedAction) {
     if (!action.rsvp) {
@@ -288,7 +299,7 @@ export function HomeActionFeed({
                       <time
                         className="text-xs text-secondary-foreground"
                         dateTime={card.timestamp}
-                        title={new Date(card.timestamp).toLocaleString()}
+                        title={formatFullTimestamp(card.timestamp, timeZone)}
                       >
                         {formatRelativeTimestamp(card.timestamp, generatedAt)}
                       </time>

@@ -3436,11 +3436,17 @@ export function DashboardShell({
   const timeZone = useBrowserTimeZone();
   const greeting = `${getGreeting(nowIso, timeZone)}, ${getFirstName(user.name)}`;
 
-  const todayMeetings = [
-    ...currentLiveMeetings,
-    ...currentUpcomingMeetings,
-  ];
+  // A meeting that just went live can still be in the upcoming list; list it once.
+  const todayMeetings = [...currentLiveMeetings, ...currentUpcomingMeetings].filter(
+    (meeting, index, all) => all.findIndex((other) => other.id === meeting.id) === index,
+  );
   const briefMeeting = nextMeeting;
+  // The Up next card already shows the first meeting with its own Join, so the
+  // list starts after it instead of repeating it (unless it is the only one).
+  const listedMeetings =
+    briefMeeting && todayMeetings.length > 1
+      ? todayMeetings.filter((meeting) => meeting.id !== briefMeeting.id)
+      : todayMeetings;
   return (
     <>
       <PageChrome
@@ -3529,19 +3535,29 @@ export function DashboardShell({
             ) : (
               <section aria-labelledby="meetings-today-heading">
                 <div className="mx-auto max-w-2xl text-center">
-                  <h2 id="meetings-today-heading" className="text-[26px] font-semibold tracking-tight text-foreground">Your meetings today</h2>
+                  <h2 id="meetings-today-heading" className="text-[26px] font-semibold tracking-tight text-foreground">
+                    {listedMeetings.slice(0, 4).every((meeting) => formatShortMeetingDate(getMeetingTime(meeting), nowIso, timeZone) === "Today")
+                      ? "Your meetings today"
+                      : "Your upcoming meetings"}
+                  </h2>
                   <p className="mt-1.5 text-sm text-secondary-foreground">Everything you need to join prepared and keep work moving.</p>
                 </div>
 
                 <div className="home-meetings-grid mt-6 items-stretch gap-5">
                   <UpcomingMeetingsCard
-                    meetings={todayMeetings.slice(0, 4).map((meeting, index) => ({
+                    meetings={listedMeetings.slice(0, 4).map((meeting, index) => ({
                       action: currentLiveMeetings.some((liveMeeting) => liveMeeting.id === meeting.id)
                         ? "Join"
                         : meeting.agenda
                           ? "Prepare"
                           : "Add agenda",
-                      duration: `${meeting.durationMinutes}m`,
+                      // Rows past today say which day instead of the length, so
+                      // "Upcoming" never reads as today; live rows say so.
+                      duration: currentLiveMeetings.some((liveMeeting) => liveMeeting.id === meeting.id)
+                        ? "Live"
+                        : formatShortMeetingDate(getMeetingTime(meeting), nowIso, timeZone) === "Today"
+                          ? `${meeting.durationMinutes}m`
+                          : formatShortMeetingDate(getMeetingTime(meeting), nowIso, timeZone),
                       href: currentLiveMeetings.some((liveMeeting) => liveMeeting.id === meeting.id)
                         ? `/m/${meeting.slug}`
                         : meeting.agenda
@@ -3554,7 +3570,7 @@ export function DashboardShell({
                       time: new Intl.DateTimeFormat("en", { hour: "numeric", hour12: true, minute: "2-digit", timeZone }).format(new Date(getMeetingTime(meeting))),
                       title: meeting.title,
                       tone: meeting.agenda ? "primary" : "warning",
-                      upNext: index === 0,
+                      upNext: index === 0 && listedMeetings === todayMeetings,
                     }))}
                   />
                   {briefMeeting ? (
@@ -3581,10 +3597,14 @@ export function DashboardShell({
                           avatarAlt: host,
                           meta: formatRelativeDate(meeting.endedAt ?? getMeetingTime(meeting), nowIso),
                           points: [
-                            meeting.aiActionItemCount > 0 ? `${meeting.aiActionItemCount} actions assigned` : "No actions assigned",
-                            meeting.recordingCount > 0 ? `${meeting.recordingCount} recording${meeting.recordingCount === 1 ? "" : "s"} available` : "No recordings attached",
-                            meeting.aiSummaryMd ? "AI summary ready" : "Summary is being prepared",
+                            meeting.aiActionItemCount > 0
+                              ? { done: true, label: `${meeting.aiActionItemCount} action item${meeting.aiActionItemCount === 1 ? "" : "s"}` }
+                              : { done: false, label: "No action items" },
+                            meeting.recordingCount > 0
+                              ? { done: true, label: `${meeting.recordingCount} recording${meeting.recordingCount === 1 ? "" : "s"}` }
+                              : { done: false, label: "No recording" },
                           ],
+                          summaryReady: Boolean(meeting.aiSummaryMd),
                           title: meeting.title,
                         }}
                         onOpen={() => router.push(`/m/${meeting.slug}/notes`)}
