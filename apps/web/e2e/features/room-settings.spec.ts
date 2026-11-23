@@ -5,7 +5,6 @@ import {
   featureViewport,
   loginAs,
   readUserPreferences,
-  submitSettingsForm,
 } from "./fixtures";
 
 test.use({
@@ -71,64 +70,44 @@ test("settings persist Arabic generation preference without changing existing En
   await loginAs(page, fixture, "/settings");
 
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await expect(page.getByText("AI notes language", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText(
-      "Choose the language for future AI-generated meeting notes. The portal interface remains in English.",
-      { exact: true },
-    ),
-  ).toBeVisible();
 
-  const recordingDefaultButton = page.getByRole("button", {
-    name: /Recording default/,
-  });
-  const aiNotesDefaultButton = page.getByRole("button", {
-    name: /AI notes default/,
-  });
+  // Settings save on change. AI notes defaults are on the Meetings tab; the
+  // notes language is Appearance > Language.
+  await page.getByRole("tab", { name: "Meetings" }).click();
+  const notesDefault = page.getByRole("switch", { name: "Take notes by default" });
+  await expect(notesDefault).toBeChecked();
+  await notesDefault.click();
+  await expect(notesDefault).not.toBeChecked();
+  await page.getByRole("combobox", { name: "Default template" }).click();
+  await page.getByRole("option", { name: /Standup/ }).click();
 
-  await recordingDefaultButton.click();
-  await expect(recordingDefaultButton).toHaveAttribute("aria-pressed", "false");
-  await aiNotesDefaultButton.click();
-  await expect(aiNotesDefaultButton).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: /Standup/ }).click();
-  const arabicNotesButton = page.getByRole("button", { name: /العربية/ });
-  await arabicNotesButton.click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("combobox", { name: "Language" }).click();
+  await page.getByRole("option", { name: "العربية" }).click();
 
-  await expect(arabicNotesButton).toHaveAttribute("dir", "rtl");
-  await expect(arabicNotesButton).toHaveAttribute("lang", "ar");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect
     .poll(() => page.locator("html").evaluate((element) => getComputedStyle(element).direction))
     .toBe("ltr");
   await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("openmeet-language")))
-    .toBeNull();
+    .poll(async () => (await readUserPreferences(fixture.userId))?.preferredLanguage)
+    .toBe("ar");
 
-  await submitSettingsForm(page);
   await page.reload();
-
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect
-    .poll(() => page.locator("html").evaluate((element) => getComputedStyle(element).direction))
-    .toBe("ltr");
-  await expect
-    .poll(() => page.evaluate(() => window.localStorage.getItem("openmeet-language")))
-    .toBeNull();
-  await expect(page.getByRole("button", { name: /العربية/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(page.getByRole("button", { name: /Standup/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await expect(page.getByRole("combobox", { name: "Language" })).toContainText("العربية");
+  await page.getByRole("tab", { name: "Meetings" }).click();
+  await expect(page.getByRole("switch", { name: "Take notes by default" })).not.toBeChecked();
+  await expect(page.getByRole("combobox", { name: "Default template" })).toContainText("Standup");
 
   const preferences = await readUserPreferences(fixture.userId);
+  // Recording is not configurable yet, so its stored default is untouched.
   expect(preferences).toEqual({
     aiNotesDefaultEnabled: false,
     defaultNotesTemplate: "standup",
     preferredLanguage: "ar",
-    recordingDefaultEnabled: false,
+    recordingDefaultEnabled: true,
   });
 
   await page.goto(`/m/${fixture.meetings.ready.slug}/notes`);

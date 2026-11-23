@@ -8,7 +8,6 @@ import {
 } from "@playwright/test";
 import {
   baseUrl,
-  formatDateTimeLocal,
   loginAs,
 } from "./features/fixtures";
 
@@ -131,9 +130,8 @@ async function expectSurface(
   const response = await page.goto(path);
 
   expect(response?.status() ?? 200).toBeLessThan(400);
-  await expect(
-    page.locator(`main[data-screen-label="${screenLabel}"]`),
-  ).toBeVisible();
+  // Every portal page is a region named by its page title.
+  await expect(page.getByRole("region", { exact: true, name: screenLabel }).first()).toBeVisible();
   const metrics = await expectNoHorizontalOverflow(page);
 
   evidence.push({
@@ -146,46 +144,40 @@ async function expectSurface(
 
 async function answerCancellationConfirm({
   answer,
-  cancelButton,
   evidence,
   page,
   title,
 }: {
   answer: "accept" | "dismiss";
-  cancelButton: Locator;
   evidence: EvidenceEvent[];
   page: Page;
   title: string;
 }) {
-  await expect(cancelButton).toBeVisible();
-  await expectLocatorInsideViewport(page, cancelButton);
+  // Cancel meeting is in the row's More menu and confirms in an in-app dialog.
+  const more = page.getByRole("button", { name: `More options for ${title}` });
+  await expectLocatorInsideViewport(page, more);
+  await more.click();
+  await page.getByRole("menuitem", { name: "Cancel meeting" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(`Cancel “${title}”?`);
+  await expect(dialog).toContainText("Existing recordings, transcripts, and notes will be retained.");
   const before = await expectNoHorizontalOverflow(page);
-  const dialogPromise = page.waitForEvent("dialog");
-  const clickPromise = cancelButton.click();
-  const dialog = await dialogPromise;
-
-  expect(page.viewportSize()).toEqual(mobileViewport);
-  expect(dialog.type()).toBe("confirm");
-  expect(dialog.message()).toBe(
-    `Cancel "${title}"? Existing recordings, transcripts, and notes will be retained.`,
-  );
+  await expectLocatorInsideViewport(page, dialog.getByRole("button", { name: "Cancel meeting" }));
 
   evidence.push({
     answer,
-    dialogType: dialog.type(),
+    dialogType: "alertdialog",
     event: "cancellation-confirm-opened",
     horizontalOverflow: before.scrollWidth > before.width,
     viewportHeight: mobileViewport.height,
     viewportWidth: mobileViewport.width,
   });
 
-  if (answer === "accept") {
-    await dialog.accept();
-  } else {
-    await dialog.dismiss();
-  }
-
-  await clickPromise;
+  await dialog
+    .getByRole("button", { name: answer === "accept" ? "Cancel meeting" : "Keep meeting" })
+    .click();
+  await expect(dialog).toBeHidden();
   await expectNoHorizontalOverflow(page);
 }
 
@@ -214,9 +206,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
 
   try {
     await loginAs(page, organizer);
-    await expect(
-      page.locator('main[data-screen-label="Dashboard"]'),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { exact: true, name: "Home" }).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
     evidence.push({
       event: "unique-organizer-logged-in",
@@ -224,25 +214,18 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
       path: new URL(page.url()).pathname,
     });
 
-    await page.getByRole("button", { name: "Schedule" }).first().click();
-    await expect(
-      page.getByRole("heading", { name: "Schedule a meeting" }),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "New meeting" }).click();
+    await page.getByRole("menuitem", { name: "Schedule" }).click();
+    const schedule = page.getByRole("dialog", { name: "Schedule a meeting" });
+    await expect(schedule).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await page.getByLabel("Meeting title").fill(title);
-    await page
-      .getByLabel("Date & time")
-      .fill(formatDateTimeLocal(new Date(Date.now() + 24 * 60 * 60_000)));
-    await page.getByLabel("Duration").fill("30");
-    await page
-      .getByLabel("Invitees")
-      .fill(`mobile-attendee-${suffix}@example.com`);
-    await page.getByRole("button", { name: "Schedule meeting" }).click();
+    await schedule.getByLabel("Meeting title").fill(title);
+    await schedule.getByLabel("Attendees").fill(`mobile-attendee-${suffix}@example.com`);
+    await schedule.getByLabel("Attendees").press("Enter");
+    await schedule.getByRole("button", { name: "Schedule meeting" }).click();
 
     await expect(page).toHaveURL(/\/meetings\?scheduled=[A-Za-z0-9_-]+$/);
-    await expect(
-      page.locator('main[data-screen-label="Meetings"]'),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { exact: true, name: "Meetings" }).first()).toBeVisible();
     await expect(page.getByTestId("schedule-confirmation")).toContainText(title);
     await expectNoHorizontalOverflow(page);
     const meetingSlug = new URL(page.url()).searchParams.get("scheduled");
@@ -256,9 +239,10 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     });
 
     await expectSurface(page, "/todos", "Todos", evidence);
-    await page.getByLabel("Meeting").selectOption({ label: title });
-    await page.getByLabel("New action item").fill(actionItem);
-    await page.getByLabel("Owner").fill(organizer.userName);
+    await page.getByRole("combobox", { name: "Meeting" }).click();
+    await page.getByRole("option", { name: title }).click();
+    await page.getByRole("textbox", { exact: true, name: "New action item" }).fill(actionItem);
+    await page.getByRole("textbox", { exact: true, name: "Owner" }).fill(organizer.userName);
     await page.getByRole("button", { exact: true, name: "Add" }).click();
     await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -268,7 +252,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
       meetingSlug,
     });
 
-    await expectSurface(page, "/", "Dashboard", evidence);
+    await expectSurface(page, "/", "Home", evidence);
     await expectSurface(page, "/meetings", "Meetings", evidence);
     await expectSurface(page, "/notes", "Notes", evidence);
     await expectSurface(page, "/settings", "Settings", evidence);
@@ -279,29 +263,17 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
       evidence,
     );
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    // Action items are on the notes page's Tasks tab.
+    await page.getByRole("tab", { name: "Tasks" }).click();
     await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
 
     await expectSurface(page, "/meetings", "Meetings", evidence);
     await page.getByRole("tab", { name: "Upcoming" }).click();
-    const upcomingRow = page.locator("article").filter({ hasText: title }).first();
-
-    await expect(upcomingRow).toBeVisible();
-    await upcomingRow
-      .getByRole("button", { exact: true, name: "Details" })
-      .click();
-    const dismissCancelButton = upcomingRow.getByRole("button", {
-      name: `Cancel ${title}`,
-    });
-
-    await answerCancellationConfirm({
-      answer: "dismiss",
-      cancelButton: dismissCancelButton,
-      evidence,
-      page,
-      title,
-    });
-    await expect(upcomingRow).toBeVisible();
-    await expect(dismissCancelButton).toBeVisible();
+    const meetingRow = () =>
+      page.locator(".portal-connect-meeting-row").filter({ hasText: title }).first();
+    await expect(meetingRow()).toBeVisible();
+    await answerCancellationConfirm({ answer: "dismiss", evidence, page, title });
+    await expect(meetingRow()).toBeVisible();
 
     await expectSurface(
       page,
@@ -310,6 +282,8 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
       evidence,
     );
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    // Action items are on the notes page's Tasks tab.
+    await page.getByRole("tab", { name: "Tasks" }).click();
     await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
     evidence.push({
       artifactRetained: true,
@@ -319,15 +293,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
 
     await expectSurface(page, "/meetings", "Meetings", evidence);
     await page.getByRole("tab", { name: "Upcoming" }).click();
-    const rowToCancel = page.locator("article").filter({ hasText: title }).first();
-
-    await expect(rowToCancel).toBeVisible();
-    await rowToCancel
-      .getByRole("button", { exact: true, name: "Details" })
-      .click();
-    const acceptCancelButton = rowToCancel.getByRole("button", {
-      name: `Cancel ${title}`,
-    });
+    await expect(meetingRow()).toBeVisible();
     const cancellationResponsePromise = page.waitForResponse((response) => {
       const request = response.request();
 
@@ -337,38 +303,32 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
       );
     });
 
-    await answerCancellationConfirm({
-      answer: "accept",
-      cancelButton: acceptCancelButton,
-      evidence,
-      page,
-      title,
-    });
+    await answerCancellationConfirm({ answer: "accept", evidence, page, title });
     const cancellationResponse = await cancellationResponsePromise;
 
     expect(cancellationResponse.status()).toBeLessThan(400);
 
     await expectSurface(page, "/meetings", "Meetings", evidence);
     await page.getByRole("tab", { name: "Upcoming" }).click();
-    await expect(page.locator("article").filter({ hasText: title })).toHaveCount(0);
+    await expect(
+      page.locator(".portal-connect-meeting-row").filter({ hasText: title }),
+    ).toHaveCount(0);
     await page.getByRole("tab", { name: "Past" }).click();
-    const canceledRow = page.locator("article").filter({ hasText: title }).first();
+    const canceledRow = meetingRow();
 
     await expect(canceledRow).toBeVisible();
     await expect(canceledRow).toContainText("Canceled");
-    const retainedNotesLink = canceledRow.getByRole("link", {
-      name: "View retained notes",
-    });
+    await page.getByRole("button", { name: `More options for ${title}` }).click();
+    const retainedNotesLink = page.getByRole("menuitem", { name: "View retained notes" });
 
-    await expect(retainedNotesLink).toHaveAttribute(
-      "href",
-      `/m/${meetingSlug}/notes`,
-    );
+    await expect(retainedNotesLink).toHaveAttribute("href", `/m/${meetingSlug}/notes`);
     await retainedNotesLink.click();
     await expect(
       page.locator('main[data-screen-label="Meeting notes"]'),
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    // Action items are on the notes page's Tasks tab.
+    await page.getByRole("tab", { name: "Tasks" }).click();
     await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
