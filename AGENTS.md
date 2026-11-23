@@ -115,6 +115,9 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Not on LiveKit yet, and hidden in the room UI until built (no "Soon" items): recording (Egress), breakout rooms, whiteboard, make co-host.
 - Room chrome: the title opens the Meeting info popover (link, copy, invite); the dock has one More menu (record panels, settings, host waiting room, Minimize call); the organizer's Leave opens Leave / End meeting for all. Under 640px (`useCompactDock`) the dock keeps mic, camera, reactions, chat, More and Leave, and the rest moves into More. `window.__openMeetLiveKitRoom` exists only in non-production builds, for e2e.
 - In-meeting chat stays on the Rocket.Chat meeting room, not LiveKit data. Connect-time preferences (devices by label, start muted) are read through a ref; changing them must never reconnect the room.
+- Meeting chat access: organizer and invitees always; an organization member connected to the call (link joiner) only while connected (`lib/messaging/meeting-room.ts` checks `listMeetingCallIdentities`). The service account is not a member of meeting groups, so Rocket.Chat refuses its `groups.members`/invite/kick; list through the organizer and invite/kick through a group owner. An in-process sweep removes call-only members about 30 s after they leave; a call-only member never creates (owns) the group.
+- `components/meeting/use-media-watchdog.ts` reads inbound stats every second: all live tracks stalled shows "Reconnecting", one person stalled marks their tile lost, and local poor quality or >5% inbound audio loss caps remote cameras at the lowest layer. LiveKit runs with `congestion_control.allow_pause`, and the captions agent subscribes to microphones only (a subscribed camera kept every sender's top layers alive).
+- Turning the waiting room on admits everyone already in the call, so a refresh does not make them wait.
 - Email goes through a transactional outbox (one job per parent), with stable provider idempotency keys and ICS attachments. Delivery rechecks recipient preferences. SMTP is optional; without it, sharing falls back to copy-link.
 - Notifications use a user-scoped ledger with dedupe keys and portal-relative hrefs. The parent operation commits first; a notification failure is logged and never fails the parent.
 
@@ -235,9 +238,8 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 Verified against the current tree. Remove an entry when you fix it.
 
 - Background blur and virtual backgrounds are not applied in calls yet (planned with `@livekit/track-processors` once its MediaPipe assets are self-hosted); the background library only stores images.
-- In-meeting chat is organizer and invitees only (`resolveMeetingMessagingRoom`); a link-only participant (anyone in a personal room) sees "Meeting chat is not available."
-- Calls under bandwidth starvation: with 5 people on video and 1 Mbps down each, video fills the link and audio sees 20-35% loss and 0.5-0.8 s delay (MOS about 1.5). LiveKit runs without `congestion_control.allow_pause` and the client has no poor-network video downgrade. At 2 Mbps, or with one weak participant, audio holds (MOS 3.6-4.3 with 3-6% loss).
-- A media-only outage (signal still up) shows no "Reconnecting" state for about 10 s; media resumes on its own.
+- Guests (guest or invite-scoped sessions, and users outside the organization) still cannot use meeting chat in the call: they have no Rocket.Chat identity.
+- The call-chat sweep is per process and in memory; after a restart a call-only member stays in the meeting group until that meeting's next membership sync.
 - Chrome's CDP network emulation does not touch WebRTC packets. To test calls on a bad network, route media through a userspace UDP proxy (rewrite the remote ICE candidates in page) or use OS-level shaping.
 - Removing a participant does not ban them; the token route will issue a new token if they reopen the link, and a token they already hold works until it expires (10 minutes).
 - Not rebuilt on LiveKit yet: recording (LiveKit Egress; the worker still reads `JIBRI_RECORDINGS_DIR` / `JIBRI_FFMPEG_IMAGE`), breakout rooms, the shared whiteboard, and make co-host.
