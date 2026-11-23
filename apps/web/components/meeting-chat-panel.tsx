@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { AIInput, FileTypeIcon, cn, safeMarkdownUrl } from "@openmeet/ui";
 
+import { DictationButton } from "@/components/voice/dictation-button";
 import {
   FilePreviewProvider,
   useFilePreview,
@@ -1172,6 +1173,14 @@ function MeetingChatPanelBody({
           onSubmit={() => void sendPrompt()}
           placeholder={isLoadingHistory ? "Loading…" : "Ask about this meeting…"}
           streaming={isStreaming}
+          trailingActions={
+            isStreaming ? null : (
+              <DictationButton
+                disabled={inputDisabled}
+                onTranscript={(text) => setDraft((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text))}
+              />
+            )
+          }
           value={draft}
           variant="compact"
         />

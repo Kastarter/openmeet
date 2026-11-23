@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, cn, Dialog } from "@openmeet/ui";
-import { ArrowDown, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-react";
+import { Button, cn, Sheet } from "@openmeet/ui";
+import { ArrowDown, MessageSquarePlus, Mic, MicOff, PhoneOff, RotateCcw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import {
@@ -233,20 +233,43 @@ function ErrorNotice({ error }: { error: VoiceError }) {
   );
 }
 
-export function VoiceSessionDialog({
+function transcriptAsText(entries: VoiceTranscriptEntry[]) {
+  return entries
+    .filter((entry) => entry.final && entry.text.trim())
+    .map((entry) => `${entry.role === "user" ? "Me" : "OpenMeet AI"}: ${entry.text.trim()}`)
+    .join("\n");
+}
+
+/**
+ * Voice conversation with OpenMeet AI in a right side panel, so the page (a
+ * chat, Home) stays visible beside it. Mounting starts a session; closing
+ * always hangs up.
+ *
+ *   variant="aside"  a column the host lays out (the chat's thread/profile slot)
+ *   variant="sheet"  the library Sheet, for pages without a side column
+ *
+ * `onUseTranscript` adds an "Add to chat" action that hands the finished
+ * transcript to the host (for example the composer) without sending it.
+ */
+export function VoiceSessionPanel({
+  className,
   finalFocus,
-  onOpenChange,
+  onClose,
+  onUseTranscript,
   open,
+  variant,
 }: {
+  className?: string;
   finalFocus?: RefObject<HTMLElement | null>;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
+  onUseTranscript?: (text: string) => void;
   open: boolean;
+  variant: "aside" | "sheet";
 }) {
   const voice = useVoiceSession();
   const { reset, start } = voice;
   const bodyRef = useRef<HTMLDivElement>(null);
 
-  // Opening the dialog starts a session; closing it always hangs up.
   useEffect(() => {
     if (!open) return;
     void start();
@@ -257,84 +280,124 @@ export function VoiceSessionDialog({
   const inCall = phase === "active" || phase === "waiting-agent" || phase === "connecting";
   const finished = phase === "ended" || phase === "error";
   const status = statusText(phase, agentState, muted);
+  const transcriptText = transcriptAsText(transcript);
+
+  const body = (
+    <>
+      <div className="flex shrink-0 flex-col items-center gap-3 px-5 pt-5 pb-4">
+        <VoiceVisualizer agentState={agentState} phase={phase} readLevel={voice.readLevel} />
+        <p
+          aria-live="polite"
+          className={cn(
+            "text-sm font-medium",
+            phase === "active" && agentState === "speaking" ? "text-primary" : "text-secondary-foreground",
+          )}
+          data-slot="voice-status"
+          id="voice-session-status"
+        >
+          {status}
+        </p>
+        {error ? <ErrorNotice error={error} /> : null}
+      </div>
+      <div className="min-h-28 flex-1 overflow-y-auto overscroll-contain border-t border-border px-5 pt-4 pb-4" ref={bodyRef}>
+        <TranscriptList entries={transcript} scrollRef={bodyRef} />
+      </div>
+    </>
+  );
+
+  const controls = finished ? (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {onUseTranscript && transcriptText ? (
+        <Button
+          appearance="outline"
+          onClick={() => {
+            onUseTranscript(transcriptText);
+            onClose();
+          }}
+          variant="secondary"
+        >
+          <MessageSquarePlus aria-hidden="true" />
+          Add to chat
+        </Button>
+      ) : null}
+      <Button onClick={() => void start()} variant="primary">
+        <RotateCcw aria-hidden="true" />
+        {phase === "error" ? "Try again" : "Start again"}
+      </Button>
+    </div>
+  ) : (
+    <div className="flex items-center justify-end gap-2">
+      <Button
+        aria-pressed={muted}
+        appearance="outline"
+        disabled={phase !== "active" && phase !== "waiting-agent"}
+        onClick={() => void voice.toggleMute()}
+        variant="secondary"
+      >
+        {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+        {muted ? "Unmute" : "Mute"}
+      </Button>
+      <Button
+        appearance="outline"
+        disabled={!inCall && phase !== "requesting-mic"}
+        onClick={() => voice.stop()}
+        variant="destructive"
+      >
+        <PhoneOff aria-hidden="true" />
+        End
+      </Button>
+    </div>
+  );
+
+  if (variant === "sheet") {
+    return (
+      <Sheet
+        className="[&>div:nth-child(2)]:flex [&>div:nth-child(2)]:flex-col [&>div:nth-child(2)]:overflow-hidden"
+        finalFocus={finalFocus}
+        footer={controls}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        open={open}
+        title="Talk to OpenMeet AI"
+        width={420}
+      >
+        <div aria-describedby="voice-session-status" className="flex h-full min-h-0 flex-col" data-voice-phase={phase}>
+          <p className="px-5 pt-3 text-xs text-muted-foreground">Speak naturally. Not saved to your chats.</p>
+          {body}
+        </div>
+      </Sheet>
+    );
+  }
 
   return (
-    <Dialog.Root onOpenChange={onOpenChange} open={open}>
-      <Dialog.Popup
-        aria-describedby="voice-session-status"
-        className="sm:h-[min(640px,calc(100dvh-4rem))]"
-        data-voice-phase={phase}
-        finalFocus={finalFocus}
-        initialFocus={false}
-        layout="sectioned"
-        size="md"
-      >
-        <Dialog.Header>
-          <Dialog.HeaderContent>
-            <Dialog.Title>Talk to OpenMeet AI</Dialog.Title>
-            {/* Wrap on phones instead of the sheet's one-line clamp. */}
-            <Dialog.Description className="max-sm:group-data-[layout=sectioned]/dialog:line-clamp-none">
-              Speak naturally. Not saved to your chats.
-            </Dialog.Description>
-          </Dialog.HeaderContent>
-        </Dialog.Header>
-
-        <div className="flex shrink-0 flex-col items-center gap-3 px-5 pb-4 sm:px-6">
-          <VoiceVisualizer agentState={agentState} phase={phase} readLevel={voice.readLevel} />
-          <p
-            aria-live="polite"
-            className={cn(
-              "text-sm font-medium",
-              phase === "active" && agentState === "speaking" ? "text-primary" : "text-secondary-foreground",
-            )}
-            data-slot="voice-status"
-            id="voice-session-status"
-          >
-            {status}
-          </p>
-          {error ? <ErrorNotice error={error} /> : null}
+    <aside
+      aria-describedby="voice-session-status"
+      aria-labelledby="voice-session-title"
+      className={cn("flex min-h-0 flex-col bg-background", className)}
+      data-slot="voice-session-panel"
+      data-voice-phase={phase}
+    >
+      <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border ps-4 pe-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[16px] font-bold leading-5" id="voice-session-title">
+            Talk to OpenMeet AI
+          </h2>
+          <p className="truncate text-[12px] leading-4 text-muted-foreground">Speak naturally. Not saved to your chats.</p>
         </div>
-
-        <Dialog.Body className="min-h-28 border-t border-border pt-4" ref={bodyRef}>
-          <TranscriptList entries={transcript} scrollRef={bodyRef} />
-        </Dialog.Body>
-
-        <Dialog.Footer layout="horizontal">
-          {finished ? (
-            <>
-              <Button appearance="outline" onClick={() => onOpenChange(false)} variant="secondary">
-                Close
-              </Button>
-              <Button onClick={() => void start()} variant="primary">
-                <RotateCcw aria-hidden="true" />
-                {phase === "error" ? "Try again" : "Start again"}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                aria-pressed={muted}
-                appearance="outline"
-                disabled={phase !== "active" && phase !== "waiting-agent"}
-                onClick={() => void voice.toggleMute()}
-                variant="secondary"
-              >
-                {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
-                {muted ? "Unmute" : "Mute"}
-              </Button>
-              <Button
-                appearance="outline"
-                disabled={!inCall && phase !== "requesting-mic"}
-                onClick={() => voice.stop()}
-                variant="destructive"
-              >
-                <PhoneOff aria-hidden="true" />
-                End
-              </Button>
-            </>
-          )}
-        </Dialog.Footer>
-      </Dialog.Popup>
-    </Dialog.Root>
+        <Button
+          appearance="ghost"
+          aria-label="Close voice panel"
+          className="relative after:absolute after:-inset-1.5"
+          onClick={onClose}
+          size="icon-sm"
+          variant="secondary"
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </header>
+      {body}
+      <footer className="shrink-0 border-t border-border px-4 py-3">{controls}</footer>
+    </aside>
   );
 }

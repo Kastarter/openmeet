@@ -8,6 +8,7 @@ import {
   Button,
   ChatComposer,
   ChatDivider,
+  ChatSendButton,
   ChatMessageRow,
   ChatNavAvatar,
   ChatNavEmpty,
@@ -36,10 +37,12 @@ import {
   Italic,
   Link2,
   Lock,
+  Mic,
+  Paperclip,
+  Type,
   MessageSquareText,
   MoreVertical,
   PanelRight,
-  SendHorizontal,
   Smile,
   SmilePlus,
   SquarePen,
@@ -134,10 +137,11 @@ import {
 import {
   splitVoiceMessage,
   VoiceMessagePlayer,
-  VoiceRecordButton,
   VoiceRecorder,
 } from "@/components/messaging/voice-message";
+import { DictationButton } from "@/components/voice/dictation-button";
 import { VoiceModeButton } from "@/components/voice/voice-mode-button";
+import { VoiceSessionPanel } from "@/components/voice/voice-session-panel";
 import {
   MessagingMessageContent,
   messagePreviewFiles,
@@ -1539,6 +1543,8 @@ export function MessagingWorkspace({
   const [roomDocumentsPanel, setRoomDocumentsPanel] = useState(false);
   const [conversationInfoPanel, setConversationInfoPanelState] = useState(false);
   const [profilePerson, setProfilePerson] = useState<{ id: string; name: string } | null>(null);
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [formattingOpen, setFormattingOpen] = useState(false);
   // Your own name opens the same quick profile as Account menu > Profile.
   const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [profileAction, setProfileAction] = useState<"call" | "message" | null>(null);
@@ -5017,6 +5023,24 @@ export function MessagingWorkspace({
     });
   }
 
+  /** Dictated text goes in at the cursor for editing; it is never sent on its own. */
+  function insertDictation(text: string, surface: UploadState["surface"]) {
+    writeComposer(surface, (value, start, end) => {
+      const before = start > 0 && !/\s/u.test(value[start - 1] ?? "") ? " " : "";
+      const after = end < value.length && !/\s/u.test(value[end] ?? "") ? " " : "";
+      const inserted = `${before}${text}${after}`;
+      const next = value.slice(0, start) + inserted + value.slice(end);
+      const cursor = start + inserted.length;
+      return { cursorEnd: cursor, cursorStart: cursor, value: next };
+    });
+  }
+
+  function openVoicePanel() {
+    closeThread(false);
+    setProfilePerson(null);
+    setVoicePanelOpen(true);
+  }
+
   function insertEmoji(shortname: string, surface: UploadState["surface"]) {
     const character = EMOJI_PICKER_EMOJIS.find((entry) => entry.shortname === shortname)?.character;
     insertText(surface, character ?? `:${shortname}:`);
@@ -5580,12 +5604,15 @@ export function MessagingWorkspace({
     );
   }
 
+  // The voice conversation takes the thread/profile column; either of those closes it.
+  const showVoicePanel = voicePanelOpen && !activeThreadId && !profilePerson && selectedRoom?.kind === "ai";
+
   return (
     <FilePreviewProvider describe={describePreviewFile} gallery={timelineGallery} isArabic={isArabic}>
     <main
       className="portal-messaging-layout portal-chat-layout h-full min-h-[520px] min-w-0"
       data-room-open={String(Boolean(selectedRoom) || newMessageOpen)}
-      data-thread-open={String(Boolean(activeThreadId || profilePerson))}
+      data-thread-open={String(Boolean(activeThreadId || profilePerson || showVoicePanel))}
       id="messages-content"
     >
       <aside
@@ -6156,25 +6183,49 @@ export function MessagingWorkspace({
                     toolbar={
                       <>
                         {selectedRoom.kind !== "ai" ? (
-                          <>
-                            <ChatToolbarButton
-                              disabled={sending || Boolean(uploadState)}
-                              label={copy.attachFile}
-                              onClick={() => uploadInputRef.current?.click()}
-                            >
-                              <Plus aria-hidden="true" />
-                            </ChatToolbarButton>
-                            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-border max-sm:hidden" />
-                          </>
+                          <DropdownMenu.Simple
+                            trigger={
+                              <ChatToolbarButton
+                                disabled={sending || Boolean(uploadState)}
+                                label={isArabic ? "إضافة" : "Add"}
+                              >
+                                <Plus aria-hidden="true" />
+                              </ChatToolbarButton>
+                            }
+                          >
+                            <DropdownMenu.Popup align="start" dir={isArabic ? "rtl" : "ltr"} side="top" width="md">
+                              <DropdownMenu.Items>
+                                <DropdownMenu.Item
+                                  icon={<Paperclip className="size-4" />}
+                                  onClick={() => uploadInputRef.current?.click()}
+                                >
+                                  {copy.attachFile}
+                                </DropdownMenu.Item>
+                                <DropdownMenu.Item icon={<Mic className="size-4" />} onClick={() => setRecordingVoice(true)}>
+                                  {isArabic ? "تسجيل رسالة صوتية" : "Record a voice message"}
+                                </DropdownMenu.Item>
+                              </DropdownMenu.Items>
+                            </DropdownMenu.Popup>
+                          </DropdownMenu.Simple>
                         ) : null}
-                        <span className="flex items-center gap-0.5 max-sm:hidden">
-                          {renderFormatButtons("timeline")}
-                        </span>
+                        <ChatToolbarButton
+                          active={formattingOpen}
+                          aria-expanded={formattingOpen}
+                          label={isArabic ? "أدوات التنسيق" : "Formatting"}
+                          onClick={() => setFormattingOpen((current) => !current)}
+                        >
+                          <Type aria-hidden="true" />
+                        </ChatToolbarButton>
+                        {formattingOpen ? (
+                          <span className="flex items-center gap-0.5 max-sm:order-first max-sm:basis-full" data-slot="composer-formatting">
+                            {renderFormatButtons("timeline")}
+                          </span>
+                        ) : null}
                         <span className="portal-chat-emoji-trigger">
                           <EmojiPicker
                             disabled={sending}
                             onSelect={(shortname) => insertEmoji(shortname, "timeline")}
-                            triggerClassName="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                            triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                             triggerIcon={<Smile aria-hidden="true" className="size-4" />}
                             triggerLabel={ui.emoji}
                           />
@@ -6189,33 +6240,30 @@ export function MessagingWorkspace({
                           </ChatToolbarButton>
                         ) : null}
                         <span className="flex-1" />
+                        <DictationButton
+                          appearance="composer"
+                          disabled={sending}
+                          isArabic={isArabic}
+                          onTranscript={(text) => insertDictation(text, "timeline")}
+                        />
                         {selectedRoom.kind === "ai" ? (
-                          <VoiceModeButton appearance="composer" isArabic={isArabic} />
-                        ) : (
-                          <VoiceRecordButton
-                            disabled={sending || Boolean(uploadState)}
+                          <VoiceModeButton
+                            appearance="composer"
                             isArabic={isArabic}
-                            onClick={() => setRecordingVoice(true)}
+                            onOpen={openVoicePanel}
                           />
-                        )}
-                        <button
-                          aria-label={copy.send}
-                          className="ms-1 inline-flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:bg-surface-3 disabled:text-muted-foreground"
+                        ) : null}
+                        <ChatSendButton
+                          busy={sending || uploadState?.surface === "timeline"}
                           disabled={
                             sending ||
                             Boolean(uploadState) ||
                             (!composerText.trim() && !timelineUploads.length)
                           }
+                          label={copy.send}
                           onClick={() => void sendMessage()}
                           title={`${copy.send} (Enter)`}
-                          type="button"
-                        >
-                          {sending || uploadState?.surface === "timeline" ? (
-                            <LoaderCircle className="portal-messaging-spin size-4" />
-                          ) : (
-                            <SendHorizontal aria-hidden="true" className="size-4 rtl:-scale-x-100" />
-                          )}
-                        </button>
+                        />
                       </>
                     }
                   >
@@ -6240,7 +6288,7 @@ export function MessagingWorkspace({
                       aria-expanded={composerMention?.surface === "timeline"}
                       aria-haspopup="listbox"
                       aria-label={copy.typeMessage}
-                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
                       dir="auto"
                       disabled={sending}
                       maxLength={5_000}
@@ -6412,7 +6460,7 @@ export function MessagingWorkspace({
                     <EmojiPicker
                       disabled={threadSending}
                       onSelect={(shortname) => insertEmoji(shortname, "thread")}
-                      triggerClassName="inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       triggerIcon={<Smile aria-hidden="true" className="size-4" />}
                       triggerLabel={ui.emoji}
                     />
@@ -6437,25 +6485,24 @@ export function MessagingWorkspace({
                     </span>
                   </label>
                   <span className="flex-1" />
-                  <button
-                    aria-label={copy.sendReply}
-                    className="inline-flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:bg-surface-3 disabled:text-muted-foreground"
+                  <DictationButton
+                    appearance="composer"
+                    disabled={threadSending || threadLoading || !threadParent}
+                    isArabic={isArabic}
+                    onTranscript={(text) => insertDictation(text, "thread")}
+                  />
+                  <ChatSendButton
+                    busy={threadSending || uploadState?.surface === "thread"}
                     disabled={
                       threadSending ||
                       Boolean(uploadState) ||
                       !threadParent ||
                       (!threadComposerText.trim() && !threadUploads.length)
                     }
+                    label={copy.sendReply}
                     onClick={() => void sendThreadMessage()}
                     title={copy.sendReply}
-                    type="button"
-                  >
-                    {threadSending || uploadState?.surface === "thread" ? (
-                      <LoaderCircle className="portal-messaging-spin size-4" />
-                    ) : (
-                      <SendHorizontal aria-hidden="true" className="size-4 rtl:-scale-x-100" />
-                    )}
-                  </button>
+                  />
                 </>
               }
             >
@@ -6479,7 +6526,7 @@ export function MessagingWorkspace({
                 aria-expanded={composerMention?.surface === "thread"}
                 aria-haspopup="listbox"
                 aria-label={copy.writeReply}
-                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
                 dir="auto"
                 disabled={threadSending || threadLoading || !threadParent}
                 maxLength={5_000}
@@ -6542,6 +6589,16 @@ export function MessagingWorkspace({
         roomId={selectedRoom?.id ?? null}
         roomName={`${selectedRoom?.kind === "channel" ? "#" : ""}${selectedRoom?.displayName ?? ""}`}
       />
+
+      {showVoicePanel ? (
+        <VoiceSessionPanel
+          className="portal-messaging-thread-drawer border-s border-border"
+          onClose={() => setVoicePanelOpen(false)}
+          onUseTranscript={(text) => insertDictation(text, "timeline")}
+          open
+          variant="aside"
+        />
+      ) : null}
 
       {profilePerson ? (
         <ProfilePanel

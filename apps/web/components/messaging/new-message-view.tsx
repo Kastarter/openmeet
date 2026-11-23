@@ -3,14 +3,15 @@
 import {
   AgentAvatar,
   ChatComposer,
-  ChatToolbarButton,
+  ChatSendButton,
   RecipientPicker,
   type AgentAvatarColor,
   type RecipientOption,
 } from "@openmeet/ui";
-import { ArrowLeft, Hash, Lock, SendHorizontal, Users } from "lucide-react";
+import { ArrowLeft, Hash, Lock, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ProfileAvatar } from "@/components/profile-avatar";
+import { DictationButton } from "@/components/voice/dictation-button";
 import type { MessagingDirectoryPersonDto, MessagingRoomDto } from "@/lib/messaging/contracts";
 
 const DIRECTORY_DEBOUNCE_MS = 200;
@@ -232,20 +233,22 @@ export function NewMessageView({
           toolbar={
             <>
               <span className="flex-1" />
-              <ChatToolbarButton
-                className={text.trim() && selected.length ? "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground" : undefined}
+              <DictationButton
+                appearance="composer"
+                disabled={sending}
+                onTranscript={(spoken) => setText((current) => (current.trim() ? `${current.trimEnd()} ${spoken}` : spoken))}
+              />
+              <ChatSendButton
                 disabled={!text.trim() || !selected.length || sending}
                 label={labels.send}
                 onClick={() => void send()}
-              >
-                <SendHorizontal aria-hidden="true" className="rtl:-scale-x-100" />
-              </ChatToolbarButton>
+              />
             </>
           }
         >
           <textarea
             aria-label={labels.placeholder}
-            className="block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+            className="block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
             dir="auto"
             disabled={sending}
             maxLength={5_000}

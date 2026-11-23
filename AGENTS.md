@@ -176,6 +176,12 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - The panel fills its container (one scroller, sticks to the bottom while streaming unless the reader scrolled up) and uses the shared `AIInput` (`autoGrow`, `streaming`/`onStop`). Citations become chips once the answer completes; clicking shows the cited transcript lines under the answer (and scrolls the notes-page transcript when that page passes `evidenceSegmentIndexes`). New files raise `openmeet:meeting-attachment-added` so the Files panel updates; meeting attachments open in the shared file viewer (Office via `.../download/preview?format=pdf`).
 - Below `md` the room side panel overlays the stage at z-96 on opaque `bg-dialog`. `npm run test:meeting-ai` covers the tool loop, SSRF guard, page allowlist and route/panel contracts.
 
+### Composers, dictation and voice
+
+- Every prompt and message box looks the same: `AIInput` (Home, Meeting AI) and `ChatComposer` (channels, DMs, threads, OpenMeet AI chats, new message) share the rounded box, brand focus ring and the round red `ChatSendButton` / AIInput send. Chat formatting sits behind the "Formatting" (Aa) toggle; attach and voice messages sit behind "+".
+- Dictation (`components/voice/dictation*.ts(x)`, `DictationButton`): MediaRecorder, then 16 kHz mono 16-bit WAV in the browser (OfflineAudioContext), `POST /api/speech/transcribe` (signed in, 30 per 10 minutes, at most 2 minutes / 4 MB, WAV header checked), and the text is inserted at the cursor for editing; it never sends. While recording the button is a small pill with live bars and a stop square; Escape cancels. The route calls `transcribeFile` from `lib/speech/transcribe.ts`.
+- AI chats show both Dictate (mic) and Talk to OpenMeet AI (waveform). The voice conversation (`VoiceSessionPanel`) opens in the chat's thread/profile column (`variant="aside"`, with "Add to chat" for the transcript) or a right `Sheet` elsewhere; there is no voice dialog any more.
+
 ### In-app AI assistant
 
 - Lives in `lib/messaging/ai-*.ts`: conversations, memory, versioned drafts with compare-and-swap, proposals, and attachments.

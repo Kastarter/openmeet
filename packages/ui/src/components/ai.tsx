@@ -333,6 +333,8 @@ export function AIInput({
                 "flex-1 resize-none overflow-y-auto text-base leading-6",
                 // field-sizing grows the box with its text; browsers without it keep one scrolling line.
                 autoGrow ? "field-sizing-content max-h-36 min-h-8 py-1" : "h-[32px]",
+                // A narrow box (dictation pill showing) keeps the placeholder on one line.
+                "placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap",
                 textClass,
               )}
               {...fieldEvents}

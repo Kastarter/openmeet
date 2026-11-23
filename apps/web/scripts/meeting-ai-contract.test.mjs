@@ -160,3 +160,20 @@ test("persisted parts keep only safe links and meeting file URLs", () => {
   assert.deepEqual(parts.sources, [{ title: "ok", url: "https://example.com" }]);
   assert.equal(readMeetingAiParts("nope"), null);
 });
+
+test("dictation WAV is 16 kHz mono 16-bit PCM with a valid RIFF header", async () => {
+  const { encodeWav } = await jiti.import("../components/voice/dictation.ts");
+  const samples = new Float32Array([0, 0.5, -0.5, 1, -1, 2]);
+  const blob = encodeWav(samples);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const tag = (offset) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+  assert.equal(tag(0), "RIFF");
+  assert.equal(tag(8), "WAVE");
+  assert.equal(view.getUint16(22, true), 1);
+  assert.equal(view.getUint32(24, true), 16_000);
+  assert.equal(view.getUint16(34, true), 16);
+  assert.equal(view.getUint32(40, true), samples.length * 2);
+  assert.equal(view.getInt16(44 + 3 * 2, true), 0x7fff);
+  assert.equal(view.getInt16(44 + 5 * 2, true), 0x7fff, "clipped");
+});

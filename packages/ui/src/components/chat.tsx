@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ArrowUp, ChevronRight, LoaderCircle } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -473,7 +473,7 @@ export function ChatToolbarButton({ label, active, className, ref, ...rest }: Ch
       title={label}
       type="button"
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
+        "inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
         active && "bg-accent text-foreground",
         className,
       )}
@@ -647,7 +647,11 @@ export interface ChatComposerProps extends React.HTMLAttributes<HTMLDivElement> 
   ref?: React.Ref<HTMLDivElement>;
 }
 
-/** One rounded box holding chips, the text area and the toolbar. */
+/**
+ * One rounded box holding chips, the text area and the toolbar. It shares the
+ * look of the AI prompt box (`AIInput`): a soft border that turns brand on
+ * focus, a light glow, and large rounding.
+ */
 export function ChatComposer({
   header,
   toolbar,
@@ -664,22 +668,57 @@ export function ChatComposer({
       data-slot="chat-composer"
       data-dragging={dragging ? "true" : undefined}
       className={cn(
-        "relative flex flex-col rounded-xl border border-border-prominent bg-background transition-colors",
-        "focus-within:border-[color-mix(in_srgb,var(--foreground)_40%,transparent)]",
+        "relative flex flex-col rounded-3xl border-[1.25px] border-ring/50 bg-background shadow-sm",
+        "transition-[border-color,box-shadow] duration-150 ease-out hover:border-primary",
+        // A ring adds the extra weight so focus does not shift the layout.
+        "focus-within:border-primary focus-within:shadow-[0_4px_18px_-6px_color-mix(in_srgb,var(--primary)_35%,transparent)] focus-within:ring-[0.75px] focus-within:ring-primary",
         dragging && "border-primary border-dashed",
         className,
       )}
       {...rest}
     >
-      {header ? <div className="flex flex-wrap gap-1.5 px-2.5 pt-2.5">{header}</div> : null}
+      {header ? <div className="flex flex-wrap gap-1.5 px-3 pt-3">{header}</div> : null}
       {children}
-      {toolbar ? <div className="flex items-center gap-0.5 px-1.5 pb-1.5">{toolbar}</div> : null}
+      {toolbar ? <div className="flex flex-wrap items-center gap-0.5 px-2 pb-2">{toolbar}</div> : null}
       {dragging && dropLabel ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/90 text-sm font-medium text-foreground">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-background/90 text-sm font-medium text-foreground">
           {dropLabel}
         </div>
       ) : null}
     </div>
+  );
+}
+
+export interface ChatSendButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  label: string;
+  /** Shows a spinner while the message is being sent. */
+  busy?: boolean;
+}
+
+/** The round brand send button with an up arrow, as in the AI prompt box. */
+export function ChatSendButton({ label, busy, className, disabled, ...rest }: ChatSendButtonProps) {
+  return (
+    <button
+      aria-label={label}
+      data-slot="chat-send"
+      disabled={disabled}
+      type="button"
+      className={cn(
+        // 32px circle with a 44px hit area around it.
+        "relative ms-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none after:absolute after:-inset-1.5",
+        "transition-colors duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        // Nothing to send yet: the button stays brand red, only quieter.
+        "disabled:cursor-not-allowed disabled:bg-primary/40 disabled:text-primary-foreground",
+        className,
+      )}
+      {...rest}
+    >
+      {busy ? (
+        <LoaderCircle aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+      ) : (
+        <ArrowUp aria-hidden="true" className="size-4" />
+      )}
+    </button>
   );
 }
 
