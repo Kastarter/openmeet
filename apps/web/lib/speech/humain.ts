@@ -4,13 +4,16 @@ import crypto from "node:crypto";
 import { io, type Socket } from "socket.io-client";
 
 import {
-  createOpenAiCompatibleAsr,
   createOpenAiCompatibleTts,
   readOpenAiCompatibleSpeechConfig,
+  recognizeFinal,
+  transcribeUtterance,
+  type OpenAiCompatibleSpeechConfig,
 } from "./openai-compatible";
 import type { SpeechLanguage } from "./protocol";
 import { createLlmTranslator } from "./translate";
 import { isNoiseTranscript, languageFromScript } from "./transcript-filter";
+import { createVadSegmenter, pcmToWav } from "./vad";
 import type {
   AsrEvent,
   AsrSession,
@@ -49,11 +52,15 @@ import type {
  * multipart `file` (16 kHz mono WAV) and `x-api-key`; the reply is NDJSON
  * lines with a `transcription` field (see `transcribeHumainFile`).
  *
- * Failover: some networks get HTTP 404 for every path on the API host (seen
- * on one office Wi-Fi while a phone hotspot worked). When SPEECH_OPENAI_BASE_URL
- * is also set, a speaker whose realtime stream is not up within 4 s switches to
- * the self-hosted Whisper recognizer (with the audio queued so far) and
- * switches back when HUMAIN Voice reconnects.
+ * Failover: a speaker whose realtime stream is not up within 4 s switches
+ * (with the audio queued so far) to utterance mode: a local VAD cuts
+ * utterances and each one goes to the HTTP endpoint, with interim captions
+ * from the growing utterance. An utterance the HTTP endpoint cannot answer is
+ * transcribed by the self-hosted Whisper server when SPEECH_OPENAI_BASE_URL is
+ * set. The session switches back when the realtime stream reconnects. Some
+ * networks get HTTP 404 for every path on the API host (an office Wi-Fi did,
+ * while a phone hotspot worked), so the Whisper tier is what keeps captions
+ * running there. HUMAIN_STT_MODE=http skips the realtime stream entirely.
  *
  * HUMAIN Voice speech synthesis is not wired: the voice API's documented
  * surface is recognition. Translated speech uses the OpenAI-compatible TTS
@@ -469,7 +476,7 @@ export function createHumainVoiceAsr(config: HumainVoiceConfig, asrOptions: Huma
           fallback = asrOptions.fallback.open(options);
           if (queued.length) fallback.write(queued);
           asrOptions.onSwitch?.("fallback");
-          options.onError(new Error("HUMAIN Voice is unreachable; using the self-hosted recognizer until it is back."));
+          options.onError(new Error("HUMAIN Voice realtime is unreachable; using per-utterance recognition until it is back."));
         }, failoverMs);
       };
       const disarm = () => {
@@ -517,10 +524,135 @@ function createOptionalTts(): SpeechSynthesizer {
   };
 }
 
+/**
+ * Utterance mode: local VAD, HUMAIN Voice HTTP per utterance (and for interim
+ * captions), Whisper for an utterance HUMAIN cannot answer.
+ */
+export function createHumainUtteranceAsr(
+  config: HumainVoiceConfig,
+  whisper: OpenAiCompatibleSpeechConfig | null,
+  fetchImpl: typeof fetch = fetch,
+): StreamingAsr {
+  return {
+    open(options: AsrSessionOptions): AsrSession {
+      const sessionId = crypto.randomUUID().slice(0, 8);
+      const language: HumainLanguage = options.language ?? config.language;
+      let utterance = 0;
+      let currentId = "";
+      let inFlight = 0;
+      let current: SpeechLanguage | null = options.language;
+      const finalized = new Set<string>();
+      let chain = Promise.resolve();
+      const audioMs = (pcm: Int16Array) => (pcm.length / SAMPLE_RATE) * 1000;
+      // After a failed HTTP call, go straight to Whisper for 30 s instead of
+      // paying for another failure on every utterance.
+      let httpFailedAt = 0;
+      const http = async (pcm: Int16Array) => {
+        if (whisper && Date.now() - httpFailedAt < 30_000) throw new Error("HUMAIN Voice HTTP recently failed.");
+        inFlight += 1;
+        try {
+          return await transcribeHumainFile(config, pcmToWav(pcm, SAMPLE_RATE), language, AbortSignal.timeout(20_000), fetchImpl);
+        } catch (error) {
+          httpFailedAt = Date.now();
+          throw error;
+        } finally {
+          inFlight -= 1;
+        }
+      };
+      const interim = async (pcm: Int16Array) => {
+        try {
+          const text = await http(pcm);
+          return { language: labelOf(text), text };
+        } catch (error) {
+          if (!whisper) throw error;
+          inFlight += 1;
+          try {
+            const result = await transcribeUtterance(whisper, pcm, { language: options.language }, fetchImpl);
+            if (!result.language) return null;
+            return { language: result.language, text: result.text };
+          } finally {
+            inFlight -= 1;
+          }
+        }
+      };
+      const labelOf = (text: string) => options.language ?? languageFromScript(text) ?? current ?? "en";
+
+      const interimMs = whisper ? whisper.interimMs : 1_200;
+      const vad = createVadSegmenter({
+        interimMs: interimMs || 1_000_000,
+        onProgress: (pcm, startedAt) => {
+          if (!interimMs || inFlight > 0) return;
+          const id = currentId;
+          interim(pcm)
+            .then((result) => {
+              if (!result || finalized.has(id) || isNoiseTranscript(result.text, null, audioMs(pcm))) return;
+              options.onEvent({ final: false, id, language: result.language, startedAt, text: result.text });
+            })
+            .catch(() => undefined);
+        },
+        onSpeechStart: () => {
+          utterance += 1;
+          currentId = `${sessionId}-u${utterance}`;
+        },
+        onUtterance: (pcm, startedAt) => {
+          const id = currentId;
+          chain = chain.then(async () => {
+            let text = "";
+            let label: SpeechLanguage | null = null;
+            try {
+              text = await http(pcm);
+              label = labelOf(text);
+            } catch (error) {
+              if (!whisper) {
+                finalized.add(id);
+                options.onError(error instanceof Error ? error : new Error(String(error)));
+                return;
+              }
+              try {
+                const result = await recognizeFinal(
+                  (audio, forced, prompt) => transcribeUtterance(whisper, audio, { language: forced, prompt }, fetchImpl),
+                  pcm,
+                  { current, fixed: options.language, threshold: whisper.languageConfidence },
+                  () => undefined,
+                );
+                text = result.text;
+                label = result.language;
+              } catch (fallbackError) {
+                finalized.add(id);
+                options.onError(fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError)));
+                return;
+              }
+            }
+            finalized.add(id);
+            if (!label || isNoiseTranscript(text, null, audioMs(pcm))) return;
+            current = label;
+            options.onEvent({ final: true, id, language: label, startedAt, text });
+          });
+        },
+        silenceMs: whisper?.silenceMs ?? 600,
+      });
+
+      return {
+        async close() {
+          vad.flush();
+          await chain;
+        },
+        write(pcm) {
+          vad.write(pcm);
+        },
+      };
+    },
+  };
+}
+
 export function createHumainSpeechProvider(config: HumainVoiceConfig): SpeechProvider {
   const openAi = readOpenAiCompatibleSpeechConfig();
+  const utteranceMode = createHumainUtteranceAsr(config, openAi);
   return {
-    asr: createHumainVoiceAsr(config, { fallback: openAi ? createOpenAiCompatibleAsr(openAi) : null }),
+    asr:
+      process.env.HUMAIN_STT_MODE?.trim().toLowerCase() === "http"
+        ? utteranceMode
+        : createHumainVoiceAsr(config, { fallback: utteranceMode }),
     name: "humain",
     translator: createLlmTranslator(),
     tts: createOptionalTts(),

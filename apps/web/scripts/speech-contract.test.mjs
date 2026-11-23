@@ -532,3 +532,38 @@ test("dictation transcribeFile: HUMAIN Voice first, Whisper fallback, any WAV ra
     },
   );
 });
+
+test("HUMAIN Voice utterance mode: HTTP per utterance, Whisper when HUMAIN cannot answer", async () => {
+  let humainUp = true;
+  const calls = [];
+  const fetchStub = async (url) => {
+    const target = String(url);
+    calls.push(target.includes("/stt") ? "humain" : "whisper");
+    if (target.includes("/stt")) {
+      if (!humainUp) return new Response("Not Found", { status: 404 });
+      return new Response(`${JSON.stringify({ seq: 0, transcription: "أنا موافق على الميزانية" })}\n`);
+    }
+    return Response.json({ language: "english", language_probability: 0.99, text: "We need a clear plan." });
+  };
+  const humainConfig = humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "k" });
+  const whisper = openai.readOpenAiCompatibleSpeechConfig({ SPEECH_OPENAI_BASE_URL: "http://whisper.test/v1", SPEECH_OPENAI_INTERIM_MS: "0" });
+  const asr = humain.createHumainUtteranceAsr(humainConfig, whisper, fetchStub);
+
+  const run = async () => {
+    const events = [];
+    const session = asr.open({ language: null, onError: (error) => assert.fail(error), onEvent: (event) => events.push(event) });
+    session.write(silence(300));
+    session.write(tone(1600));
+    session.write(silence(1200));
+    await session.close();
+    return events.filter((event) => event.final);
+  };
+
+  let finals = await run();
+  assert.deepEqual(finals.map((event) => [event.language, event.text]), [["ar", "أنا موافق على الميزانية"]]);
+  humainUp = false;
+  calls.length = 0;
+  finals = await run();
+  assert.deepEqual(finals.map((event) => [event.language, event.text]), [["en", "We need a clear plan."]]);
+  assert.equal(calls.filter((call) => call === "humain").length, 1, "one HUMAIN failure, then straight to Whisper");
+});
