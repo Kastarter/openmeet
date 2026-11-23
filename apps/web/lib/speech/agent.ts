@@ -157,6 +157,9 @@ class MeetingRoomSession {
   async start(config: LiveKitAgentConfig) {
     const token = await mintAgentToken(config, this.roomName);
     this.room
+      .on(RoomEvent.TrackPublished, (publication, participant) =>
+        this.subscribeIfMicrophone(publication, participant),
+      )
       .on(RoomEvent.TrackSubscribed, (track, publication, participant) =>
         this.onTrackSubscribed(track, publication, participant),
       )
@@ -182,7 +185,14 @@ class MeetingRoomSession {
         }
       });
 
-    await this.room.connect(config.wsUrl, token, { autoSubscribe: true, dynacast: false });
+    // Microphones only: an auto-subscribed camera made every sender keep its
+    // top simulcast layers alive for the agent, even on a starved uplink.
+    await this.room.connect(config.wsUrl, token, { autoSubscribe: false, dynacast: false });
+    for (const participant of this.room.remoteParticipants.values()) {
+      for (const publication of participant.trackPublications.values()) {
+        this.subscribeIfMicrophone(publication, participant);
+      }
+    }
     this.log("joined room", { room: this.roomName });
     this.publishState();
   }
@@ -237,6 +247,17 @@ class MeetingRoomSession {
       speaker.asr = this.openAsr(participant.identity, speaker);
     }
     this.publishState();
+  }
+
+  private subscribeIfMicrophone(publication: RemoteTrackPublication, participant: RemoteParticipant) {
+    if (
+      !this.closed &&
+      isHuman(participant) &&
+      publication.kind === TrackKind.KIND_AUDIO &&
+      publication.source === TrackSource.SOURCE_MICROPHONE
+    ) {
+      publication.setSubscribed(true);
+    }
   }
 
   private onTrackSubscribed(
