@@ -31,6 +31,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { saveEnhancedNotesAction } from "@/app/enhanced-notes/actions";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 import { pipeTablesToBullets } from "@/lib/markdown";
 import {
   resolveNotesTemplateFromOptions,
@@ -375,6 +376,7 @@ export function AiNotesSection({
 	  const timeZone = useBrowserTimeZone();
 	  const notesEditorId = useId();
 	  const [aiNotes, setAiNotes] = useState(initialAiNotes);
+	  const [confirm, confirmElement] = useConfirmDialog();
 	  const [isRequesting, setIsRequesting] = useState(false);
 	  const [isEditingNotes, setIsEditingNotes] = useState(false);
 	  const [isTemplateSaving, setIsTemplateSaving] = useState(false);
@@ -634,7 +636,12 @@ export function AiNotesSection({
 
 	    if (
 	      (aiNotes.editedAt || hasUnsavedEditorText) &&
-	      !window.confirm("This replaces your edits. Continue?")
+	      !(await confirm({
+	        confirmLabel: "Regenerate",
+	        description: "New AI notes replace the edits you made to these notes.",
+	        destructive: true,
+	        title: "Replace your edits?",
+	      }))
 	    ) {
 	      return;
 	    }
@@ -992,6 +999,7 @@ export function AiNotesSection({
           ) : null}
         </div>
       ) : null}
+      {confirmElement}
     </section>
   );
 }
