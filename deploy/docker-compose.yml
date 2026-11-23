@@ -125,6 +125,11 @@ services:
       OVERWRITE_SETTING_Accounts_RegistrationForm: Disabled
       OVERWRITE_SETTING_API_Enable_Rate_Limiter_Limit_Calls_Default: "300"
       OVERWRITE_SETTING_Show_Setup_Wizard: completed
+      # Unread counts cover every new message, in channels too (the default
+      # counts only mentions). The portal shows channels bold, with a number
+      # only for @mentions, and DMs with their count.
+      OVERWRITE_SETTING_Unread_Count: all_messages
+      OVERWRITE_SETTING_Unread_Count_DM: all_messages
       PORT: "3000"
       # Rocket.Chat is reached only by the web app, over the internal network.
       ROOT_URL: http://rocketchat:3000

@@ -17,6 +17,7 @@ import {
   type ChatAppEntry,
 } from "@/components/messaging/agents-apps-section";
 import type { MessagingRoomDto } from "@/lib/messaging/contracts";
+import { roomBadgeCount, roomHasUnread } from "@/lib/messaging/unread-badge";
 
 export interface ChatSidebarCopy {
   agentsApps: string;
@@ -106,7 +107,7 @@ export function aiThreadActivity(room: MessagingRoomDto) {
 }
 
 function roomUnread(room: MessagingRoomDto) {
-  return room.unread + room.mentions;
+  return roomHasUnread(room) ? Math.max(1, roomBadgeCount(room)) : 0;
 }
 
 function RenameField({
@@ -236,8 +237,9 @@ export function ChatSidebar({
       <ChatNavItem
         actions={renderRoomMenu(room)}
         active={room.id === selectedRoomId}
-        count={room.mentions > 0 || room.kind === "direct" ? unread : undefined}
-        countTone={room.mentions > 0 || room.kind === "direct" ? "strong" : "default"}
+        // Channels: bold only, a number for @mentions. DMs: their unread count.
+        count={roomBadgeCount(room) || undefined}
+        countTone={roomBadgeCount(room) ? "strong" : "default"}
         icon={icon}
         key={room.id}
         label={

@@ -4,6 +4,8 @@ import { Avatar, Badge, Card, Separator } from "@openmeet/ui";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { roomBadgeCount } from "@/lib/messaging/unread-badge";
+
 export interface RecentChat {
   id: string;
   name: string;
@@ -19,7 +21,9 @@ type MessagingRoomResponse = {
       displayName?: string;
       id?: string;
       lastMessageAt?: string | null;
+      kind?: string;
       lastMessageText?: string | null;
+      mentions?: number;
       name?: string;
       unread?: number;
     }>;
@@ -64,7 +68,8 @@ export function RecentChatsCard() {
               name: room.displayName || room.name || "Conversation",
               preview: room.lastMessageText || "No messages yet",
               time: formatChatTime(room.lastMessageAt),
-              unread: room.unread || undefined,
+              // Channels: a number only for @mentions; DMs: their unread count.
+              unread: roomBadgeCount(room) || undefined,
             }];
           }),
         );
