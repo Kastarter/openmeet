@@ -67,6 +67,7 @@ import type {
   MeetingSummary,
   ScheduledMeetingConfirmation,
 } from "@/lib/meeting-summaries";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 
 /**
  * Access details are read separately from the meeting summary projection so the
@@ -787,28 +788,13 @@ function MeetingNotesMenuItem({ meeting }: { meeting: MeetingSummary }) {
   );
 }
 
-function CancelMeetingMenuItem({ meeting }: { meeting: MeetingSummary }) {
-  async function handleCancel() {
-    if (
-      !window.confirm(
-        `Cancel "${meeting.title}"? Existing recordings, transcripts, and notes will be retained.`,
-      )
-    ) {
-      return;
-    }
-
-    try {
-      await cancelMeetingAction(meeting.id);
-    } catch {
-      toast.error("Meeting could not be canceled. Please try again.");
-    }
-  }
-
+// The confirm dialog lives in MeetingMoreActions: this item unmounts when the menu closes.
+function CancelMeetingMenuItem({ onSelect }: { onSelect: () => void }) {
   return (
     <DropdownMenu.Item
       destructive
       icon={<Trash2 className="size-4" />}
-      onClick={() => void handleCancel()}
+      onClick={onSelect}
     >
       Cancel meeting
     </DropdownMenu.Item>
@@ -833,6 +819,27 @@ function MeetingMoreActions({
   const isUpcoming = activeTab === "upcoming";
   const canEdit = isUpcoming && meeting.canManageMeeting && Boolean(meeting.scheduledAt);
   const [editOpen, setEditOpen] = useState(false);
+  const [confirmAction, confirmDialog] = useConfirmDialog();
+
+  async function handleCancel() {
+    if (
+      !(await confirmAction({
+        cancelLabel: "Keep meeting",
+        confirmLabel: "Cancel meeting",
+        description: "Existing recordings, transcripts, and notes will be retained.",
+        destructive: true,
+        title: `Cancel “${meeting.title}”?`,
+      }))
+    ) {
+      return;
+    }
+
+    try {
+      await cancelMeetingAction(meeting.id);
+    } catch {
+      toast.error("Meeting could not be canceled. Please try again.");
+    }
+  }
 
   return (
     <>
@@ -894,10 +901,13 @@ function MeetingMoreActions({
               </DropdownMenu.Item>
             ) : null}
             {isUpcoming && canCancel ? <DropdownMenu.Separator /> : null}
-            {isUpcoming && canCancel ? <CancelMeetingMenuItem meeting={meeting} /> : null}
+            {isUpcoming && canCancel ? (
+              <CancelMeetingMenuItem onSelect={() => void handleCancel()} />
+            ) : null}
           </DropdownMenu.Items>
         </DropdownMenu.Popup>
       </DropdownMenu.Simple>
+      {confirmDialog}
       {canEdit ? (
         <EditMeetingDialog
           accessDetails={{

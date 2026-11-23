@@ -96,6 +96,7 @@ import type {
 } from "@/lib/calendar/types";
 import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 import { displayLocale } from "@/lib/display-locale";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 
 /** Foundation's Calendar renders month/week/day; meet keeps its own list view. */
 type CalendarDisplayView = CalendarViewType | "list";
@@ -563,6 +564,7 @@ function editableDraft(selected: SelectedEvent): EditDraft | null {
 
 export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
   const router = useRouter();
+  const [confirmAction, confirmDialog] = useConfirmDialog();
   const browserTimeZone = useBrowserTimeZone();
   const [feedEvents, setFeedEvents] = useState<CalendarFeedEvent[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -1077,12 +1079,24 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       return;
     }
 
+    const onlyOccurrence = selectedEvent.isRecurring && deleteScope === "occurrence";
     if (
-      !window.confirm(
-        selectedEvent.isRecurring && deleteScope === "occurrence"
-          ? `Cancel only this occurrence of “${selectedEvent.title}”?`
-          : `Delete “${selectedEvent.title}”? A linked future meeting will be cancelled and its attendees notified.`,
-      )
+      !(await confirmAction(
+        onlyOccurrence
+          ? {
+              cancelLabel: "Keep it",
+              confirmLabel: "Cancel occurrence",
+              destructive: true,
+              title: `Cancel only this occurrence of “${selectedEvent.title}”?`,
+            }
+          : {
+              cancelLabel: "Keep it",
+              confirmLabel: "Delete event",
+              description: "A linked future meeting will be cancelled and its attendees notified.",
+              destructive: true,
+              title: `Delete “${selectedEvent.title}”?`,
+            },
+      ))
     ) {
       return;
     }
@@ -1298,6 +1312,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
 
   return (
     <div className="portal-connect-calendar-workspace flex h-full min-h-0 flex-col" dir="ltr" lang="en">
+      {confirmDialog}
       {/* Sync strip: OpenMeet has no external calendar connector, so this
           reports the real Prisma-backed feed instead of claiming Outlook sync. */}
       <div className="portal-connect-calendar-live-strip flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-background px-4 py-2 sm:px-6">
