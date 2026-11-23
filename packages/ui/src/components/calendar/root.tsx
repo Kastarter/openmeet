@@ -265,7 +265,7 @@ export function CalendarNavigation({ onOpenPicker, className }: CalendarNavigati
         aria-label="Go to today"
         title="Today"
         className={cn(
-          "inline-flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors hover:bg-primary/15 dark:bg-primary/30 dark:hover:bg-primary/40",
+          "inline-flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors hover:bg-primary/15 dark:bg-primary/30 dark:hover:bg-primary/40 pointer-coarse:size-11",
           FOCUS_RING,
         )}
         onClick={ctx.goToToday}
@@ -351,7 +351,7 @@ export function CalendarActions({ onAddEvent, onExpand, onClose, className }: Ca
           type="button"
           onClick={add}
           className={cn(
-            "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-xs transition-colors hover:bg-primary/90",
+            "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold whitespace-nowrap text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 pointer-coarse:h-11",
             FOCUS_RING,
           )}
         >

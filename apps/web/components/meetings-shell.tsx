@@ -1588,7 +1588,13 @@ export function MeetingsShell({
                 <form action={startMeetingNowAction}>
                   <input name="personalRoomSlug" type="hidden" value={personalRoomSlug} />
                   <input name="source" type="hidden" value="meetings" />
-                  <StartMeetingButton label="Start" size="sm" style={actionButtonStyle("primary")} />
+                  {/* 44px tall on touch screens (important: the inline style sets 40px). */}
+                  <StartMeetingButton
+                    className="pointer-coarse:min-h-11!"
+                    label="Start"
+                    size="sm"
+                    style={actionButtonStyle("primary")}
+                  />
                 </form>
                 <Button
                   appearance="outline"
