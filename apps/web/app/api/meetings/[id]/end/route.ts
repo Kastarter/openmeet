@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { closeMeetingRoom } from "@/lib/livekit";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { syncMeetingMessagingRoomMembers } from "@/lib/messaging/meeting-room";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
 import { finalizeLiveTranscript } from "@/lib/speech/live-transcript";
@@ -95,6 +96,11 @@ export async function POST(
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await finalizeLiveTranscript(id).catch((error: unknown) => {
       console.error("Live transcript finalize failed after ending meeting", error);
+    });
+    // Nobody is in the call now: drop call-only chat members and deactivate
+    // guests' chat accounts.
+    await syncMeetingMessagingRoomMembers(id).catch((error: unknown) => {
+      console.error("Meeting chat membership sync failed after ending meeting", error);
     });
   });
 

@@ -30,13 +30,8 @@ export async function POST(_request: Request, context: MeetingRoomRouteContext) 
     );
   }
 
-  if (user.sessionScope === "invite") {
-    return NextResponse.json(
-      { error: "Full portal access is required." },
-      { headers: NO_STORE_HEADERS, status: 403 },
-    );
-  }
-
+  // Meeting-scoped sessions (link guests, emailed-invite sessions) are checked
+  // in resolveMeetingMessagingRoom: their own meeting only, while in the call.
   const { id } = await context.params;
   const meetingId = id.trim();
   if (!meetingId || meetingId.length > 200) {
@@ -47,8 +42,11 @@ export async function POST(_request: Request, context: MeetingRoomRouteContext) 
   }
 
   try {
-    const { roomId, selfRcUserId } = await resolveMeetingMessagingRoom(user, meetingId);
-    return NextResponse.json({ roomId, selfRcUserId }, { headers: NO_STORE_HEADERS });
+    const { roomId, scoped, selfRcUserId } = await resolveMeetingMessagingRoom(user, meetingId);
+    return NextResponse.json(
+      { roomId, scoped: scoped === true, selfRcUserId },
+      { headers: NO_STORE_HEADERS },
+    );
   } catch (error) {
     if (error instanceof MeetingMessagingRoomNotFoundError) {
       return NextResponse.json(

@@ -5,6 +5,9 @@ export async function register() {
   // a new event.
   const { ensureAgentWebhookRetryLoop } = await import("@/lib/agents/webhook-retry-loop");
   ensureAgentWebhookRetryLoop();
+  // Link guests' meeting chat accounts expire after 24 hours.
+  const { ensureGuestChatExpiryLoop } = await import("@/lib/messaging/meeting-room");
+  ensureGuestChatExpiryLoop();
   // Link guests are never organization members (lib/guest-cleanup.ts).
   const { removeGuestMemberships } = await import("@/lib/guest-cleanup");
   void removeGuestMemberships().catch((error: unknown) => {

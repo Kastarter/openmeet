@@ -149,6 +149,13 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [selfRcUserId, setSelfRcUserId] = useState<string | null>(null);
+  /** Link guests and invite sessions use the meeting-scoped chat API and poll. */
+  const [scoped, setScoped] = useState(false);
+  const messagesEndpoint = scoped
+    ? `/api/meetings/${encodeURIComponent(meetingId)}/room/messages`
+    : roomId
+      ? `/api/messaging/rooms/${encodeURIComponent(roomId)}/messages`
+      : null;
   const [resolutionState, setResolutionState] = useState<RoomResolutionState>("loading");
   const [resolutionError, setResolutionError] = useState("");
   const [messages, setMessages] = useState<MessagingMessageDto[]>([]);
@@ -203,6 +210,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
         const payload = (await response.json().catch(() => ({}))) as {
           error?: string;
           roomId?: string;
+          scoped?: boolean;
           selfRcUserId?: string;
         };
         if (!response.ok || !payload.roomId) {
@@ -218,6 +226,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           );
         }
         if (!active) return;
+        setScoped(payload.scoped === true);
         setRoomId(payload.roomId);
         setSelfRcUserId(payload.selfRcUserId ?? null);
         setResolutionState("ready");
@@ -246,10 +255,10 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     void (async () => {
       try {
         const page = await readJson<MessagingMessagePageDto>(
-          await fetch(
-            `/api/messaging/rooms/${encodeURIComponent(roomId)}/messages?count=50`,
-            { cache: "no-store", signal: controller.signal },
-          ),
+          await fetch(`${messagesEndpoint}?count=50`, {
+            cache: "no-store",
+            signal: controller.signal,
+          }),
           "Recent messages could not be loaded.",
         );
         if (!active) return;
@@ -270,10 +279,33 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
       active = false;
       controller.abort();
     };
-  }, [historyAttempt, roomId]);
+  }, [historyAttempt, messagesEndpoint, roomId]);
+
+  // Scoped sessions have no realtime stream; poll the last messages instead.
+  useEffect(() => {
+    if (!roomId || !scoped || !messagesEndpoint) return;
+    let active = true;
+    const interval = window.setInterval(() => {
+      void (async () => {
+        try {
+          const page = await readJson<MessagingMessagePageDto>(
+            await fetch(`${messagesEndpoint}?count=30`, { cache: "no-store" }),
+            "Recent messages could not be loaded.",
+          );
+          if (active) setMessages((current) => mergeMessages(current, [...page.messages].reverse()));
+        } catch {
+          // The next poll retries; leaving the call ends access anyway.
+        }
+      })();
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [messagesEndpoint, roomId, scoped]);
 
   useEffect(() => {
-    if (!roomId) return;
+    if (!roomId || scoped) return;
     const source = new EventSource(
       `/api/messaging/rooms/${encodeURIComponent(roomId)}/events`,
     );
@@ -318,7 +350,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     return () => {
       source.close();
     };
-  }, [roomId, streamAttempt]);
+  }, [roomId, scoped, streamAttempt]);
 
   const messagesHref = useMemo(
     () => (roomId ? `/chat?room=${encodeURIComponent(roomId)}` : "/chat"),
@@ -335,7 +367,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     setUploadError("");
     try {
       const result = await readJson<{ message: MessagingMessageDto }>(
-        await fetch(`/api/messaging/rooms/${encodeURIComponent(roomId)}/messages`, {
+        await fetch(messagesEndpoint ?? "", {
           body: JSON.stringify({ text }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
@@ -433,6 +465,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     <section aria-labelledby="meeting-chat-title" style={panelStyle}>
       <header className="portal-meeting-chat-header" style={{ justifyContent: "flex-end" }}>
         <strong className="sr-only" id="meeting-chat-title">Meeting chat</strong>
+        {scoped ? null : (
         <a
           aria-label="Open this meeting chat in Chat"
           className="portal-meeting-chat-open-link"
@@ -442,6 +475,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           <ExternalLink aria-hidden="true" size={14} />
           Open in Chat
         </a>
+        )}
       </header>
 
       {streamError ? (
@@ -534,6 +568,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
             ref={uploadInputRef}
             type="file"
           />
+          {scoped ? null : (
           <button
             aria-label="Attach a file to meeting chat"
             className="portal-chat-retry-button"
@@ -545,6 +580,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           >
             <Paperclip aria-hidden="true" size={18} />
           </button>
+          )}
           <textarea
             aria-describedby="meeting-participant-chat-feedback"
             id="meeting-participant-chat-message"

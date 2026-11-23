@@ -9,10 +9,13 @@ import { MessagingError } from "@/lib/messaging/errors";
 import {
   ensureMessagingIdentity,
   getMessagingUserSession,
+  setMessagingUserActiveStatusBestEffort,
   type MessagingIdentityUser,
 } from "@/lib/messaging/identity";
+import { withSystemMessageNames } from "@/lib/messaging/system-names";
 import { RocketChatError, type RocketChatRoom } from "@/lib/messaging/rocketchat";
 import {
+  getMessagingAvailability,
   normalizeMessagingChannelName,
   requireFullMessagingSession,
 } from "@/lib/messaging/service";
@@ -84,6 +87,10 @@ class MeetingMessagingRoomAccessError extends MessagingError {
     );
     this.name = "MeetingMessagingRoomAccessError";
   }
+}
+
+function isGuestEmail(email: string) {
+  return email.toLocaleLowerCase("en").endsWith(GUEST_EMAIL_SUFFIX);
 }
 
 function normalizedEmail(value: string) {
@@ -429,6 +436,10 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
     }
     ownerSession ??= await meetingRoomOwnerSession(meeting, room.id);
     await client.removeUserFromRoom(ownerSession.credentials, room, member.id);
+    if (portalUser && isGuestEmail(portalUser.email)) {
+      // A link guest's chat account exists only for this call.
+      await setMessagingUserActiveStatusBestEffort({ active: false, rcUserId: member.id });
+    }
   }
 
   return { callOnlyMembers, roomId: room.id };
@@ -437,13 +448,9 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
 async function resolveMeetingMessagingRoomInternal(
   user: CurrentUser,
   meetingId: string,
-): Promise<{ roomId: string; selfRcUserId: string }> {
+): Promise<{ roomId: string; scoped?: boolean; selfRcUserId: string }> {
   if (user.sessionScope === "invite") {
-    throw new MessagingError(
-      "Full portal access is required.",
-      403,
-      "full_portal_access_required",
-    );
+    return resolveScopedMeetingMessagingRoom(user, meetingId);
   }
 
   const visibleMeeting = await loadVisibleMeetingRoom(prisma, user, meetingId);
@@ -590,7 +597,7 @@ async function resolveMeetingMessagingRoomInternal(
 export async function resolveMeetingMessagingRoom(
   user: CurrentUser,
   meetingId: string,
-): Promise<{ roomId: string; selfRcUserId: string }> {
+): Promise<{ roomId: string; scoped?: boolean; selfRcUserId: string }> {
   try {
     return await resolveMeetingMessagingRoomInternal(user, meetingId);
   } catch (error) {
@@ -599,4 +606,195 @@ export async function resolveMeetingMessagingRoom(
     }
     throw error;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Meeting-scoped sessions (link guests and emailed-invite sessions)
+// ---------------------------------------------------------------------------
+
+function identityUserOf(user: CurrentUser): MessagingIdentityUser {
+  return { email: user.email, id: user.id, name: user.name };
+}
+
+/**
+ * The meeting a scoped session may chat in: only the one it is scoped to, and
+ * only while it is connected to that meeting's call. Anything else is 404.
+ */
+async function loadScopedMeeting(user: CurrentUser, meetingId: string) {
+  if (user.sessionScope !== "invite" || !user.invitedMeetingSlug) {
+    throw new MeetingMessagingRoomNotFoundError();
+  }
+  const meeting = await prisma.meeting.findUnique({
+    select: visibleMeetingRoomSelect,
+    where: { id: meetingId },
+  });
+  if (!meeting || meeting.slug !== user.invitedMeetingSlug) {
+    throw new MeetingMessagingRoomNotFoundError();
+  }
+  if (!(await isCallerInMeetingCall(user, meeting.slug))) {
+    throw new MessagingError(
+      "Meeting chat is available while you are in the call.",
+      403,
+      "meeting_messaging_call_required",
+    );
+  }
+  return meeting;
+}
+
+/** Creates the meeting group as the organizer, so a scoped caller never owns it. */
+async function ensureMeetingGroupAsOrganizer(meeting: VisibleMeetingRoom) {
+  if (meeting.messagingRoomId) return meeting.messagingRoomId;
+  const organizerSession = await getMessagingUserSession({
+    email: meeting.organizer.email,
+    id: meeting.organizer.id,
+    name: meeting.organizer.name,
+  });
+  return prisma.$transaction(async (transaction) => {
+    await transaction.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${meeting.id}))
+    `;
+    const locked = await transaction.meeting.findUnique({
+      select: visibleMeetingRoomSelect,
+      where: { id: meeting.id },
+    });
+    if (!locked) throw new MeetingMessagingRoomNotFoundError();
+    if (locked.messagingRoomId) return locked.messagingRoomId;
+
+    const eligible = await resolveMeetingRoomParticipants(transaction, locked);
+    const identities = await Promise.all(
+      eligible.participants.map((participant) => ensureMessagingIdentity(participant)),
+    );
+    const roomName = meetingRoomName(locked.slug);
+    const orphanedRoom = (await organizerSession.client.listRooms(
+      organizerSession.credentials,
+      organizerSession.identity.rcUsername,
+    )).find((room) => room.kind === "private" && room.name === roomName);
+    if (orphanedRoom) throw new MeetingMessagingRoomRepairError();
+
+    const memberUsernames = [
+      ...new Set(
+        identities
+          .map(({ identity }) => identity.rcUsername)
+          .filter((username) => username !== organizerSession.identity.rcUsername),
+      ),
+    ];
+    const room = await organizerSession.client.createPrivateGroup(
+      organizerSession.credentials,
+      roomName,
+      memberUsernames,
+    );
+    await transaction.meeting.update({
+      data: {
+        messagingRoomId: room.id,
+        messagingRoomOrganizationId: eligible.organizationId,
+      },
+      where: { id: locked.id },
+    });
+    return room.id;
+  });
+}
+
+async function resolveScopedMeetingMessagingRoom(user: CurrentUser, meetingId: string) {
+  if (!getMessagingAvailability().available) {
+    throw new MessagingError("Meeting chat is not set up on this server.", 503, "messaging_unavailable");
+  }
+  const meeting = await loadScopedMeeting(user, meetingId);
+  const roomId = await ensureMeetingGroupAsOrganizer(meeting);
+
+  const identityUser = identityUserOf(user);
+  if (isGuestEmail(user.email)) {
+    // Guests get a chat account on first use (random username, their display
+    // name, a password nobody knows). It is deactivated when they leave the
+    // call, so turn it back on for this call.
+    const { identity } = await ensureMessagingIdentity(identityUser);
+    await setMessagingUserActiveStatusBestEffort({ active: true, rcUserId: identity.rcUserId });
+  }
+  const session = await getMessagingUserSession(identityUser);
+  const room = await requirePrivateRoomMembership(session, roomId, () =>
+    meetingRoomOwnerSession(meeting, roomId),
+  );
+  scheduleCallChatSweep(meeting.id);
+  return { roomId: room.id, scoped: true, selfRcUserId: session.identity.rcUserId };
+}
+
+async function scopedRoomContext(user: CurrentUser, meetingId: string) {
+  let meeting: VisibleMeetingRoom;
+  try {
+    meeting = await loadScopedMeeting(user, meetingId);
+  } catch (error) {
+    if (error instanceof MeetingMessagingRoomNotFoundError) {
+      throw new MessagingError("Meeting not found.", 404, "not_found");
+    }
+    throw error;
+  }
+  if (!meeting.messagingRoomId) throw new MessagingError("Meeting not found.", 404, "not_found");
+  const session = await getMessagingUserSession(identityUserOf(user));
+  return { room: { id: meeting.messagingRoomId, kind: "private" as const }, session };
+}
+
+/** Recent messages of the scoped session's own meeting chat (Rocket.Chat enforces membership too). */
+export async function listScopedMeetingRoomMessages(
+  user: CurrentUser,
+  meetingId: string,
+  count: number,
+) {
+  try {
+    const { room, session } = await scopedRoomContext(user, meetingId);
+    const page = await session.client.listMessages(session.credentials, room, { count });
+    return { ...page, messages: await withSystemMessageNames(page.messages) };
+  } catch (error) {
+    if (error instanceof RocketChatError) throw providerUnavailable(error);
+    throw error;
+  }
+}
+
+export async function sendScopedMeetingRoomMessage(
+  user: CurrentUser,
+  meetingId: string,
+  text: string,
+) {
+  try {
+    const { room, session } = await scopedRoomContext(user, meetingId);
+    return await session.client.sendMessage(session.credentials, room.id, text);
+  } catch (error) {
+    if (error instanceof RocketChatError) throw providerUnavailable(error);
+    throw error;
+  }
+}
+
+const GUEST_CHAT_ACCOUNT_TTL_MS = 24 * 60 * 60 * 1000;
+const GUEST_CHAT_EXPIRY_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Safety net for link guests' chat accounts: deactivate any created 24-48 h
+ * ago (the window keeps each hourly pass small and idempotent). Leaving the
+ * call or the meeting ending already deactivates them in the normal case.
+ */
+export async function deactivateExpiredGuestChatAccounts(now = Date.now()) {
+  const identities = await prisma.messagingIdentity.findMany({
+    select: { rcUserId: true },
+    where: {
+      createdAt: {
+        gte: new Date(now - 2 * GUEST_CHAT_ACCOUNT_TTL_MS),
+        lt: new Date(now - GUEST_CHAT_ACCOUNT_TTL_MS),
+      },
+      user: { email: { endsWith: GUEST_EMAIL_SUFFIX } },
+    },
+  });
+  for (const identity of identities) {
+    await setMessagingUserActiveStatusBestEffort({ active: false, rcUserId: identity.rcUserId });
+  }
+  return identities.length;
+}
+
+export function ensureGuestChatExpiryLoop() {
+  const holder = globalThis as typeof globalThis & { __openMeetGuestChatExpiry?: boolean };
+  if (holder.__openMeetGuestChatExpiry) return;
+  holder.__openMeetGuestChatExpiry = true;
+  const run = () =>
+    void deactivateExpiredGuestChatAccounts().catch((error) => {
+      console.error("[meeting-messaging-room] guest chat expiry failed", error);
+    });
+  setInterval(run, GUEST_CHAT_EXPIRY_INTERVAL_MS).unref?.();
+  run();
 }
