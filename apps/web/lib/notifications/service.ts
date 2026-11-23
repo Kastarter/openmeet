@@ -232,8 +232,11 @@ export async function createParticipantJoinedNotification(
   });
 }
 
+/** Notes regenerated within this window count as the same meeting session. */
+const AI_NOTES_READY_SESSION_MS = 3 * 60 * 60_000;
+
 export async function createAiNotesReadyNotification(
-  transaction: NotificationTransaction,
+  transaction: NotificationTransaction & Pick<Prisma.TransactionClient, "$executeRaw">,
   {
     generationJobId,
     meetingId,
@@ -243,6 +246,22 @@ export async function createAiNotesReadyNotification(
   }: AiNotesReadyNotificationInput,
 ) {
   const type = "ai_notes_ready" as const;
+  // Notes are regenerated whenever the transcript changes (people rejoin, the
+  // call ends, the captions agent leaves), each as a new generation job. Tell
+  // the organizer once per meeting session, not once per regeneration: skip if
+  // this meeting already announced notes to them recently. The lock makes two
+  // finalizations racing at call end agree.
+  await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ai_notes_ready:${meetingId}:${organizer.id}`}))`;
+  const announced = await transaction.notification.findFirst({
+    select: { id: true },
+    where: {
+      createdAt: { gte: new Date(Date.now() - AI_NOTES_READY_SESSION_MS) },
+      meta: { equals: meetingId, path: ["meetingId"] },
+      type,
+      userId: organizer.id,
+    },
+  });
+  if (announced) return null;
   const notification = await createNotification(transaction, {
     body: "Your AI-generated meeting notes are ready to review.",
     dedupeKey: notificationDedupeKey(type, generationJobId, organizer.id),
