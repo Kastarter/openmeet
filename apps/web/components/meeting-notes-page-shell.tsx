@@ -42,8 +42,6 @@ import {
   TabsTrigger,
   Textarea,
 } from "@openmeet/ui";
-import { ClipsTab } from "@/components/meeting-notes/clips-tab";
-import { CommentsTab } from "@/components/meeting-notes/comments-tab";
 import { MetricsTab } from "@/components/meeting-notes/metrics-tab";
 import {
   RecordingVideoPanel,
@@ -543,7 +541,7 @@ export function MeetingNotesPageShell({
     number | null
   >(null);
   const [rightRailTab, setRightRailTab] = useState<
-    "clips" | "comment" | "metrics" | "timeline"
+    "metrics" | "timeline"
   >("timeline");
   const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
   const [playerTime, setPlayerTime] = useState(0);
@@ -586,10 +584,6 @@ export function MeetingNotesPageShell({
   const speakerStats = useMemo(
     () => buildSpeakerStats(timelineSegments),
     [timelineSegments],
-  );
-  const transcriptTextByIndex = useMemo(
-    () => new Map(transcriptLines.map((line) => [line.index, line.text])),
-    [transcriptLines],
   );
   const transcriptSpan = useMemo(
     () => transcriptSpanSeconds(timelineSegments),
@@ -1421,27 +1415,30 @@ export function MeetingNotesPageShell({
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4 p-6">
-                <RecordingVideoPanel
-                  onDurationChange={setPlayerDuration}
-                  onTimeUpdate={setPlayerTime}
-                  recordings={recordings}
-                  seekRequest={seekRequest}
-                />
+                {/* Recording is not on LiveKit yet; no empty "No recording to play" card. */}
+                {recordings.length > 0 ? (
+                  <RecordingVideoPanel
+                    onDurationChange={setPlayerDuration}
+                    onTimeUpdate={setPlayerTime}
+                    recordings={recordings}
+                    seekRequest={seekRequest}
+                  />
+                ) : null}
 
                 <div data-testid="notes-right-rail">
                   <Tabs
                     aria-label="Recording insights"
                     onValueChange={(value) =>
                       setRightRailTab(
-                        value as "clips" | "comment" | "metrics" | "timeline",
+                        value as "metrics" | "timeline",
                       )
                     }
                     value={rightRailTab}
                   >
                     <TabsList size="sm" variant="boxed">
                       <TabsTrigger value="timeline">Timeline</TabsTrigger>
-                      <TabsTrigger value="comment">Comment</TabsTrigger>
-                      <TabsTrigger value="clips">Clips</TabsTrigger>
+                      {/* Comment and Clips have no backend yet (see note-annotations.ts);
+                          they stay hidden instead of showing "not available". */}
                       <TabsTrigger value="metrics">Metrics</TabsTrigger>
                     </TabsList>
 
@@ -1454,26 +1451,6 @@ export function MeetingNotesPageShell({
                         onSeek={handleSeek}
                         segments={timelineSegments}
                         speakerStats={speakerStats.stats}
-                      />
-                    </TabsContent>
-
-                    <TabsContent className="mt-4" value="comment">
-                      <CommentsTab
-                        meetingId={meeting.id}
-                        onOpenTranscript={handleEvidenceSelect}
-                        timeZone={timeZone}
-                        transcriptTextByIndex={transcriptTextByIndex}
-                      />
-                    </TabsContent>
-
-                    <TabsContent className="mt-4" value="clips">
-                      <ClipsTab
-                        currentTime={playerTime}
-                        hasRecording={recordings.length > 0}
-                        meetingId={meeting.id}
-                        onOpenTranscript={handleEvidenceSelect}
-                        onSeek={handleSeek}
-                        segments={timelineSegments}
                       />
                     </TabsContent>
 

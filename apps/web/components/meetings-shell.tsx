@@ -949,6 +949,10 @@ function MeetingRow({
     meeting.canManageMeeting && canCancelMeeting(meeting, generatedAt);
   const timeValue = getMeetingTime(meeting);
   const shortDate = formatShortMeetingDate(timeValue, generatedAt, timeZone);
+  // "Starts soon" means within the hour, not anywhere later today.
+  const minutesUntilStart =
+    (new Date(timeValue).getTime() - new Date(generatedAt).getTime()) / 60_000;
+  const startsSoon = isUpcoming && minutesUntilStart > 0 && minutesUntilStart <= 60;
   const time = new Intl.DateTimeFormat("en", {
     hour: "numeric",
     hour12: true,
@@ -959,11 +963,12 @@ function MeetingRow({
   return (
     <div className="portal-connect-meeting-row" dir="auto">
       {!isLast ? <Separator /> : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-4 px-6 py-4">
-        <div className="min-w-0 flex-1">
+      {/* On phones the actions sit under the details instead of squeezing them. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-6">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold">{meeting.title}</p>
-            {isUpcoming && shortDate === "Today" ? (
+            {startsSoon ? (
               <Badge color="primary" size="sm" variant="soft">Starts soon</Badge>
             ) : null}
             {meeting.cancelledAt ? (

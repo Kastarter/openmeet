@@ -9,6 +9,7 @@ import {
   AppShellCard,
   AppSidebar,
   SidebarProvider,
+  cn,
 } from "@openmeet/ui";
 import {
   Calendar,
@@ -203,10 +204,12 @@ export function AppLayout({
       </AppShell.Sidebar>
       <AppShell.Panel flex={1} label={resolvedPageTitle}>
         <AppShellCard bodyPadding={resolvedBodyPadding} bodyClassName={resolvedBodyClassName}>
+          {/* On phones the actions wrap below the title once the title would
+              drop under 12rem; they used to squeeze it to one word per line. */}
           {resolvedShowToolbar && (
-            <AppShellCard.Toolbar className={pageChrome?.toolbarClassName}>
-              <AppShellCard.Header>{resolvedHeader ?? resolvedPageTitle}</AppShellCard.Header>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <AppShellCard.Toolbar className={cn("max-sm:flex-wrap max-sm:gap-y-3", pageChrome?.toolbarClassName)}>
+              <AppShellCard.Header className="max-sm:min-w-[12rem]">{resolvedHeader ?? resolvedPageTitle}</AppShellCard.Header>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-sm:max-w-full max-sm:justify-start">
                 {resolvedHeaderActions}
               </div>
             </AppShellCard.Toolbar>
