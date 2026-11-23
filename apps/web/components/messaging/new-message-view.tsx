@@ -8,6 +8,10 @@ import {
   type AgentAvatarColor,
   type RecipientOption,
 } from "@openmeet/ui";
+import {
+  MarkdownComposerInput,
+  type ComposerInputHandle,
+} from "@/components/messaging/markdown-composer-input";
 import { ArrowLeft, Hash, Lock, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ProfileAvatar } from "@/components/profile-avatar";
@@ -78,7 +82,7 @@ export function NewMessageView({
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ComposerInputHandle>(null);
   const toRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -172,7 +176,34 @@ export function NewMessageView({
     if (sent) setText("");
   };
 
-  const composerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const composerKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // Same formatting shortcuts as the channel composer.
+    const input = composerRef.current;
+    const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    const marker = !mod
+      ? null
+      : !event.shiftKey && key === "b"
+        ? "**"
+        : !event.shiftKey && key === "i"
+          ? "_"
+          : event.shiftKey && key === "x"
+            ? "~~"
+            : event.shiftKey && key === "c"
+              ? "`"
+              : null;
+    if (marker && input) {
+      event.preventDefault();
+      const { selectionEnd: end, selectionStart: start, value } = input;
+      if (start === end && value.startsWith(marker, start)) {
+        input.setSelectionRange(start + marker.length, start + marker.length);
+        return;
+      }
+      input.value = value.slice(0, start) + marker + value.slice(start, end) + marker + value.slice(end);
+      input.setSelectionRange(start + marker.length, end + marker.length);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
@@ -245,18 +276,17 @@ export function NewMessageView({
             </>
           }
         >
-          <textarea
+          <MarkdownComposerInput
             aria-label={labels.placeholder}
-            className="block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+            className="block max-h-60 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
             dir="auto"
             disabled={sending}
             maxLength={5_000}
             name="newMessage"
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => setText(event.currentTarget.value)}
             onKeyDown={composerKeyDown}
             placeholder={labels.placeholder}
             ref={composerRef}
-            rows={1}
             value={text}
           />
         </ChatComposer>
