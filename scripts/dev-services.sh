@@ -2,7 +2,10 @@
 # Start, stop, or check the local backing services for development:
 #   - Postgres     (apps/web/docker-compose.yml, service "postgres", :5433)
 #   - Rocket.Chat  (docker/messaging/compose.yml, :3100)
-#   - LiveKit      (Homebrew livekit-server, or docker/livekit/compose.yml, :7880)
+#   - LiveKit      (Homebrew livekit-server, or docker/livekit/compose.yml, :7880).
+#     It advertises the LAN address it started with; `start` restarts it when
+#     the address changed and leaves a watcher that does the same every 10 s
+#     (log: livekit-ip-watch.log in the run dir).
 #   - Meeting agent (apps/web/scripts/meeting-agent.mjs, control on 127.0.0.1:8791):
 #     live captions and translation. Idles unless SPEECH_PROVIDER is set.
 #   - Dev speech server (apps/web/scripts/dev-speech-server.py, :8792), only when
@@ -30,6 +33,9 @@ LIVEKIT_DIR="${ROOT_DIR}/docker/livekit"
 RUN_DIR="${OPENMEET_RUN_DIR:-${TMPDIR:-/tmp}/openmeet-dev}"
 LIVEKIT_PID_FILE="${RUN_DIR}/livekit.pid"
 LIVEKIT_LOG_FILE="${RUN_DIR}/livekit.log"
+LIVEKIT_NODE_IP_FILE="${RUN_DIR}/livekit.node-ip"
+LIVEKIT_WATCH_PID_FILE="${RUN_DIR}/livekit-ip-watch.pid"
+LIVEKIT_WATCH_LOG_FILE="${RUN_DIR}/livekit-ip-watch.log"
 AGENT_PID_FILE="${RUN_DIR}/meeting-agent.pid"
 AGENT_LOG_FILE="${RUN_DIR}/meeting-agent.log"
 SPEECH_PID_FILE="${RUN_DIR}/dev-speech.pid"
@@ -106,6 +112,55 @@ livekit_running_pid() {
   [[ -n "${pid}" ]] && kill -0 "${pid}" >/dev/null 2>&1 && printf '%s' "${pid}"
 }
 
+lan_ip() {
+  ( (ipconfig getifaddr en0 || ipconfig getifaddr en1 || hostname -I 2>/dev/null | awk '{print $1}') 2>/dev/null | head -n1 ) || true
+}
+
+# LiveKit advertises the LAN address it started with. After the Mac changes
+# network, ICE fails for every new connection until it restarts. Prints the
+# old and new address and succeeds when that has happened.
+livekit_ip_stale() {
+  [[ -z "${OPENMEET_LIVEKIT_NODE_IP:-}" ]] || return 1
+  local advertised current
+  if [[ -f "${LIVEKIT_NODE_IP_FILE}" ]]; then
+    advertised="$(tr -d '\r\n' <"${LIVEKIT_NODE_IP_FILE}")"
+  else
+    # Started by hand or by an older script: read it from the process.
+    advertised="$(ps -ax -o command= | sed -n -E 's/^livekit-server --config .*docker\/livekit\/livekit\.yaml.*--node-ip ([0-9.]+).*/\1/p' | head -n1)"
+  fi
+  [[ -n "${advertised}" ]] || return 1
+  current="$(lan_ip)"
+  [[ -n "${current}" && "${advertised}" != "${current}" ]] || return 1
+  curl -fsS --max-time 2 http://localhost:7880 >/dev/null 2>&1 || return 1
+  printf '%s %s' "${advertised}" "${current}"
+}
+
+restart_livekit_if_stale() {
+  local ips
+  ips="$(livekit_ip_stale)" || return 0
+  printf 'LiveKit advertises %s but this machine is now on %s; restarting LiveKit (open calls drop once).\n' ${ips}
+  stop_livekit
+  start_livekit
+}
+
+# Background loop started by `start`: restarts LiveKit when the LAN address changes.
+watch_livekit_ip() {
+  while sleep 10; do
+    if ips="$(livekit_ip_stale)"; then
+      printf '%s LAN address changed (%s -> %s); restarting LiveKit\n' "$(date '+%F %T')" ${ips}
+      stop_livekit
+      start_livekit || true
+    fi
+  done
+}
+
+start_livekit_ip_watch() {
+  use_livekit_binary || return 0
+  if pid_alive "${LIVEKIT_WATCH_PID_FILE}"; then return 0; fi
+  nohup bash "${BASH_SOURCE[0]}" watch-livekit-ip >>"${LIVEKIT_WATCH_LOG_FILE}" 2>&1 &
+  printf '%s\n' "$!" >"${LIVEKIT_WATCH_PID_FILE}"
+}
+
 start_livekit() {
   local keys
   keys="$(livekit_keys)"
@@ -125,7 +180,7 @@ start_livekit() {
     # address. Override with OPENMEET_LIVEKIT_NODE_IP.
     local node_ip="${OPENMEET_LIVEKIT_NODE_IP:-}"
     if [[ -z "${node_ip}" ]]; then
-      node_ip="$( (ipconfig getifaddr en0 || ipconfig getifaddr en1 || hostname -I 2>/dev/null | awk '{print $1}') 2>/dev/null | head -n1)"
+      node_ip="$(lan_ip)"
     fi
     local bind_args=(--bind 127.0.0.1)
     if [[ -n "${node_ip}" && "${node_ip}" != "127.0.0.1" ]]; then
@@ -138,6 +193,7 @@ start_livekit() {
       "${bind_args[@]}" --node-ip "${node_ip}" \
       >"${LIVEKIT_LOG_FILE}" 2>&1 &
     printf '%s\n' "$!" >"${LIVEKIT_PID_FILE}"
+    printf '%s\n' "${node_ip}" >"${LIVEKIT_NODE_IP_FILE}"
   else
     LIVEKIT_KEYS="${keys}" docker compose -f "${LIVEKIT_DIR}/compose.yml" up -d
   fi
@@ -161,6 +217,7 @@ stop_livekit() {
     kill "${pid}" || true
     rm -f "${LIVEKIT_PID_FILE}"
   fi
+  rm -f "${LIVEKIT_NODE_IP_FILE}"
   # A livekit-server started by hand with this repo's config has no pid file.
   if pkill -f "livekit-server --config .*docker/livekit/livekit.yaml" >/dev/null 2>&1; then
     printf 'Stopped an untracked livekit-server using docker/livekit/livekit.yaml\n'
@@ -232,6 +289,10 @@ status() {
   fi
   probe "Rocket.Chat" "http://127.0.0.1:3100/api/info"
   probe "LiveKit" "http://localhost:7880"
+  local ips
+  if ips="$(livekit_ip_stale)"; then
+    printf '  %-12s LiveKit advertises %s but this machine is on %s; run %s start\n' "" ${ips} "$0"
+  fi
   probe "Agent" "http://127.0.0.1:8791/health"
   if wants_searxng; then probe "SearXNG" "http://127.0.0.1:8888/healthz"; fi
   probe "Web" "http://localhost:3001/login"
@@ -258,13 +319,16 @@ case "${1:-}" in
   start)
     start_postgres
     start_rocketchat
+    restart_livekit_if_stale
     start_livekit
+    start_livekit_ip_watch
     start_searxng
     start_dev_speech
     start_meeting_agent
     status
     ;;
   stop)
+    stop_pid_file "${LIVEKIT_WATCH_PID_FILE}"
     stop_pid_file "${AGENT_PID_FILE}"
     stop_pid_file "${SPEECH_PID_FILE}"
     stop_livekit
@@ -274,6 +338,9 @@ case "${1:-}" in
     ;;
   status)
     status
+    ;;
+  watch-livekit-ip)
+    watch_livekit_ip
     ;;
   *)
     printf 'Usage: %s start|stop|status\n' "$0" >&2
