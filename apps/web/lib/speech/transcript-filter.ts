@@ -22,7 +22,7 @@ const FILLER_WORD = /^(?:h+m+|m+h*m*|u+h+|u+m+|a+h+|e+r+m*|o+h+|e+h+|huh|mhm|ا�
 const CREDIT_PATTERNS = [
   /amara\.?org/u,
   /subtitles? (by|created)/u,
-  /thanks? for watching/u,
+  /thanks?( you)? (so much )?for watching/u,
   /please subscribe/u,
   /نانسي قنقر/u,
   /اشتركوا في القناه/u,

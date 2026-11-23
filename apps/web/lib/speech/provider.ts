@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAwsSpeechProvider } from "./aws";
-import { createHumainSpeechProvider, readHumainSpeechConfig } from "./humain";
+import { createHumainSpeechProvider, readHumainVoiceConfig } from "./humain";
 import {
   createOpenAiCompatibleSpeechProvider,
   readOpenAiCompatibleSpeechConfig,
@@ -18,10 +18,10 @@ import type { SpeechProvider } from "./types";
  *                               _TTS_BASE_URL, _TTS_MODEL, _TTS_VOICE_AR/_EN,
  *                               _INTERIM_MS, _PROMPT, _LANGUAGE_CONFIDENCE,
  *                               SPEECH_VAD_SILENCE_MS)
- *   SPEECH_PROVIDER=humain      HUMAIN Sautech realtime ASR: SAUTECH_ASR_API_KEY
- *                               (+ _ENDPOINT, _PATH, _ORIGIN, _LANGUAGE,
- *                               _DIARIZATION). Spoken translation uses the
- *                               OpenAI-compatible TTS when SPEECH_OPENAI_BASE_URL is set.
+ *   SPEECH_PROVIDER=humain      HUMAIN Voice realtime recognition: HUMAIN_STT_API_KEY
+ *                               (+ HUMAIN_STT_URL, _LANGUAGE, _DIARIZATION). With
+ *                               SPEECH_OPENAI_BASE_URL also set, that server is the
+ *                               fallback recognizer and the translated-voice TTS.
  *
  * Translation always goes through lib/ai/llm (fast tier).
  */
@@ -39,7 +39,7 @@ export function isSpeechConfigured() {
     case "openai-compatible":
       return Boolean(readOpenAiCompatibleSpeechConfig());
     case "humain":
-      return Boolean(readHumainSpeechConfig());
+      return Boolean(readHumainVoiceConfig());
     default:
       return false;
   }
@@ -61,8 +61,8 @@ export function getSpeechProvider(): SpeechProvider {
       break;
     }
     case "humain": {
-      const config = readHumainSpeechConfig();
-      if (!config) throw new Error("SAUTECH_ASR_API_KEY is required for SPEECH_PROVIDER=humain.");
+      const config = readHumainVoiceConfig();
+      if (!config) throw new Error("HUMAIN_STT_API_KEY is required for SPEECH_PROVIDER=humain.");
       cached = createHumainSpeechProvider(config);
       break;
     }

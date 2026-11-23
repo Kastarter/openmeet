@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { io, type Socket } from "socket.io-client";
 
 import {
+  createOpenAiCompatibleAsr,
   createOpenAiCompatibleTts,
   readOpenAiCompatibleSpeechConfig,
 } from "./openai-compatible";
@@ -20,41 +21,44 @@ import type {
 } from "./types";
 
 /**
- * HUMAIN speech recognition: Sautech realtime ASR (Arabic, English and
- * Arabic/English code-switching) over socket.io.
+ * HUMAIN Voice speech recognition (Arabic, English and Arabic/English
+ * code-switching), one API key (`HUMAIN_STT_API_KEY`) for both endpoints on
+ * the host of `HUMAIN_STT_URL` (default https://api.voice.humain.com):
  *
- * Wire protocol (socket.io at SAUTECH_ASR_PATH, header `x-api-key`, Origin
- * SAUTECH_ASR_ORIGIN, websocket transport only), verified live against
- * wss://api.voice.humain.com on 2026-11-22:
- * - client emits `audio_stream` with a binary packet: 16 bytes of transcription
- *   UUID, one flags byte (bit 0 start of stream, bit 1 final/end of stream,
- *   bit 2 diarization), one language byte (0 ar, 1 en, 2 codeswitch, 255 auto),
- *   then raw 16 kHz mono PCM16LE. We send 100 ms chunks.
- * - server emits `transcription_result` `{id, transcription, is_final,
- *   is_speech_final, seq, words}`. `transcription` is the current utterance
- *   so far and is revised as it grows; `is_speech_final` ends the utterance
- *   (the server endpoints about 1 s after the speaker stops) and the next
- *   result starts empty. `is_final` with empty text answers the end-of-stream
- *   flag. `error` is `{id, code, message, retryable}`.
+ * Realtime (live captions): socket.io at `/realtime/socket.io/`, header
+ * `x-api-key`, websocket transport only. Verified live on 2026-11-22.
+ * - client emits `audio_stream` with a binary packet: 16 bytes of stream UUID,
+ *   one flags byte (bit 0 start of stream, bit 1 end of stream, bit 2
+ *   diarization), one language byte (0 ar, 1 en, 2 codeswitch, 255 auto), then
+ *   raw 16 kHz mono PCM16LE. We send 100 ms chunks.
+ * - server emits `transcription_result` `{id, seq, transcription, is_final,
+ *   is_speech_final, words}`. `transcription` is the current utterance so far
+ *   and is revised as it grows; `is_speech_final` ends the utterance (the
+ *   server endpoints about 1 s after the speaker stops) and the next result
+ *   starts empty. `is_final` with empty text answers the end-of-stream flag.
+ *   `error` is `{id, code, message, retryable}`.
  * - The end-of-stream flag must ride on a packet with audio: an empty packet
  *   is rejected with VALIDATION_FILE_CORRUPT.
+ * - Each stream needs its own physical connection (`forceNew`), and a burst of
+ *   packets at stream start is rejected, so audio queued while connecting
+ *   drains one chunk every 50 ms.
  * - Arabic comes back with diacritics on some words and not others; they are
  *   stripped so captions read consistently.
  *
- * Quirks carried over from the HUMAIN Meet captions relay:
- * - Every stream needs its own physical connection (`forceNew`); multiplexed
- *   streams fail with ASR_TRANSCRIPTION_FAILED.
- * - A burst of packets at stream start is rejected, so audio queued during a
- *   reconnect drains one chunk every 50 ms.
+ * HTTP (one-shot, dictation): POST `HUMAIN_STT_URL?id=<uuid>&language=` with
+ * multipart `file` (16 kHz mono WAV) and `x-api-key`; the reply is NDJSON
+ * lines with a `transcription` field (see `transcribeHumainFile`).
  *
- * One session per speaker (the meeting agent opens one per microphone). On a
- * dropped connection the session reconnects with backoff (0.5 s doubling to
- * 30 s) on a new transcription id, keeps up to ~16 s of audio queued, and
- * promotes the last partial to a final so nothing said is lost.
+ * Failover: some networks get HTTP 404 for every path on the API host (seen
+ * on one office Wi-Fi while a phone hotspot worked). When SPEECH_OPENAI_BASE_URL
+ * is also set, a speaker whose realtime stream is not up within 4 s switches to
+ * the self-hosted Whisper recognizer (with the audio queued so far) and
+ * switches back when HUMAIN Voice reconnects.
  *
- * Sautech has no speech synthesis here: translated speech uses the
- * OpenAI-compatible TTS when SPEECH_OPENAI_BASE_URL is set; otherwise captions
- * and text translation work and spoken translation is unavailable.
+ * HUMAIN Voice speech synthesis is not wired: the voice API's documented
+ * surface is recognition. Translated speech uses the OpenAI-compatible TTS
+ * when SPEECH_OPENAI_BASE_URL is set; otherwise captions and text translation
+ * work and spoken translation is unavailable.
  */
 
 const SAMPLE_RATE = 16_000;
@@ -65,47 +69,50 @@ const DIARIZATION_FLAG = 1 << 2;
 const DRAIN_INTERVAL_MS = 50;
 const MAX_QUEUED_CHUNKS = 160;
 const CLOSE_DRAIN_TIMEOUT_MS = 5_000;
+const FAILOVER_MS = 4_000;
 const ARABIC_DIACRITICS = /[\u064B-\u0652\u0670]/gu;
 
-export type SautechLanguage = "ar" | "en" | "codeswitch" | "auto";
+export type HumainLanguage = "ar" | "en" | "codeswitch" | "auto";
 
-export interface HumainSpeechConfig {
+export interface HumainVoiceConfig {
   apiKey: string;
   diarization: boolean;
-  language: SautechLanguage;
+  /** One-shot HTTP recognition endpoint. */
+  httpUrl: string;
+  language: HumainLanguage;
   origin: string;
   socketPath: string;
   socketUrl: string;
   timeoutMs: number;
 }
 
-function normalizeSocketUrl(endpoint: string) {
-  return endpoint.replace(/^wss:/u, "https:").replace(/^ws:/u, "http:").replace(/\/+$/u, "");
-}
+export const DEFAULT_HUMAIN_STT_URL = "https://api.voice.humain.com/realtime/http/stt";
 
-function normalizeSocketPath(value: string) {
-  const withLeading = value.startsWith("/") ? value : `/${value}`;
-  return withLeading.endsWith("/") ? withLeading : `${withLeading}/`;
-}
-
-export function readHumainSpeechConfig(env: NodeJS.ProcessEnv = process.env): HumainSpeechConfig | null {
-  // The HUMAIN STT key used for dictation works for realtime ASR too.
-  const apiKey = (env.SAUTECH_ASR_API_KEY || env.SAUTECH_API_KEY || env.HUMAIN_STT_API_KEY)?.trim();
+export function readHumainVoiceConfig(env: NodeJS.ProcessEnv = process.env): HumainVoiceConfig | null {
+  const apiKey = env.HUMAIN_STT_API_KEY?.trim();
   if (!apiKey) return null;
-  const language = (env.SAUTECH_ASR_LANGUAGE?.trim().toLowerCase() || "codeswitch") as SautechLanguage;
-  const timeout = Number(env.SAUTECH_ASR_CONNECT_TIMEOUT_MS);
+  let httpUrl = env.HUMAIN_STT_URL?.trim() || DEFAULT_HUMAIN_STT_URL;
+  let origin: string;
+  try {
+    origin = new URL(httpUrl).origin;
+  } catch {
+    httpUrl = DEFAULT_HUMAIN_STT_URL;
+    origin = new URL(httpUrl).origin;
+  }
+  const language = (env.HUMAIN_STT_LANGUAGE?.trim().toLowerCase() || "codeswitch") as HumainLanguage;
   return {
     apiKey,
-    diarization: env.SAUTECH_ASR_DIARIZATION?.trim() === "1",
+    diarization: env.HUMAIN_STT_DIARIZATION?.trim() === "1",
+    httpUrl,
     language: ["ar", "en", "codeswitch", "auto"].includes(language) ? language : "codeswitch",
-    origin: env.SAUTECH_ASR_ORIGIN?.trim() || "https://api.voice.humain.com",
-    socketPath: normalizeSocketPath(env.SAUTECH_ASR_PATH?.trim() || "/realtime/socket.io/"),
-    socketUrl: normalizeSocketUrl(env.SAUTECH_ASR_ENDPOINT?.trim() || "wss://api.voice.humain.com"),
-    timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 15_000,
+    origin,
+    socketPath: "/realtime/socket.io/",
+    socketUrl: origin,
+    timeoutMs: 15_000,
   };
 }
 
-export function sautechLanguageId(language: SautechLanguage | SpeechLanguage) {
+export function humainLanguageId(language: HumainLanguage | SpeechLanguage) {
   switch (language) {
     case "ar":
       return 0;
@@ -118,11 +125,11 @@ export function sautechLanguageId(language: SautechLanguage | SpeechLanguage) {
   }
 }
 
-export function buildSautechPacket(transcriptionId: string, flags: number, languageId: number, pcm: Uint8Array) {
-  return Buffer.concat([Buffer.from(transcriptionId.replaceAll("-", ""), "hex"), Buffer.from([flags, languageId]), pcm]);
+export function buildHumainPacket(streamId: string, flags: number, languageId: number, pcm: Uint8Array) {
+  return Buffer.concat([Buffer.from(streamId.replaceAll("-", ""), "hex"), Buffer.from([flags, languageId]), pcm]);
 }
 
-export interface SautechResult {
+export interface HumainResult {
   detected_language?: unknown;
   id?: unknown;
   is_final?: unknown;
@@ -133,8 +140,8 @@ export interface SautechResult {
   transcription?: unknown;
 }
 
-/** Language of a result: an explicit field when Sautech sends one, else the text's script. */
-export function sautechResultLanguage(payload: SautechResult, text: string, fallback: SpeechLanguage): SpeechLanguage {
+/** Language of a result: an explicit field when the server sends one, else the text's script. */
+export function humainResultLanguage(payload: HumainResult, text: string, fallback: SpeechLanguage): SpeechLanguage {
   for (const value of [payload.language, payload.detected_language]) {
     if (typeof value !== "string") continue;
     const normalized = value.trim().toLowerCase();
@@ -146,12 +153,16 @@ export function sautechResultLanguage(payload: SautechResult, text: string, fall
   return languageFromScript(text) ?? fallback;
 }
 
+export function cleanHumainText(value: unknown) {
+  return typeof value === "string" ? value.replace(ARABIC_DIACRITICS, "").replace(/\s+/gu, " ").trim() : "";
+}
+
 /** The parts of a socket.io client socket the session uses; tests pass a fake. */
-export type SautechSocket = Pick<Socket, "connected" | "disconnect" | "emit" | "on" | "removeAllListeners">;
+export type HumainSocket = Pick<Socket, "connected" | "disconnect" | "emit" | "on" | "removeAllListeners">;
 
-export type CreateSautechSocket = (config: HumainSpeechConfig) => SautechSocket;
+export type CreateHumainSocket = (config: HumainVoiceConfig) => HumainSocket;
 
-function defaultSocket(config: HumainSpeechConfig): SautechSocket {
+function defaultSocket(config: HumainVoiceConfig): HumainSocket {
   return io(config.socketUrl, {
     extraHeaders: { Origin: config.origin, "x-api-key": config.apiKey },
     forceNew: true,
@@ -166,214 +177,329 @@ function describeProviderError(payload: unknown) {
   if (typeof payload === "string") return payload;
   if (payload && typeof payload === "object") {
     const { code, message } = payload as { code?: unknown; message?: unknown };
-    return [typeof code === "string" ? code : null, typeof message === "string" ? message : null]
-      .filter(Boolean)
-      .join(": ") || "Sautech realtime error";
+    return (
+      [typeof code === "string" ? code : null, typeof message === "string" ? message : null].filter(Boolean).join(": ") ||
+      "HUMAIN Voice realtime error"
+    );
   }
-  return "Sautech realtime error";
+  return "HUMAIN Voice realtime error";
 }
 
-export function createSautechAsr(config: HumainSpeechConfig, createSocket: CreateSautechSocket = defaultSocket): StreamingAsr {
+interface RealtimeHooks {
+  onDown?: () => void;
+  onUp?: () => void;
+}
+
+interface RealtimeSession extends AsrSession {
+  /** While inactive, audio is not sent or queued (another recognizer has it). */
+  setActive(active: boolean): void;
+  /** Hands over audio queued while connecting, as 16 kHz PCM. */
+  takeQueued(): Int16Array;
+}
+
+function openRealtimeSession(
+  config: HumainVoiceConfig,
+  createSocket: CreateHumainSocket,
+  options: AsrSessionOptions,
+  hooks: RealtimeHooks = {},
+): RealtimeSession {
+  const languageId = humainLanguageId(options.language ?? config.language);
+  const fallbackLanguage: SpeechLanguage = options.language ?? "en";
+  const sessionId = crypto.randomUUID().slice(0, 8);
+  let socket: HumainSocket | null = null;
+  let streamId = crypto.randomUUID();
+  let firstPacket = true;
+  let connected = false;
+  let closing = false;
+  let active = true;
+  let attempts = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let drainTimer: ReturnType<typeof setInterval> | null = null;
+  const queue: Uint8Array[] = [];
+  let pending = new Int16Array(0);
+  let dropped = 0;
+
+  let utterance = 0;
+  let partial: AsrEvent | null = null;
+  let utteranceStartedAt = 0;
+  let terminal: (() => void) | null = null;
+
+  const report = (message: string) => options.onError(new Error(message));
+
+  function flags(extra = 0) {
+    let value = extra;
+    if (firstPacket) {
+      value |= START_FLAG;
+      firstPacket = false;
+    }
+    if (config.diarization) value |= DIARIZATION_FLAG;
+    return value;
+  }
+
+  function send(chunk: Uint8Array, extra = 0) {
+    socket?.emit("audio_stream", buildHumainPacket(streamId, flags(extra), languageId, chunk));
+  }
+
+  function stopDrain() {
+    if (drainTimer) clearInterval(drainTimer);
+    drainTimer = null;
+  }
+
+  function drainOne() {
+    if (!connected || !queue.length) {
+      stopDrain();
+      return;
+    }
+    send(queue.shift()!);
+    if (!queue.length) stopDrain();
+  }
+
+  function startDrain() {
+    if (queue.length && !drainTimer) {
+      drainOne();
+      drainTimer = setInterval(drainOne, DRAIN_INTERVAL_MS);
+    }
+  }
+
+  function enqueue(chunk: Uint8Array) {
+    if (connected && !queue.length) {
+      send(chunk);
+      return;
+    }
+    queue.push(chunk);
+    while (queue.length > MAX_QUEUED_CHUNKS) {
+      queue.shift();
+      dropped += 1;
+    }
+  }
+
+  /** Ends the current utterance with whatever partial text it had. */
+  function promotePartial() {
+    if (!partial) return;
+    const event = { ...partial, final: true };
+    partial = null;
+    utterance += 1;
+    if (!isNoiseTranscript(event.text, null, 2_000)) options.onEvent(event);
+  }
+
+  function onResult(payload: HumainResult) {
+    if (typeof payload?.id === "string" && payload.id !== streamId) return;
+    const text = cleanHumainText(payload?.transcription);
+    const isFinal = Boolean(payload?.is_final || payload?.is_speech_final);
+    const ended = Boolean(payload?.is_stream_final) || isFinal;
+    if (!text) {
+      if (ended && closing) terminal?.();
+      return;
+    }
+    if (!partial) utteranceStartedAt = Date.now();
+    const event: AsrEvent = {
+      final: isFinal,
+      id: `${sessionId}-${utterance + 1}`,
+      language: humainResultLanguage(payload, text, partial?.language ?? fallbackLanguage),
+      startedAt: utteranceStartedAt,
+      text,
+    };
+    if (isFinal) {
+      partial = null;
+      utterance += 1;
+      if (!isNoiseTranscript(text, null, 2_000)) options.onEvent(event);
+      if (closing) terminal?.();
+      return;
+    }
+    partial = event;
+    options.onEvent(event);
+  }
+
+  function scheduleReconnect(reason: string) {
+    if (closing || reconnectTimer) return;
+    const wasUp = connected;
+    connected = false;
+    promotePartial();
+    attempts += 1;
+    if (attempts === 1 || attempts % 10 === 0) report(`HUMAIN Voice connection lost (${reason}); reconnecting.`);
+    if (wasUp || attempts === 1) hooks.onDown?.();
+    const delay = Math.min(30_000, 500 * 2 ** Math.min(attempts - 1, 6));
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  }
+
+  function connect() {
+    stopDrain();
+    if (socket) {
+      socket.removeAllListeners();
+      socket.disconnect();
+    }
+    streamId = crypto.randomUUID();
+    firstPacket = true;
+    const next = createSocket(config);
+    socket = next;
+    next.on("connect", () => {
+      if (socket !== next) return;
+      connected = true;
+      attempts = 0;
+      if (dropped) {
+        report(`Skipped ${(dropped / 10).toFixed(1)} s of audio while connecting to HUMAIN Voice.`);
+        dropped = 0;
+      }
+      hooks.onUp?.();
+      startDrain();
+    });
+    next.on("connect_error", (error: Error) => {
+      if (socket === next) scheduleReconnect(error.message);
+    });
+    next.on("disconnect", (reason: string) => {
+      if (socket === next && !closing) scheduleReconnect(reason);
+    });
+    next.on("error", (payload: unknown) => {
+      if (socket !== next) return;
+      const retryable = Boolean(payload && typeof payload === "object" && (payload as { retryable?: unknown }).retryable);
+      const message = describeProviderError(payload);
+      if (retryable) {
+        next.disconnect();
+        scheduleReconnect(message);
+      } else {
+        report(`HUMAIN Voice error: ${message}`);
+      }
+    });
+    next.on("transcription_result", (payload: HumainResult) => {
+      if (socket === next) onResult(payload);
+    });
+  }
+
+  connect();
+
+  return {
+    async close() {
+      if (closing) return;
+      closing = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      stopDrain();
+      if (connected && socket && active) {
+        if (pending.length) queue.push(new Uint8Array(pending.buffer, pending.byteOffset, pending.byteLength));
+        pending = new Int16Array(0);
+        // The end-of-stream flag goes on the last audio packet (or 100 ms of silence).
+        const last = queue.pop() ?? new Uint8Array(CHUNK_SAMPLES * 2);
+        while (queue.length) send(queue.shift()!);
+        const done = new Promise<void>((resolve) => {
+          terminal = resolve;
+          setTimeout(resolve, CLOSE_DRAIN_TIMEOUT_MS).unref?.();
+        });
+        send(last, FINAL_FLAG);
+        await done;
+      }
+      promotePartial();
+      socket?.removeAllListeners();
+      socket?.disconnect();
+      socket = null;
+      connected = false;
+    },
+    setActive(value) {
+      if (value === active) return;
+      active = value;
+      if (!active) {
+        stopDrain();
+        promotePartial();
+        queue.length = 0;
+        pending = new Int16Array(0);
+        return;
+      }
+      // Start a fresh stream so the server does not see a gap mid-utterance.
+      if (connected) {
+        streamId = crypto.randomUUID();
+        firstPacket = true;
+      }
+    },
+    takeQueued() {
+      const total = queue.reduce((sum, chunk) => sum + chunk.byteLength / 2, 0) + pending.length;
+      const out = new Int16Array(total);
+      let offset = 0;
+      for (const chunk of queue) {
+        out.set(new Int16Array(chunk.buffer, chunk.byteOffset, chunk.byteLength / 2), offset);
+        offset += chunk.byteLength / 2;
+      }
+      out.set(pending, offset);
+      queue.length = 0;
+      pending = new Int16Array(0);
+      return out;
+    },
+    write(pcm) {
+      if (closing || !active) return;
+      const merged = new Int16Array(pending.length + pcm.length);
+      merged.set(pending);
+      merged.set(pcm, pending.length);
+      let offset = 0;
+      while (offset + CHUNK_SAMPLES <= merged.length) {
+        const chunk = merged.slice(offset, offset + CHUNK_SAMPLES);
+        enqueue(new Uint8Array(chunk.buffer));
+        offset += CHUNK_SAMPLES;
+      }
+      pending = merged.slice(offset);
+    },
+  };
+}
+
+export interface HumainAsrOptions {
+  createSocket?: CreateHumainSocket;
+  /** Recognizer used while HUMAIN Voice is unreachable. */
+  fallback?: StreamingAsr | null;
+  failoverMs?: number;
+  onSwitch?: (to: "humain" | "fallback") => void;
+}
+
+/** HUMAIN Voice realtime recognition, one stream per speaker, with optional failover. */
+export function createHumainVoiceAsr(config: HumainVoiceConfig, asrOptions: HumainAsrOptions = {}): StreamingAsr {
+  const createSocket = asrOptions.createSocket ?? defaultSocket;
+  const failoverMs = asrOptions.failoverMs ?? FAILOVER_MS;
   return {
     open(options: AsrSessionOptions): AsrSession {
-      const languageId = sautechLanguageId(options.language ?? config.language);
-      const fallbackLanguage: SpeechLanguage = options.language ?? "en";
-      const sessionId = crypto.randomUUID().slice(0, 8);
-      let socket: SautechSocket | null = null;
-      let transcriptionId = crypto.randomUUID();
-      let firstPacket = true;
-      let connected = false;
-      let closing = false;
-      let attempts = 0;
-      let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-      let drainTimer: ReturnType<typeof setInterval> | null = null;
-      const queue: Uint8Array[] = [];
-      let pending = new Int16Array(0);
-      let dropped = 0;
+      let fallback: AsrSession | null = null;
+      let failoverTimer: ReturnType<typeof setTimeout> | null = null;
+      let closed = false;
 
-      let utterance = 0;
-      let partial: AsrEvent | null = null;
-      let utteranceStartedAt = 0;
-      let terminal: (() => void) | null = null;
+      const armFailover = () => {
+        if (!asrOptions.fallback || fallback || failoverTimer || closed) return;
+        failoverTimer = setTimeout(() => {
+          failoverTimer = null;
+          if (closed || fallback || !asrOptions.fallback) return;
+          const queued = realtime.takeQueued();
+          realtime.setActive(false);
+          fallback = asrOptions.fallback.open(options);
+          if (queued.length) fallback.write(queued);
+          asrOptions.onSwitch?.("fallback");
+          options.onError(new Error("HUMAIN Voice is unreachable; using the self-hosted recognizer until it is back."));
+        }, failoverMs);
+      };
+      const disarm = () => {
+        if (failoverTimer) clearTimeout(failoverTimer);
+        failoverTimer = null;
+      };
 
-      const report = (message: string) => options.onError(new Error(message));
-
-      function flags(extra = 0) {
-        let value = extra;
-        if (firstPacket) {
-          value |= START_FLAG;
-          firstPacket = false;
-        }
-        if (config.diarization) value |= DIARIZATION_FLAG;
-        return value;
-      }
-
-      function send(chunk: Uint8Array, extra = 0) {
-        socket?.emit("audio_stream", buildSautechPacket(transcriptionId, flags(extra), languageId, chunk));
-      }
-
-      function stopDrain() {
-        if (drainTimer) clearInterval(drainTimer);
-        drainTimer = null;
-      }
-
-      function drainOne() {
-        if (!connected || !queue.length) {
-          stopDrain();
-          return;
-        }
-        send(queue.shift()!);
-        if (!queue.length) stopDrain();
-      }
-
-      function enqueue(chunk: Uint8Array) {
-        if (connected && !queue.length) {
-          send(chunk);
-          return;
-        }
-        queue.push(chunk);
-        while (queue.length > MAX_QUEUED_CHUNKS) {
-          queue.shift();
-          dropped += 1;
-        }
-      }
-
-      /** Ends the current utterance with whatever partial text it had. */
-      function promotePartial() {
-        if (!partial) return;
-        const event = { ...partial, final: true };
-        partial = null;
-        utterance += 1;
-        if (!isNoiseTranscript(event.text, null, 2_000)) options.onEvent(event);
-      }
-
-      function onResult(payload: SautechResult) {
-        if (typeof payload?.id === "string" && payload.id !== transcriptionId) return;
-        const text =
-          typeof payload?.transcription === "string" ? payload.transcription.replace(ARABIC_DIACRITICS, "").trim() : "";
-        const isFinal = Boolean(payload?.is_final || payload?.is_speech_final);
-        const ended = Boolean(payload?.is_stream_final) || isFinal;
-        if (!text) {
-          if (ended && closing) terminal?.();
-          return;
-        }
-        if (!partial) utteranceStartedAt = Date.now();
-        const event: AsrEvent = {
-          final: isFinal,
-          id: `${sessionId}-${utterance + 1}`,
-          language: sautechResultLanguage(payload, text, partial?.language ?? fallbackLanguage),
-          startedAt: utteranceStartedAt,
-          text,
-        };
-        if (isFinal) {
-          partial = null;
-          utterance += 1;
-          if (!isNoiseTranscript(text, null, 2_000)) options.onEvent(event);
-          if (closing) terminal?.();
-          return;
-        }
-        partial = event;
-        options.onEvent(event);
-      }
-
-      function scheduleReconnect(reason: string) {
-        if (closing || reconnectTimer) return;
-        connected = false;
-        promotePartial();
-        attempts += 1;
-        if (attempts === 1 || attempts % 10 === 0) report(`Sautech connection lost (${reason}); reconnecting.`);
-        const delay = Math.min(30_000, 500 * 2 ** Math.min(attempts - 1, 6));
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          connect();
-        }, delay);
-      }
-
-      function connect() {
-        stopDrain();
-        if (socket) {
-          socket.removeAllListeners();
-          socket.disconnect();
-        }
-        transcriptionId = crypto.randomUUID();
-        firstPacket = true;
-        const next = createSocket(config);
-        socket = next;
-        next.on("connect", () => {
-          if (socket !== next) return;
-          connected = true;
-          attempts = 0;
-          if (dropped) {
-            report(`Skipped ${(dropped / 10).toFixed(1)} s of audio while reconnecting to Sautech.`);
-            dropped = 0;
-          }
-          if (queue.length && !drainTimer) {
-            drainOne();
-            drainTimer = setInterval(drainOne, DRAIN_INTERVAL_MS);
-          }
-        });
-        next.on("connect_error", (error: Error) => {
-          if (socket === next) scheduleReconnect(error.message);
-        });
-        next.on("disconnect", (reason: string) => {
-          if (socket === next && !closing) scheduleReconnect(reason);
-        });
-        next.on("error", (payload: unknown) => {
-          if (socket !== next) return;
-          const retryable = Boolean(payload && typeof payload === "object" && (payload as { retryable?: unknown }).retryable);
-          const message = describeProviderError(payload);
-          if (retryable) {
-            next.disconnect();
-            scheduleReconnect(message);
-          } else {
-            report(`Sautech error: ${message}`);
-          }
-        });
-        next.on("transcription_result", (payload: SautechResult) => {
-          if (socket === next) onResult(payload);
-        });
-      }
-
-      connect();
+      const realtime = openRealtimeSession(config, createSocket, options, {
+        onDown: armFailover,
+        onUp: () => {
+          disarm();
+          if (!fallback) return;
+          const previous = fallback;
+          fallback = null;
+          realtime.setActive(true);
+          asrOptions.onSwitch?.("humain");
+          void previous.close().catch(() => undefined);
+        },
+      });
+      armFailover();
 
       return {
         async close() {
-          if (closing) return;
-          closing = true;
-          if (reconnectTimer) clearTimeout(reconnectTimer);
-          reconnectTimer = null;
-          stopDrain();
-          if (connected && socket) {
-            if (pending.length) queue.push(new Uint8Array(pending.buffer, pending.byteOffset, pending.byteLength));
-            pending = new Int16Array(0);
-            // The end-of-stream flag goes on the last audio packet (or 100 ms of silence).
-            const last = queue.pop() ?? new Uint8Array(CHUNK_SAMPLES * 2);
-            while (queue.length) send(queue.shift()!);
-            const done = new Promise<void>((resolve) => {
-              terminal = resolve;
-              setTimeout(resolve, CLOSE_DRAIN_TIMEOUT_MS).unref?.();
-            });
-            send(last, FINAL_FLAG);
-            await done;
-          }
-          promotePartial();
-          socket?.removeAllListeners();
-          socket?.disconnect();
-          socket = null;
-          connected = false;
+          closed = true;
+          disarm();
+          await Promise.all([realtime.close(), fallback?.close()]);
         },
         write(pcm) {
-          if (closing) return;
-          const merged = new Int16Array(pending.length + pcm.length);
-          merged.set(pending);
-          merged.set(pcm, pending.length);
-          let offset = 0;
-          while (offset + CHUNK_SAMPLES <= merged.length) {
-            const chunk = merged.slice(offset, offset + CHUNK_SAMPLES);
-            enqueue(new Uint8Array(chunk.buffer));
-            offset += CHUNK_SAMPLES;
-          }
-          pending = merged.slice(offset);
+          if (fallback) fallback.write(pcm);
+          else realtime.write(pcm);
         },
       };
     },
@@ -391,11 +517,63 @@ function createOptionalTts(): SpeechSynthesizer {
   };
 }
 
-export function createHumainSpeechProvider(config: HumainSpeechConfig): SpeechProvider {
+export function createHumainSpeechProvider(config: HumainVoiceConfig): SpeechProvider {
+  const openAi = readOpenAiCompatibleSpeechConfig();
   return {
-    asr: createSautechAsr(config),
+    asr: createHumainVoiceAsr(config, { fallback: openAi ? createOpenAiCompatibleAsr(openAi) : null }),
     name: "humain",
     translator: createLlmTranslator(),
     tts: createOptionalTts(),
   };
+}
+
+/**
+ * One-shot HTTP recognition of a WAV file. Reads the NDJSON reply as it
+ * streams and joins the `transcription` of each `seq` (a later line with the
+ * same `seq` revises it).
+ */
+export async function transcribeHumainFile(
+  config: HumainVoiceConfig,
+  wav: Uint8Array,
+  language: HumainLanguage,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+) {
+  const url = new URL(config.httpUrl);
+  url.searchParams.set("id", crypto.randomUUID());
+  url.searchParams.set("language", language);
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "audio.wav");
+  const response = await fetchImpl(url, {
+    body: form,
+    headers: { "x-api-key": config.apiKey },
+    method: "POST",
+    signal,
+  });
+  if (!response.ok || !response.body) throw new Error(`HUMAIN Voice answered HTTP ${response.status}.`);
+  const parts = new Map<string, string>();
+  let unnumbered = 0;
+  const decoder = new TextDecoder();
+  let buffered = "";
+  const take = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const value = JSON.parse(trimmed) as { seq?: unknown; transcription?: unknown };
+      const text = cleanHumainText(value.transcription);
+      if (!text) return;
+      const key = typeof value.seq === "number" ? `seq:${value.seq}` : `line:${(unnumbered += 1)}`;
+      parts.set(key, text);
+    } catch {
+      // Keep-alive or a non-JSON line.
+    }
+  };
+  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+    buffered += decoder.decode(chunk, { stream: true });
+    const lines = buffered.split(/\r?\n/u);
+    buffered = lines.pop() ?? "";
+    lines.forEach(take);
+  }
+  take(buffered + decoder.decode());
+  return [...parts.values()].join(" ").replace(/\s+/gu, " ").trim();
 }

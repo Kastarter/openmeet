@@ -241,7 +241,7 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | `LLM_PROVIDER` | `bedrock` (default) or `openai-compatible` |
 | `BEDROCK_MODEL_ID`, `BEDROCK_FAST_MODEL_ID`, `AWS_REGION` | Models for Amazon Bedrock |
 | `LLM_OPENAI_BASE_URL`, `LLM_OPENAI_MODEL`, `LLM_OPENAI_FAST_MODEL` | Any OpenAI-compatible server (vLLM, Ollama, LiteLLM) |
-| `SPEECH_PROVIDER` | Live captions: `humain` (HUMAIN Sautech), `aws`, `openai-compatible` (self-hosted Whisper), or empty for off |
+| `SPEECH_PROVIDER` | Live captions: `humain` (HUMAIN Voice), `aws`, `openai-compatible` (self-hosted Whisper), or empty for off |
 | `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode, off by default |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage |
 | `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_EMAIL_FROM` | Optional invite email |
