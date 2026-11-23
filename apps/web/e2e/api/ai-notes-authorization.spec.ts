@@ -211,6 +211,11 @@ async function readSharedAiState(meetingId: string) {
   }
 }
 
+async function expectNotFound(response: APIResponse) {
+  expect(response.status()).toBe(404);
+  expect(await response.json()).toMatchObject({ error: "Meeting not found" });
+}
+
 async function expectForbidden(response: APIResponse) {
   expect(response.status()).toBe(403);
   expect(await response.json()).toMatchObject({ error: "Forbidden" });
@@ -337,7 +342,8 @@ test("signed-in outsiders cannot open notes, regenerate notes, or chat with a me
         data: { template: "standup" },
       }),
     );
-    await expectForbidden(
+    // Meeting AI answers 404, not 403, so the response does not confirm the meeting exists.
+    await expectNotFound(
       await api.post(`/api/meetings/${meeting.id}/chat`, {
         data: {
           messages: [{ content: "Summarize this meeting.", role: "user" }],
@@ -374,7 +380,7 @@ test("signed-in outsiders cannot open notes, regenerate notes, or chat with a me
 
       expect(response, "notes navigation should return an HTTP response").not.toBeNull();
       await expect(page).toHaveURL(new URL(notesPath, baseUrl).toString());
-      await expect(page.getByText("This page could not be found.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
       await expect(
         page.getByText("Fiduciary launch marker belongs to AI notes"),
       ).toHaveCount(0);
