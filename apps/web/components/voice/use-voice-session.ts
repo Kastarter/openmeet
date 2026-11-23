@@ -321,7 +321,12 @@ export function useVoiceSession() {
         const id = attributes[VOICE_SEGMENT_ID_ATTRIBUTE] || reader.info.id;
         const role =
           participantInfo.identity === room.localParticipant.identity ? "user" : "agent";
-        const final = attributes[VOICE_TRANSCRIPTION_FINAL_ATTRIBUTE] === "true";
+        // Speech-to-text marks its finals. The agent's own speech arrives as
+        // one stream per segment without a "true" final flag, so for the agent
+        // a stream that ends normally is the finished line; otherwise "Add to
+        // chat" (finals only) dropped every agent reply.
+        const final =
+          attributes[VOICE_TRANSCRIPTION_FINAL_ATTRIBUTE] === "true" || role === "agent";
         // Each stream carries a segment's full text, sent as deltas. A later
         // stream for the same segment (an interim then a final) replaces it.
         let text = "";
@@ -339,15 +344,17 @@ export function useVoiceSession() {
           });
         };
         void (async () => {
+          let complete = false;
           try {
             for await (const chunk of reader) {
               text += chunk;
               write(false);
             }
+            complete = true;
           } catch {
-            // A cut-off stream keeps whatever text arrived.
+            // A cut-off stream keeps whatever text arrived, as an interim.
           }
-          write(true);
+          write(complete);
         })();
       },
     );
