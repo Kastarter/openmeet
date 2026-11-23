@@ -3,6 +3,7 @@ import {
   decodeNotificationCursor,
   listNotificationsForUser,
 } from "@/lib/notifications/service";
+import { displayMentionText } from "@/lib/messaging/system-names";
 import {
   handleNotificationApi,
   notificationJson,
@@ -41,7 +42,16 @@ export async function GET(request: Request) {
       limit: parsedLimit,
     });
 
-    return notificationJson({ data: page, ok: true });
+    // Mentions stored before names were resolved still carry "@om_…" usernames.
+    const notifications = await Promise.all(
+      page.notifications.map(async (notification) =>
+        notification.type === "mention" && notification.body.includes("@")
+          ? { ...notification, body: await displayMentionText(notification.body) }
+          : notification,
+      ),
+    );
+
+    return notificationJson({ data: { ...page, notifications }, ok: true });
   });
 }
 

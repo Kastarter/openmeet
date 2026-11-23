@@ -18,6 +18,9 @@ export interface NotificationItemData {
   readAt: string | null;
   title: string;
   type: string;
+  /** Set on a grouped row: every notification it stands for (newest first). */
+  groupedIds?: string[];
+  groupedUnreadCount?: number;
 }
 
 interface NotificationResponse {
@@ -101,13 +104,21 @@ export function useNotifications({ limit = 20 }: { limit?: number } = {}) {
 
   const open = useCallback(
     (notification: NotificationItemData) => {
-      if (!notification.readAt) {
+      // A grouped row ("Participant joined ×3") reads every notification in it.
+      const ids = notification.groupedIds ?? [notification.id];
+      const unread = notification.groupedIds
+        ? (notification.groupedUnreadCount ?? 0)
+        : notification.readAt
+          ? 0
+          : 1;
+      if (unread > 0) {
         const readAt = new Date().toISOString();
+        const idSet = new Set(ids);
         setItems((current) =>
-          current.map((item) => (item.id === notification.id ? { ...item, readAt } : item)),
+          current.map((item) => (idSet.has(item.id) ? { ...item, readAt: item.readAt ?? readAt } : item)),
         );
-        setUnreadCount((current) => Math.max(0, current - 1));
-        void postRead({ ids: [notification.id] }).catch(() => void refresh());
+        setUnreadCount((current) => Math.max(0, current - unread));
+        void postRead({ ids }).catch(() => void refresh());
       }
       router.push(safeNotificationHref(notification.href));
     },

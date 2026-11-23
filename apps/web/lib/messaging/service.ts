@@ -92,6 +92,7 @@ import {
 import { createMentionNotifications } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
 import {
+  displayMentionText,
   withSystemEventNames,
   withSystemMessageNames,
   withSystemPreviewNames,
@@ -1754,6 +1755,8 @@ export async function createMessagingMentionNotifications(
     return { id: target.id };
   });
 
+  // The body is shown as plain text, so generated usernames become names.
+  const displayText = await displayMentionText(text);
   return prisma.$transaction((transaction) =>
     createMentionNotifications(transaction, {
       actorId: actor.id,
@@ -1761,7 +1764,7 @@ export async function createMessagingMentionNotifications(
       messageId: message.id,
       roomId,
       targets: targets.filter((target): target is { id: string } => Boolean(target)),
-      text,
+      text: displayText,
     }),
   );
 }

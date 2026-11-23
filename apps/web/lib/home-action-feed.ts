@@ -7,6 +7,7 @@ import {
 import type { CurrentUser } from "@/lib/auth";
 import type { CalendarDirectoryUser } from "@/lib/calendar/types";
 import type { MeetingRsvpStatus } from "@/lib/meeting-rsvp";
+import { displayMentionText } from "@/lib/messaging/system-names";
 import type {
   LatestReadyNotesSummary,
   MeetingSummary,
@@ -16,7 +17,11 @@ import { visibleMeetingWhereForUser } from "@/lib/meeting-access";
 import { listNotificationsForUser } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
 
+// Sources are each capped at this many rows; the feed itself is not cut to it,
+// so a new RSVP is never hidden behind older items (Home shows the top few and
+// links to Updates for the rest).
 const ACTION_FEED_LIMIT = 8;
+const ACTION_FEED_MAX_CARDS = 40;
 const ACTION_FEED_RECENT_DAYS = 14;
 const STARTING_SOON_WINDOW_MS = 90 * 60 * 1_000;
 
@@ -82,6 +87,15 @@ function parseDueDate(value: string | null, now: Date) {
     return null;
   }
 
+  // Only real dates count. "Friday" or "Thursday morning" parse to Jan 1 in
+  // V8 once a year is added, which made them "Overdue" with a Jan 1 date.
+  const looksLikeDate =
+    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\d{4}-\d{2}-\d{2}|\b\d{1,2}\/\d{1,2}\b/i.test(
+      value,
+    );
+  if (!looksLikeDate) {
+    return null;
+  }
   const withYear = /\b\d{4}\b/.test(value) ? value : `${value} ${now.getUTCFullYear()}`;
   const date = new Date(withYear);
   return Number.isFinite(date.getTime()) ? date : null;
@@ -311,6 +325,22 @@ export async function getHomeActionFeedForUser({
     }
 
     const href = `/m/${invite.meeting.slug}`;
+    // One card per meeting: a meeting that is live or starting soon keeps its
+    // Join card and gains Accept/Decline instead of getting a second RSVP card.
+    const meetingCard = cards.find(
+      (card) =>
+        card.id === `meeting-live:${invite.meeting.id}` ||
+        card.id === `meeting-soon:${invite.meeting.id}`,
+    );
+    if (meetingCard) {
+      meetingCard.actions.push(
+        { href, label: "Accept", rsvp: { meetingId: invite.meeting.id, status: "accepted" } },
+        { href, label: "Decline", rsvp: { meetingId: invite.meeting.id, status: "declined" } },
+      );
+      meetingCard.body = `${meetingCard.body} Your response is still needed.`;
+      continue;
+    }
+
     cards.push({
       actions: [
         {
@@ -369,17 +399,42 @@ export async function getHomeActionFeedForUser({
     });
   }
 
+  // A notification that points where another card already points (the same
+  // meeting's notes, room or RSVP) would repeat that card.
+  const coveredHrefs = new Set(
+    cards.flatMap((card) => card.actions.map((action) => action.href.split("#")[0])),
+  );
+  const seenNotificationKeys = new Set<string>();
+
   for (const notification of notificationPage.notifications) {
     if (notification.readAt) {
       continue;
     }
+    // "Someone joined" is not something to act on; Activity still lists it.
+    if (notification.type === "meeting_participant_joined") {
+      continue;
+    }
+    const target = notification.href.split("#")[0];
+    if (coveredHrefs.has(target)) {
+      continue;
+    }
+    // Repeats of the same kind for the same place show once.
+    const key = `${notification.type}:${target}`;
+    if (seenNotificationKeys.has(key)) {
+      continue;
+    }
+    seenNotificationKeys.add(key);
 
     cards.push({
       actions: [{ href: notification.href, label: "Open" }],
-      body: notification.body,
+      body:
+        notification.type === "mention" && notification.body.includes("@")
+          ? await displayMentionText(notification.body)
+          : notification.body,
       id: `notification:${notification.id}`,
       kind: "notification",
-      priority: 64,
+      // People asking for you (mentions) rank above system updates.
+      priority: notification.type === "mention" ? 82 : 64,
       timestamp: notification.createdAt,
       title: notification.title,
     });
@@ -410,5 +465,5 @@ export async function getHomeActionFeedForUser({
         ? timestampDelta
         : left.id.localeCompare(right.id);
     })
-    .slice(0, ACTION_FEED_LIMIT);
+    .slice(0, ACTION_FEED_MAX_CARDS);
 }

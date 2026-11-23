@@ -53,6 +53,44 @@ export function filterActivity(items: NotificationItemData[], filter: ActivityFi
   return items;
 }
 
+// System updates that repeat for one meeting collapse into one row.
+const GROUPED_TYPES = new Set([
+  "ai_notes_ready",
+  "meeting_participant_joined",
+  "meeting_starting_soon",
+]);
+// Things a person asked of you, listed above system updates while unread.
+const NEEDS_YOU_TYPES = new Set(["action_item_assigned", "meeting_invited", "mention"]);
+
+/** Newest-first items, with repeats of a grouped type for the same place merged. */
+export function groupActivity(items: NotificationItemData[]) {
+  const groups = new Map<string, NotificationItemData[]>();
+  const order: string[] = [];
+  for (const item of items) {
+    const key = GROUPED_TYPES.has(item.type)
+      ? `${item.type}|${item.href.split("#")[0]}|${isToday(item.createdAt) ? "today" : "earlier"}`
+      : item.id;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      order.push(key);
+    }
+    groups.get(key)!.push(item);
+  }
+  return order.map((key) => {
+    const members = groups.get(key)!;
+    if (members.length === 1) return members[0];
+    const unread = members.filter((member) => !member.readAt).length;
+    const [newest] = members;
+    return {
+      ...newest,
+      body: `${newest.body} (${members.length} updates)`,
+      groupedIds: members.map((member) => member.id),
+      groupedUnreadCount: unread,
+      readAt: unread > 0 ? null : newest.readAt,
+    };
+  });
+}
+
 const TYPE_ICONS: Record<string, ReactNode> = {
   action_item_assigned: <ListChecks />,
   ai_notes_ready: <Sparkles />,
@@ -186,11 +224,29 @@ export function ActivityList({
     );
   }
 
-  const today = visible.filter((item) => isToday(item.createdAt));
-  const earlier = visible.filter((item) => !isToday(item.createdAt));
+  const grouped = groupActivity(visible);
+  const needsYou = grouped.filter((item) => !item.readAt && NEEDS_YOU_TYPES.has(item.type));
+  const needsYouIds = new Set(needsYou.map((item) => item.id));
+  const rest = grouped.filter((item) => !needsYouIds.has(item.id));
+  const today = rest.filter((item) => isToday(item.createdAt));
+  const earlier = rest.filter((item) => !isToday(item.createdAt));
 
   return (
     <>
+      {needsYou.length > 0 && filter !== "mentions" ? (
+        <NotificationSection title="Needs you">
+          {needsYou.map((item) => (
+            <ActivityRow item={item} key={item.id} onOpen={onOpen} />
+          ))}
+        </NotificationSection>
+      ) : null}
+      {needsYou.length > 0 && filter === "mentions" ? (
+        <NotificationSection title="Unread">
+          {needsYou.map((item) => (
+            <ActivityRow item={item} key={item.id} onOpen={onOpen} />
+          ))}
+        </NotificationSection>
+      ) : null}
       {today.length > 0 ? (
         <NotificationSection title="Today">
           {today.map((item) => (

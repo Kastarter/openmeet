@@ -169,3 +169,21 @@ export async function withSystemPreviewNames<
     return text === room.lastMessageText ? room : { ...room, lastMessageText: text };
   });
 }
+
+/** Rewrites "@om_…" usernames in plain text to "@Display Name" (notification bodies). */
+export async function displayMentionText(text: string) {
+  const usernames = [...new Set([...text.matchAll(PREVIEW_MENTION)].map((match) => match[1]))].filter(
+    (username) => username !== "all" && username !== "here",
+  );
+  if (!usernames.length) return text;
+  try {
+    const people = await lookup(usernames);
+    return text.replace(PREVIEW_MENTION, (whole, username: string) => {
+      const name = people.get(cacheKey(username))?.name;
+      return name ? `@${name}` : whole;
+    });
+  } catch (error) {
+    console.warn("[messaging] could not resolve mention names", error);
+    return text;
+  }
+}
