@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock3, LoaderCircle, ShieldCheck, UserRoundCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCallSession } from "@/components/call-session-provider";
@@ -186,6 +186,7 @@ export function MeetingAdmissionPanel({
   onLobbyEnabledChange,
   onRequestCreated,
   onWaitingCountChange,
+  requestOnMount = false,
 }: {
   initialAdmissionStatus: MeetingAdmissionStatus | null;
   initialLobbyEnabled: boolean;
@@ -198,6 +199,11 @@ export function MeetingAdmissionPanel({
   onLobbyEnabledChange?: (enabled: boolean) => void;
   onRequestCreated?: () => void;
   onWaitingCountChange?: (count: number) => void;
+  /**
+   * Send the entry request as soon as the panel mounts. The pre-join screen
+   * already said "Ask to join", so a second "Request entry" click is not needed.
+   */
+  requestOnMount?: boolean;
 }) {
   const copy = preferredLanguage === "ar" ? COPY.ar : COPY.en;
   const { setLobbyEnabled } = useCallSession();
@@ -311,6 +317,18 @@ export function MeetingAdmissionPanel({
 
     return () => window.clearInterval(interval);
   }, [isHost, refreshParticipantRequest, request?.status]);
+
+  const autoRequestedRef = useRef(false);
+  useEffect(() => {
+    if (!requestOnMount || isHost || !lobbyEnabled || request || autoRequestedRef.current) {
+      return;
+    }
+
+    autoRequestedRef.current = true;
+    void handleRequestAdmission();
+    // handleRequestAdmission is recreated every render; one attempt is the intent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHost, lobbyEnabled, request, requestOnMount]);
 
   const statusLabel = useMemo(() => {
     if (!request) {

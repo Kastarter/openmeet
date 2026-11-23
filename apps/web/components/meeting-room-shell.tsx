@@ -1534,6 +1534,11 @@ export function MeetingRoomShell({
     ) : null;
   }
 
+  // A non-host who still needs the host's approval asks to join from the
+  // pre-join screen; the entry request is sent when they press it.
+  const needsAdmission =
+    !isHost && meeting.lobbyEnabled && meeting.admissionStatus !== "admitted";
+
   if (!prejoinSettings && !hasLiveSessionForThisMeeting) {
     return (
       <MeetingPrejoin
@@ -1541,6 +1546,7 @@ export function MeetingRoomShell({
         durationMinutes={meeting.durationMinutes}
         initialAudioMuted={startWithAudioMuted}
         initialVideoMuted={startWithVideoMuted}
+        joinLabel={needsAdmission ? "Ask to join" : undefined}
         meetingTitle={meeting.title}
         onCancel={() => router.push("/meetings")}
         onJoin={setPrejoinSettings}
@@ -1634,6 +1640,7 @@ export function MeetingRoomShell({
         meetingSlug={meeting.slug}
         onRequestCreated={() => setCanEnterWaitingLobby(true)}
         preferredLanguage={user.preferredLanguage}
+        requestOnMount={Boolean(prejoinSettings) && !hasLiveSessionForThisMeeting}
       />
     ) : null;
   const roomStage = (
