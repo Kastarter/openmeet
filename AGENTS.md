@@ -80,6 +80,10 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Fonts fall back to system UI fonts when `--font-inter` is absent. Do not use `next/font/google`; offline and sandboxed builds cannot fetch it.
 - Touch targets are at least 44px. Check new pages at 1440px and 390px wide with no horizontal overflow.
 - Use the library `Tabs` for tablists so roving focus and tab/panel linkage work.
+- Portal pages put their title (and subtitle) in `PageChrome header`, not in a body `h1` under the small topbar label. On phones the header actions wrap below the title.
+- Confirms go through `useConfirmDialog()` (`components/confirm-dialog.tsx`), never `window.confirm`. Render its element in a component that outlives the menu that triggered it.
+- People fields pass `suggestions` (directory name and email) to `TokenInput`, so people are picked by name, not typed as emails.
+- Format times with a fixed locale (`"en"`) and `useBrowserTimeZone()` in anything server-rendered; a default locale gives "a.m." on the server and "AM" in the browser (hydration error).
 - Settings-style pages use `SettingsSection` / `SettingsRow` / `SettingsLinkRow` in a 720px column. Every control saves on change (text on blur or Enter) and calls `notifySaved()`; no Save buttons. Rows stack by container width, so they also work inside `Sheet` (the right side panel).
 - Form dialogs use `Dialog.Popup size="form" layout="sectioned"` (fixed header and footer, scrolling body, bottom sheet under 640px) with `PropertyRow`, `DateTimeRangeField`, `TimeZonePicker`, `SegmentedControl`, `TokenInput`, `FileDropzone` and `Disclosure`. Field focus is neutral (`fieldFocusClasses`); only errors are red, because brand red and error red are nearly the same hue.
 - `--card` is translucent in dark mode. Opaque overlays use `bg-dialog`; picker panels over a dialog use `bg-dialog-raised`.
