@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
 import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
-import { isTranscriptionConfigured, transcribeFile } from "@/lib/speech/transcribe";
+import { isTranscriptionConfigured, transcribeFile, TranscriptionError } from "@/lib/speech/transcribe";
 
 export const runtime = "nodejs";
 
@@ -67,10 +67,17 @@ export async function POST(request: Request) {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
     // Which provider answered (not a secret); lets ops and e2e tell HUMAIN from the fallback.
-    const provider = "provider" in result && typeof result.provider === "string" ? result.provider : "default";
+    const provider = result.provider;
     return json({ text: result.text.trim() }, 200, { "X-Transcription-Provider": provider });
   } catch (error) {
     if (request.signal.aborted) return json({ error: "Cancelled." }, 499);
+    // TranscriptionError messages are written for people (lib/speech/transcribe.ts).
+    if (error instanceof TranscriptionError) {
+      const status =
+        error.code === "not_configured" ? 503 : error.code === "unsupported_audio" ? 415 : error.code === "too_long" ? 413 : 502;
+      if (status === 502) console.error("Dictation transcription failed", error);
+      return json({ error: error.message }, status);
+    }
     console.error("Dictation transcription failed", error);
     return json({ error: "Could not transcribe that. Try again." }, 502);
   }
