@@ -16,6 +16,7 @@ export const MEETING_ATTACHMENT_CONTENT_TYPES = new Set([
   "image/png",
   "image/webp",
   "text/csv",
+  "text/markdown",
   "text/plain",
 ]);
 

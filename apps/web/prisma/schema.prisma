@@ -714,6 +714,8 @@ model MeetingChatMessage {
   content   String            @db.Text
   status    MeetingChatStatus
   error     String?           @db.VarChar(64)
+  /// Assistant extras: tool steps, web sources, created files, transcript citations.
+  parts     Json?
   createdAt DateTime          @default(now()) @db.Timestamptz(3)
 
   meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)

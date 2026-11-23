@@ -367,6 +367,8 @@ function getFrameHostClipElement(target: HTMLElement) {
  *       End-for-all confirm dialog live here
  *   95  pointer-events-none stage overlay layer (reactions, captions,
  *       whiteboard fallback), which is a DOM child of the stage section
+ *   96  the room side panel below md, where it overlays the stage (it would
+ *       otherwise sit under the agent chip and captions)
  *  250  Foundation's portalled overlays — dropdowns, selects, popovers,
  *       tooltips, context menus, dialogs, drawers, sheets
  *

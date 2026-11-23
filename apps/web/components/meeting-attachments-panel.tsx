@@ -4,6 +4,15 @@ import { useEffect, useState } from "react";
 import { Download, Paperclip, Trash2 } from "lucide-react";
 import { toast } from "@openmeet/ui";
 
+import {
+  FilePreviewProvider,
+  useFilePreview,
+} from "@/components/messaging/file-preview/file-preview-provider";
+import type { MeetingAiFile } from "@/lib/meeting-ai/protocol";
+
+/** Same name as `MEETING_ATTACHMENT_ADDED_EVENT` in the Meeting AI panel. */
+const ATTACHMENT_ADDED_EVENT = "openmeet:meeting-attachment-added";
+
 interface MeetingAttachmentRow {
   canDelete: boolean;
   contentType: string;
@@ -45,19 +54,67 @@ function attachmentError(body: unknown, status: number) {
   return `Attachment request failed (${status}).`;
 }
 
-export function MeetingAttachmentsPanel({
+export function MeetingAttachmentsPanel(props: {
+  attachments: MeetingAttachmentRow[];
+  meetingId: string;
+}) {
+  return (
+    <FilePreviewProvider>
+      <MeetingAttachmentsList {...props} />
+    </FilePreviewProvider>
+  );
+}
+
+function MeetingAttachmentsList({
   attachments,
   meetingId,
 }: {
   attachments: MeetingAttachmentRow[];
   meetingId: string;
 }) {
+  const { openFile } = useFilePreview();
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(
     null,
   );
   const [rows, setRows] = useState(attachments);
 
   useEffect(() => setRows(attachments), [attachments]);
+
+  // Files Meeting AI creates appear here without a reload.
+  useEffect(() => {
+    function onAdded(event: Event) {
+      const detail = (event as CustomEvent<{ file?: MeetingAiFile; meetingId?: string }>).detail;
+      const file = detail?.file;
+      if (!file || detail.meetingId !== meetingId) return;
+      setRows((current) =>
+        current.some((row) => row.id === file.id)
+          ? current
+          : [
+              {
+                canDelete: true,
+                contentType: file.contentType,
+                createdAt: new Date().toISOString(),
+                filename: file.filename,
+                id: file.id,
+                sizeBytes: String(file.sizeBytes),
+                uploadedByName: "you with OpenMeet AI",
+              },
+              ...current,
+            ],
+      );
+    }
+    window.addEventListener(ATTACHMENT_ADDED_EVENT, onAdded);
+    return () => window.removeEventListener(ATTACHMENT_ADDED_EVENT, onAdded);
+  }, [meetingId]);
+
+  const downloadUrl = (attachment: MeetingAttachmentRow) =>
+    `/api/meetings/${encodeURIComponent(meetingId)}/attachments/${encodeURIComponent(attachment.id)}/download`;
+  const previewFiles = rows.map((row) => ({
+    name: row.filename,
+    size: Number(row.sizeBytes) || null,
+    type: row.contentType,
+    url: downloadUrl(row),
+  }));
 
   async function deleteAttachment(attachment: MeetingAttachmentRow) {
     if (deletingAttachmentId) {
@@ -113,12 +170,16 @@ export function MeetingAttachmentsPanel({
                 size={16}
               />
               <div className="portal-attachment-body">
-                <a
-                  className="portal-attachment-name"
-                  href={`/api/meetings/${encodeURIComponent(meetingId)}/attachments/${encodeURIComponent(attachment.id)}/download`}
+                <button
+                  className="portal-attachment-name cursor-pointer text-start hover:underline"
+                  onClick={() => {
+                    const file = previewFiles.find((entry) => entry.url === downloadUrl(attachment));
+                    if (file) openFile(file, previewFiles);
+                  }}
+                  type="button"
                 >
                   {attachment.filename}
-                </a>
+                </button>
                 <p className="portal-attachment-meta">
                   {formatAttachmentSize(attachment.sizeBytes)} · Uploaded by{" "}
                   {attachment.uploadedByName}

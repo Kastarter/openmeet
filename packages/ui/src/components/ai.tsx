@@ -3,7 +3,7 @@
 import * as React from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDown, ArrowUp, Minimize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Minimize2, Square } from "lucide-react";
 
 import { cn } from "../lib/utils";
 
@@ -128,6 +128,35 @@ export interface AIInputProps {
   submitButton?: (props: SubmitButtonRenderProps) => React.ReactElement;
   /** Accessible name for the send button. */
   submitLabel?: string;
+  /** Accessible name for the field. Defaults to the placeholder. */
+  ariaLabel?: string;
+  /**
+   * Compact only: the field grows with its text up to about six lines
+   * instead of scrolling inside one line.
+   */
+  autoGrow?: boolean;
+  /** A reply is streaming: the send button becomes a stop button. */
+  streaming?: boolean;
+  onStop?: () => void;
+  stopLabel?: string;
+}
+
+function StopButton({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      data-slot="ai-input-stop"
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background after:absolute after:-inset-1.5",
+        "transition-opacity duration-150 ease-out hover:opacity-85",
+        FOCUS_OUTLINE,
+      )}
+    >
+      <Square aria-hidden className="size-3 fill-current" />
+    </button>
+  );
 }
 
 function SendButton({
@@ -177,6 +206,11 @@ export function AIInput({
   leadingIcon,
   submitButton,
   submitLabel = "Send message",
+  ariaLabel,
+  autoGrow = false,
+  streaming = false,
+  onStop,
+  stopLabel = "Stop response",
 }: AIInputProps) {
   const [ownValue, setOwnValue] = React.useState(defaultValue);
   const [focused, setFocused] = React.useState(false);
@@ -215,7 +249,9 @@ export function AIInput({
     className,
   );
 
-  const submitControl = submitButton ? (
+  const submitControl = streaming && onStop ? (
+    <StopButton onClick={onStop} label={stopLabel} />
+  ) : submitButton ? (
     submitButton({ onClick: submit, disabled: disabled || !hasText })
   ) : (
     // An empty input keeps the button red; submit() ignores the click.
@@ -231,7 +267,7 @@ export function AIInput({
     readOnly: disabled,
     "aria-disabled": disabled || undefined,
     placeholder,
-    "aria-label": placeholder,
+    "aria-label": ariaLabel ?? placeholder,
   };
 
   const textClass =
@@ -270,7 +306,12 @@ export function AIInput({
 
   return (
     <div data-slot="ai-input" data-variant={variant} className={shell}>
-      <div className="relative flex w-full flex-row items-center gap-2 rounded-[inherit] bg-transparent px-4 py-4">
+      <div
+        className={cn(
+          "relative flex w-full flex-row gap-2 rounded-[inherit] bg-transparent",
+          autoGrow ? "items-end py-3 ps-4 pe-3" : "items-center px-4 py-4",
+        )}
+      >
         {leadingIcon ? <span className="shrink-0 text-muted-foreground">{leadingIcon}</span> : null}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {variant === "inline" ? (
@@ -288,7 +329,12 @@ export function AIInput({
               rows={1}
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              className={cn("h-[32px] flex-1 resize-none overflow-y-auto text-base leading-6", textClass)}
+              className={cn(
+                "flex-1 resize-none overflow-y-auto text-base leading-6",
+                // field-sizing grows the box with its text; browsers without it keep one scrolling line.
+                autoGrow ? "field-sizing-content max-h-36 min-h-8 py-1" : "h-[32px]",
+                textClass,
+              )}
               {...fieldEvents}
             />
           )}

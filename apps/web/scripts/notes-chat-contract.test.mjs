@@ -206,18 +206,18 @@ test("POST persists both messages before creating the provider stream", () => {
   assert.match(persistence, /role: "assistant",\s+status: "streaming"/);
   assert.ok(
     post.indexOf("turnState = await persistMeetingChatTurn") <
-      post.indexOf("return textStreamResponse"),
+      post.indexOf("return meetingAiStreamResponse"),
   );
   assert.doesNotMatch(
     post.slice(0, post.indexOf("turnState = await persistMeetingChatTurn")),
-    /getLlmProvider\(|\.stream\(\{/,
+    /getLlmProvider\(|\.stream\(\{|runToolLoop\(/,
   );
 });
 
 test("stream cancellation and provider errors finalize durable assistant states", () => {
   const stream = section(
     routeSource,
-    "function textStreamResponse",
+    "function meetingAiStreamResponse",
     "export async function POST",
   );
   const terminalUpdate = section(
@@ -227,7 +227,7 @@ test("stream cancellation and provider errors finalize durable assistant states"
   );
   const patch = routeSource.slice(routeSource.indexOf("export async function PATCH"));
 
-  assert.match(stream, /getLlmProvider\(\)[\s\S]+?\.stream\(\{[\s\S]+?signal: providerAbortController\.signal/);
+  assert.match(stream, /getLlmProvider\(\)[\s\S]+?runToolLoop\(\{[\s\S]+?signal: providerAbortController\.signal/);
   assert.match(stream, /request\.signal\.addEventListener\("abort", abortProvider/);
   assert.match(stream, /await finalizeAssistant\("aborted", "aborted"\)/);
   assert.match(
@@ -268,18 +268,16 @@ test("GET is authorized, rate limited, user-scoped, paginated, and newest-last",
   );
 });
 
-test("an empty meeting record completes locally without an LLM call", () => {
+test("without a meeting record the assistant still runs, told there is nothing to cite", () => {
   const post = section(
     routeSource,
     "export async function POST",
     "export async function GET",
   );
-  const emptyBranch = section(post, "if (!hasMeetingRecord)", "const meetingContext");
 
-  assert.match(emptyBranch, /NO_MEETING_RECORD_RESPONSE/);
-  assert.match(emptyBranch, /status: "complete"/);
-  assert.match(emptyBranch, /return new Response\(NO_MEETING_RECORD_RESPONSE/);
-  assert.doesNotMatch(emptyBranch, /getLlmProvider|\.stream\(/);
+  assert.match(post, /buildSystemPrompt\(\{[\s\S]+?hasMeetingRecord,/);
+  assert.match(routeSource, /There is no transcript or notes for this meeting yet/);
+  assert.doesNotMatch(routeSource, /NO_MEETING_RECORD_RESPONSE/);
 });
 
 test("the panel hydrates, stops, retries, counts down, and owns 44px controls", () => {
@@ -292,16 +290,15 @@ test("the panel hydrates, stops, retries, counts down, and owns 44px controls", 
   assert.match(clientSource, /Retry in \$\{retryAfterSeconds\}s/);
   assert.match(clientSource, /previousUserPrompt\(messages, messageId\)/);
   assert.match(clientSource, /No meeting record yet/);
-  assert.match(clientSource, /!hasMeetingRecord \|\| isLoadingHistory \|\| isStreaming/);
+  assert.match(clientSource, /const inputDisabled = isLoadingHistory \|\| retryAfterSeconds > 0/);
+  assert.match(clientSource, /application\/x-ndjson/);
   assert.doesNotMatch(clientSource, /data\.error/);
   assert.doesNotMatch(clientSource, /messages: requestMessages/);
   assert.match(shellSource, /hasMeetingRecord=\{Boolean\(/);
   assert.match(shellSource, /hasTranscript \|\|\s+hasRoughNotes \|\|/);
   assert.match(notesPageSource, /hasRoughNotes=\{Boolean\(meeting\.notes\[0\]/);
-  assert.match(cssSource, /\.portal-chat-suggestion\{[^}]*min-height:44px/);
-  assert.match(
-    cssSource,
-    /\.portal-chat-send-button\{[^}]*height:44px[^}]*width:44px/,
-  );
-  assert.match(cssSource, /\.portal-chat-retry-button\{[^}]*min-height:44px/);
+  // The composer is the shared AIInput (32px send circle with a 44px hit area).
+  assert.match(clientSource, /<AIInput[\s\S]+?ariaLabel="Ask this meeting"[\s\S]+?onStop=\{stopStreaming\}/);
+  assert.match(clientSource, /pointer-coarse:min-h-11/);
+  void cssSource;
 });

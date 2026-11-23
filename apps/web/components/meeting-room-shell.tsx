@@ -161,9 +161,8 @@ const MEETING_STATUS_POLL_INTERVAL_MS = 10_000;
 const PARTICIPANT_PRESENCE_TOAST_ID = "meeting-participant-presence";
 
 /**
- * `MeetingChatPanel` only makes an `[S<n>]` citation clickable when `n` is in
- * this list. The room has no transcript reader to scroll, so the list stays
- * empty and citations stay inert text — see the mount site for why.
+ * Transcript lines the host page can scroll to. The room has no transcript
+ * reader, so this stays empty; `MeetingChatPanel` shows cited lines itself.
  */
 const NO_EVIDENCE_TARGETS: number[] = [];
 
@@ -901,12 +900,11 @@ function MeetingRoomSidePanel({
              here, which stacked two headers in a narrow panel and read as
              clutter. Notes still live on the meeting notes page, which is the
              surface built for reading them. */
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="flex min-h-0 flex-1 flex-col">
             <MeetingChatPanel
-              // The room has no transcript viewer to scroll to, so no segment
-              // index is jumpable here: citations render as plain [S<n>] text
-              // instead of pretending to be clickable. The notes page keeps the
-              // interactive version.
+              // The room has no transcript viewer to scroll to. Citations
+              // still become chips once the answer completes: the server
+              // resolves them to transcript lines shown under the answer.
               evidenceSegmentIndexes={NO_EVIDENCE_TARGETS}
               hasMeetingRecord={hasMeetingRecord}
               hasTranscript={hasTranscript}
@@ -2146,8 +2144,10 @@ export function MeetingRoomShell({
               // Connect's aside is `m-3 w-[min(25rem,34vw)] min-w-80`. Below
               // `md` there is no room for a 20rem column beside the stage, so
               // the same card overlays the stage and clears the dock row. It is
-              // in-call chrome over the stage, so z-80 (above the call host at 60).
-              className="portal-room-notes absolute inset-x-2 bottom-24 top-2 z-[80] md:static md:inset-auto md:m-3 md:ms-0 md:w-[min(25rem,34vw)]"
+              // in-call chrome over the stage, so z-96 (above the stage overlay layer at 95).
+              // --card is translucent in dark mode; over live video the overlay
+              // must be opaque or captions and tiles show through it.
+              className="portal-room-notes absolute inset-x-2 bottom-24 top-2 z-[96] max-md:bg-dialog md:z-auto md:static md:inset-auto md:m-3 md:ms-0 md:w-[min(25rem,34vw)]"
               controlSurface={controlSurface}
               hostAdmissionPanel={hostAdmissionPanel}
               isHost={isHost}

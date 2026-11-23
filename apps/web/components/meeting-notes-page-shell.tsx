@@ -1404,6 +1404,7 @@ export function MeetingNotesPageShell({
 
                   <TabsContent className="mt-4" value="ask">
                     <MeetingChatPanel
+                      className="h-[min(720px,75dvh)] overflow-clip rounded-xl border border-border"
                       evidenceSegmentIndexes={evidenceSegmentIndexes}
                       hasMeetingRecord={Boolean(
                         hasTranscript ||

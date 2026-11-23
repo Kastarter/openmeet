@@ -2138,6 +2138,14 @@
   background: var(--card);
 }
 
+/* Below md the side panel overlays the stage on an opaque bg-dialog; the
+ * translucent dark --card here would let the video show through. */
+@media (max-width: 767.98px) {
+  .portal-connect-live-room .portal-room-side-content {
+    background: transparent;
+  }
+}
+
 /* The side content was a content-sized grid, so each tab's card stopped at its
  * natural height and left dead space below it — the transcript filled only the
  * top half and the meeting-chat composer floated mid-panel. Fill the panel and
