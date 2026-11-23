@@ -170,8 +170,7 @@ function ParticipantTile({
   return (
     <div
       className={cn(
-        "relative isolate overflow-hidden rounded-xl bg-[#16191d] ring-inset transition-shadow duration-150",
-        highlight && isSpeaking && !isScreenShare ? "ring-2 ring-primary" : "ring-1 ring-white/5",
+        "relative isolate overflow-hidden rounded-xl bg-[#16191d] ring-1 ring-inset ring-white/5",
         className,
       )}
       data-identity={identity}
@@ -212,6 +211,17 @@ function ParticipantTile({
           )}
         </div>
       )}
+
+      {/* An inset ring on the tile itself is painted under the video, so the
+          active-speaker ring is its own layer above it. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute inset-0 z-[1] rounded-[inherit] ring-2 ring-inset ring-primary transition-opacity duration-150",
+          highlight && isSpeaking && !isScreenShare ? "opacity-100" : "opacity-0",
+        )}
+        data-testid="call-tile-speaking-ring"
+      />
 
       {!compact ? (
         <div className="pointer-events-none absolute end-2 top-2 flex items-center gap-1.5">
