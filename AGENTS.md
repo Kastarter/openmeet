@@ -229,6 +229,10 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 Verified against the current tree. Remove an entry when you fix it.
 
 - Background blur and virtual backgrounds are not applied in calls yet (planned with `@livekit/track-processors` once its MediaPipe assets are self-hosted); the background library only stores images.
+- In-meeting chat is organizer and invitees only (`resolveMeetingMessagingRoom`); a link-only participant (anyone in a personal room) sees "Meeting chat is not available."
+- Calls under bandwidth starvation: with 5 people on video and 1 Mbps down each, video fills the link and audio sees 20-35% loss and 0.5-0.8 s delay (MOS about 1.5). LiveKit runs without `congestion_control.allow_pause` and the client has no poor-network video downgrade. At 2 Mbps, or with one weak participant, audio holds (MOS 3.6-4.3 with 3-6% loss).
+- A media-only outage (signal still up) shows no "Reconnecting" state for about 10 s; media resumes on its own.
+- Chrome's CDP network emulation does not touch WebRTC packets. To test calls on a bad network, route media through a userspace UDP proxy (rewrite the remote ICE candidates in page) or use OS-level shaping.
 - Removing a participant does not ban them; the token route will issue a new token if they reopen the link, and a token they already hold works until it expires (10 minutes).
 - Not rebuilt on LiveKit yet: recording (LiveKit Egress; the worker still reads `JIBRI_RECORDINGS_DIR` / `JIBRI_FFMPEG_IMAGE`), breakout rooms, the shared whiteboard, and make co-host.
 - LiveKit in dev advertises the LAN address it started with; after a network change every new WebRTC connection fails ICE (`wait_pc_connection timed out`). `scripts/dev-services.sh start` restarts it when the address changed (`livekit.node-ip` in the run dir) and leaves a watcher (`livekit-ip-watch.log`) that does the same every 10 s; `status` warns.
