@@ -473,7 +473,7 @@ export function ChatToolbarButton({ label, active, className, ref, ...rest }: Ch
       title={label}
       type="button"
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
+        "relative inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5 [&_svg]:size-4",
         active && "bg-accent text-foreground",
         className,
       )}

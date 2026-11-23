@@ -40,7 +40,8 @@
   /* Surfaces */
   --background: #ffffff;
   --card: #ffffff;
-  --popover: rgb(255 255 255 / 95%);
+  /* Opaque: menus over text must not let it show through. */
+  --popover: #ffffff;
   /* Opaque surface for modal dialogs and sheets. --card is translucent in dark mode. */
   --dialog: #ffffff;
   /* Picker panels that open over a dialog: one step lighter than --dialog in dark mode. */
@@ -150,7 +151,7 @@
 
   --background: #161616;
   --card: rgb(255 255 255 / 3%);
-  --popover: rgb(0 0 0 / 95%);
+  --popover: #0a0a0a;
   --dialog: #1b1b1c;
   --dialog-raised: #252527;
   /* Plain black lift in dark mode; the warm shadow inks read as a red glow here. */

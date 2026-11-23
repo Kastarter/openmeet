@@ -52,12 +52,18 @@ const focusGrow = "focus-visible:scale-[1.015] motion-reduce:focus-visible:scale
 
 // Destructive follows docs/BRAND.md: tinted at rest, solid red only on hover,
 // so it never looks like the (also red) primary button.
+// Touch screens get a 44px tall (and at least 44px wide) invisible hit area,
+// so compact buttons stay easy to tap without changing their look.
+const touchHitArea =
+  "relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:h-11 pointer-coarse:after:w-full pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:content-['']";
+
 const destructiveHoverFill =
   "hover:border-destructive hover:bg-destructive hover:text-white dark:hover:bg-destructive";
 
 export const buttonVariants = cva(
   [
     "group/button inline-flex shrink-0 origin-center select-none items-center justify-center whitespace-nowrap",
+    touchHitArea,
     "border border-transparent bg-clip-padding text-sm font-medium outline-none",
     "transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 ease-out motion-reduce:transition-none",
     "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
