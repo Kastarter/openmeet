@@ -85,6 +85,7 @@ import type {
   NotesMeetingSummary,
   ScheduledMeetingConfirmation,
 } from "@/lib/meeting-summaries";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 
 interface DashboardShellProps {
   actionFeed: HomeActionFeedCard[];
@@ -123,19 +124,6 @@ function formatAbsoluteDate(value: string, timeZone: string) {
     timeZoneName: "short",
     year: "numeric",
   }).format(new Date(value));
-}
-
-function confirmMeetingCancellation(
-  event: FormEvent<HTMLFormElement>,
-  title: string,
-) {
-  const confirmed = window.confirm(
-    `Cancel "${title}"? Existing recordings, transcripts, and notes will be retained.`,
-  );
-
-  if (!confirmed) {
-    event.preventDefault();
-  }
 }
 
 function formatRelativeDate(value: string, generatedAt: string) {
@@ -510,21 +498,43 @@ function ScheduleMeetingSubmitButton({
   );
 }
 
-function CancelMeetingButton({ title }: { title: string }) {
-  const { pending } = useFormStatus();
+/** Cancel with the in-app confirm (it used window.confirm before a form submit). */
+function CancelMeetingControl({ meetingId, title }: { meetingId: string; title: string }) {
+  const [confirmAction, confirmDialog] = useConfirmDialog();
+  const [pending, startCancel] = useTransition();
 
   return (
-    <Button
-      appearance="ghost"
-      aria-label={`Cancel ${title}`}
-      loading={pending}
-      size="sm"
-      startIcon={<Trash2 className="size-4" />}
-      type="submit"
-      variant="destructive"
-    >
-      {pending ? "Canceling" : "Cancel"}
-    </Button>
+    <>
+      <Button
+        appearance="ghost"
+        aria-label={`Cancel ${title}`}
+        loading={pending}
+        onClick={async () => {
+          const confirmed = await confirmAction({
+            cancelLabel: "Keep meeting",
+            confirmLabel: "Cancel meeting",
+            description: "Existing recordings, transcripts, and notes will be retained.",
+            destructive: true,
+            title: `Cancel “${title}”?`,
+          });
+          if (!confirmed) return;
+          startCancel(async () => {
+            try {
+              await cancelMeetingAction(meetingId);
+            } catch {
+              toast.error("Meeting could not be canceled. Please try again.");
+            }
+          });
+        }}
+        size="sm"
+        startIcon={<Trash2 className="size-4" />}
+        type="button"
+        variant="destructive"
+      >
+        {pending ? "Canceling" : "Cancel"}
+      </Button>
+      {confirmDialog}
+    </>
   );
 }
 
@@ -2156,12 +2166,7 @@ function MeetingRow({
           ) : null}
           {allowCancel ? <CopyLinkButton path={`/m/${meeting.slug}`} /> : null}
           {canCancel ? (
-            <form
-              action={cancelMeetingAction.bind(null, meeting.id)}
-              onSubmit={(event) => confirmMeetingCancellation(event, meeting.title)}
-            >
-              <CancelMeetingButton title={meeting.title} />
-            </form>
+            <CancelMeetingControl meetingId={meeting.id} title={meeting.title} />
           ) : null}
         </div>
       </div>
