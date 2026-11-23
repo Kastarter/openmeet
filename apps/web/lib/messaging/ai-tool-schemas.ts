@@ -20,6 +20,13 @@ export const searchAiConversationsInputSchema = z
   })
   .strict();
 
+export const listRecentActivityInputSchema = z
+  .object({
+    limit: z.number().int().min(1).max(12).default(8),
+    since: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+
 export const listAiConversationsInputSchema = z
   .object({
     limit: z.number().int().min(1).max(25).default(10),
