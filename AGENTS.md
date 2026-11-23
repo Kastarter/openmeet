@@ -166,7 +166,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - `LLM_PROVIDER=bedrock` (default, Converse/ConverseStream, standard AWS credential chain) or `openai-compatible` (`LLM_OPENAI_*`). Tiers: `quality` (`BEDROCK_MODEL_ID`) and `fast` (`BEDROCK_FAST_MODEL_ID`, used for caption translation).
 - `sdkRetries` defaults to 0 so callers own retry policy. Current Claude models on Bedrock reject `temperature`; leave it unset there. A request without `tools` flattens earlier tool turns to text, because Converse rejects tool blocks without a tool config.
 - The Bedrock runtime client speaks HTTP/2; tests stub it with `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` pointing at a `node:http2` server, not by mocking `fetch`.
-- `stream()` emits `tool_use` events (input assembled from the streamed JSON) when `tools` are set. `lib/ai/tool-loop.ts` (`runToolLoop`) is the shared streaming tool loop; its last round has no tools so the model must answer.
+- `stream()` emits `tool_start` when a tool call begins and `tool_use` (input assembled from the streamed JSON) when it ends, when `tools` are set. `lib/ai/tool-loop.ts` (`runToolLoop`, `onToolStart`) is the shared streaming tool loop; its last round has no tools so the model must answer. Bedrock reports a model refusal as `content_filtered` with no text; show a fixed "can't help" reply, not a retryable failure.
 - Web research (`lib/ai/web-search.ts`, `lib/ai/web-tools.ts`): `WEB_SEARCH_PROVIDER=searxng|brave|tavily|off` (`SEARXNG_URL`, `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY`). SearXNG is the default and runs in `deploy/` and `docker/searxng` (JSON format on, limiter off, never public). The search endpoint is operator-trusted; pages go only through `publicWebFetch` (`lib/agents/url-safety.ts`: public addresses only in every environment, each redirect rechecked, 12 s, 2 MB, 12k chars). `read_web_pages` only opens URLs from this run's search results or the person's own message, so injected text cannot exfiltrate to an arbitrary URL. Meeting AI and the Chat assistant both use these tools.
 
 ### Meeting AI (`components/meeting-chat-panel.tsx`, `app/api/meetings/[id]/chat`, `lib/meeting-ai`)
@@ -175,6 +175,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Tools: `web_search`, `read_web_pages`, `create_meeting_file`. Files are real `MeetingAttachment`s uploaded as the asker (markdown always; docx/pdf via LibreOffice from sanitized HTML, raw HTML and images dropped), at most 3 per turn and under the attachment upload rate limit. Tool errors shown to the model are fixed strings; storage/config errors are only logged.
 - The panel fills its container (one scroller, sticks to the bottom while streaming unless the reader scrolled up) and uses the shared `AIInput` (`autoGrow`, `streaming`/`onStop`). Citations become chips once the answer completes; clicking shows the cited transcript lines under the answer (and scrolls the notes-page transcript when that page passes `evidenceSegmentIndexes`). New files raise `openmeet:meeting-attachment-added` so the Files panel updates; meeting attachments open in the shared file viewer (Office via `.../download/preview?format=pdf`).
 - Below `md` the room side panel overlays the stage at z-96 on opaque `bg-dialog`. `npm run test:meeting-ai` covers the tool loop, SSRF guard, page allowlist and route/panel contracts.
+- Transcripts up to 160k chars (`FULL_TRANSCRIPT_CHAR_BUDGET`, about three hours) go to the model whole; lexical retrieval over a long meeting missed rephrased facts, Arabic lines, follow-ups and reversed decisions. Output is 12,000 tokens by default (`MEETING_CHAT_MAX_TOKENS`) because a whole document is one tool call. A 68-minute EN/AR eval (28 questions, citations, latency) lives outside the repo; rerun one like it after prompt or retrieval changes.
 
 ### Composers, dictation and voice
 
@@ -186,6 +187,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 
 - Lives in `lib/messaging/ai-*.ts`: conversations, memory, versioned drafts with compare-and-swap, proposals, and attachments.
 - Context (open drafts, recent chats) is assembled on the server and injected into the system prompt, bounded and marked untrusted. Do not leave recall to the model.
+- "What did I miss" uses `list_recent_activity` (joined rooms with activity in 24 h, unread/mention counts, `mentionsYou`/`fromYou`), not keyword search. Tool results are clamped per tool (`TOOL_RESULT_CHARS`; `get_meeting_notes` 90k with transcript segments dropped, since `text` has every line).
 - Tool results are model-influenced input. An id in a tool result is not proof of ownership; recheck before binding.
 - No tool performs an outward-facing action directly. Proposals produce a card the user must confirm. This confirm gate, not the prompt, bounds prompt injection.
 
@@ -195,6 +197,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - HUMAIN token API: the body must include `agentName` or no agent joins (`name` and participant attributes are ignored). `roomMetadata.voice`, `tts_mode` and `system_prompt` are honoured; the agent echoes `{requested, effective: {..., ignored_metadata}}` into room metadata, so check it there when adding keys. The service returns an `https` URL; clients need `wss`.
 - The voice agent runs on the provider side with its own LLM and has no OpenMeet tools or data. `lib/voice/persona.ts` tells it to call itself OpenMeet AI and never name the vendor or model. It speaks Arabic or English and publishes `lk.transcription` text streams for both sides and `lk.agent.state` as a participant attribute.
 - `e2e/voice-mode.spec.ts` drives a real session with Chrome's fake mic (`VOICE_E2E_WAV`).
+- Agent speech streams carry no `lk.transcription_final="true"`; a stream that ends normally is the final agent line.
 
 ### Background processes
 
@@ -238,6 +241,7 @@ Verified against the current tree. Remove an entry when you fix it.
 - `npx tsc --noEmit` reports one error in `apps/web/lib/better-auth.ts` from Better Auth version drift.
 - `npm run lint` passes, but `eslint.config.mjs` downgrades `react-hooks/set-state-in-effect`, `react-hooks/immutability` and `react-hooks/refs` to warnings. About 28 existing sites need refactoring before those rules go back to errors.
 - `scripts/global-search-contract.test.mjs` and `scripts/notifications-contract.test.mjs` (not wired to npm scripts) still read the removed `components/portal-sidebar.tsx` and fail. jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
+- `e2e/voice-mode.spec.ts` predates the side-panel voice UI: it reads `data-voice-phase` from the dialog (now on an inner element) and a dialog footer Close button, so it fails at the first phase check although voice works.
 - `test:rate-limit` and `test:ai-proposals` need a real Postgres database. `test:ai-proposals` skips unless `AI_PROPOSAL_TEST_DATABASE_URL` is set.
 - Agents: MCP servers support no auth, bearer tokens and OAuth client credentials, not the interactive OAuth authorization-code flow. Knowledge retrieval is keyword based, with no embeddings. Streaming-edit coalescing is per process, so behind several web processes an agent can see up to two writes a second per process.
 - When you touch AI notes or action items, check for lost updates. Edits, regeneration, and live versus recording transcripts write the same rows, so use version or compare-and-swap checks.
