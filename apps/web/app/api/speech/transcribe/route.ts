@@ -39,7 +39,7 @@ function isDictationWav(bytes: Uint8Array) {
  */
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user) return json({ error: "Sign in to use dictation." }, 401);
+  if (!user || user.sessionScope !== "full") return json({ error: "Sign in to use dictation." }, 401);
   if (!isTranscriptionConfigured()) return json({ error: "Dictation is not set up on this server." }, 503);
 
   const declared = Number(request.headers.get("content-length") ?? 0);

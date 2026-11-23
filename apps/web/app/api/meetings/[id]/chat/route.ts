@@ -874,6 +874,11 @@ export async function POST(request: Request, context: ChatRouteContext) {
     return chatJson({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Meeting AI is for workspace members and emailed invitees, never link guests.
+  if (user.guest) {
+    return meetingNotFound();
+  }
+
   if (!bodyResult.ok) {
     return chatJson({ error: "Invalid JSON body" }, { status: 400 });
   }
@@ -1078,6 +1083,11 @@ export async function GET(request: Request, context: ChatRouteContext) {
     return chatJson({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Meeting AI is for workspace members and emailed invitees, never link guests.
+  if (user.guest) {
+    return meetingNotFound();
+  }
+
   const meeting = await canViewMeeting(user, id);
 
   if (!meeting) {
@@ -1191,6 +1201,11 @@ export async function PATCH(request: Request, context: ChatRouteContext) {
 
   if (!user) {
     return chatJson({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Meeting AI is for workspace members and emailed invitees, never link guests.
+  if (user.guest) {
+    return meetingNotFound();
   }
 
   if (!bodyResult.ok || !bodyResult.value || typeof bodyResult.value !== "object") {

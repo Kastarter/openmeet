@@ -57,7 +57,7 @@ function serializeBackground(background: {
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user) {
+  if (!user || user.sessionScope !== "full") {
     return errorResponse("Unauthorized", 401);
   }
 
@@ -81,7 +81,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user) {
+  if (!user || user.sessionScope !== "full") {
     return errorResponse("Unauthorized", 401);
   }
 

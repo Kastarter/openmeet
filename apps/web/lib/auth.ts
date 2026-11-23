@@ -10,7 +10,7 @@ import { auth } from "@/lib/better-auth";
 import { ensureDefaultMembership } from "@/lib/identity";
 import { BETTER_AUTH_COOKIE_PREFIX } from "@/lib/identity-config";
 import { invitedMeetingAccessForNext } from "@/lib/invite-access";
-import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
+import { GUEST_EMAIL_SUFFIX, isGuestIdentityEmail } from "@/lib/guest-identity";
 import { safeRedirectPath } from "@/lib/redirects";
 import {
   consumeRateLimit,
@@ -40,9 +40,13 @@ export interface CurrentUser {
   recordingDefaultEnabled: boolean;
   // How this session was authenticated. An "invite" session may ONLY reach the
   // one meeting room named by invitedMeetingSlug — enforced by requireCurrentUser.
+  // Guests who joined from a meeting link are always "invite" scoped to the
+  // meeting they joined, whatever method minted their session.
   sessionScope?: "full" | "invite";
   invitedMeetingSlug?: string;
   invitedMeetingInviteId?: string;
+  /** A link guest (generated guest identity), not an emailed invitee. */
+  guest?: boolean;
 }
 
 export interface LoginFormState {
@@ -225,6 +229,21 @@ async function createGuestUserWithPersonalRoomSlug(name: string) {
   throw new Error("Could not create the guest user session.");
 }
 
+/** The meeting a join destination (`/join?meeting=`, `/m/<slug>`) is for. */
+function meetingSlugFromPath(path: string) {
+  try {
+    const url = new URL(path, "http://openmeet.local");
+    const room = /^\/m\/([^/]+)\/?$/.exec(url.pathname);
+    if (room) return decodeURIComponent(room[1]);
+    if (url.pathname === "/join" || url.pathname === "/join/waiting") {
+      return url.searchParams.get("meeting")?.trim() || null;
+    }
+  } catch {
+    // Not a path we recognise: the guest is scoped to nothing.
+  }
+  return null;
+}
+
 export async function getSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -259,6 +278,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         const normalized = await ensurePersonalRoomSlug(betterAuthUser);
         if (!normalized) return null;
 
+        // Guest identities never get a workspace session, even by this path.
+        if (isGuestIdentityEmail(normalized.email)) {
+          return { ...normalized, guest: true, sessionScope: "invite" };
+        }
         return { ...normalized, sessionScope: "full" };
       }
     }
@@ -281,10 +304,14 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   const normalized = await ensurePersonalRoomSlug(user);
   if (!normalized) return null;
-  const isInvite = session.authMethod === INVITE_SCOPE_SESSION_METHOD;
+  const guest = isGuestIdentityEmail(normalized.email);
+  // Guest sessions minted before guests were scoped carry a full method; they
+  // are scoped here too (to their meeting claim, or to nothing).
+  const isInvite = session.authMethod === INVITE_SCOPE_SESSION_METHOD || guest;
 
   return {
     ...normalized,
+    ...(guest ? { guest: true } : {}),
     sessionScope: isInvite ? "invite" : "full",
     ...(isInvite && session.meetingScope
       ? { invitedMeetingSlug: session.meetingScope }
@@ -435,7 +462,13 @@ export async function loginWithFormData(
   let authMethod: string | undefined;
   let meetingInviteScope: string | undefined;
   let meetingScope: string | undefined;
-  if (codeSatisfied) {
+  if (!email) {
+    // A guest (name only) is scoped to the meeting they are joining, in every
+    // mode: with or without the team access code, in dev and production.
+    authMethod = INVITE_SCOPE_SESSION_METHOD;
+    meetingInviteScope = invitedMeetingAccess?.inviteId;
+    meetingScope = invitedMeetingSlug ?? meetingSlugFromPath(nextPath) ?? undefined;
+  } else if (codeSatisfied) {
     authMethod = ACCESS_CODE_SESSION_METHOD;
   } else if (invitePreauthorized) {
     authMethod = INVITE_SCOPE_SESSION_METHOD;

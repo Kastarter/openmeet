@@ -26,7 +26,7 @@ export async function GET(
   { params }: MeetingBackgroundImageRouteContext,
 ) {
   const user = await getCurrentUser();
-  if (!user) {
+  if (!user || user.sessionScope !== "full") {
     return errorResponse("Unauthorized", 401);
   }
 

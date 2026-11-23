@@ -1,7 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import { BETTER_AUTH_COOKIE_PREFIX } from "./lib/identity-config";
+import { isGuestIdentityEmail } from "./lib/guest-identity";
 import { safeRedirectPath } from "./lib/redirects";
+import {
+  isMeetingScopedSession,
+  scopedApiAllowed,
+  scopedPageAllowed,
+} from "./lib/session-scope";
 import {
   INVITE_SCOPE_SESSION_METHOD,
   SESSION_COOKIE_NAME,
@@ -35,6 +41,7 @@ function isAlwaysPublicPath(pathname: string) {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isApi = pathname === "/api" || pathname.startsWith("/api/");
 
   if (isAlwaysPublicPath(pathname)) {
     return NextResponse.next();
@@ -45,6 +52,29 @@ export async function proxy(request: NextRequest) {
   const hasBetterAuthCookie = Boolean(
     getSessionCookie(request, { cookiePrefix: BETTER_AUTH_COOKIE_PREFIX }),
   );
+
+  // Meeting-scoped sessions (link guests and emailed invitees) reach only
+  // their meeting. A workspace (Better Auth) session takes precedence, as it
+  // does in getCurrentUser; route handlers re-check the scope as well.
+  if (session && !hasBetterAuthCookie && isMeetingScopedSession(session)) {
+    if (isApi) {
+      if (scopedApiAllowed(pathname, { guest: isGuestIdentityEmail(session.email) })) {
+        return NextResponse.next();
+      }
+      return NextResponse.json(
+        { error: "meeting_scope", message: "This session can only be used in the meeting it joined." },
+        { headers: { "Cache-Control": "no-store" }, status: 403 },
+      );
+    }
+    if (!scopedPageAllowed(pathname, request.nextUrl.search, session.meetingScope)) {
+      return NextResponse.redirect(new URL("/guest", request.url));
+    }
+  }
+
+  // Other API requests authenticate in their handlers.
+  if (isApi) {
+    return NextResponse.next();
+  }
 
   if (isPublicPath(pathname)) {
     if (session && session.authMethod !== INVITE_SCOPE_SESSION_METHOD) {
@@ -66,5 +96,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  // API routes run through the proxy too, for the meeting-scope gate only.
+  matcher: ["/api/:path*", "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };

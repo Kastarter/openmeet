@@ -26,6 +26,7 @@
     "test:ai-proposals": "node --conditions=react-server --test scripts/ai-proposal-integrity.test.mjs",
     "test:ai-proposals:setup": "node scripts/setup-ai-test-db.mjs",
     "test:speech": "node --test scripts/speech-contract.test.mjs",
+    "test:guest-scope": "node --conditions=react-server --test scripts/guest-scope-contract.test.mjs",
     "test:meeting-ai": "node --conditions=react-server --experimental-strip-types --test scripts/meeting-ai-contract.test.mjs scripts/notes-chat-contract.test.mjs scripts/notes-evidence-contract.test.mjs",
     "test:identity": "node --experimental-strip-types --test scripts/identity-config.test.mjs",
     "test:seed-safety": "node --test scripts/seed-demo-safety.test.mjs",

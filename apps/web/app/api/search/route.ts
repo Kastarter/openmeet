@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const user = await getCurrentUser();
 
-  if (!user) {
+  if (!user || user.sessionScope !== "full") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
