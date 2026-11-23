@@ -108,6 +108,7 @@ test("the tool loop runs tool calls, returns results, and forces a text answer l
       requests.push(request);
       if (requests.length === 1) {
         yield { text: "Checking.", type: "text" };
+        yield { id: "call-1", name: "echo", type: "tool_start" };
         yield { id: "call-1", input: { q: "x" }, name: "echo", type: "tool_use" };
         yield { stopReason: "tool_use", type: "stop" };
         return;
@@ -117,9 +118,11 @@ test("the tool loop runs tool calls, returns results, and forces a text answer l
     },
   };
   const ran = [];
+  const started = [];
   let streamed = "";
   const result = await runToolLoop({
     maxRounds: 3,
+    onToolStart: (call) => started.push(call),
     maxTokens: 100,
     messages: [{ content: "hi", role: "user" }],
     onText: (text) => {
@@ -137,6 +140,7 @@ test("the tool loop runs tool calls, returns results, and forces a text answer l
     ],
   });
   assert.deepEqual(ran, [{ q: "x" }]);
+  assert.deepEqual(started, [{ id: "call-1", name: "echo" }]);
   assert.equal(result.text, "Checking.\n\nDone.");
   assert.equal(streamed, result.text);
   assert.equal(requests[0].tools.length, 1);

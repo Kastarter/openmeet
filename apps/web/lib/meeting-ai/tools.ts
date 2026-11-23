@@ -57,6 +57,12 @@ export function meetingAiTools(context: MeetingAiToolContext): ToolHandler[] {
       context.report({ ...step, status: "running" });
 
       try {
+        if (!content.trim()) {
+          // An empty input is almost always a document cut off by the output limit.
+          throw new MeetingAiFileError(
+            "The document arrived empty or cut off by the output limit. Write a shorter, complete document and call create_meeting_file again.",
+          );
+        }
         if (created >= MAX_FILES_PER_TURN) throw new MeetingAiFileError(`At most ${MAX_FILES_PER_TURN} files can be created per message.`);
         const limit = await consumeRateLimit({
           ...RATE_LIMIT_POLICIES.attachmentUploads,

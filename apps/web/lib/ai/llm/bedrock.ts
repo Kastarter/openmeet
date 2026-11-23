@@ -221,6 +221,7 @@ export function createBedrockLlmProvider(config: BedrockLlmConfig): LlmProvider 
               input: "",
               name: toolStart.name ?? "",
             });
+            yield { id: toolStart.toolUseId ?? "", name: toolStart.name ?? "", type: "tool_start" };
           } else if (toolDelta) {
             const block = toolBlocks.get(event.contentBlockDelta?.contentBlockIndex ?? 0);
             if (block) block.input += toolDelta.input ?? "";

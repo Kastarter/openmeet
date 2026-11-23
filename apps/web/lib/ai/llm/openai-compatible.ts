@@ -256,8 +256,10 @@ export function createOpenAiCompatibleLlmProvider(
             for (const call of choice?.delta?.tool_calls ?? []) {
               const index = call.index ?? 0;
               const pending = toolCalls.get(index) ?? { arguments: "", id: "", name: "" };
+              const isNew = !toolCalls.has(index);
               if (call.id) pending.id = call.id;
               if (call.function?.name) pending.name += call.function.name;
+              if (isNew && pending.id && pending.name) yield { id: pending.id, name: pending.name, type: "tool_start" };
               if (call.function?.arguments) pending.arguments += call.function.arguments;
               toolCalls.set(index, pending);
             }

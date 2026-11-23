@@ -21,6 +21,7 @@ import {
   type MeetingAiCitation,
   type MeetingAiEvent,
   type MeetingAiParts,
+  type MeetingAiStep,
 } from "@/lib/meeting-ai/protocol";
 import { meetingAiTools } from "@/lib/meeting-ai/tools";
 import type { IndexedTranscriptSegment } from "@/lib/meeting-transcript";
@@ -65,6 +66,13 @@ const DEFAULT_THREAD_PAGE_SIZE = 50;
 const MAX_THREAD_PAGE_SIZE = 100;
 const MAX_AI_NOTES_CHARS = 40_000;
 const MAX_ROUGH_NOTES_CHARS = 20_000;
+const PENDING_TOOL_STEPS: Record<string, Pick<MeetingAiStep, "kind" | "label">> = {
+  create_meeting_file: { kind: "file", label: "Writing the document" },
+  read_web_pages: { kind: "read", label: "Reading pages" },
+  web_search: { kind: "search", label: "Searching the web" },
+};
+const DECLINED_RESPONSE_MESSAGE =
+  "I can't help with that request. Try asking about the meeting, or rephrase what you need.";
 const STREAM_CHECKPOINT_CHARS = 1_000;
 const STREAM_CHECKPOINT_MS = 1_500;
 const STALE_STREAMING_MESSAGE_MS = 5 * 60_000;
@@ -222,10 +230,12 @@ function serializeMeetingFreshness(
 }
 
 function readMaxTokens() {
-  const requested = Number(process.env.MEETING_CHAT_MAX_TOKENS ?? 4096);
+  // Documents are written inside one tool call; 4096 tokens cut a full
+  // action-item list off mid-document.
+  const requested = Number(process.env.MEETING_CHAT_MAX_TOKENS ?? 12_000);
 
   if (!Number.isFinite(requested)) {
-    return 4096;
+    return 12_000;
   }
 
   return Math.max(512, Math.min(16_000, Math.floor(requested)));
@@ -692,7 +702,7 @@ function meetingAiStreamResponse({
             userText: prompt,
           });
 
-          await runToolLoop({
+          const loop = await runToolLoop({
             maxRounds: 6,
             maxTokens,
             messages: [
@@ -719,6 +729,16 @@ function meetingAiStreamResponse({
                 abortProvider();
               }
             },
+            onToolStart({ id, name }) {
+              // Writing a document can stream for tens of seconds before the
+              // tool runs; show the step now. The tool's own report replaces it.
+              const pending = PENDING_TOOL_STEPS[name];
+              if (!pending || parts.steps.some((step) => step.id === id)) return;
+              const step = { id, ...pending, status: "running" as const };
+              parts.steps.push(step);
+              partsChanged = true;
+              send({ step, type: "step" });
+            },
             provider: llm,
             // The previous SDK default: two retries before the first token.
             sdkRetries: 2,
@@ -727,6 +747,13 @@ function meetingAiStreamResponse({
             tier: "quality",
             tools,
           });
+
+          if (loop.stopReason === "content_filtered" && !assistantContent.trim()) {
+            // The model declined (Bedrock reports this as content_filtered).
+            // Retrying gives the same result, so say so instead of failing.
+            assistantContent = DECLINED_RESPONSE_MESSAGE;
+            send({ text: assistantContent, type: "text" });
+          }
 
           const stillStreaming = await checkpoint(true);
           if (!stillStreaming) {

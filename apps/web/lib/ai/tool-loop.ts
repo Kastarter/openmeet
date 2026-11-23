@@ -19,6 +19,8 @@ export type ToolLoopOptions = Omit<LlmRequest, "messages" | "tools"> & {
   maxRounds?: number;
   messages: LlmMessage[];
   onText: (text: string) => void | Promise<void>;
+  /** A tool call began streaming; long inputs (a whole document) take a while to arrive. */
+  onToolStart?: (call: { id: string; name: string }) => void;
   provider: LlmProvider;
   tools: readonly ToolHandler[];
 };
@@ -26,7 +28,7 @@ export type ToolLoopOptions = Omit<LlmRequest, "messages" | "tools"> & {
 const MAX_TOOL_RESULT_CHARS = 24_000;
 
 export async function runToolLoop(options: ToolLoopOptions) {
-  const { maxRounds = 6, messages: initial, onText, provider, tools, ...request } = options;
+  const { maxRounds = 6, messages: initial, onText, onToolStart, provider, tools, ...request } = options;
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
   const messages = [...initial];
   let stopReason: LlmStopReason = "other";
@@ -48,6 +50,8 @@ export async function runToolLoop(options: ToolLoopOptions) {
         roundText += piece;
         text += piece;
         await onText(piece);
+      } else if (event.type === "tool_start") {
+        onToolStart?.({ id: event.id, name: event.name });
       } else if (event.type === "tool_use") {
         calls.push({ id: event.id, input: event.input, name: event.name });
       } else if (event.type === "stop") {

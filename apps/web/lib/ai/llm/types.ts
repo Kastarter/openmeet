@@ -79,6 +79,8 @@ export type LlmResponse = {
 export type LlmStreamEvent =
   | { text: string; type: "text" }
   | { id: string; input: unknown; name: string; type: "tool_use" }
+  /** A tool call has started streaming its input; `tool_use` follows with the input. */
+  | { id: string; name: string; type: "tool_start" }
   | { stopReason: LlmStopReason; type: "stop" };
 
 export type LlmProviderId = "bedrock" | "openai-compatible";
