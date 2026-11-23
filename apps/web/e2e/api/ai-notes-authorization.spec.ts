@@ -81,6 +81,19 @@ async function createInvitedParticipant(
       [user.userId, user.userEmail, user.userName, `invitee-room-${suffix}`],
     );
 
+    // A real invitee who signs in gets a workspace membership; without one the
+    // portal pages (the calendar directory on /meetings) refuse the session.
+    await client.query(
+      `
+        INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt")
+        SELECT $1, id, $2, 'member', now()
+        FROM "Organization"
+        ORDER BY "createdAt" ASC
+        LIMIT 1
+      `,
+      [`ai_notes_member_${randomUUID().replace(/-/g, "_")}`, user.userId],
+    );
+
     for (const meeting of [fixture.meetings.ready, fixture.meetings.failed]) {
       await client.query(
         `
@@ -315,9 +328,18 @@ test("invitees can read shared AI notes but cannot mutate or generate them from 
       await expect(page.getByRole("button", { exact: true, name: "Regenerate" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Notes template" })).toHaveCount(0);
 
+      // Ended meetings live under the Past tab, and Retry AI notes is in the
+      // row's More menu, where an invitee sees it disabled.
       await page.goto("/meetings");
+      await page.getByRole("tab", { name: "Past" }).click();
       await expect(page.getByText(fixture.meetings.failed.title)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Retry AI notes" })).toBeDisabled();
+      await page
+        .getByRole("button", { name: `More options for ${fixture.meetings.failed.title}` })
+        .click();
+      await expect(page.getByRole("menuitem", { name: "Retry AI notes" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     } finally {
       await browserContext.close();
     }
