@@ -131,7 +131,7 @@ test("evidence parsing links only segment indexes that exist", () => {
 
 test("the route and notes UI keep evidence markers wired to transcript rows", () => {
   assert.match(routeSource, /prepareMeetingTranscriptContext\(\{/);
-  assert.match(routeSource, /query: prompt/);
+  assert.match(routeSource, /query: retrievalQuery\(prompt, turnState\.history\)/);
   assert.match(
     routeSource,
     /Cite every factual meeting claim[\s\S]+?exact \[S<number>\] markers/,
@@ -165,7 +165,7 @@ test("the transcript budget boundary switches only above the limit", () => {
 
   assert.equal(atBudget.mode, "full");
   assert.equal(aboveBudget.mode, "retrieval");
-  assert.equal(FULL_TRANSCRIPT_CHAR_BUDGET, 24_000);
+  assert.equal(FULL_TRANSCRIPT_CHAR_BUDGET, 160_000);
   assert.equal(TRANSCRIPT_CHUNK_CHAR_TARGET, 4_000);
   assert.equal(TRANSCRIPT_RETRIEVAL_TOP_K, 4);
   assert.equal(TRANSCRIPT_EDGE_SEGMENT_COUNT, 2);

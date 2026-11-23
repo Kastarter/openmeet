@@ -385,6 +385,8 @@ function buildSystemPrompt({
     hasMeetingRecord
       ? "- Cite every factual meeting claim supported by the transcript immediately with one or more exact [S<number>] markers. Use only markers that appear in the supplied transcript; never invent one or reuse one from conversation history. A claim found only in notes is qualified as notes-only, without a citation."
       : "- There is no transcript or notes for this meeting yet. Say so if asked about what was discussed, but you can still research and draft documents.",
+    "- Meetings change their minds. When a decision, date, owner or number is revised later in the meeting, answer with the final state first, then say what it replaced and why, citing both. Never present a reversed decision as current.",
+    "- Arabic and English lines are both part of the record. Answer in the language of the question, and include facts that were only said in the other language.",
     "- For decisions, action items, risks and owners, separate explicit statements from uncertain or missing information. When drafting emails or agendas, use only supported meeting facts and leave placeholders for unknown details.",
     "",
     "Tools:",
@@ -475,6 +477,12 @@ function buildMeetingContext({
     clampText("Current user rough notes", roughNotes || "(none)", MAX_ROUGH_NOTES_CHARS),
     "",
     `LIVE-CAPTION / ASR TRANSCRIPT (${transcript.mode.toUpperCase()} MODE)`,
+    ...(transcript.mode === "retrieval"
+      ? [
+          "This meeting is too long to include whole: only the opening, the closing and the passages that best match the question are shown.",
+          "If the answer is not in these passages, say you could not find it in the parts searched, not that it was never discussed. Earlier answers may cite lines not shown now; do not retract them for that reason.",
+        ]
+      : []),
     transcript.text || "(empty)",
   ].join("\n");
 }
@@ -501,11 +509,32 @@ function encodeEvent(encoder: TextEncoder, event: MeetingAiEvent) {
   return encoder.encode(`${JSON.stringify(event)}\n`);
 }
 
-/** `[S<n>]` markers in the answer, resolved to the transcript lines they cite. */
+/** The prompt plus the person's last two questions, for transcript retrieval. */
+function retrievalQuery(prompt: string, history: MeetingChatHistoryMessage[]) {
+  const earlier = history
+    .filter((message) => message.role === "user")
+    .map((message) => message.content)
+    .slice(0, -1)
+    .slice(-2);
+  return [...earlier, prompt].join("\n");
+}
+
+const MAX_CITATION_RANGE = 12;
+
+/**
+ * `[S<n>]` markers in the answer, resolved to the transcript lines they cite.
+ * Ranges the model writes as `[S4]–[S7]` or `[S4-S7]` cite every line between.
+ */
 function citedSegments(content: string, segments: IndexedTranscriptSegment[]): MeetingAiCitation[] {
   const byIndex = new Map(segments.map((segment) => [segment.index, segment]));
   const cited = new Set<number>();
-  for (const match of content.matchAll(/\[S([1-9]\d*)\]/g)) cited.add(Number(match[1]));
+  for (const match of content.matchAll(/\[S([1-9]\d*)\](?:\s*[-–—]\s*\[S([1-9]\d*)\])?|\[S([1-9]\d*)\s*[-–—]\s*S?([1-9]\d*)\]/g)) {
+    const start = Number(match[1] ?? match[3]);
+    const end = Number(match[2] ?? match[4] ?? start);
+    const last = end > start && end - start <= MAX_CITATION_RANGE ? end : start;
+    for (let index = start; index <= last; index += 1) cited.add(index);
+    if (last !== end) cited.add(end);
+  }
   return [...cited]
     .sort((left, right) => left - right)
     .flatMap((index) => {
@@ -929,7 +958,8 @@ export async function POST(request: Request, context: ChatRouteContext) {
       }
     }
     const transcript = prepareMeetingTranscriptContext({
-      query: prompt,
+      // Follow-ups ("why was it moved?") only make sense with the turns before them.
+      query: retrievalQuery(prompt, turnState.history),
       rawText: meeting.transcript?.text,
       segments: meeting.transcript?.segments,
     });

@@ -6,7 +6,13 @@ import {
   type IndexedTranscriptSegment,
 } from "@/lib/meeting-transcript";
 
-export const FULL_TRANSCRIPT_CHAR_BUDGET = 24_000;
+/**
+ * Transcripts up to this size go to the model whole. About 40-60k tokens,
+ * which covers a three-hour meeting. Lexical retrieval over a 60-minute
+ * meeting missed facts phrased differently from the question, Arabic lines,
+ * follow-ups ("why was it moved?") and later reversals of a decision.
+ */
+export const FULL_TRANSCRIPT_CHAR_BUDGET = 160_000;
 export const TRANSCRIPT_CHUNK_CHAR_TARGET = 4_000;
 export const TRANSCRIPT_RETRIEVAL_TOP_K = 4;
 export const TRANSCRIPT_EDGE_SEGMENT_COUNT = 2;
