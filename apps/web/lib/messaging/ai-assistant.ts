@@ -3,6 +3,7 @@ import "server-only";
 import {
   getLlmProvider,
   responseText,
+  type LlmContentBlock,
   type LlmMessage,
   type LlmRequest,
   type LlmResponse,
@@ -1054,7 +1055,14 @@ async function listRecentActivity(
   const rooms = joined
     .filter((room) => room.kind !== "ai" && !room.aiAssistant)
     .filter((room) => room.unread > 0 || (room.lastMessageAt && Date.parse(room.lastMessageAt) > since))
-    .sort((left, right) => Date.parse(right.lastMessageAt ?? "0") - Date.parse(left.lastMessageAt ?? "0"));
+    // Rooms that mention the employee or have unread messages come first, so
+    // busy rooms full of their own activity cannot push a mention past the limit.
+    .sort(
+      (left, right) =>
+        Number(right.mentions > 0) - Number(left.mentions > 0) ||
+        Number(right.unread > 0) - Number(left.unread > 0) ||
+        Date.parse(right.lastMessageAt ?? "0") - Date.parse(left.lastMessageAt ?? "0"),
+    );
   const picked = rooms.slice(0, input.limit);
   const results = await Promise.all(
     picked.map(async (room) => {
@@ -1138,12 +1146,18 @@ export async function runAssistantConversation(
   {
     conversation,
     latestText,
+    onText,
     priorTurns,
     user,
     workspaceContext = EMPTY_ASSISTANT_WORKSPACE_CONTEXT,
   }: {
     conversation?: AssistantConversationRef;
     latestText: string;
+    /**
+     * Streams the reply: called with the current round's text so far, and
+     * with "" when a round that wrote text turned out to call tools instead.
+     */
+    onText?: (text: string) => void;
     priorTurns: AssistantConversationTurn[];
     user: AssistantConversationUser;
     workspaceContext?: AssistantWorkspaceContext;
@@ -1156,8 +1170,25 @@ export async function runAssistantConversation(
   const now = dependencies.now ?? Date.now;
   const deadlineAt = now() + OVERALL_DEADLINE_MS;
   const llm = dependencies.createMessage ? null : getLlmProvider();
+  const streamMessage: AssistantMessageCreator = async (request) => {
+    const content: LlmContentBlock[] = [];
+    let stopReason: LlmResponse["stopReason"] = "other";
+    let text = "";
+    for await (const event of llm!.stream(request)) {
+      if (event.type === "text" && event.text) {
+        text += event.text;
+        onText?.(text);
+      } else if (event.type === "tool_use") {
+        content.push({ id: event.id, input: event.input, name: event.name, type: "tool_use" });
+      } else if (event.type === "stop") {
+        stopReason = event.stopReason;
+      }
+    }
+    if (text && content.length) onText?.("");
+    return { content: text ? [{ text, type: "text" }, ...content] : content, stopReason };
+  };
   const createMessage: AssistantMessageCreator =
-    dependencies.createMessage ?? ((request) => llm!.complete(request));
+    dependencies.createMessage ?? (onText ? streamMessage : (request) => llm!.complete(request));
   // Web research is shared with Meeting AI (lib/ai/web-tools.ts). Pages may be
   // read only from search results or URLs in the person's own message.
   const researchTools = webResearchTools({ report: () => undefined, userText: normalizedLatestText });

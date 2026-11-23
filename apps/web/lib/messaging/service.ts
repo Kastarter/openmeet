@@ -427,6 +427,67 @@ function mapAiConversationDto(
   };
 }
 
+const AI_STREAM_EDIT_MS = 450;
+const AI_STREAM_PLACEHOLDER = "_Thinking…_";
+
+/**
+ * Streams an OpenMeet AI reply into the thread: the first text posts the
+ * message, later text edits it (at most about two writes a second), and the
+ * finished reply is the last edit. Nothing is posted until text exists, so a
+ * failed turn leaves no message unless one was already streaming.
+ */
+function streamAiReply(
+  client: Awaited<ReturnType<typeof getMessagingUserSession>>["client"],
+  credentials: Awaited<
+    ReturnType<Awaited<ReturnType<typeof getMessagingUserSession>>["client"]["authenticateAdmin"]>
+  >,
+  roomId: string,
+) {
+  let messageId: string | null = null;
+  let latest = "";
+  let shown = "";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let chain: Promise<unknown> = Promise.resolve();
+
+  const flush = () => {
+    timer = null;
+    const text = latest.trim() ? latest : AI_STREAM_PLACEHOLDER;
+    if (text === shown || (!messageId && !latest.trim())) return;
+    shown = text;
+    chain = chain
+      .then(async () => {
+        if (messageId) await client.updateMessage(credentials, roomId, messageId, text);
+        else messageId = (await client.sendMessage(credentials, roomId, text)).id;
+      })
+      .catch((error) => console.warn("[messaging] AI reply stream write failed", error));
+  };
+
+  return {
+    async discard() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      latest = "";
+      await chain;
+      if (messageId) {
+        await client.deleteMessage(credentials, roomId, messageId).catch(() => undefined);
+      }
+    },
+    async finish(text: string) {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      await chain;
+      return messageId
+        ? client.updateMessage(credentials, roomId, messageId, text)
+        : client.sendMessage(credentials, roomId, text);
+    },
+    write(text: string) {
+      latest = text;
+      if (!messageId && !shown && text.trim()) flush();
+      else if (!timer) timer = setTimeout(flush, AI_STREAM_EDIT_MS);
+    },
+  };
+}
+
 function mapMessagingAiMessage(
   message: MessagingMessageDto,
   assistantUserId: string,
@@ -435,6 +496,8 @@ function mapMessagingAiMessage(
   return {
     ...message,
     ai: { assistantId: MESSAGING_AI_ASSISTANT.id, status: "complete" },
+    // Replies stream by editing one message; that is not a person's edit.
+    editedAt: null,
     sender: {
       id: MESSAGING_AI_ASSISTANT.id,
       name: MESSAGING_AI_ASSISTANT.name,
@@ -1375,11 +1438,13 @@ export async function sendAiConversationMessage(
 
       let replyText: string;
       let turnArtifacts = { draftIds: [] as string[], proposalIds: [] as string[] };
+      const streamed = streamAiReply(context.client, assistantCredentials, room.id);
       try {
         const { runAssistantConversation } = await import("@/lib/messaging/ai-assistant");
         const result = await runAssistantConversation({
           conversation: { id: conversation.id, title: conversation.title },
           latestText: normalized,
+          onText: streamed.write,
           priorTurns: history.messages
             .filter((message) => message.id !== userMessage.id)
             .map((message) => ({
@@ -1402,6 +1467,7 @@ export async function sendAiConversationMessage(
         replyText = result.text;
         turnArtifacts = result.artifacts;
       } catch (error) {
+        await streamed.discard();
         if (error instanceof MessagingError) throw error;
         throw new MessagingError(
           "The AI conversation is unavailable right now. Try again.",
@@ -1411,11 +1477,7 @@ export async function sendAiConversationMessage(
         );
       }
 
-      const sentAssistantMessage = await context.client.sendMessage(
-        assistantCredentials,
-        room.id,
-        replyText,
-      );
+      const sentAssistantMessage = await streamed.finish(replyText);
       const assistantMessage = mapMessagingAiMessage(
         sentAssistantMessage,
         assistantCredentials.userId,
@@ -3357,7 +3419,16 @@ export async function subscribeToMessagingRoom(
   >[3],
 ) {
   return runAsMessagingUser(actor, async (context) => {
-    findJoinedRoom(await roomsForContext(context), roomId);
+    const room = findJoinedRoom(await roomsForContext(context), roomId);
+    // In an OpenMeet AI thread the reply streams by edits; present it as the
+    // assistant, as history does.
+    const assistantUserId = (await aiConversationForRoom(actor, room))
+      ? (await context.client.authenticateAdmin()).userId
+      : null;
+    const asAssistant = (event: Parameters<typeof onEvent>[0]): Parameters<typeof onEvent>[0] =>
+      assistantUserId && (event.type === "message.created" || event.type === "message.updated")
+        ? { ...event, message: mapMessagingAiMessage(event.message, assistantUserId) }
+        : event;
     // System events get display names before they are sent; the chain keeps
     // events in the order Rocket.Chat delivered them.
     let pending: Promise<void> = Promise.resolve();
@@ -3366,7 +3437,7 @@ export async function subscribeToMessagingRoom(
       roomId,
       (event) => {
         pending = pending
-          .then(async () => onEvent(await withSystemEventNames(event)))
+          .then(async () => onEvent(asAssistant(await withSystemEventNames(event))))
           .catch((error) => console.warn("[messaging] room event dropped", error));
       },
       onError,

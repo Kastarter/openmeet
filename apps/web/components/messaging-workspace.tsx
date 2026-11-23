@@ -2645,13 +2645,9 @@ export function MessagingWorkspace({
   }, [rooms, selectRoom]);
 
   useEffect(() => {
-    if (
-      !selectedRoomId ||
-      !access.available ||
-      aiRoomIdsRef.current.has(selectedRoomId)
-    ) {
-      return;
-    }
+    if (!selectedRoomId || !access.available) return;
+    // OpenMeet AI threads subscribe too: the reply streams in as edits.
+    const aiRoom = aiRoomIdsRef.current.has(selectedRoomId);
     const source = new EventSource(
       `/api/messaging/rooms/${encodeURIComponent(selectedRoomId)}/events`,
     );
@@ -2673,6 +2669,9 @@ export function MessagingWorkspace({
         }
 
         const { message } = roomEvent;
+        // In an AI thread the send request returns the person's own message
+        // (replacing the optimistic one); taking it here too would show it twice.
+        if (aiRoom && message.sender.id === self?.rcUserId) return;
         // Joins, leaves, adds and removes change the header member count.
         if (
           roomEvent.type === "message.created" &&
@@ -5437,7 +5436,10 @@ export function MessagingWorkspace({
             {copy.pinned}
           </span>
         ) : null}
-        {message.editedAt ? <span>({copy.edited})</span> : null}
+        {/* OpenMeet AI replies stream by editing one message; that is not an edit. */}
+        {message.editedAt && !(selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
+          <span>({copy.edited})</span>
+        ) : null}
       </>
     );
   }
