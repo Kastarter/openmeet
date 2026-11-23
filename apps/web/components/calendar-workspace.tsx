@@ -1385,9 +1385,8 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
           <span className="font-medium text-foreground">
             Synced with OpenMeet calendar
           </span>
-          <span className="text-muted-foreground">
-            &middot; {syncLabel} &middot; Outlook Calendar sync is not configured
-          </span>
+          {/* No "Outlook sync is not configured" notice: unbuilt features stay quiet. */}
+          <span className="text-muted-foreground max-sm:hidden">&middot; {syncLabel}</span>
         </div>
         <Button
           appearance="ghost"
