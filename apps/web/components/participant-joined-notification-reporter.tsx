@@ -70,7 +70,8 @@ export function ParticipantJoinedNotificationReporter() {
     };
 
     const onParticipantJoined = (participant: RemoteParticipant) => {
-      if (!participant.identity || participant.identity === userId) {
+      // The captions agent ("OpenMeet AI") is not a person joining.
+      if (!participant.identity || participant.identity === userId || participant.isAgent) {
         return;
       }
 
