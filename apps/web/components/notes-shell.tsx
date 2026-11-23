@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card, EmptyState, Input, Separator } from "@openmeet/ui";
-import { FileText, Search } from "lucide-react";
+import { Badge, Card, EmptyState, Input, Separator } from "@openmeet/ui";
+import { ChevronRight, FileText, Search } from "lucide-react";
+import { PageChrome } from "@/components/connect/app-layout";
 import type { NotesMeetingSummary } from "@/lib/meeting-summaries";
 import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 import type { MeetingSearchResult } from "@/lib/meeting-search-types";
@@ -97,7 +98,13 @@ function PrototypeNoteRow({
         : "Not recorded";
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-4 px-6 py-4" data-notes-status={lifecycle.filter}>
+    // The whole row opens the notes, instead of an "Open summary" button on
+    // every row that also squeezed the details on phones.
+    <Link
+      className="flex min-w-0 items-center gap-4 px-4 py-4 outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
+      data-notes-status={lifecycle.filter}
+      href={`/m/${item.slug}/notes`}
+    >
       <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-primary">
         <FileText aria-hidden="true" className="size-5" />
       </span>
@@ -112,16 +119,8 @@ function PrototypeNoteRow({
           )}
         </div>
       </div>
-      <Button
-        appearance="outline"
-        nativeButton={false}
-        render={<Link href={`/m/${item.slug}/notes`} />}
-        size="sm"
-        variant="secondary"
-      >
-        Open summary
-      </Button>
-    </div>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }
 
@@ -163,10 +162,16 @@ export function NotesShell({ meetings }: NotesShellProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div>
-        <h1 className="text-display-xs font-semibold tracking-tight text-foreground">Notes</h1>
-        <p className="mt-1 text-sm text-secondary-foreground">Every meeting summary, in one place.</p>
-      </div>
+      {/* Title in the page header like Meetings and Settings, not a second
+          heading under a small "Notes" bar. */}
+      <PageChrome
+        header={
+          <div>
+            <h1 className="text-display-xs font-semibold tracking-tight text-foreground">Notes</h1>
+            <p className="mt-1 text-sm text-secondary-foreground">Every meeting summary, in one place.</p>
+          </div>
+        }
+      />
 
       <div>
         <div className="relative w-full max-w-xs">
