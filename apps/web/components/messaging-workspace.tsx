@@ -573,6 +573,11 @@ const EN = {
   editMessageLabel: "Edit message text",
   edited: "edited",
   emptyConversation: "No messages yet. Start the conversation.",
+  introBeginning: "This is the very beginning of {name}.",
+  introDirect: "This is the very beginning of your conversation with {name}.",
+  introAddPeople: "Add people",
+  introEditDescription: "Edit description",
+  introAddDescription: "Add a description",
   followThread: "Follow thread",
   followingThread: "Following",
   forward: "Forward",
@@ -797,6 +802,11 @@ const AR: Record<keyof typeof EN, string> = {
   editMessageLabel: "تعديل نص الرسالة",
   edited: "معدّلة",
   emptyConversation: "لا توجد رسائل بعد. ابدأ المحادثة.",
+  introBeginning: "هذه بداية {name}.",
+  introDirect: "هذه بداية محادثتك مع {name}.",
+  introAddPeople: "إضافة أشخاص",
+  introEditDescription: "تعديل الوصف",
+  introAddDescription: "إضافة وصف",
   followThread: "متابعة السلسلة",
   followingThread: "تتم المتابعة",
   forward: "إعادة توجيه",
@@ -6088,6 +6098,48 @@ export function MessagingWorkspace({
               ref={timelineScrollRef}
             >
               <div className="flex min-h-full flex-col justify-end pb-3 pt-4">
+                {/* Slack-style intro once the start of the history is loaded. */}
+                {!messagesLoading && !messageOpenError && !messagePage?.hasMore && !isOpenMeetAiRoom(selectedRoom) ? (
+                  <div className="px-4 pb-4 pt-6 sm:px-5" data-testid="conversation-intro">
+                    <div className="mb-3 flex size-12 items-center justify-center rounded-xl bg-surface-2 text-secondary-foreground">
+                      {selectedRoom.kind === "channel" ? <Hash aria-hidden="true" className="size-6" /> : <MessageCircle aria-hidden="true" className="size-6" />}
+                    </div>
+                    <p className="text-[20px] font-bold text-foreground" dir="auto">
+                      {selectedRoom.kind === "channel" ? `#${selectedRoom.displayName}` : selectedRoom.displayName}
+                    </p>
+                    <p className="mt-1 text-[14px] text-secondary-foreground" dir="auto">
+                      {(selectedRoom.kind === "direct" ? copy.introDirect : copy.introBeginning).replace(
+                        "{name}",
+                        selectedRoom.kind === "channel" ? `#${selectedRoom.displayName}` : selectedRoom.displayName,
+                      )}
+                      {selectedRoom.description ? ` ${selectedRoom.description}` : ""}
+                    </p>
+                    {selectedRoom.kind !== "direct" ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          appearance="outline"
+                          onClick={openAddMembersDialog}
+                          size="sm"
+                          startIcon={<UserPlus className="size-4" />}
+                          variant="secondary"
+                        >
+                          {copy.introAddPeople}
+                        </Button>
+                        {canManageRoomSettings(selectedRoom) ? (
+                          <Button
+                            appearance="outline"
+                            onClick={() => openRoomSettings(selectedRoom)}
+                            size="sm"
+                            startIcon={<Pencil className="size-4" />}
+                            variant="secondary"
+                          >
+                            {selectedRoom.description ? copy.introEditDescription : copy.introAddDescription}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {!messagesLoading && messagePage?.hasMore ? (
                   <div className="flex justify-center px-4 pb-2">
                     <Button
@@ -6136,17 +6188,7 @@ export function MessagingWorkspace({
                       }}
                     />
                   </div>
-                ) : (
-                  <div className="px-4 pb-4 sm:px-5">
-                    <div className="mb-2 flex size-12 items-center justify-center rounded-xl bg-surface-2 text-secondary-foreground">
-                      {selectedRoom.kind === "channel" ? <Hash aria-hidden="true" className="size-6" /> : <MessageCircle aria-hidden="true" className="size-6" />}
-                    </div>
-                    <p className="text-[18px] font-bold text-foreground" dir="auto">
-                      {selectedRoom.displayName}
-                    </p>
-                    <p className="text-[14px] text-muted-foreground">{copy.emptyConversation}</p>
-                  </div>
-                )}
+                ) : null}
                 <div ref={messageEndRef} />
               </div>
             </div>
