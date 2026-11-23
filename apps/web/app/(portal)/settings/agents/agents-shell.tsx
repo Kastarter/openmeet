@@ -175,7 +175,7 @@ export function AgentsShell({
         header={
           <div>
             <h1 className="text-display-xs font-semibold tracking-tight text-foreground">
-              Connect Trusted AI Agents
+              Connect trusted AI agents
             </h1>
             <p className="mt-1 text-sm text-secondary-foreground">
               Delegate only the scopes an agent needs. Source permissions are
@@ -254,7 +254,7 @@ export function AgentsShell({
           <SectionCard
             description="Most MCP clients register themselves. Use this form for clients that need a pre-issued client ID. PKCE is always required."
             icon={<Plus aria-hidden="true" className="size-5" />}
-            title="Register a Public OAuth Client"
+            title="Register a public OAuth client"
           >
             <form action={createAgentClientAction} className="flex flex-col gap-4">
               {errorCode === "invalid-client" ? (
@@ -273,7 +273,7 @@ export function AgentsShell({
                   className="text-sm font-medium text-secondary-foreground"
                   htmlFor="agent-client-name"
                 >
-                  Client Name
+                  Client name
                 </label>
                 <Input
                   aria-describedby={
@@ -323,7 +323,7 @@ export function AgentsShell({
               </div>
 
               <div>
-                <SubmitButton pendingLabel="Registering…">Register Client</SubmitButton>
+                <SubmitButton pendingLabel="Registering…">Register client</SubmitButton>
               </div>
             </form>
           </SectionCard>
@@ -331,7 +331,7 @@ export function AgentsShell({
           <SectionCard
             description="Clients you registered manually. Revoking one invalidates all of its grants and tokens."
             icon={<Bot aria-hidden="true" className="size-5" />}
-            title="Registered Clients"
+            title="Registered clients"
           >
             {clients.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -374,7 +374,7 @@ export function AgentsShell({
                         <RevokeControl
                           action={revokeAgentClientAction.bind(null, client.id)}
                           confirmation="Revoking this client immediately invalidates all of its grants and tokens. Reconnect it to restore access."
-                          label="Revoke Client"
+                          label="Revoke client"
                           title="Revoke this OAuth client?"
                         />
                       ) : null}
@@ -388,7 +388,7 @@ export function AgentsShell({
           <SectionCard
             description="Every grant belongs to you and can be revoked independently."
             icon={<ShieldCheck aria-hidden="true" className="size-5" />}
-            title="Your Delegated Grants"
+            title="Your delegated grants"
           >
             {grants.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -433,7 +433,7 @@ export function AgentsShell({
                         <RevokeControl
                           action={revokeAgentGrantAction.bind(null, grant.id)}
                           confirmation="Revoking this grant immediately invalidates the agent's tokens. Start a new consent flow to restore access."
-                          label="Revoke Access"
+                          label="Revoke access"
                           title="Revoke this agent's access?"
                         />
                       ) : null}
@@ -447,7 +447,7 @@ export function AgentsShell({
           <SectionCard
             description="MCP and REST call the same permissioned implementation."
             icon={<ScrollText aria-hidden="true" className="size-5" />}
-            title="Tool Surface"
+            title="Tool surface"
           >
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {tools.map((tool) => (
@@ -468,7 +468,7 @@ export function AgentsShell({
                       size="sm"
                       variant="soft"
                     >
-                      {tool.write ? "Two-Step Write" : "Read Only"}
+                      {tool.write ? "Two-step write" : "Read only"}
                     </Badge>
                   </div>
                   <p className="text-sm text-secondary-foreground">{tool.description}</p>
@@ -487,7 +487,7 @@ export function AgentsShell({
           <SectionCard
             description="Arguments are represented by hashes; plaintext notes and tokens are never copied into the log."
             icon={<ScrollText aria-hidden="true" className="size-5" />}
-            title="Recent Audit Activity"
+            title="Recent audit activity"
           >
             {audits.length === 0 ? (
               <p className="text-sm text-muted-foreground">

@@ -120,7 +120,7 @@ test("delegated OAuth, REST, MCP, writes, audit, and revocation share one ACL bo
 
   try {
     await loginAsDeveloper(page, employee);
-    await expect(page.getByRole("heading", { name: "Connect Trusted AI Agents" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Connect trusted AI agents" })).toBeVisible();
 
     const identity = await database.query<{
       organizationId: string;
@@ -242,9 +242,9 @@ test("delegated OAuth, REST, MCP, writes, audit, and revocation share one ACL bo
     expect(new URL(authorizationMetadata.registration_endpoint).pathname).toBe(
       "/api/agent/oauth/register",
     );
-    await page.getByLabel("Client Name").fill(clientName);
+    await page.getByLabel("Client name").fill(clientName);
     await page.getByLabel("Redirect URIs").fill(redirectUri);
-    await page.getByRole("button", { name: "Register Client" }).click();
+    await page.getByRole("button", { name: "Register client" }).click();
     await expect(page).toHaveURL(/\/settings\/agents\?status=client-created$/);
     await expect(page.getByText("OAuth client registered.")).toBeVisible();
     const registeredClient = await database.query<{ clientId: string }>(
@@ -569,13 +569,13 @@ test("delegated OAuth, REST, MCP, writes, audit, and revocation share one ACL bo
     expect(audit.rows.every((row) => row.outcome === "succeeded")).toBe(true);
 
     await page.goto(new URL("/settings/agents", issuer).toString());
-    await expect(page.getByRole("heading", { name: "Recent Audit Activity" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent audit activity" })).toBeVisible();
     await expect(page.getByText(`Agent E2E ${stamp}`).first()).toBeVisible();
     const desktopOverflow = await horizontalOverflow(page);
     expect(desktopOverflow.scrollWidth).toBeLessThanOrEqual(desktopOverflow.viewportWidth);
     await page.setViewportSize({ height: 844, width: 390 });
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Recent Audit Activity" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Recent audit activity" })).toBeVisible();
     const mobileOverflow = await horizontalOverflow(page);
     expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(mobileOverflow.viewportWidth);
 
@@ -596,9 +596,9 @@ test("delegated OAuth, REST, MCP, writes, audit, and revocation share one ACL bo
     expect(revokedResponse.status()).toBe(401);
 
     await page.goto(new URL("/settings/agents", issuer).toString());
-    await page.getByText("Revoke Access", { exact: true }).click();
+    await page.getByText("Revoke access", { exact: true }).click();
     await page.getByRole("button", { name: "Confirm Revocation" }).click();
-    await expect(page.getByText("Revoke Access", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Revoke access", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   } finally {
     if (mcpClient) {

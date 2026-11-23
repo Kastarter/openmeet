@@ -13,7 +13,7 @@ import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale"
 import { prisma } from "@/lib/prisma";
 
 export const metadata: Metadata = {
-  title: "Agent Connections",
+  title: "Agent connections",
 };
 
 interface AgentSettingsPageProps {

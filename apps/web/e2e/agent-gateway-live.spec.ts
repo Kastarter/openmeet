@@ -194,7 +194,7 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
   try {
     await loginAsDeveloper(page, employee);
     await expect(
-      page.getByRole("heading", { name: "Connect Trusted AI Agents" }),
+      page.getByRole("heading", { name: "Connect trusted AI agents" }),
     ).toBeVisible();
 
     const identity = await database.query<{
@@ -279,9 +279,9 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
       ],
     );
 
-    await page.getByLabel("Client Name").fill(clientName);
+    await page.getByLabel("Client name").fill(clientName);
     await page.getByLabel("Redirect URIs").fill(redirectUri);
-    await page.getByRole("button", { name: "Register Client" }).click();
+    await page.getByRole("button", { name: "Register client" }).click();
     await expect(page).toHaveURL(/\/settings\/agents\?status=client-created$/);
     await expect(page.getByText("OAuth client registered.")).toBeVisible();
     const registeredClient = await database.query<{ clientId: string }>(
@@ -922,7 +922,7 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
 
     await page.goto(new URL("/settings/agents", issuer).toString());
     await expect(
-      page.getByRole("heading", { name: "Recent Audit Activity" }),
+      page.getByRole("heading", { name: "Recent audit activity" }),
     ).toBeVisible();
     await expect(page.getByText(clientName).first()).toBeVisible();
     await expect(
@@ -935,7 +935,7 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
     await page.setViewportSize({ height: 844, width: 390 });
     await page.reload();
     await expect(
-      page.getByRole("heading", { name: "Recent Audit Activity" }),
+      page.getByRole("heading", { name: "Recent audit activity" }),
     ).toBeVisible();
     const mobileOverflow = await horizontalOverflow(page);
     expect(mobileOverflow.scrollWidth).toBeLessThanOrEqual(
@@ -970,9 +970,9 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
     expect(revokedRestBody.error).toBe("invalid_token");
 
     await page.goto(new URL("/settings/agents", issuer).toString());
-    await page.getByText("Revoke Access", { exact: true }).click();
+    await page.getByText("Revoke access", { exact: true }).click();
     await page.getByRole("button", { name: "Confirm Revocation" }).click();
-    await expect(page.getByText("Revoke Access", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Revoke access", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
 
     process.stdout.write(

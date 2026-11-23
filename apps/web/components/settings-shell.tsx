@@ -4,7 +4,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Badge,
   Button,
   Input,
   SegmentedControl,
@@ -540,18 +539,6 @@ export function SettingsShell({
                   ))}
               </Select>
             </SettingsRow>
-            <SettingsRow
-              description="Recording is not available yet."
-              disabled
-              label={
-                <span className="flex flex-wrap items-center gap-2">
-                  Record meetings by default
-                  <Badge color="gray" size="sm" variant="soft">
-                    Coming soon
-                  </Badge>
-                </span>
-              }
-            />
           </SettingsSection>
 
           <div id="custom-templates">
