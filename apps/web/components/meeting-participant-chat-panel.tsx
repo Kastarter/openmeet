@@ -352,6 +352,13 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     };
   }, [roomId, scoped, streamAttempt]);
 
+  // Membership events (people added to or leaving the chat as they join and
+  // leave the call, role changes) are noise here; the call shows who joined.
+  const chatMessages = useMemo(
+    () => messages.filter((message) => !message.system),
+    [messages],
+  );
+
   const messagesHref = useMemo(
     () => (roomId ? `/chat?room=${encodeURIComponent(roomId)}` : "/chat"),
     [roomId],
@@ -516,12 +523,12 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
             </button>
           </div>
         ) : null}
-        {!historyLoading && !historyError && messages.length === 0 ? (
+        {!historyLoading && !historyError && chatMessages.length === 0 ? (
           <p className="portal-chat-empty-state">No messages yet. Start the meeting conversation.</p>
         ) : null}
-        {messages.map((message, index) => {
+        {chatMessages.map((message, index) => {
           const own = selfRcUserId !== null && message.sender.id === selfRcUserId;
-          const previous = messages[index - 1];
+          const previous = chatMessages[index - 1];
           const showSender = !own && (!previous || previous.sender.id !== message.sender.id);
 
           return (
