@@ -920,11 +920,11 @@ function MeetingChatPanelBody({
         const metadata = await readFailureMetadata(response);
         const isRateLimited = response.status === 429;
 
+        // A failed answer shows its own error and Retry inline; the banner
+        // is only for states the thread cannot show (rate limit, history).
         if (isRateLimited) {
           setRetryAfterSeconds(metadata.retryAfterSeconds);
           setError(RATE_LIMIT_MESSAGE);
-        } else {
-          setError(FAILED_RESPONSE_MESSAGE);
         }
         updateAssistant((message) => ({
           ...message,
@@ -1006,7 +1006,6 @@ function MeetingChatPanelBody({
 
       if (!abortController.signal.aborted) {
         const finalStatus = outcome.status;
-        if (finalStatus === "failed") setError(FAILED_RESPONSE_MESSAGE);
         updateAssistant((message) => ({
           ...message,
           error: finalStatus === "complete" ? null : finalStatus === "failed" ? "request_failed" : "aborted",
@@ -1015,7 +1014,6 @@ function MeetingChatPanelBody({
       }
     } catch {
       if (!abortController.signal.aborted) {
-        setError(FAILED_RESPONSE_MESSAGE);
         setMessages((current) =>
           current.map((message) =>
             message.id === streamAssistantMessageId || message.id === assistantMessageId
