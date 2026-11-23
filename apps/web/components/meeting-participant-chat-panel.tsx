@@ -549,6 +549,17 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
             id="meeting-participant-chat-message"
             maxLength={5_000}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter sends, Shift+Enter adds a line, like every other chat box.
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             placeholder="Message everyone in this meeting"
             rows={2}
             style={{ background: "var(--card)", border: "1px solid var(--line2)", borderRadius: "var(--r-md)", flex: 1, font: "inherit", fontSize: "13px", minHeight: "44px", padding: "9px", resize: "vertical" }}
