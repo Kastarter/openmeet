@@ -65,7 +65,7 @@ import type {
   AiActionItem,
   AiNotesPayload,
   AiNotesStatus,
-} from "@/components/ai-notes-section";
+} from "@/components/ai-notes-types";
 import type { CurrentUser } from "@/lib/auth";
 import {
   resolveNotesTemplateFromOptions,

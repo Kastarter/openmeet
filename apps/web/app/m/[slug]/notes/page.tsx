@@ -4,7 +4,7 @@ import { cache } from "react";
 import { MeetingNotesPageShell } from "@/components/meeting-notes-page-shell";
 import { AppLayout } from "@/components/connect/app-layout";
 import { PostMeetingFeedback } from "@/components/post-meeting-feedback";
-import type { AiActionItem } from "@/components/ai-notes-section";
+import type { AiActionItem } from "@/components/ai-notes-types";
 import { getCurrentUser, requireCurrentUser, type CurrentUser } from "@/lib/auth";
 import {
   visibleMeetingBySlugWhere,

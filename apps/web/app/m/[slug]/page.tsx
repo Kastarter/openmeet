@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { MeetingEndedState } from "@/components/meeting-ended-state";
 import { MeetingRoomShell } from "@/components/meeting-room-shell";
-import type { AiActionItem, AiNotesPayload } from "@/components/ai-notes-section";
+import type { AiActionItem, AiNotesPayload } from "@/components/ai-notes-types";
 import { getCurrentUser, requireCurrentUser, type CurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import {

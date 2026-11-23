@@ -43,7 +43,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import type { AiNotesPayload } from "@/components/ai-notes-section";
+import type { AiNotesPayload } from "@/components/ai-notes-types";
 import {
   formatElapsedSeconds,
   RECORDING_AVAILABLE,
