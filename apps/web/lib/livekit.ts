@@ -173,6 +173,21 @@ export async function ensureMeetingRoom(slug: string) {
   });
 }
 
+/**
+ * Identities connected to the meeting's call right now. Empty when LiveKit is
+ * not configured or the room does not exist (no call in progress).
+ */
+export async function listMeetingCallIdentities(slug: string): Promise<Set<string>> {
+  if (!getLiveKitConfig()) return new Set();
+  try {
+    const participants = await roomService().listParticipants(liveKitRoomNameForSlug(slug));
+    return new Set(participants.map((participant) => participant.identity));
+  } catch (error) {
+    if (isNotFound(error)) return new Set();
+    throw error;
+  }
+}
+
 export const HAND_RAISED_ATTRIBUTE = "openmeet.handRaisedAt";
 
 /**
