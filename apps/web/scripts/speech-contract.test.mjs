@@ -321,9 +321,10 @@ function packetInfo(packet) {
 test("HUMAIN Sautech config defaults and language ids", () => {
   assert.equal(humain.readHumainSpeechConfig({}), null);
   const config = humain.readHumainSpeechConfig({ SAUTECH_ASR_API_KEY: "k" });
-  assert.equal(config.socketUrl, "https://sautech.humain.com");
+  assert.equal(config.socketUrl, "https://api.voice.humain.com");
   assert.equal(config.socketPath, "/realtime/socket.io/");
-  assert.equal(config.origin, "https://sautech.humain.com");
+  assert.equal(config.origin, "https://api.voice.humain.com");
+  assert.equal(humain.readHumainSpeechConfig({ HUMAIN_STT_API_KEY: "dictation-key" }).apiKey, "dictation-key");
   assert.equal(config.language, "codeswitch");
   assert.equal(humain.readHumainSpeechConfig({ SAUTECH_API_KEY: "k", SAUTECH_ASR_ENDPOINT: "wss://asr.example/", SAUTECH_ASR_PATH: "rt" }).socketPath, "/rt/");
   assert.deepEqual(["ar", "en", "codeswitch", "auto"].map(humain.sautechLanguageId), [0, 1, 2, 255]);
@@ -360,13 +361,13 @@ test("HUMAIN Sautech session: streams 100 ms packets, partials and finals, recon
   sockets[0].fire("transcription_result", { id: "someone-else", transcription: "ignored" });
   sockets[0].fire("transcription_result", { id: uuid, is_final: true, transcription: "The budget is ready." });
   sockets[0].fire("transcription_result", { id: uuid, is_final: true, transcription: "Hmm." });
-  sockets[0].fire("transcription_result", { id: uuid, transcription: "الميزانية" });
+  sockets[0].fire("transcription_result", { id: uuid, transcription: "مِيزَانِيَّةُ الْمَرْحَلَةِ" });
   assert.deepEqual(
     events.map((event) => [event.final, event.language, event.text]),
     [
       [false, "en", "The budget"],
       [true, "en", "The budget is ready."],
-      [false, "ar", "الميزانية"],
+      [false, "ar", "ميزانية المرحلة"],
     ],
   );
   assert.equal(events[0].id, events[1].id);
@@ -374,7 +375,7 @@ test("HUMAIN Sautech session: streams 100 ms packets, partials and finals, recon
 
   // A dropped connection promotes the partial and reconnects on a new stream.
   sockets[0].fire("disconnect", "transport close");
-  assert.deepEqual([events.at(-1).final, events.at(-1).text], [true, "الميزانية"]);
+  assert.deepEqual([events.at(-1).final, events.at(-1).text], [true, "ميزانية المرحلة"]);
   session.write(tone(100));
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(sockets.length, 2);
@@ -385,10 +386,12 @@ test("HUMAIN Sautech session: streams 100 ms packets, partials and finals, recon
   assert.equal(packets[0].flags & 1, 1);
   assert.equal(errors.length, 1);
 
-  // close() sends the end-of-stream flag and resolves on the terminal result.
+  // close() puts the end-of-stream flag on a packet with audio (an empty one is
+  // rejected) and resolves on the terminal result.
   const closing = session.close();
-  const last = sockets[1].sent.at(-1);
-  assert.equal(packetInfo(last.data).flags & 2, 2);
+  const last = packetInfo(sockets[1].sent.at(-1).data);
+  assert.equal(last.flags & 2, 2);
+  assert.ok(last.pcmBytes > 0);
   sockets[1].fire("transcription_result", { is_final: true, transcription: "" });
   await closing;
 });

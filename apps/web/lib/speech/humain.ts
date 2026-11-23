@@ -24,14 +24,22 @@ import type {
  * Arabic/English code-switching) over socket.io.
  *
  * Wire protocol (socket.io at SAUTECH_ASR_PATH, header `x-api-key`, Origin
- * SAUTECH_ASR_ORIGIN, websocket transport only):
+ * SAUTECH_ASR_ORIGIN, websocket transport only), verified live against
+ * wss://api.voice.humain.com on 2026-11-22:
  * - client emits `audio_stream` with a binary packet: 16 bytes of transcription
  *   UUID, one flags byte (bit 0 start of stream, bit 1 final/end of stream,
  *   bit 2 diarization), one language byte (0 ar, 1 en, 2 codeswitch, 255 auto),
  *   then raw 16 kHz mono PCM16LE. We send 100 ms chunks.
  * - server emits `transcription_result` `{id, transcription, is_final,
- *   is_speech_final, seq, words, ...}` for partials and finals, and `error`
- *   `{message, code, retryable}`.
+ *   is_speech_final, seq, words}`. `transcription` is the current utterance
+ *   so far and is revised as it grows; `is_speech_final` ends the utterance
+ *   (the server endpoints about 1 s after the speaker stops) and the next
+ *   result starts empty. `is_final` with empty text answers the end-of-stream
+ *   flag. `error` is `{id, code, message, retryable}`.
+ * - The end-of-stream flag must ride on a packet with audio: an empty packet
+ *   is rejected with VALIDATION_FILE_CORRUPT.
+ * - Arabic comes back with diacritics on some words and not others; they are
+ *   stripped so captions read consistently.
  *
  * Quirks carried over from the HUMAIN Meet captions relay:
  * - Every stream needs its own physical connection (`forceNew`); multiplexed
@@ -57,6 +65,7 @@ const DIARIZATION_FLAG = 1 << 2;
 const DRAIN_INTERVAL_MS = 50;
 const MAX_QUEUED_CHUNKS = 160;
 const CLOSE_DRAIN_TIMEOUT_MS = 5_000;
+const ARABIC_DIACRITICS = /[\u064B-\u0652\u0670]/gu;
 
 export type SautechLanguage = "ar" | "en" | "codeswitch" | "auto";
 
@@ -80,7 +89,8 @@ function normalizeSocketPath(value: string) {
 }
 
 export function readHumainSpeechConfig(env: NodeJS.ProcessEnv = process.env): HumainSpeechConfig | null {
-  const apiKey = (env.SAUTECH_ASR_API_KEY || env.SAUTECH_API_KEY)?.trim();
+  // The HUMAIN STT key used for dictation works for realtime ASR too.
+  const apiKey = (env.SAUTECH_ASR_API_KEY || env.SAUTECH_API_KEY || env.HUMAIN_STT_API_KEY)?.trim();
   if (!apiKey) return null;
   const language = (env.SAUTECH_ASR_LANGUAGE?.trim().toLowerCase() || "codeswitch") as SautechLanguage;
   const timeout = Number(env.SAUTECH_ASR_CONNECT_TIMEOUT_MS);
@@ -88,9 +98,9 @@ export function readHumainSpeechConfig(env: NodeJS.ProcessEnv = process.env): Hu
     apiKey,
     diarization: env.SAUTECH_ASR_DIARIZATION?.trim() === "1",
     language: ["ar", "en", "codeswitch", "auto"].includes(language) ? language : "codeswitch",
-    origin: env.SAUTECH_ASR_ORIGIN?.trim() || "https://sautech.humain.com",
+    origin: env.SAUTECH_ASR_ORIGIN?.trim() || "https://api.voice.humain.com",
     socketPath: normalizeSocketPath(env.SAUTECH_ASR_PATH?.trim() || "/realtime/socket.io/"),
-    socketUrl: normalizeSocketUrl(env.SAUTECH_ASR_ENDPOINT?.trim() || "wss://sautech.humain.com"),
+    socketUrl: normalizeSocketUrl(env.SAUTECH_ASR_ENDPOINT?.trim() || "wss://api.voice.humain.com"),
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 15_000,
   };
 }
@@ -239,7 +249,8 @@ export function createSautechAsr(config: HumainSpeechConfig, createSocket: Creat
 
       function onResult(payload: SautechResult) {
         if (typeof payload?.id === "string" && payload.id !== transcriptionId) return;
-        const text = typeof payload?.transcription === "string" ? payload.transcription.trim() : "";
+        const text =
+          typeof payload?.transcription === "string" ? payload.transcription.replace(ARABIC_DIACRITICS, "").trim() : "";
         const isFinal = Boolean(payload?.is_final || payload?.is_speech_final);
         const ended = Boolean(payload?.is_stream_final) || isFinal;
         if (!text) {
@@ -335,12 +346,14 @@ export function createSautechAsr(config: HumainSpeechConfig, createSocket: Creat
           if (connected && socket) {
             if (pending.length) queue.push(new Uint8Array(pending.buffer, pending.byteOffset, pending.byteLength));
             pending = new Int16Array(0);
+            // The end-of-stream flag goes on the last audio packet (or 100 ms of silence).
+            const last = queue.pop() ?? new Uint8Array(CHUNK_SAMPLES * 2);
             while (queue.length) send(queue.shift()!);
             const done = new Promise<void>((resolve) => {
               terminal = resolve;
               setTimeout(resolve, CLOSE_DRAIN_TIMEOUT_MS).unref?.();
             });
-            send(new Uint8Array(0), FINAL_FLAG);
+            send(last, FINAL_FLAG);
             await done;
           }
           promotePartial();

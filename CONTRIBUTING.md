@@ -91,7 +91,7 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose. Live captions 
 ### AI features locally
 
 - **LLM.** Set `LLM_PROVIDER=bedrock` with AWS credentials and `BEDROCK_*` model ids, or `LLM_PROVIDER=openai-compatible` with `LLM_OPENAI_BASE_URL` and `LLM_OPENAI_MODEL` pointing at a local server such as Ollama.
-- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon. With a HUMAIN Sautech key, `SPEECH_PROVIDER=humain` and `SAUTECH_ASR_API_KEY` use HUMAIN's realtime recognition instead (keep `SPEECH_OPENAI_BASE_URL` for the translated voice).
+- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon. With a HUMAIN key, `SPEECH_PROVIDER=humain` and `SAUTECH_ASR_API_KEY` (or the dictation `HUMAIN_STT_API_KEY`) use HUMAIN's realtime recognition instead (keep `SPEECH_OPENAI_BASE_URL` for the translated voice).
 
 ## Checks to run
 
