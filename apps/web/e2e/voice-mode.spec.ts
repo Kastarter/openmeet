@@ -38,9 +38,10 @@ test.describe.configure({ mode: "serial" });
 
 async function signIn(page: Page) {
   await page.goto(`/login/sign-in?next=${encodeURIComponent("/")}`);
-  await page.locator('input[name="devName"]').fill(user.name);
-  await page.locator('input[name="devEmail"]').fill(user.email);
-  await page.getByRole("button", { name: "Sign in as developer" }).click();
+  // The sign-in page can render the developer form twice (hidden layout copy).
+  await page.locator('input[name="devName"]:visible').first().fill(user.name);
+  await page.locator('input[name="devEmail"]:visible').first().fill(user.email);
+  await page.getByRole("button", { name: "Sign in as developer" }).locator("visible=true").first().click();
   await page.waitForURL((url) => !url.pathname.startsWith("/login"));
 }
 
@@ -90,17 +91,15 @@ test("talk to OpenMeet AI: connects, agent joins and speaks back", async ({ page
   await shot(page, "01-home-prompt-with-voice-button");
 
   await micButton.click();
+  // The voice conversation is a right side sheet; its body carries the phase.
   const dialog = page.getByRole("dialog", { name: "Talk to OpenMeet AI" });
+  const panel = dialog.locator("[data-voice-phase]");
   await expect(dialog).toBeVisible();
   await installVoiceRecorder(page);
   await shot(page, "02-connecting");
 
   // Agent joins within the 15s window the panel enforces.
-  await expect(dialog).toHaveAttribute(
-    "data-voice-phase",
-    "active",
-    { timeout: 20_000 },
-  );
+  await expect(panel).toHaveAttribute("data-voice-phase", "active", { timeout: 20_000 });
 
   // The agent's audio track carries real sound: the visualizer reads it from
   // the remote track's analyser.
@@ -167,10 +166,10 @@ test("talk to OpenMeet AI: connects, agent joins and speaks back", async ({ page
   await expect(dialog.getByRole("button", { name: "Unmute" })).toHaveAttribute("aria-pressed", "true");
   await shot(page, "05-muted");
   await dialog.getByRole("button", { name: "End" }).click();
-  await expect(dialog).toHaveAttribute("data-voice-phase", "ended");
+  await expect(panel).toHaveAttribute("data-voice-phase", "ended");
   await expect(page.locator("audio[data-voice-agent-audio]")).toHaveCount(0);
   await shot(page, "06-ended");
-  await dialog.locator("[data-slot=dialog-footer]").getByRole("button", { name: "Close" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
 });
 
@@ -188,9 +187,9 @@ test("voice panel explains a denied microphone and a failed session", async ({ p
   await micButton.click();
   const dialog = page.getByRole("dialog", { name: "Talk to OpenMeet AI" });
   await expect(dialog.getByRole("alert")).toContainText("microphone");
-  await expect(dialog).toHaveAttribute("data-voice-phase", "error");
+  await expect(dialog.locator("[data-voice-phase]")).toHaveAttribute("data-voice-phase", "error");
   await shot(page, "07-mobile-mic-denied");
-  await dialog.locator("[data-slot=dialog-footer]").getByRole("button", { name: "Close" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
 
   // Token failure: no session is created, the panel says so.
   await page.evaluate(() => {
@@ -223,7 +222,7 @@ test("OpenMeet AI chat composer offers voice mode", async ({ page }) => {
   const roomId = payload.data?.conversations?.find((entry) => entry.roomId)?.roomId;
   test.skip(!roomId, "No OpenMeet AI chat exists for the test user.");
   await page.goto(`/chat?room=${encodeURIComponent(roomId!)}`);
-  const composerVoice = page.locator(".portal-connect-chat-composer-actions [data-slot=voice-mode-button]");
+  const composerVoice = page.locator("[data-slot=voice-mode-button]").first();
   await expect(composerVoice).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await shot(page, "09-ai-chat-composer-voice-button");
