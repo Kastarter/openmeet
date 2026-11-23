@@ -51,7 +51,17 @@ type ChatCompletion = {
 };
 
 type ChatCompletionChunk = {
-  choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>;
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        function?: { arguments?: string; name?: string };
+        id?: string;
+        index?: number;
+      }>;
+    };
+    finish_reason?: string | null;
+  }>;
 };
 
 function toChatMessages(system: string | undefined, messages: LlmMessage[]): ChatMessage[] {
@@ -219,6 +229,7 @@ export function createOpenAiCompatibleLlmProvider(
 
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
+      const toolCalls = new Map<number, { arguments: string; id: string; name: string }>();
 
       try {
         while (true) {
@@ -242,7 +253,19 @@ export function createOpenAiCompatibleLlmProvider(
             }
             const choice = chunk.choices?.[0];
             if (choice?.delta?.content) yield { text: choice.delta.content, type: "text" };
+            for (const call of choice?.delta?.tool_calls ?? []) {
+              const index = call.index ?? 0;
+              const pending = toolCalls.get(index) ?? { arguments: "", id: "", name: "" };
+              if (call.id) pending.id = call.id;
+              if (call.function?.name) pending.name += call.function.name;
+              if (call.function?.arguments) pending.arguments += call.function.arguments;
+              toolCalls.set(index, pending);
+            }
             if (choice?.finish_reason) {
+              for (const call of [...toolCalls.entries()].sort(([a], [b]) => a - b).map(([, value]) => value)) {
+                yield { id: call.id, input: parseArguments(call.arguments), name: call.name, type: "tool_use" };
+              }
+              toolCalls.clear();
               yield { stopReason: mapFinishReason(choice.finish_reason), type: "stop" };
             }
           }

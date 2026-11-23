@@ -72,8 +72,13 @@ export type LlmResponse = {
   usage?: { inputTokens?: number; outputTokens?: number };
 };
 
+/**
+ * Streaming events. With `tools` set, a tool call arrives as one `tool_use`
+ * event once its input is complete (providers stream the JSON in pieces).
+ */
 export type LlmStreamEvent =
   | { text: string; type: "text" }
+  | { id: string; input: unknown; name: string; type: "tool_use" }
   | { stopReason: LlmStopReason; type: "stop" };
 
 export type LlmProviderId = "bedrock" | "openai-compatible";

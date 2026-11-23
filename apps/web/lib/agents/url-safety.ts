@@ -198,3 +198,75 @@ export function describeOutboundError(error: unknown, fallback = "Could not reac
   if (/certificate|TLS|SSL/i.test(text)) return "The server's TLS certificate could not be verified.";
   return fallback;
 }
+
+/**
+ * Lookup for public web reads by the AI (research tools): private, loopback
+ * and link-local addresses are refused in every environment, including
+ * development and AGENTS_ALLOW_PRIVATE_URLS deployments, because the URL comes
+ * from a model that may have read a hostile page.
+ */
+const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { ...options, all: true }, (error, entries) => {
+    if (error) return callback(error, "", 0);
+    const list = entries as Array<{ address: string; family: number }>;
+    if (!list.length || list.some((entry) => isPrivateAddress(entry.address))) {
+      return callback(
+        Object.assign(new AgentUrlError("That host resolves to a private network address."), { code: "EAI_FAIL" }),
+        "",
+        0,
+      );
+    }
+    if (options.all) return (callback as unknown as (e: null, a: typeof list) => void)(null, list);
+    return callback(null, list[0].address, list[0].family);
+  });
+};
+
+let publicDispatcher: Agent | null = null;
+function publicWebDispatcher() {
+  publicDispatcher ??= new Agent({ connect: { lookup: publicOnlyLookup }, connectTimeout: 8_000 });
+  return publicDispatcher;
+}
+
+function parsePublicWebUrl(value: string | URL) {
+  let url: URL;
+  try {
+    url = new URL(value.toString().trim());
+  } catch {
+    throw new AgentUrlError("That is not a valid URL.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new AgentUrlError("Only web pages can be read.");
+  if (url.username || url.password) throw new AgentUrlError("URLs cannot include a user name or password.");
+  if (url.toString().length > 2_000) throw new AgentUrlError("That URL is too long.");
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && isPrivateAddress(host)) throw new AgentUrlError("That host is a private network address.");
+  if (/^(localhost|.*\.local|.*\.internal|.*\.localhost)$/i.test(host)) {
+    throw new AgentUrlError("That host is a private network address.");
+  }
+  return url;
+}
+
+/**
+ * GET a public web page for the AI research tools. Every hop (up to
+ * `maxRedirects`) is re-validated and connects through a public-only DNS
+ * check, so neither a redirect nor DNS rebinding can reach an internal host.
+ */
+export async function publicWebFetch(
+  value: string | URL,
+  init: { headers?: Record<string, string>; maxRedirects?: number; signal?: AbortSignal } = {},
+): Promise<{ response: Response; url: URL }> {
+  let url = parsePublicWebUrl(value);
+  for (let hop = 0; hop <= (init.maxRedirects ?? 4); hop += 1) {
+    const response = (await undiciFetch(url, {
+      dispatcher: publicWebDispatcher(),
+      headers: init.headers,
+      method: "GET",
+      redirect: "manual",
+      signal: init.signal,
+    })) as unknown as Response;
+    const location = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (!location) return { response, url };
+    await response.body?.cancel().catch(() => undefined);
+    url = parsePublicWebUrl(new URL(location, url));
+  }
+  throw new AgentUrlError("The page redirected too many times.");
+}

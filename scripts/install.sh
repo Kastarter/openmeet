@@ -188,6 +188,7 @@ env_default S3_SECRET_ACCESS_KEY "$(random_hex 24)"
 env_default AI_JOB_RUNNER_SECRET "$(random_hex 32)"
 env_default CAPTIONS_FINALIZE_SECRET "$(random_hex 32)"
 env_default RECORDINGS_INGEST_SECRET "$(random_hex 32)"
+env_default SEARXNG_SECRET "$(random_hex 32)"
 env_default OPENMEET_MESSAGING_PILOT 1
 env_default OPENMEET_DEV_LOGIN 0
 

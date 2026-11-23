@@ -91,6 +91,7 @@ openmeet` produces a logical dump.
 | postgres | `postgres:17` | Internal only. |
 | rocketchat, mongo, mongo-init | Rocket.Chat 8.5, MongoDB 8.2 | Single-node replica set. Internal only; the web app is the only client. |
 | livekit | `livekit/livekit-server:v1.13.11` | Media on 7881/tcp and 7882/udp, `room.auto_create: false`. |
+| searxng | `searxng/searxng:2026.10.30-ffa88e3ba` | Private web search for OpenMeet AI research (JSON API, internal only). Set `WEB_SEARCH_PROVIDER=brave` or `tavily` with its API key to use a hosted API instead, or `off` to disable research. |
 | storage | `rustfs/rustfs:1.0.6` | S3-compatible storage. MinIO stopped publishing community images, so the stack ships RustFS. Set `S3_ENDPOINT` and the `S3_*` keys to use another S3 service. |
 
 Each service has a health check, and services start in dependency order.

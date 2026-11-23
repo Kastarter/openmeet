@@ -30,6 +30,8 @@ x-app-env: &app-env
   S3_REGION: ${S3_REGION:-us-east-1}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openmeet}
   CAPTIONS_PORTAL_INTERNAL_URL: http://web:3000
+  WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-searxng}
+  SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
 
 services:
   # -------------------------------------------------------------------------
@@ -256,6 +258,25 @@ services:
   #     <<: *app-env
   #   command: ["node", "scripts/meeting-agent.mjs"]
 
+  # Web search for OpenMeet AI research (JSON API, internal network only).
+  # Set WEB_SEARCH_PROVIDER=brave|tavily|off in .env to use a hosted API or
+  # turn research off; this service then sits idle.
+  searxng:
+    image: searxng/searxng:2026.10.30-ffa88e3ba
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      # Signs SearXNG's own cookies; the instance is never exposed publicly.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-openmeet-searxng-internal}
+    configs:
+      - source: searxng_settings
+        target: /etc/searxng/settings.yml
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
   # -------------------------------------------------------------------------
   # Edge
   # -------------------------------------------------------------------------
@@ -282,6 +303,23 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
+
+configs:
+  # Same settings as docker/searxng/settings.yml (dev).
+  searxng_settings:
+    content: |
+      use_default_settings: true
+      general:
+        instance_name: "OpenMeet search"
+      search:
+        safe_search: 1
+        autocomplete: ""
+        formats: [html, json]
+      server:
+        secret_key: "overridden-by-SEARXNG_SECRET"
+        limiter: false
+        image_proxy: false
+        public_instance: false
 
 volumes:
   postgres_data:

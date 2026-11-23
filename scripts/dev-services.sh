@@ -8,6 +8,8 @@
 #   - Dev speech server (apps/web/scripts/dev-speech-server.py, :8792), only when
 #     SPEECH_OPENAI_BASE_URL points at 127.0.0.1:8792 and `uv` is installed
 #     (Apple Silicon: mlx-whisper and macOS voices).
+#   - SearXNG      (docker/searxng/compose.yml, :8888), only when SEARXNG_URL
+#     in apps/web/.env.local points at :8888. Web research for OpenMeet AI.
 #
 # Usage: scripts/dev-services.sh start|stop|status
 #
@@ -231,7 +233,25 @@ status() {
   probe "Rocket.Chat" "http://127.0.0.1:3100/api/info"
   probe "LiveKit" "http://localhost:7880"
   probe "Agent" "http://127.0.0.1:8791/health"
+  if wants_searxng; then probe "SearXNG" "http://127.0.0.1:8888/healthz"; fi
   probe "Web" "http://localhost:3001/login"
+}
+
+# --- SearXNG (web research for OpenMeet AI) ---------------------------------
+
+SEARXNG_COMPOSE="${ROOT_DIR}/docker/searxng/compose.yml"
+
+wants_searxng() {
+  [[ "$(env_value "${PORTAL_ENV}" SEARXNG_URL)" == *":8888"* ]]
+}
+
+start_searxng() {
+  wants_searxng || return 0
+  docker compose -f "${SEARXNG_COMPOSE}" up -d
+}
+
+stop_searxng() {
+  docker compose -f "${SEARXNG_COMPOSE}" stop >/dev/null 2>&1 || true
 }
 
 case "${1:-}" in
@@ -239,6 +259,7 @@ case "${1:-}" in
     start_postgres
     start_rocketchat
     start_livekit
+    start_searxng
     start_dev_speech
     start_meeting_agent
     status
@@ -247,6 +268,7 @@ case "${1:-}" in
     stop_pid_file "${AGENT_PID_FILE}"
     stop_pid_file "${SPEECH_PID_FILE}"
     stop_livekit
+    stop_searxng
     stop_rocketchat
     stop_postgres
     ;;

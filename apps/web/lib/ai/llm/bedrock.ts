@@ -105,6 +105,15 @@ function fromBedrockBlocks(blocks: ContentBlock[] | undefined): LlmContentBlock[
   return content;
 }
 
+function parseToolInput(raw: string): unknown {
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
 function mapStopReason(reason: StopReason | string | undefined): LlmStopReason {
   switch (reason) {
     case "end_turn":
@@ -195,12 +204,33 @@ export function createBedrockLlmProvider(config: BedrockLlmConfig): LlmProvider 
         throw withHttpStatus(error);
       }
 
+      // Tool input streams as JSON fragments between a block's start and stop.
+      const toolBlocks = new Map<number, { id: string; input: string; name: string }>();
+
       try {
         for await (const event of response.stream ?? []) {
           const text = event.contentBlockDelta?.delta?.text;
+          const toolStart = event.contentBlockStart?.start?.toolUse;
+          const toolDelta = event.contentBlockDelta?.delta?.toolUse;
 
           if (text) {
             yield { text, type: "text" };
+          } else if (toolStart) {
+            toolBlocks.set(event.contentBlockStart?.contentBlockIndex ?? 0, {
+              id: toolStart.toolUseId ?? "",
+              input: "",
+              name: toolStart.name ?? "",
+            });
+          } else if (toolDelta) {
+            const block = toolBlocks.get(event.contentBlockDelta?.contentBlockIndex ?? 0);
+            if (block) block.input += toolDelta.input ?? "";
+          } else if (event.contentBlockStop) {
+            const index = event.contentBlockStop.contentBlockIndex ?? 0;
+            const block = toolBlocks.get(index);
+            if (block) {
+              toolBlocks.delete(index);
+              yield { id: block.id, input: parseToolInput(block.input), name: block.name, type: "tool_use" };
+            }
           } else if (event.messageStop) {
             yield { stopReason: mapStopReason(event.messageStop.stopReason), type: "stop" };
           } else {

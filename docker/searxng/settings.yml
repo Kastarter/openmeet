@@ -1,0 +1,26 @@
+# SearXNG settings for OpenMeet AI web research (dev and deploy).
+# Only the JSON API is used, by the web app (WEB_SEARCH_PROVIDER=searxng).
+# The secret comes from SEARXNG_SECRET in the environment.
+use_default_settings: true
+
+general:
+  instance_name: "OpenMeet search"
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  formats:
+    - html
+    - json
+
+server:
+  # Overridden by SEARXNG_SECRET.
+  secret_key: "change-me"
+  # The limiter needs Valkey and only matters for public instances; this one
+  # is reachable only by the web app.
+  limiter: false
+  image_proxy: false
+  public_instance: false
+
+ui:
+  static_use_hash: true
