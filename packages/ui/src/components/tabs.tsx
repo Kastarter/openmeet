@@ -58,9 +58,10 @@ const ListLookContext = React.createContext<ListLook>({
 /* Trigger classes are picked from the list look in JS, so each tab only
    carries the classes for its own variant. */
 
+// Touch screens get 44px tall tabs whatever the size.
 const triggerSize = {
-  sm: "h-9 px-2 py-1 text-sm [&_svg:not([class*='size-'])]:size-4",
-  md: "h-10 px-2.5 py-[5px] text-sm [&_svg:not([class*='size-'])]:size-4",
+  sm: "h-9 px-2 py-1 text-sm pointer-coarse:h-11 pointer-coarse:min-w-11 pointer-coarse:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  md: "h-10 px-2.5 py-[5px] text-sm pointer-coarse:h-11 pointer-coarse:min-w-11 pointer-coarse:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   lg: "h-11 px-3 py-2 text-base [&_svg:not([class*='size-'])]:size-5",
 } as const;
 

@@ -216,7 +216,7 @@ CalendarTitle.displayName = "CalendarTitle";
 /* Navigation */
 
 const segmentButton = cn(
-  "inline-flex size-9 items-center justify-center text-secondary-foreground transition-colors",
+  "inline-flex size-9 items-center justify-center text-secondary-foreground transition-colors pointer-coarse:size-11",
   "hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 );
 

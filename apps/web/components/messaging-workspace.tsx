@@ -11,6 +11,7 @@ import {
   ChatSendButton,
   ChatMessageRow,
   ChatNavAvatar,
+  AppShellMenuButton,
   ChatNavEmpty,
   ChatNavIconButton,
   ChatNavItem,
@@ -5762,6 +5763,7 @@ export function MessagingWorkspace({
           header={
             <div className="shrink-0 px-3 pb-2 pt-3">
               <div className="flex h-8 items-center gap-1">
+                <AppShellMenuButton className="-ms-1" />
                 <h1 className="min-w-0 flex-1 truncate ps-1 text-[17px] font-bold tracking-tight">
                   {ui.chatTitle}
                 </h1>

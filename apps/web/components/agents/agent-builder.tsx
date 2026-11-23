@@ -473,7 +473,7 @@ export function AgentEditor({ agentId, origin }: { agentId: string; origin: stri
                       <button
                         aria-checked={draft.avatarColor === color}
                         aria-label={color}
-                        className="flex size-9 items-center justify-center rounded-lg hover:bg-surface-2"
+                        className="flex size-9 items-center justify-center rounded-lg hover:bg-surface-2 pointer-coarse:size-11"
                         key={color}
                         onClick={() => set("avatarColor", color)}
                         role="radio"

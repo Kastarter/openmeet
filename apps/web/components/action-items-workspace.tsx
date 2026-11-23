@@ -634,10 +634,10 @@ function TodoStatCard({
           {label}
         </p>
         <div className="mt-2 flex items-center gap-3">
-          <Badge color={color} iconOnly size="lg" variant="soft">
+          <Badge className="max-sm:hidden" color={color} iconOnly size="lg" variant="soft">
             {icon}
           </Badge>
-          <span className="text-display-xs font-semibold tracking-tight text-foreground tabular-nums">
+          <span className="text-xl font-semibold tracking-tight text-foreground tabular-nums sm:text-display-xs">
             {value}
           </span>
         </div>
@@ -666,19 +666,11 @@ export function TodosShell({
             </p>
           </div>
         }
-        headerActions={
-          <Badge
-            color={openCount > 0 ? "warning" : "success"}
-            size="md"
-            variant="soft"
-          >
-            {openCount > 0 ? `${openCount} open` : "All clear"}
-          </Badge>
-        }
         pageTitle="Todos"
       />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      {/* One compact row on phones; three stacked cards filled the first screen. */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <TodoStatCard
           color="primary"
           icon={<ListTodo aria-hidden="true" className="size-4" />}

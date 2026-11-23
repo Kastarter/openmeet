@@ -43,6 +43,28 @@ export function useAppShellDrawer(): AppShellDrawerValue | null {
   return React.useContext(AppShellDrawerContext);
 }
 
+/** The phone-width "Open navigation" button, for headers that replace the mobile bar. */
+export function AppShellMenuButton({ className }: { className?: string }) {
+  const drawer = useAppShellDrawer();
+  if (!drawer?.isMobile) return null;
+  return (
+    <button
+      ref={drawer.menuButtonRef}
+      type="button"
+      aria-label="Open navigation"
+      aria-expanded={drawer.open}
+      aria-controls={drawer.drawerId}
+      onClick={() => drawer.setOpen(true)}
+      className={cn(
+        "-ms-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-secondary-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95 motion-reduce:transition-none md:hidden",
+        className,
+      )}
+    >
+      <Menu aria-hidden="true" className="size-5" />
+    </button>
+  );
+}
+
 function toCssLength(value: number | string | undefined): string | undefined {
   if (value === undefined) return undefined;
   return typeof value === "number" ? `${value}px` : value;
@@ -65,6 +87,12 @@ export interface AppShellProps extends React.ComponentProps<"div"> {
   connected?: boolean;
   /** When set, renders a skip link that jumps to this element id. */
   skipToId?: string;
+  /**
+   * Show the phone-width bar holding the menu button (default true). Pass
+   * false when the page header renders `AppShellMenuButton` itself, so phones
+   * do not stack a bar above the header.
+   */
+  mobileBar?: boolean;
 }
 
 function AppShellRoot({
@@ -75,6 +103,7 @@ function AppShellRoot({
   gap: _gap,
   connected: _connected,
   skipToId,
+  mobileBar = true,
   className,
   style,
   children,
@@ -125,7 +154,7 @@ function AppShellRoot({
           </a>
         ) : null}
 
-        {hasSidebar ? (
+        {hasSidebar && mobileBar ? (
           <div
             data-slot="app-shell-mobile-bar"
             className="flex h-12 shrink-0 items-center border-b border-border px-2 md:hidden"

@@ -77,7 +77,7 @@ export function AvatarPicker({
             <button
               aria-checked={color === option}
               aria-label={option}
-              className="flex size-9 items-center justify-center rounded-lg hover:bg-surface-2"
+              className="flex size-9 items-center justify-center rounded-lg hover:bg-surface-2 pointer-coarse:size-11"
               key={option}
               onClick={() => onColorChange(option)}
               role="radio"

@@ -7,6 +7,7 @@ import { NotificationsBell } from "@/components/connect/notifications-bell";
 import {
   AppShell,
   AppShellCard,
+  AppShellMenuButton,
   AppSidebar,
   SidebarProvider,
   cn,
@@ -161,7 +162,9 @@ export function AppLayout({
 
   return (
     <PageChromeContext.Provider value={pageChromeContextValue}>
-      <AppShell.Root gap={12}>
+      {/* With a page header, phones get the menu button in that header row
+          instead of a separate bar above it. */}
+      <AppShell.Root gap={12} mobileBar={!resolvedShowToolbar}>
       <AppShell.Sidebar>
         <SidebarProvider connected>
           <AppSidebar
@@ -208,6 +211,7 @@ export function AppLayout({
               drop under 12rem; they used to squeeze it to one word per line. */}
           {resolvedShowToolbar && (
             <AppShellCard.Toolbar className={cn("max-sm:flex-wrap max-sm:gap-y-3", pageChrome?.toolbarClassName)}>
+              <AppShellMenuButton className="-mt-1.5 self-start" />
               <AppShellCard.Header className="max-sm:min-w-[12rem]">{resolvedHeader ?? resolvedPageTitle}</AppShellCard.Header>
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-sm:max-w-full max-sm:justify-start">
                 {resolvedHeaderActions}

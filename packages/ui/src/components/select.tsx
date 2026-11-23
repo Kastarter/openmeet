@@ -32,12 +32,12 @@ type TriggerState = "default" | "success" | "error";
 
 type ItemLabels = Record<string, React.ReactNode>;
 
-// Touch devices get a 44px hit area on the two compact sizes.
+// Touch devices get a 44px tall trigger at every size.
 const triggerSizeClasses: Record<SelectSize, string> = {
   xs: "h-7 px-3 py-1 text-xs [&_svg]:size-4 [@media(pointer:coarse)]:min-h-11",
   sm: "h-8 px-3 py-1.5 text-xs [&_svg]:size-[18px] [@media(pointer:coarse)]:min-h-11",
-  md: "h-9 px-3 py-2 text-xs [&_svg]:size-5",
-  lg: "h-10 px-3 py-2.5 text-sm [&_svg]:size-5",
+  md: "h-9 px-3 py-2 text-xs [&_svg]:size-5 [@media(pointer:coarse)]:min-h-11",
+  lg: "h-10 px-3 py-2.5 text-sm [&_svg]:size-5 [@media(pointer:coarse)]:min-h-11",
 };
 
 const shapeClasses: Record<SelectShape, string> = {

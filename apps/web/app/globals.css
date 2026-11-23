@@ -9182,11 +9182,11 @@ html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-
   padding-bottom: 14rem;
 }
 
-/* Phones: an open conversation has its own header with a back arrow, so the
-   shell's hamburger bar above it is a second header. Hide it there (the
-   conversation list still shows it). */
+/* Phones: Chat has its own headers (the list header carries the menu button,
+   an open conversation a back arrow), so the shell's bar would be a second
+   header. */
 @media (max-width: 767px) {
-  body:has(.portal-messaging-layout[data-room-open="true"]) [data-slot="app-shell-mobile-bar"] {
+  body:has(.portal-messaging-layout) [data-slot="app-shell-mobile-bar"] {
     display: none;
   }
 }
@@ -9243,4 +9243,23 @@ html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-
   content: "•\00a0\00a0";
   font-size: 15px;
   color: var(--muted-foreground);
+}
+
+/* Touch screens: standalone text links ("View all", "All notes", "Back to
+   home") get a 44px tap area without changing their look. Links inside
+   prose, lists and tables, library slots and links that already draw an
+   ::after are left alone; :where() keeps this weaker than any utility. */
+@media (pointer: coarse) {
+  :where(a[href]:not([data-slot]):not([class*="after:"]):not(p a):not(li a):not(td a)) {
+    position: relative;
+  }
+  :where(a[href]:not([data-slot]):not([class*="after:"]):not(p a):not(li a):not(td a))::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
 }
