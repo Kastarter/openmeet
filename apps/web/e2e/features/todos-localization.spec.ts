@@ -20,7 +20,9 @@ test("Arabic action items remain distinct and visible", async ({ page }) => {
   const secondTask = "مراجعة خطة الإطلاق مع فريق جدة";
 
   await loginAs(page, fixture, "/todos");
-  await page.getByLabel("Meeting").selectOption(fixture.meetings.ready.id);
+  // The meeting picker is a library Select (combobox + listbox), not <select>.
+  await page.getByRole("combobox", { name: "Meeting" }).click();
+  await page.getByRole("option", { name: fixture.meetings.ready.title }).click();
   await expect(page.getByLabel("New action item")).toHaveAttribute("dir", "auto");
   await expect(page.getByLabel("Owner")).toHaveAttribute("dir", "auto");
 
@@ -29,9 +31,7 @@ test("Arabic action items remain distinct and visible", async ({ page }) => {
     await page.getByLabel("Owner").fill("سامي");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByText(task, { exact: true })).toBeVisible();
-    await expect(
-      page.locator("bdi").filter({ hasText: task }),
-    ).toHaveAttribute("dir", "auto");
+    await expect(page.getByText(task, { exact: true })).toHaveAttribute("dir", "auto");
   }
 
   await expect(page.getByText(firstTask, { exact: true })).toHaveCount(1);

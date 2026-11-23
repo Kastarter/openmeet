@@ -25,10 +25,11 @@ test("notes page supports template confirmation, editing, actions, transcript, e
   await expect(
     page.getByRole("heading", { name: fixture.meetings.ready.title }),
   ).toBeVisible();
-  await expect(page.getByText("AI notes ready")).toBeVisible();
+  await expect(page.getByText("Summary ready", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Notes template")).toBeVisible();
 
-  const downloadLink = page.getByRole("link", { name: "Download .md" }).first();
+  // Download .md is a link-rendered Button, so it keeps the button role.
+  const downloadLink = page.getByRole("button", { name: "Download .md" }).first();
   await expect(downloadLink).toBeVisible();
   const href = await downloadLink.getAttribute("href");
   expect(href, "Download .md link should have an export href").toBeTruthy();
@@ -45,29 +46,31 @@ test("notes page supports template confirmation, editing, actions, transcript, e
   await expect(page.getByTestId("notes-pipeline")).toContainText("Transcribed");
   await expect(page.getByTestId("notes-pipeline")).toContainText("Notes generated");
 
-  const transcriptCard = page.getByTestId("notes-transcript-card");
-  await expect(transcriptCard).toContainText("Transcript");
-  await expect(transcriptCard.getByText("Review customer migration risks.")).toBeVisible();
-  await transcriptCard.getByRole("button", { name: "Collapse" }).click();
-  await expect(transcriptCard.getByRole("button", { name: "Expand" })).toBeVisible();
-  await expect(transcriptCard.getByText("Review customer migration risks.")).toBeHidden();
+  // Summary, Transcript and Tasks are tabs on the left; the transcript card
+  // collapses from its header button.
+  await page.getByRole("tab", { name: "Transcript" }).click();
+  const transcriptPanel = page.getByRole("tabpanel", { name: "Transcript" });
+  await expect(transcriptPanel.getByText("Review customer migration risks.")).toBeVisible();
+  const transcriptToggle = transcriptPanel.getByRole("button", { name: /^Transcript/ });
+  await expect(transcriptToggle).toHaveAttribute("aria-expanded", "true");
+  await transcriptToggle.click();
+  await expect(transcriptToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(transcriptPanel.getByText("Review customer migration risks.")).toBeHidden();
 
-  const firstActionItem = page.getByText("Send migration follow-up to pilot customers.");
-  await expect(firstActionItem).toBeVisible();
-  const firstActionRow = page
-    .locator(".portal-notes-action-item-row")
-    .filter({ hasText: "Send migration follow-up to pilot customers." });
-  const firstActionText = firstActionRow
-    .locator("bdi")
-    .filter({ hasText: "Send migration follow-up to pilot customers." })
-    .locator("..");
-  const firstActionToggle = firstActionRow.getByRole("checkbox");
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  const tasksPanel = page.getByRole("tabpanel", { name: "Tasks" });
+  const firstActionText = tasksPanel.getByText("Send migration follow-up to pilot customers.", {
+    exact: true,
+  });
+  await expect(firstActionText).toBeVisible();
+  const firstActionToggle = tasksPanel.getByRole("checkbox", { name: "Toggle action item 2" });
   await firstActionToggle.click();
   await expect(firstActionToggle).toBeChecked();
   await expect
     .poll(async () => firstActionText.evaluate((element) => getComputedStyle(element).textDecorationLine))
     .toContain("line-through");
 
+  await page.getByRole("tab", { name: "Summary" }).click();
   await page.getByRole("button", { exact: true, name: "Edit" }).click();
   const editor = page.getByLabel("Edit AI notes");
   const editedText =
@@ -82,7 +85,7 @@ test("notes page supports template confirmation, editing, actions, transcript, e
     page.getByRole("heading", { name: "Regenerate in Standup format?" }),
   ).toBeVisible();
   await expect(page.getByText(/Your manual edits will be lost/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download .md first" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download .md first" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(
     page.getByRole("heading", { name: "Regenerate in Standup format?" }),

@@ -15,6 +15,9 @@ export const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 export const featureViewport = { height: 900, width: 1440 };
 
 const SESSION_COOKIE_NAME = "openmeet_session";
+// Developer and Entra sign-in use Better Auth's cookie; guests and access-code
+// sessions use the legacy signed cookie.
+const SESSION_COOKIE_NAMES = new Set([SESSION_COOKIE_NAME, "openmeet-identity.session_token"]);
 
 interface InsertMeetingInput {
   createdAt: Date;
@@ -155,16 +158,15 @@ export async function loginAs(
   // workspace membership.
   const loginUrl = `/login/sign-in${nextPath === "/" ? "" : `?next=${encodeURIComponent(nextPath)}`}`;
   await page.goto(loginUrl);
-  const devForm = page.locator("form").filter({ hasText: "Developer sign-in" });
-  await devForm.getByLabel("Name").fill(user.userName);
-  await devForm.getByLabel("Email").fill(user.userEmail);
-  await devForm.getByRole("button", { name: "Sign in as developer" }).click();
+  await page.locator("input[name=devName]:visible").first().fill(user.userName);
+  await page.locator("input[name=devEmail]:visible").first().fill(user.userEmail);
+  await page.getByRole("button", { name: "Sign in as developer" }).first().click();
   await expect(page).toHaveURL(new URL(nextPath, baseUrl).toString());
 }
 
 export async function expectSessionCookie(context: BrowserContext) {
   const cookies = await context.cookies(baseUrl);
-  const sessionCookie = cookies.find((cookie) => cookie.name === SESSION_COOKIE_NAME);
+  const sessionCookie = cookies.find((cookie) => SESSION_COOKIE_NAMES.has(cookie.name));
 
   expect(sessionCookie, "login should set a session cookie").toBeTruthy();
   expect(sessionCookie?.httpOnly, "session cookie should be HTTP-only").toBe(true);
@@ -173,7 +175,7 @@ export async function expectSessionCookie(context: BrowserContext) {
 export async function expectNoSessionCookie(context: BrowserContext) {
   const cookies = await context.cookies(baseUrl);
 
-  expect(cookies.some((cookie) => cookie.name === SESSION_COOKIE_NAME)).toBe(false);
+  expect(cookies.some((cookie) => SESSION_COOKIE_NAMES.has(cookie.name))).toBe(false);
 }
 
 export async function submitSettingsForm(page: Page) {
