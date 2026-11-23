@@ -44,6 +44,7 @@ import {
   useActiveMeetingRoom,
 } from "@/components/meeting/livekit-room";
 import { MeetingStage, type MeetingStageLayout } from "@/components/meeting/meeting-stage";
+import { useMediaWatchdog } from "@/components/meeting/use-media-watchdog";
 import {
   getMeetingHeartbeatDelay,
   MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS,
@@ -1861,19 +1862,25 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   }, [session, startedAt]);
 
   const recordingStatus: RecordingStatus = "idle";
+  const watchdog = useMediaWatchdog(activeRoom ?? null, hasJoined);
+  // A media-only outage never changes the LiveKit connection state, so the
+  // watchdog's stall shows as reconnecting and a starved downlink as poor.
+  const effectiveConnectionState: CallConnectionState =
+    connectionState === "connected" && watchdog.mediaStalled ? "reconnecting" : connectionState;
+  const effectivePoorQuality = isPoorConnectionQuality || watchdog.videoLimited;
 
   const value = useMemo<CallSessionContextValue>(
     () => ({
       awaitingAdmission,
       connectionFailure,
-      connectionState,
+      connectionState: effectiveConnectionState,
       elapsedSeconds,
       endCall,
       hasJoined,
       isCameraOff,
       isHandRaised,
       isMuted,
-      isPoorConnectionQuality,
+      isPoorConnectionQuality: effectivePoorQuality,
       isScreenSharing,
       layout,
       liveCaptions,
@@ -1901,14 +1908,14 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     [
       awaitingAdmission,
       connectionFailure,
-      connectionState,
+      effectiveConnectionState,
       elapsedSeconds,
       endCall,
       hasJoined,
       isCameraOff,
       isHandRaised,
       isMuted,
-      isPoorConnectionQuality,
+      effectivePoorQuality,
       isScreenSharing,
       layout,
       liveCaptions,
@@ -1962,7 +1969,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               remounted by navigation; only the host moves. */}
           {activeRoom ? (
             <RoomContext.Provider value={activeRoom}>
-              <MeetingStage layout={layout} />
+              <MeetingStage
+                layout={layout}
+                mediaStalled={watchdog.mediaStalled}
+                stalledIdentities={watchdog.stalledIdentities}
+              />
               <RoomAudioRenderer />
             </RoomContext.Provider>
           ) : null}

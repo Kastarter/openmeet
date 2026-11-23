@@ -94,14 +94,12 @@ function trackKey(trackRef: TrackReferenceOrPlaceholder) {
   return `${trackRef.participant.identity}:${trackRef.source}`;
 }
 
-function QualityBars({ participant }: { participant: Participant }) {
+function QualityBars({ participant, stalled }: { participant: Participant; stalled: boolean }) {
   const { quality } = useConnectionQualityIndicator({ participant });
 
-  if (quality === ConnectionQuality.Unknown) {
-    return null;
-  }
-
-  if (quality === ConnectionQuality.Lost) {
+  // Our own media watchdog outranks the server's score: the server can keep
+  // reporting "good" through a media outage while signalling stays up.
+  if (stalled || quality === ConnectionQuality.Lost) {
     return (
       <span
         aria-label="Connection lost"
@@ -111,6 +109,10 @@ function QualityBars({ participant }: { participant: Participant }) {
         <WifiOff className="size-3.5" />
       </span>
     );
+  }
+
+  if (quality === ConnectionQuality.Unknown) {
+    return null;
   }
 
   const level =
@@ -140,12 +142,14 @@ function ParticipantTile({
   className,
   compact = false,
   highlight,
+  stalled = false,
   style,
   tiny = false,
   trackRef,
 }: {
   className?: string;
   compact?: boolean;
+  stalled?: boolean;
   tiny?: boolean;
   highlight: boolean;
   style?: CSSProperties;
@@ -178,6 +182,7 @@ function ParticipantTile({
       data-mic={micMuted ? "off" : "on"}
       data-source={trackRef.source}
       data-speaking={isSpeaking ? "true" : "false"}
+      data-stalled={stalled ? "true" : "false"}
       data-testid="call-tile"
       data-video={hasVideo ? "on" : "off"}
       style={style}
@@ -185,7 +190,8 @@ function ParticipantTile({
       {hasVideo && isTrackReference(trackRef) ? (
         <VideoTrack
           className={cn(
-            "absolute inset-0 size-full",
+            "absolute inset-0 size-full transition-opacity",
+            stalled ? "opacity-40" : null,
             isScreenShare ? "object-contain" : "object-cover",
             participant.isLocal && !isScreenShare ? "-scale-x-100" : null,
           )}
@@ -234,7 +240,7 @@ function ParticipantTile({
               <Hand className="size-3.5" />
             </span>
           ) : null}
-          {!isScreenShare ? <QualityBars participant={participant} /> : null}
+          {!isScreenShare ? <QualityBars participant={participant} stalled={stalled} /> : null}
         </div>
       ) : null}
 
@@ -262,7 +268,20 @@ function ParticipantTile({
  * Layouts: adaptive grid, speaker (active speaker + filmstrip), and an
  * automatic screen-share focus layout whenever someone presents.
  */
-export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
+export function MeetingStage({
+  layout,
+  mediaStalled = false,
+  stalledIdentities,
+}: {
+  layout: MeetingStageLayout;
+  /** This client receives no media at all (its own network is down). */
+  mediaStalled?: boolean;
+  /** Remote participants whose media stopped arriving. */
+  stalledIdentities?: ReadonlySet<string>;
+}) {
+  const isStalled = (trackRef: TrackReferenceOrPlaceholder) =>
+    !trackRef.participant.isLocal &&
+    (mediaStalled || Boolean(stalledIdentities?.has(trackRef.participant.identity)));
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const connectionState = useConnectionState();
   const { canPlayAudio, startAudio } = useAudioPlayback();
@@ -354,6 +373,7 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
             className={cn("min-h-0 min-w-0 flex-1", compact ? "rounded-none" : null)}
             compact={compact}
             highlight={!presenting}
+            stalled={isStalled(focusTrack)}
             tiny={tiny}
             trackRef={focusTrack}
           />
@@ -371,6 +391,7 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
                   compact
                   highlight
                   key={trackKey(trackRef)}
+                  stalled={isStalled(trackRef)}
                   trackRef={trackRef}
                 />
               ))}
@@ -395,6 +416,7 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
               className="min-h-0 min-w-0"
               highlight={gridTracks.length > 1}
               key={trackKey(trackRef)}
+              stalled={isStalled(trackRef)}
               trackRef={trackRef}
             />
           ))}
@@ -406,7 +428,8 @@ export function MeetingStage({ layout }: { layout: MeetingStageLayout }) {
         </div>
       )}
 
-      {connectionState === ConnectionState.Reconnecting ||
+      {mediaStalled ||
+      connectionState === ConnectionState.Reconnecting ||
       connectionState === ConnectionState.SignalReconnecting ? (
         <div
           aria-live="polite"
