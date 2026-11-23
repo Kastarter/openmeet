@@ -5,6 +5,7 @@ import { ListTree, Play, Quote } from "lucide-react";
 
 import {
   formatClock,
+  speakerIdentityKeys,
   type SpeakerStat,
   type TimelineChapter,
   type TimelineSegment,
@@ -54,6 +55,8 @@ export function TimelineTab({
   const spanEnd = starts.length > 0 ? Math.max(...starts) : null;
   const span =
     spanStart !== null && spanEnd !== null ? Math.max(1, spanEnd - spanStart) : null;
+  // Same identity rule as the stats, so each mark lands on its speaker's row.
+  const speakerKeys = speakerIdentityKeys(segments);
 
   const activeChapterId = chapters.find((chapter, position) => {
     if (chapter.startSeconds === null) return false;
@@ -71,8 +74,7 @@ export function TimelineTab({
               .filter(
                 (segment) =>
                   segment.startSeconds !== null &&
-                  (segment.speakerId ?? segment.speaker.trim().toLocaleLowerCase()) ===
-                    stat.key,
+                  speakerKeys.get(segment.index) === stat.key,
               )
               .map((segment) => ({
                 index: segment.index,

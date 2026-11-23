@@ -328,6 +328,44 @@ function speakerKey(segment: TimelineSegment) {
   return segment.speakerId ?? segment.speaker.trim().toLocaleLowerCase();
 }
 
+function speakerNameKey(segment: TimelineSegment) {
+  const name = segment.speaker.trim().toLocaleLowerCase();
+  // Placeholder labels say nothing about who spoke; never merge on them.
+  return /^(speaker|channel|unknown)\b/.test(name) ? null : `name:${name}`;
+}
+
+/**
+ * One key per person. The same person can reach a transcript under several
+ * ids (a seeded or relay id and their user id, or a rejoin), so segments that
+ * share a speaker id OR a display name are one speaker. Returns the key for
+ * every segment index; `buildSpeakerStats` and the timeline tab both use it.
+ */
+export function speakerIdentityKeys(segments: TimelineSegment[]) {
+  const parent = new Map<string, string>();
+  const find = (key: string): string => {
+    const next = parent.get(key) ?? key;
+    if (next === key) return key;
+    const root = find(next);
+    parent.set(key, root);
+    return root;
+  };
+  const union = (left: string, right: string) => {
+    const a = find(left);
+    const b = find(right);
+    if (a !== b) parent.set(b, a);
+  };
+  for (const segment of segments) {
+    const id = speakerKey(segment);
+    if (!parent.has(id)) parent.set(id, id);
+    const name = speakerNameKey(segment);
+    if (name) {
+      if (!parent.has(name)) parent.set(name, name);
+      union(id, name);
+    }
+  }
+  return new Map(segments.map((segment) => [segment.index, find(speakerKey(segment))]));
+}
+
 /**
  * Per-utterance duration. Explicit `end` wins; otherwise the gap to the next
  * utterance is used, clamped so a long break after someone stops talking is not
@@ -376,9 +414,10 @@ export function buildSpeakerStats(
     string,
     { seconds: number; segmentCount: number; speaker: string }
   >();
+  const identity = speakerIdentityKeys(segments);
 
   segments.forEach((segment, position) => {
-    const key = speakerKey(segment);
+    const key = identity.get(segment.index) ?? speakerKey(segment);
     if (!buckets.has(key)) {
       order.push(key);
       buckets.set(key, { seconds: 0, segmentCount: 0, speaker: segment.speaker });
