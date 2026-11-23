@@ -22,6 +22,10 @@ rtc:
   port_range_end: 50100
   # Local dev: advertise the machine's own addresses instead of probing STUN.
   use_external_ip: false
+  # On a starved downlink, let the SFU pause video so audio keeps flowing.
+  congestion_control:
+    enabled: true
+    allow_pause: true
 
 logging:
   level: info

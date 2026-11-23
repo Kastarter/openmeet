@@ -154,6 +154,10 @@ services:
           udp_port: ${LIVEKIT_UDP_PORT:-7882}
           use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-true}
           node_ip: "${LIVEKIT_NODE_IP:-}"
+          # On a starved downlink, pause video so audio keeps flowing.
+          congestion_control:
+            enabled: true
+            allow_pause: true
         turn:
           enabled: ${LIVEKIT_TURN_ENABLED:-false}
           domain: ${OPENMEET_DOMAIN}
