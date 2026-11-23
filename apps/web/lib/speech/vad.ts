@@ -6,7 +6,12 @@
  * Input is 16 kHz mono PCM in any chunk size. It reports:
  * - `onSpeechStart` when an utterance begins,
  * - `onProgress` with the audio so far, at most every `interimMs` (for interim captions),
- * - `onUtterance` with the full utterance after `silenceMs` of quiet or at `maxUtteranceMs`.
+ * - `onUtterance` with the full utterance once the speaker pauses, or at `maxUtteranceMs`.
+ *
+ * Endpointing adapts to the utterance length. Whisper is unreliable on clips
+ * under a second or two and has no context across clips, so a short utterance
+ * needs a longer pause before it is cut (people hesitate mid-sentence), while
+ * a long one is cut at a shorter pause to keep captions moving.
  */
 
 export interface VadOptions {
@@ -22,8 +27,13 @@ export interface VadOptions {
   now?: () => number;
   preRollMs?: number;
   sampleRate?: number;
+  /** Pause that ends a normal utterance. Short ones wait 400 ms more; long ones half as long. */
   silenceMs?: number;
 }
+
+const SHORT_UTTERANCE_MS = 1_500;
+const SHORT_EXTRA_SILENCE_MS = 400;
+const LONG_UTTERANCE_MS = 10_000;
 
 const FRAME_MS = 20;
 
@@ -46,10 +56,15 @@ function rms(frame: Int16Array) {
 export function createVadSegmenter(options: VadOptions) {
   const sampleRate = options.sampleRate ?? 16_000;
   const frameSamples = (sampleRate * FRAME_MS) / 1000;
-  const silenceFrames = Math.ceil((options.silenceMs ?? 600) / FRAME_MS);
-  const minSpeechFrames = Math.ceil((options.minSpeechMs ?? 200) / FRAME_MS);
-  const maxFrames = Math.ceil((options.maxUtteranceMs ?? 15_000) / FRAME_MS);
-  const preRollFrames = Math.ceil((options.preRollMs ?? 200) / FRAME_MS);
+  const silenceMs = options.silenceMs ?? 800;
+  const silenceFrames = Math.ceil(silenceMs / FRAME_MS);
+  const shortSilenceFrames = Math.ceil((silenceMs + SHORT_EXTRA_SILENCE_MS) / FRAME_MS);
+  const longSilenceFrames = Math.max(Math.ceil(300 / FRAME_MS), Math.ceil(silenceMs / 2 / FRAME_MS));
+  const shortFrames = SHORT_UTTERANCE_MS / FRAME_MS;
+  const longFrames = LONG_UTTERANCE_MS / FRAME_MS;
+  const minSpeechFrames = Math.ceil((options.minSpeechMs ?? 250) / FRAME_MS);
+  const maxFrames = Math.ceil((options.maxUtteranceMs ?? 20_000) / FRAME_MS);
+  const preRollFrames = Math.ceil((options.preRollMs ?? 300) / FRAME_MS);
   const interimFrames = Math.ceil((options.interimMs ?? 1_200) / FRAME_MS);
   const minRms = options.minRms ?? 350;
   const now = options.now ?? Date.now;
@@ -117,7 +132,10 @@ export function createVadSegmenter(options: VadOptions) {
       quietFrames += 1;
     }
 
-    if (quietFrames >= silenceFrames || speechFrames >= maxFrames) {
+    const spokenFrames = speechFrames - quietFrames;
+    const neededQuiet =
+      spokenFrames < shortFrames ? shortSilenceFrames : spokenFrames >= longFrames ? longSilenceFrames : silenceFrames;
+    if (quietFrames >= neededQuiet || speechFrames >= maxFrames) {
       finish();
       return;
     }

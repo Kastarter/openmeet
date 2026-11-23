@@ -18,6 +18,8 @@ const jiti = createJiti(import.meta.url, {
 const vad = await jiti.import(path.join(portalRoot, "lib/speech/vad.ts"));
 const protocol = await jiti.import(path.join(portalRoot, "lib/speech/protocol.ts"));
 const openai = await jiti.import(path.join(portalRoot, "lib/speech/openai-compatible.ts"));
+const filter = await jiti.import(path.join(portalRoot, "lib/speech/transcript-filter.ts"));
+const humain = await jiti.import(path.join(portalRoot, "lib/speech/humain.ts"));
 
 const RATE = 16_000;
 
@@ -165,4 +167,228 @@ test("OpenAI-compatible client: ASR utterances become final captions, TTS return
       assert.equal(JSON.parse(ttsRequest.body.toString()).voice, "Majed");
     },
   );
+});
+
+test("VAD waits longer before cutting a short utterance, so a hesitation does not split it", () => {
+  const utterances = [];
+  const segmenter = vad.createVadSegmenter({ onUtterance: (pcm) => utterances.push(pcm.length), silenceMs: 600 });
+  // 1 s of speech, an 800 ms hesitation, more speech: one utterance.
+  for (const chunk of [silence(500), tone(1000), silence(800), tone(1200), silence(1200)]) segmenter.write(chunk);
+  segmenter.flush();
+  assert.equal(utterances.length, 1);
+  // After a long stretch of speech the same pause ends the utterance.
+  const long = [];
+  const second = vad.createVadSegmenter({ onUtterance: (pcm) => long.push(pcm.length), silenceMs: 600 });
+  for (const chunk of [silence(500), tone(11_000), silence(400), tone(1000), silence(1500)]) second.write(chunk);
+  second.flush();
+  assert.equal(long.length, 2);
+});
+
+test("caption noise filter drops fillers and silence hallucinations, keeps real speech", () => {
+  for (const text of ["Hmm.", "Hmm hmm", "Uh,", "um...", "ممم", "آه", "", "  .  ", "Thanks for watching!", "ترجمة نانسي قنقر"]) {
+    assert.equal(filter.isNoiseTranscript(text, null, 3000), true, text);
+  }
+  // Stock phrases are dropped when Whisper was unsure or the clip was tiny...
+  assert.equal(filter.isNoiseTranscript("Thank you.", -0.9, 3000), true);
+  assert.equal(filter.isNoiseTranscript("Thank you.", null, 900), true);
+  // ...and kept when it was a confident reading of real speech.
+  assert.equal(filter.isNoiseTranscript("Thank you.", -0.2, 1200), false);
+  assert.equal(filter.isNoiseTranscript("Okay, Quincy, let's start.", null, 2000), false);
+  assert.equal(filter.isNoiseTranscript("شكرا لكم جميعا، سأشارك الملاحظات", null, 2000), false);
+  assert.equal(filter.languageFromScript("The budget أربعة ملايين"), "ar");
+  assert.equal(filter.languageFromScript("Okay, 4 million"), "en");
+  assert.equal(filter.languageFromScript("42"), null);
+});
+
+test("Whisper segments: repetitive or silent low-confidence segments are dropped", () => {
+  const kept = openai.confidentSegments([
+    { avg_logprob: -0.2, compression_ratio: 1.3, no_speech_prob: 0.01, text: " Good morning." },
+    { avg_logprob: -1.1, compression_ratio: 1.1, no_speech_prob: 0.8, text: " Thank you." },
+    { avg_logprob: -0.3, compression_ratio: 3.1, no_speech_prob: 0.1, text: " la la la la la la" },
+  ]);
+  assert.deepEqual(kept.map((segment) => segment.text), [" Good morning."]);
+});
+
+function fakeTranscribe(table) {
+  const calls = [];
+  const fn = async (_pcm, language, prompt) => {
+    calls.push({ language, prompt });
+    const result = table[language ?? "auto"];
+    return { avgLogprob: -0.3, probability: null, rawLanguage: language ?? "", ...result, language: language ?? result.language };
+  };
+  return { calls, fn };
+}
+
+test("final utterance language: restricted to ar/en, sticky per speaker, double-checked when unsure", async () => {
+  const pcm = new Int16Array(16_000);
+  const noPrompt = () => undefined;
+
+  // Detected as Spanish: re-run in the speaker's language (English).
+  let fake = fakeTranscribe({ auto: { language: null, rawLanguage: "spanish", text: "¿Puedo confirmar?" }, en: { text: "Can everyone confirm?" } });
+  let result = await openai.recognizeFinal(fake.fn, pcm, { current: "en", fixed: null, threshold: 0.7 }, noPrompt);
+  assert.deepEqual([result.language, result.text], ["en", "Can everyone confirm?"]);
+
+  // Detected as Persian: Arabic script, so Arabic.
+  fake = fakeTranscribe({ auto: { language: null, rawLanguage: "persian", text: "x" }, ar: { text: "مرحبا" } });
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "en", fixed: null, threshold: 0.7 }, noPrompt);
+  assert.equal(result.language, "ar");
+
+  // A low-confidence switch loses to the current language when that reads better.
+  fake = fakeTranscribe({
+    auto: { avgLogprob: -0.9, language: "en", probability: 0.55, text: "Arba'a melayin" },
+    ar: { avgLogprob: -0.2, text: "أربعة ملايين" },
+  });
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "ar", fixed: null, threshold: 0.7 }, noPrompt);
+  assert.deepEqual([result.language, result.text], ["ar", "أربعة ملايين"]);
+
+  // A confident switch is accepted without a second request.
+  fake = fakeTranscribe({ auto: { language: "en", probability: 0.98, text: "The main risk is the delay." } });
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "ar", fixed: null, threshold: 0.7 }, noPrompt);
+  assert.equal(result.language, "en");
+  assert.equal(fake.calls.length, 1);
+
+  // Garbage in both languages is dropped.
+  fake = fakeTranscribe({
+    auto: { avgLogprob: -7.8, language: "en", probability: 0.99, text: "VI secretary número стояли" },
+    ar: { avgLogprob: -3.1, text: "شئ claro" },
+  });
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "en", fixed: null, threshold: 0.7 }, noPrompt);
+  assert.equal(result.text, "");
+
+  // Stable language: detection runs without a prompt, then a prompted decode competes.
+  fake = fakeTranscribe({ auto: { avgLogprob: -0.6, language: "en", probability: 0.99, text: "for the next Faces" }, en: { avgLogprob: -0.2, text: "for the next phase" } });
+  const history = [{ language: "en", text: "The budget" }];
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "en", fixed: null, threshold: 0.7 }, (language) =>
+    openai.promptFromHistory(history, language),
+  );
+  assert.equal(result.text, "for the next phase");
+  assert.deepEqual(fake.calls, [{ language: null, prompt: undefined }, { language: "en", prompt: "The budget" }]);
+
+  // A fixed speaker language is forced with the prompt.
+  fake = fakeTranscribe({ ar: { text: "نعم" } });
+  result = await openai.recognizeFinal(fake.fn, pcm, { current: "ar", fixed: "ar", threshold: 0.7 }, () => "سابق");
+  assert.deepEqual(fake.calls, [{ language: "ar", prompt: "سابق" }]);
+
+  assert.equal(
+    openai.promptFromHistory(
+      [
+        { language: "ar", text: "مرحبا" },
+        { language: "en", text: "Hello." },
+        { language: "en", text: "Let's start." },
+      ],
+      "en",
+    ),
+    "Hello. Let's start.",
+  );
+  assert.equal(openai.promptFromHistory([{ language: "ar", text: "مرحبا" }], "en"), undefined);
+});
+
+class FakeSocket {
+  connected = false;
+  handlers = new Map();
+  sent = [];
+  on(event, handler) {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+    return this;
+  }
+  emit(event, data) {
+    this.sent.push({ data, event });
+    return this;
+  }
+  removeAllListeners() {
+    this.handlers.clear();
+    return this;
+  }
+  disconnect() {
+    this.connected = false;
+    return this;
+  }
+  fire(event, ...args) {
+    if (event === "connect") this.connected = true;
+    for (const handler of this.handlers.get(event) ?? []) handler(...args);
+  }
+}
+
+function packetInfo(packet) {
+  return {
+    flags: packet[16],
+    id: packet.subarray(0, 16).toString("hex"),
+    language: packet[17],
+    pcmBytes: packet.length - 18,
+  };
+}
+
+test("HUMAIN Sautech config defaults and language ids", () => {
+  assert.equal(humain.readHumainSpeechConfig({}), null);
+  const config = humain.readHumainSpeechConfig({ SAUTECH_ASR_API_KEY: "k" });
+  assert.equal(config.socketUrl, "https://sautech.humain.com");
+  assert.equal(config.socketPath, "/realtime/socket.io/");
+  assert.equal(config.origin, "https://sautech.humain.com");
+  assert.equal(config.language, "codeswitch");
+  assert.equal(humain.readHumainSpeechConfig({ SAUTECH_API_KEY: "k", SAUTECH_ASR_ENDPOINT: "wss://asr.example/", SAUTECH_ASR_PATH: "rt" }).socketPath, "/rt/");
+  assert.deepEqual(["ar", "en", "codeswitch", "auto"].map(humain.sautechLanguageId), [0, 1, 2, 255]);
+  assert.equal(humain.sautechResultLanguage({ language: "Arabic" }, "hello", "en"), "ar");
+  assert.equal(humain.sautechResultLanguage({}, "الميزانية جاهزة", "en"), "ar");
+});
+
+test("HUMAIN Sautech session: streams 100 ms packets, partials and finals, reconnects, drains on close", async () => {
+  const sockets = [];
+  const config = humain.readHumainSpeechConfig({ SAUTECH_ASR_API_KEY: "k" });
+  const asr = humain.createSautechAsr(config, () => {
+    const socket = new FakeSocket();
+    sockets.push(socket);
+    return socket;
+  });
+  const events = [];
+  const errors = [];
+  const session = asr.open({ language: null, onError: (error) => errors.push(error.message), onEvent: (event) => events.push(event) });
+
+  // Audio before the connection opens is queued, then drained.
+  session.write(tone(250));
+  sockets[0].fire("connect");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  let packets = sockets[0].sent.filter((item) => item.event === "audio_stream").map((item) => packetInfo(item.data));
+  assert.equal(packets.length, 2);
+  assert.equal(packets[0].flags & 1, 1, "first packet starts the stream");
+  assert.equal(packets[1].flags & 1, 0);
+  assert.equal(packets[0].language, 2, "codeswitch");
+  assert.equal(packets[0].pcmBytes, 3200);
+  const firstId = packets[0].id;
+  const uuid = `${firstId.slice(0, 8)}-${firstId.slice(8, 12)}-${firstId.slice(12, 16)}-${firstId.slice(16, 20)}-${firstId.slice(20)}`;
+
+  sockets[0].fire("transcription_result", { id: uuid, transcription: "The budget" });
+  sockets[0].fire("transcription_result", { id: "someone-else", transcription: "ignored" });
+  sockets[0].fire("transcription_result", { id: uuid, is_final: true, transcription: "The budget is ready." });
+  sockets[0].fire("transcription_result", { id: uuid, is_final: true, transcription: "Hmm." });
+  sockets[0].fire("transcription_result", { id: uuid, transcription: "الميزانية" });
+  assert.deepEqual(
+    events.map((event) => [event.final, event.language, event.text]),
+    [
+      [false, "en", "The budget"],
+      [true, "en", "The budget is ready."],
+      [false, "ar", "الميزانية"],
+    ],
+  );
+  assert.equal(events[0].id, events[1].id);
+  assert.notEqual(events[1].id, events[2].id);
+
+  // A dropped connection promotes the partial and reconnects on a new stream.
+  sockets[0].fire("disconnect", "transport close");
+  assert.deepEqual([events.at(-1).final, events.at(-1).text], [true, "الميزانية"]);
+  session.write(tone(100));
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(sockets.length, 2);
+  sockets[1].fire("connect");
+  packets = sockets[1].sent.filter((item) => item.event === "audio_stream").map((item) => packetInfo(item.data));
+  assert.equal(packets.length, 1);
+  assert.notEqual(packets[0].id, firstId);
+  assert.equal(packets[0].flags & 1, 1);
+  assert.equal(errors.length, 1);
+
+  // close() sends the end-of-stream flag and resolves on the terminal result.
+  const closing = session.close();
+  const last = sockets[1].sent.at(-1);
+  assert.equal(packetInfo(last.data).flags & 2, 2);
+  sockets[1].fire("transcription_result", { is_final: true, transcription: "" });
+  await closing;
 });
