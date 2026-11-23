@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { MessagingMessageContent } from "@/components/messaging-message-content";
 import { displayLocale } from "@/lib/display-locale";
 
 type MessagingAiAction = "refine" | "summarize" | "translate";
@@ -163,9 +164,8 @@ function SummaryResult({
   return (
     <section aria-live="polite" className="portal-chat-ai-panel">
       {rangeLabel ? <strong>{rangeLabel}</strong> : null}
-      <div className="portal-chat-ai-text" dir="auto">
-        {result.text}
-      </div>
+      {/* The same allowlisted GFM renderer as chat messages, so lists and bold render. */}
+      <MessagingMessageContent message={{ attachments: [], files: [], text: result.text }} />
     </section>
   );
 }

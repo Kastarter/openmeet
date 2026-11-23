@@ -8166,6 +8166,9 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 .portal-chat-ai-panel {
   display: grid;
   gap: 8px;
+  /* A long summary scrolls inside the panel instead of covering the timeline. */
+  max-height: min(45vh, 420px);
+  overflow-y: auto;
   margin-block: 8px;
   padding: 12px;
   border: 1px solid var(--line);
@@ -8174,7 +8177,8 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
   min-width: 0;
 }
 
-.portal-chat-ai-panel strong {
+/* The range label only; bold text inside a rendered summary keeps body size. */
+.portal-chat-ai-panel > strong {
   font-size: 12px;
   font-weight: 700;
   color: var(--fg2);
