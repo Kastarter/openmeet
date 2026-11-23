@@ -5128,9 +5128,12 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   gap: 7px;
 }
 
-.portal-messaging-edit-form textarea {
+.portal-messaging-edit-form textarea,
+.portal-messaging-edit-form .portal-messaging-edit-input {
   width: 100%;
   min-height: 74px;
+  max-height: 240px;
+  overflow-y: auto;
   resize: vertical;
   border: 1px solid color-mix(in srgb, var(--teal) 48%, var(--line2));
   border-radius: 9px;
@@ -5142,7 +5145,8 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   outline: none;
 }
 
-.portal-messaging-edit-form textarea:focus-visible {
+.portal-messaging-edit-form textarea:focus-visible,
+.portal-messaging-edit-form .portal-messaging-edit-input:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 18%, transparent);
 }
 
@@ -9185,4 +9189,58 @@ html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-
   body:has(.portal-messaging-layout[data-room-open="true"]) [data-slot="app-shell-mobile-bar"] {
     display: none;
   }
+}
+
+/* Live-formatting chat composer (components/messaging/markdown-composer-input.tsx).
+   Markers stay in the DOM so caret offsets equal Markdown offsets; they are
+   hidden except around the token being edited. */
+.portal-md-composer {
+  position: relative;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.portal-md-composer[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.portal-md-composer .md-mark {
+  display: none;
+}
+.portal-md-composer .md-mark.md-mark-active {
+  display: inline;
+  color: var(--muted-foreground);
+  opacity: 0.6;
+}
+.portal-md-composer .md-bold {
+  font-weight: 650;
+}
+.portal-md-composer .md-italic {
+  font-style: italic;
+}
+.portal-md-composer .md-strike {
+  text-decoration: line-through;
+}
+.portal-md-composer .md-code,
+.portal-md-composer .md-codeblock {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  padding: 0.05em 0.25em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+.portal-md-composer .md-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.portal-md-composer .md-bullet {
+  font-size: 0;
+}
+.portal-md-composer .md-bullet::before {
+  content: "•\00a0\00a0";
+  font-size: 15px;
+  color: var(--muted-foreground);
 }

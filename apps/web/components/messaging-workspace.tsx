@@ -181,6 +181,11 @@ import {
 } from "@/components/messaging/system-message";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
 import { useConfirmDialog } from "@/components/confirm-dialog";
+import {
+  MarkdownComposerInput,
+  type ComposerChangeEvent,
+  type ComposerInputHandle,
+} from "@/components/messaging/markdown-composer-input";
 import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
 import { agentsApi } from "@/components/agents/agents-api";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
@@ -1347,6 +1352,52 @@ function FileThreadContext({
   );
 }
 
+
+function EditMessageInput({
+  editLabel,
+  onCancel,
+  onChange,
+  onSave,
+  pending,
+  text,
+}: {
+  editLabel: string;
+  onCancel: () => void;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  pending: boolean;
+  text: string;
+}) {
+  const inputRef = useRef<ComposerInputHandle>(null);
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, []);
+  return (
+    <MarkdownComposerInput
+      aria-label={editLabel}
+      className="portal-messaging-edit-input"
+      dir="auto"
+      disabled={pending}
+      maxLength={5_000}
+      onChange={(event) => onChange(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onCancel();
+        } else if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          onSave();
+        }
+      }}
+      ref={inputRef}
+      value={text}
+    />
+  );
+}
+
 function MessageEditForm({
   cancelLabel,
   editLabel,
@@ -1374,29 +1425,14 @@ function MessageEditForm({
         onSave();
       }}
     >
-      <textarea
-        aria-label={editLabel}
-        autoFocus
-        dir="auto"
-        disabled={pending}
-        maxLength={5_000}
-        onChange={(event) => onChange(event.target.value)}
-        // Start editing at the end of the message, like Slack, not before its first word.
-        onFocus={(event) => {
-          const end = event.currentTarget.value.length;
-          event.currentTarget.setSelectionRange(end, end);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onCancel();
-          } else if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            onSave();
-          }
-        }}
-        rows={3}
-        value={text}
+      {/* Same live formatting as the composer; the caret starts at the end. */}
+      <EditMessageInput
+        editLabel={editLabel}
+        onCancel={onCancel}
+        onChange={onChange}
+        onSave={onSave}
+        pending={pending}
+        text={text}
       />
       <div className="portal-messaging-edit-actions">
         <button disabled={pending} onClick={onCancel} type="button">
@@ -1663,7 +1699,7 @@ export function MessagingWorkspace({
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const autoSentPromptRef = useRef(false);
   const messageEndRef = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ComposerInputHandle>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const messageNodesRef = useRef(new Map<string, HTMLElement>());
   const initialRoomsLoadedRef = useRef(false);
@@ -1683,7 +1719,7 @@ export function MessagingWorkspace({
   const shouldScrollRef = useRef(false);
   const activeThreadIdRef = useRef<string | null>(null);
   const threadCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const threadComposerRef = useRef<HTMLTextAreaElement>(null);
+  const threadComposerRef = useRef<ComposerInputHandle>(null);
   const threadUploadInputRef = useRef<HTMLInputElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const threadFocusComposerRef = useRef(false);
@@ -3164,7 +3200,7 @@ export function MessagingWorkspace({
   }
 
   function pasteUpload(
-    event: ClipboardEvent<HTMLTextAreaElement>,
+    event: ClipboardEvent<HTMLElement>,
     surface: UploadState["surface"],
   ) {
     const files = Array.from(event.clipboardData.files);
@@ -4819,7 +4855,7 @@ export function MessagingWorkspace({
   }
 
   function changeComposer(
-    event: ChangeEvent<HTMLTextAreaElement>,
+    event: ComposerChangeEvent,
     surface: UploadState["surface"],
   ) {
     const text = event.currentTarget.value;
@@ -4861,7 +4897,7 @@ export function MessagingWorkspace({
   }
 
   function handleMentionKeyDown(
-    event: KeyboardEvent<HTMLTextAreaElement>,
+    event: KeyboardEvent<HTMLElement>,
     surface: UploadState["surface"],
   ) {
     if (!composerMention || composerMention.surface !== surface) return false;
@@ -4900,16 +4936,38 @@ export function MessagingWorkspace({
     return false;
   }
 
-  function composerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  /** Slack's shortcuts: Cmd/Ctrl+B, I, Shift+X (strike), Shift+C (code). */
+  function formatShortcut(event: KeyboardEvent<HTMLElement>, surface: UploadState["surface"]) {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return false;
+    const key = event.key.toLowerCase();
+    const kind: ComposerFormat | null =
+      !event.shiftKey && key === "b"
+        ? "bold"
+        : !event.shiftKey && key === "i"
+          ? "italic"
+          : event.shiftKey && key === "x"
+            ? "strike"
+            : event.shiftKey && key === "c"
+              ? "code"
+              : null;
+    if (!kind) return false;
+    event.preventDefault();
+    applyFormat(surface, kind);
+    return true;
+  }
+
+  function composerKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (handleMentionKeyDown(event, "timeline")) return;
+    if (formatShortcut(event, "timeline")) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void sendMessage();
     }
   }
 
-  function threadComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function threadComposerKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (handleMentionKeyDown(event, "thread")) return;
+    if (formatShortcut(event, "thread")) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void sendThreadMessage();
@@ -5016,8 +5074,7 @@ export function MessagingWorkspace({
     const element = surface === "thread" ? threadComposerRef.current : composerRef.current;
     if (!element || element.disabled) return;
     const result = transform(element.value, element.selectionStart, element.selectionEnd);
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
-    setter?.call(element, result.value);
+    element.value = result.value;
     element.setSelectionRange(result.cursorStart, result.cursorEnd);
     element.dispatchEvent(new Event("input", { bubbles: true }));
     element.focus();
@@ -5046,6 +5103,12 @@ export function MessagingWorkspace({
       }
       const marker =
         kind === "bold" ? "**" : kind === "italic" ? "_" : kind === "strike" ? "~~" : selected.includes("\n") ? "```" : "`";
+      // Pressing the same button again at the end of the token steps out of it
+      // (like turning Bold off), instead of nesting an empty pair.
+      if (start === end && marker !== "```" && value.startsWith(marker, start)) {
+        const cursor = start + marker.length;
+        return { cursorEnd: cursor, cursorStart: cursor, value };
+      }
       const open = marker === "```" ? "```\n" : marker;
       const close = marker === "```" ? "\n```" : marker;
       const next = value.slice(0, start) + open + selected + close + value.slice(end);
@@ -6372,7 +6435,7 @@ export function MessagingWorkspace({
                       tabIndex={-1}
                       type="file"
                     />
-                    <textarea
+                    <MarkdownComposerInput
                       aria-activedescendant={
                         composerMention?.surface === "timeline" && composerMention.suggestions.length
                           ? `portal-messaging-timeline-mentions-${composerMention.activeIndex}`
@@ -6383,7 +6446,7 @@ export function MessagingWorkspace({
                       aria-expanded={composerMention?.surface === "timeline"}
                       aria-haspopup="listbox"
                       aria-label={copy.typeMessage}
-                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
                       dir="auto"
                       disabled={sending}
                       maxLength={5_000}
@@ -6400,7 +6463,6 @@ export function MessagingWorkspace({
                       }
                       ref={composerRef}
                       role="combobox"
-                      rows={1}
                       value={composerText}
                     />
                   </ChatComposer>
@@ -6608,7 +6670,7 @@ export function MessagingWorkspace({
                 tabIndex={-1}
                 type="file"
               />
-              <textarea
+              <MarkdownComposerInput
                 aria-activedescendant={
                   composerMention?.surface === "thread" && composerMention.suggestions.length
                     ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
@@ -6619,7 +6681,7 @@ export function MessagingWorkspace({
                 aria-expanded={composerMention?.surface === "thread"}
                 aria-haspopup="listbox"
                 aria-label={copy.writeReply}
-                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none placeholder:text-muted-foreground max-sm:text-[16px]"
+                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
                 dir="auto"
                 disabled={threadSending || threadLoading || !threadParent}
                 maxLength={5_000}
@@ -6630,7 +6692,6 @@ export function MessagingWorkspace({
                 placeholder={copy.writeReply}
                 ref={threadComposerRef}
                 role="combobox"
-                rows={1}
                 value={threadComposerText}
               />
             </ChatComposer>
