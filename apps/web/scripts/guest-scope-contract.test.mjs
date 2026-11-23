@@ -201,3 +201,14 @@ test("the auth helpers scope guests and handlers re-check", () => {
     assert.match(readFileSync(path.join(portalRoot, file), "utf8"), /user\.sessionScope !== "full"/, file);
   }
 });
+
+test("guests never keep an organization membership", () => {
+  const instrumentation = readFileSync(path.join(portalRoot, "instrumentation.ts"), "utf8");
+  assert.match(instrumentation, /removeGuestMemberships\(\)/);
+  const cleanup = readFileSync(path.join(portalRoot, "lib/guest-cleanup.ts"), "utf8");
+  assert.match(cleanup, /membership\.deleteMany\(\{\s*where: \{ role: \{ not: "admin" \}, user: \{ email: guestEmail \} \}/);
+  const auth = readFileSync(path.join(portalRoot, "lib/auth.ts"), "utf8");
+  // Membership is only added for an access-code session, which a guest never gets.
+  assert.match(auth, /if \(authMethod === ACCESS_CODE_SESSION_METHOD\) \{\s*await ensureDefaultMembership/);
+  assert.match(auth, /if \(!email\) \{\s*\/\/[^\n]*\n[^\n]*\n\s*authMethod = INVITE_SCOPE_SESSION_METHOD;/);
+});
