@@ -1872,16 +1872,13 @@ export function MeetingRoomShell({
       {compactDock ? (
         <>
           <MeetingDockReactions controlSurface={controlSurface} />
-          {/* Link guests get meeting chat once their access to the meeting room lands. */}
-          {!user.guest ? (
-            <MeetingDockButton
-              active={activePanel === "chat"}
-              label="Meeting chat"
-              onClick={() => togglePanel("chat")}
-            >
-              <MessageCircle className="size-5" />
-            </MeetingDockButton>
-          ) : null}
+          <MeetingDockButton
+            active={activePanel === "chat"}
+            label="Meeting chat"
+            onClick={() => togglePanel("chat")}
+          >
+            <MessageCircle className="size-5" />
+          </MeetingDockButton>
           {moreMenu}
         </>
       ) : (
@@ -1912,16 +1909,13 @@ export function MeetingRoomShell({
           >
             <Users className="size-5" />
           </MeetingDockButton>
-          {/* Link guests get meeting chat once their access to the meeting room lands. */}
-          {!user.guest ? (
-            <MeetingDockButton
-              active={activePanel === "chat"}
-              label="Meeting chat"
-              onClick={() => togglePanel("chat")}
-            >
-              <MessageCircle className="size-5" />
-            </MeetingDockButton>
-          ) : null}
+          <MeetingDockButton
+            active={activePanel === "chat"}
+            label="Meeting chat"
+            onClick={() => togglePanel("chat")}
+          >
+            <MessageCircle className="size-5" />
+          </MeetingDockButton>
           <MeetingDockDivider />
           <MeetingDockButton
             active={isHandRaised}

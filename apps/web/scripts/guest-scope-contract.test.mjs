@@ -88,6 +88,8 @@ const GUEST_APIS = new Set([
   "/api/meetings/placeholder-id/livekit/moderation",
   "/api/meetings/placeholder-id/livekit/token",
   "/api/meetings/placeholder-id/participant-joined",
+  "/api/meetings/placeholder-id/room",
+  "/api/meetings/placeholder-id/room/messages",
   "/api/meetings/placeholder-id/rsvp",
   "/api/meetings/placeholder-id/status",
   "/api/webinars/placeholder-id/questions",
@@ -156,6 +158,17 @@ test("a link guest reaches only its own meeting: every API route", async () => {
   }
   assert.equal((await run("/api/meetings/placeholder-id/chat", cookie, "POST")).status, 403, "no Meeting AI");
   assert.equal((await run("/api/meetings/placeholder-id/export.md", cookie)).status, 403, "no notes export");
+  // In-meeting chat goes only through the meeting's own room endpoints; the
+  // workspace messaging API, room list and directory stay closed.
+  for (const route of [
+    "/api/messaging/rooms",
+    "/api/messaging/rooms/placeholder-id/messages",
+    "/api/messaging/rooms/placeholder-id/events",
+    "/api/messaging/directory",
+    "/api/meetings/placeholder-id/chat/uploads",
+  ]) {
+    assert.equal((await run(route, cookie, "POST")).status, 403, route);
+  }
   // Every allowlisted API exists, so the list cannot silently go stale.
   for (const route of GUEST_APIS) {
     if (route !== "/api/auth/session") assert.ok(apiRoutes.includes(route), `${route} is not a route`);
@@ -190,6 +203,10 @@ test("the auth helpers scope guests and handlers re-check", () => {
   assert.match(auth, /const isInvite = session\.authMethod === INVITE_SCOPE_SESSION_METHOD \|\| guest;/);
   assert.match(auth, /if \(!email\) \{[\s\S]*?authMethod = INVITE_SCOPE_SESSION_METHOD;/);
   assert.match(auth, /if \(isGuestIdentityEmail\(normalized\.email\)\) \{\s*return \{ \.\.\.normalized, guest: true, sessionScope: "invite" \};/);
+  // Guest meeting chat: the room endpoints re-check the guest's own meeting.
+  const meetingRoom = readFileSync(path.join(portalRoot, "lib/messaging/meeting-room.ts"), "utf8");
+  assert.match(meetingRoom, /meeting\.slug !== user\.invitedMeetingSlug/);
+  assert.match(meetingRoom, /meeting_messaging_call_required/);
   const chat = readFileSync(path.join(portalRoot, "app/api/meetings/[id]/chat/route.ts"), "utf8");
   assert.equal(chat.match(/if \(user\.guest\) \{\s*return meetingNotFound\(\);/g)?.length, 3);
   for (const file of [

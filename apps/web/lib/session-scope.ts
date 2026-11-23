@@ -42,8 +42,8 @@ export function scopedPageAllowed(pathname: string, search: string, meetingScope
  * Meeting APIs a meeting-scoped session may call. Each handler still checks
  * that the meeting is the session's own (meeting-call-access, webinar access,
  * attachment ACLs), because the proxy cannot map a meeting id to a slug.
- * Notes (`process`, `export.md`), the brain advisor and in-meeting messaging
- * are not on the list. Meeting AI (`chat`) is for emailed invitees only, never
+ * Notes (`process`, `export.md`) and the brain advisor are not on the list,
+ * and neither is anything under /api/messaging. Meeting AI (`chat`) is for emailed invitees only, never
  * for link guests.
  */
 const SCOPED_MEETING_API = new Set([
@@ -56,6 +56,10 @@ const SCOPED_MEETING_API = new Set([
   "livekit/moderation",
   "livekit/token",
   "participant-joined",
+  // In-meeting chat. The handlers pin the room to this meeting's own room,
+  // require the caller to be in its call, and 404 another meeting's slug.
+  "room",
+  "room/messages",
   "rsvp",
   "status",
 ]);
