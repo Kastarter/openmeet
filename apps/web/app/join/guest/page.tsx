@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Card } from "@openmeet/ui";
 import { AuthLinkButton } from "@/components/connect/auth-link-button";
+import { LocalDateTime } from "@/components/connect/local-date-time";
 import { Clock, UserRound, Video } from "lucide-react";
 
 import { getCurrentUser } from "@/lib/auth";
@@ -126,13 +127,7 @@ export default async function JoinAsGuestPage({
             ) : null}
             <div className="flex items-center gap-2.5 text-sm text-secondary-foreground">
               <Clock className="size-4 shrink-0" />
-              {scheduled
-                ? `${new Intl.DateTimeFormat("en", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                    timeZone: "UTC",
-                  }).format(scheduled)} UTC`
-                : "Available now"}
+              {scheduled ? <LocalDateTime iso={scheduled.toISOString()} /> : "Available now"}
               {" · "}
               {meeting.durationMinutes} minutes
             </div>
