@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AuthPageLayout, Separator } from "@openmeet/ui";
-import { HelpCircle, UserRound } from "lucide-react";
+import { HelpCircle } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginForm } from "../login-form";
@@ -99,19 +99,8 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         ) : null}
         <LoginForm nextPath={nextPath} requireAccessCode={requireAccessCode} />
       </div>
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Continue with a guest name and email to join a meeting securely.
-      </p>
-      <div className="mt-4 flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
-        <UserRound className="size-4" />
-        <Link
-          className="font-medium text-foreground hover:text-primary"
-          href={`/join/guest${nextQuery}`}
-        >
-          Join a meeting as guest instead
-        </Link>
-      </div>
-      <div className="mt-2 flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
+      {/* The guest form above is the guest path; no second "join as guest" link. */}
+      <div className="mt-6 flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
         <HelpCircle className="size-4" />
         <Link
           className="font-medium text-foreground hover:text-primary"

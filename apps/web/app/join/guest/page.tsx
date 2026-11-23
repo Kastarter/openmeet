@@ -24,7 +24,23 @@ interface GuestEntryPageProps {
   searchParams: Promise<{
     invite?: string | string[];
     meeting?: string | string[];
+    next?: string | string[];
   }>;
+}
+
+/**
+ * Sign-in pages link here with `?next=/m/<slug>` (and maybe `?invite=`), not
+ * `?meeting=`. Without this the guest landed on "Enter a meeting ID" and had
+ * to paste the link they had just opened.
+ */
+function meetingFromNext(next: string | undefined) {
+  if (!next?.startsWith("/m/")) return { invite: null, meeting: null };
+  const url = new URL(next, "http://openmeet.local");
+  const slug = url.pathname.match(/^\/m\/([^/]+)\/?$/)?.[1];
+  return {
+    invite: url.searchParams.get("invite")?.trim() || null,
+    meeting: slug ? decodeURIComponent(slug) : null,
+  };
 }
 
 const firstValue = firstSearchParam;
@@ -33,8 +49,9 @@ export default async function JoinAsGuestPage({
   searchParams,
 }: GuestEntryPageProps) {
   const params = await searchParams;
-  const reference = normalizeJoinReference(firstValue(params.meeting));
-  const inviteToken = firstValue(params.invite)?.trim() || null;
+  const fromNext = meetingFromNext(firstValue(params.next));
+  const reference = normalizeJoinReference(firstValue(params.meeting) ?? fromNext.meeting);
+  const inviteToken = firstValue(params.invite)?.trim() || fromNext.invite;
 
   if (!reference) {
     redirect("/join/meeting-id");
