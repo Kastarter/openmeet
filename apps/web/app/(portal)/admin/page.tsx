@@ -57,7 +57,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   const params = await searchParams;
   const query = (first(params.q) ?? "").trim();
-  const [data, feedback, profile] = await Promise.all([
+  const [data, feedback, profile, activeAdminCount] = await Promise.all([
     listOrgAdminMembers({
       organizationId: adminMembership.organizationId,
       page: parsePage(first(params.page)),
@@ -72,11 +72,20 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       select: { timeZone: true },
       where: { id: user.id },
     }),
+    // Same count the demote guard uses on the server.
+    prisma.membership.count({
+      where: {
+        organizationId: adminMembership.organizationId,
+        role: "admin",
+        user: { deactivatedAt: null },
+      },
+    }),
   ]);
   const timeZone = resolveDisplayTimeZone(profile?.timeZone);
 
   return (
     <AdminShell
+      activeAdminCount={activeAdminCount}
       error={first(params.error) ?? null}
       feedback={feedback.feedback.map((item) => ({
         comment: item.comment,

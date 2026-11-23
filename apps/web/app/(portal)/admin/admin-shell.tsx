@@ -61,6 +61,8 @@ export interface AdminFeedbackRow {
 }
 
 interface AdminShellProps {
+  /** Active admins in the organization (the last one cannot be demoted). */
+  activeAdminCount: number;
   error: string | null;
   feedback: AdminFeedbackRow[];
   feedbackLimit: number;
@@ -111,6 +113,16 @@ const MEMBER_ACTIONS: Record<
 function confirmCopy(kind: ConfirmKind, member: AdminMemberRow) {
   switch (kind) {
     case "demote":
+      if (member.self) {
+        return {
+          confirmation:
+            "You will lose access to this admin page, roles and member lifecycle controls. Another administrator will have to promote you again.",
+          destructive: true,
+          label: "Remove my admin access",
+          pendingLabel: "Demoting…",
+          title: "Remove your own administrator access?",
+        };
+      }
       return {
         confirmation: `Change ${member.name} from administrator to member? The final active administrator cannot be demoted.`,
         destructive: false,
@@ -177,6 +189,7 @@ function ConfirmSubmitButton({
 }
 
 export function AdminShell({
+  activeAdminCount,
   error,
   feedback,
   feedbackLimit,
@@ -194,6 +207,7 @@ export function AdminShell({
     { kind: ConfirmKind; member: AdminMemberRow } | null
   >(null);
   const copy = confirm ? confirmCopy(confirm.kind, confirm.member) : null;
+  const lastAdmin = activeAdminCount <= 1;
   const statusMessage = status ? STATUS_COPY[status] : undefined;
   const errorMessage = error ? (ERROR_COPY[error] ?? ERROR_COPY.unavailable) : undefined;
 
@@ -384,7 +398,8 @@ export function AdminShell({
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {isAdmin ? (
+                        {/* The last active admin has no Demote (the server refuses it too). */}
+                        {isAdmin && lastAdmin && member.active ? null : isAdmin ? (
                           <Button
                             appearance="outline"
                             onClick={() => setConfirm({ kind: "demote", member })}
