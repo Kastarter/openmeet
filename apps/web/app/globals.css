@@ -9196,6 +9196,10 @@ html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-
    hidden except around the token being edited. */
 .portal-md-composer {
   position: relative;
+  /* Each line takes its direction from its own first strong character, so an
+     Arabic line and an English line can sit in one message. */
+  unicode-bidi: plaintext;
+  text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;

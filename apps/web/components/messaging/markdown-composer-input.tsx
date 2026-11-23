@@ -158,8 +158,10 @@ function renderHtml(value: string, caret: number | null) {
       .join(" ");
     html += cls ? `<span class="${cls}">${escapeHtml(piece.text)}</span>` : escapeHtml(piece.text);
   }
-  // A trailing newline needs a following character to get its own line.
-  if (value.endsWith("\n") || value === "") html += "<br>";
+  // A trailing newline needs a following character to get its own line. An
+  // empty input stays truly empty: a lone <br> there made Chrome misplace the
+  // first IME composition ("مر" then "مرحبا" became "ممرحبا").
+  if (value.endsWith("\n")) html += "<br>";
   return html;
 }
 
@@ -425,6 +427,9 @@ export const MarkdownComposerInput = forwardRef<ComposerInputHandle, MarkdownCom
             commit(readText(root), caret);
           }}
           onKeyDown={(event) => {
+            // Keys during IME composition (Enter confirms a candidate) belong to
+            // the IME: never send, format or reformat mid-composition.
+            if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
             selectionRef.current = readSelection();
             onKeyDown?.(event);
             if (event.defaultPrevented || event.nativeEvent.isComposing) return;
