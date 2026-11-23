@@ -14,21 +14,16 @@ interface MeetingBackground {
 }
 
 interface MeetingBackgroundCopy {
-  apply: string;
-  applied: string;
-  applying: string;
   backgroundLabel: string;
-  blurAndUpload: string;
   empty: string;
   generate: string;
   generating: string;
   generationFailed: string;
   generationLabel: string;
   imageUnavailable: string;
-  comingSoon: string;
   libraryLabel: string;
+  loading: string;
   loadFailed: string;
-  nativeOptions: string;
   nativeOptionsHelp: string;
   promptLabel: string;
   promptPlaceholder: string;
@@ -37,43 +32,33 @@ interface MeetingBackgroundCopy {
 
 const MEETING_BACKGROUND_COPY: Record<"ar" | "en", MeetingBackgroundCopy> = {
   ar: {
-    apply: "تطبيق",
-    applied: "تم تطبيق الخلفية في المكالمة.",
-    applying: "جارٍ التطبيق…",
     backgroundLabel: "خلفية مُولَّدة",
-    blurAndUpload: "تمويه ورفع",
     empty: "اكتب وصفاً لإنشاء أول خلفية خاصة بك.",
     generate: "إنشاء خلفية",
     generating: "جارٍ الإنشاء…",
     generationFailed: "تعذر إنشاء الخلفية. حاول مرة أخرى.",
     generationLabel: "إنشاء بالذكاء الاصطناعي",
     imageUnavailable: "تعذر تحميل هذه الخلفية. حاول مرة أخرى.",
-    comingSoon: "قريباً",
     libraryLabel: "مكتبتك",
+    loading: "جارٍ التحميل…",
     loadFailed: "تعذر تحميل مكتبة الخلفيات.",
-    nativeOptions: "قريباً",
-    nativeOptionsHelp: "تطبيق الخلفيات والتمويه في المكالمة قادم قريباً. يمكنك إنشاء مكتبتك الآن.",
+    nativeOptionsHelp: "أنشئ خلفياتك الشخصية واحفظها في مكتبتك.",
     promptLabel: "صف الخلفية التي تريدها",
     promptPlaceholder: "مثال: مكتب عصري هادئ بإضاءة صباحية ناعمة",
     title: "خلفيات المكالمة",
   },
   en: {
-    apply: "Apply",
-    applied: "Background applied to the call.",
-    applying: "Applying…",
     backgroundLabel: "Generated background",
-    blurAndUpload: "Blur and upload",
     empty: "Describe a scene to create your first personal background.",
     generate: "Generate background",
     generating: "Generating…",
     generationFailed: "Could not generate the background. Try again.",
     generationLabel: "AI generation",
     imageUnavailable: "Could not load this background. Try again.",
-    comingSoon: "Coming soon",
     libraryLabel: "Your library",
+    loading: "Loading…",
     loadFailed: "Could not load your background library.",
-    nativeOptions: "coming soon",
-    nativeOptionsHelp: "Applying backgrounds and blur in the call is coming soon. You can build your library now.",
+    nativeOptionsHelp: "Create personal backgrounds and keep them in your library.",
     promptLabel: "Describe the background you want",
     promptPlaceholder: "For example: calm modern office with soft morning light",
     title: "Call backgrounds",
@@ -220,15 +205,6 @@ export function MeetingBackgroundPicker({
       <p className="portal-room-empty-copy" style={{ marginTop: 0 }}>
         {copy.nativeOptionsHelp}
       </p>
-      <button
-        className="secondary-btn"
-        disabled
-        title="Background effects in calls are coming soon"
-        style={{ marginBottom: "16px", width: "100%" }}
-        type="button"
-      >
-        {copy.blurAndUpload} · {copy.nativeOptions}
-      </button>
 
       <div
         style={{
@@ -282,7 +258,7 @@ export function MeetingBackgroundPicker({
         </div>
 
         {loading ? (
-          <p className="portal-room-empty-copy">{copy.applying}</p>
+          <p className="portal-room-empty-copy">{copy.loading}</p>
         ) : loadError ? (
           <p className="portal-room-empty-copy">{loadError}</p>
         ) : backgrounds.length === 0 ? (
@@ -332,15 +308,6 @@ export function MeetingBackgroundPicker({
                     >
                       {background.prompt}
                     </p>
-                    <button
-                      className="secondary-btn"
-                      disabled
-                      style={{ justifyContent: "center" }}
-                      title="Applying backgrounds in calls is coming soon"
-                      type="button"
-                    >
-                      {copy.apply} · {copy.comingSoon}
-                    </button>
                   </div>
                 </li>
               );

@@ -786,7 +786,9 @@ export function MeetingPrejoin({
       {showPermissionPrompt ? (
         <div
           aria-label="Camera and microphone permission"
-          className="fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-3"
+          // Phones: in the page flow above the card, so it never covers the
+          // preview. Wider screens: floats at the top as before.
+          className="mb-3 flex justify-center sm:fixed sm:inset-x-0 sm:top-0 sm:z-50 sm:mb-0 sm:px-4 sm:pt-3"
           role="alertdialog"
         >
           <div className="flex w-full max-w-md items-start gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-xl">
@@ -1046,8 +1048,7 @@ export function MeetingPrejoin({
             <Dialog.Header>
               <Dialog.Title>Background &amp; effects</Dialog.Title>
               <Dialog.Description>
-                Create and manage your personal backgrounds now. Applying them, and
-                background blur, in the call is coming soon.
+                Create and manage your personal backgrounds.
               </Dialog.Description>
             </Dialog.Header>
             <Dialog.Body>
