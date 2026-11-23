@@ -62,11 +62,13 @@ export async function POST(request: Request) {
   const language = LANGUAGES.has(requested) ? requested : "codeswitch";
 
   try {
-    const { text } = await transcribeFile(bytes, {
+    const result = await transcribeFile(bytes, {
       language: language as "ar" | "codeswitch" | "en",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
-    return json({ text: text.trim() });
+    // Which provider answered (not a secret); lets ops and e2e tell HUMAIN from the fallback.
+    const provider = "provider" in result && typeof result.provider === "string" ? result.provider : "default";
+    return json({ text: result.text.trim() }, 200, { "X-Transcription-Provider": provider });
   } catch (error) {
     if (request.signal.aborted) return json({ error: "Cancelled." }, 499);
     console.error("Dictation transcription failed", error);

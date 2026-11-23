@@ -1,5 +1,7 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import { readOpenAiCompatibleSpeechConfig } from "./openai-compatible";
 
 /**
@@ -38,12 +40,13 @@ async function transcribeHumain(
   signal: AbortSignal,
 ) {
   const url = new URL(config.url);
+  url.searchParams.set("id", randomUUID());
   url.searchParams.set("language", language);
   const form = new FormData();
   form.append("file", wavBlob(wav), "dictation.wav");
   const response = await fetch(url, {
     body: form,
-    headers: { Authorization: `Bearer ${config.apiKey}`, "x-api-key": config.apiKey },
+    headers: { "x-api-key": config.apiKey },
     method: "POST",
     signal,
   });
