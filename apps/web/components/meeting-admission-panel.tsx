@@ -581,6 +581,12 @@ export function MeetingAdmissionPanel({
   const isAdmitted = request?.status === "admitted";
   const isDenied = request?.status === "denied";
 
+  // Once a request exists the call stage says everything (waiting, joining,
+  // or declined with "Ask again"); a second card here only repeated it.
+  if (isWaiting || isAdmitted || isDenied) {
+    return null;
+  }
+
   return (
     <section
       aria-live="polite"
@@ -632,11 +638,6 @@ export function MeetingAdmissionPanel({
           {isSaving ? <LoaderCircle className="portal-calendar-spin" size={14} /> : null}
           {copy.request}
         </button>
-      ) : null}
-      {isWaiting ? (
-        <p style={{ color: "var(--fg2)", fontSize: "12px", marginTop: "10px" }}>
-          {copy.joinLobby}
-        </p>
       ) : null}
     </section>
   );

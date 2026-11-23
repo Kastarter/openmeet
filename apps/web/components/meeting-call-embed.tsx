@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, cn } from "@openmeet/ui";
+import { Button, cn, toast } from "@openmeet/ui";
 import {
   Clock,
   LoaderCircle,
@@ -214,6 +214,26 @@ export function MeetingCallEmbed({
     },
     [registerStageTarget],
   );
+  const [isAskingAgain, setIsAskingAgain] = useState(false);
+  const handleAskAgain = useCallback(async () => {
+    setIsAskingAgain(true);
+    try {
+      const response = await fetch(
+        `/api/meetings/${encodeURIComponent(meetingId)}/admission?slug=${encodeURIComponent(roomName)}`,
+        { headers: { Accept: "application/json" }, method: "POST" },
+      );
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        toast.error(typeof payload?.error === "string" ? payload.error : "Your request could not be sent. Try again.");
+        return;
+      }
+      toast.success("Your request was sent to the host.");
+      retrySession();
+    } finally {
+      setIsAskingAgain(false);
+    }
+  }, [meetingId, retrySession, roomName]);
+
   const handleRetry = useCallback(() => {
     if (!retrySession()) {
       window.location.reload();
@@ -341,6 +361,8 @@ export function MeetingCallEmbed({
     const isUnexpectedTermination = connectionFailure.phase === "termination";
     // Retrying here would knock the other tab out, which then offers the same.
     const isJoinedElsewhere = connectionFailure.code === "JOINED_FROM_ANOTHER_TAB";
+    // A declined entry request is a decision, not an error: one way forward.
+    const isDenied = connectionFailure.code === "ADMISSION_DENIED";
 
     return (
       <div
@@ -366,7 +388,9 @@ export function MeetingCallEmbed({
                   ? "Meeting connection lost"
                   : isJoinedElsewhere
                     ? "Meeting open somewhere else"
-                    : "Could not join the call"}
+                    : isDenied
+                      ? "The host did not let you in"
+                      : "Could not join the call"}
             </h2>
             <p className="text-sm leading-6 text-secondary-foreground">
               {isUnexpectedTermination
@@ -423,6 +447,17 @@ export function MeetingCallEmbed({
                 </p>
               ) : null}
             </>
+          ) : isDenied ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                disabled={status === "loading" || isAskingAgain}
+                onClick={() => void handleAskAgain()}
+                startIcon={<RefreshCw className="size-4" />}
+                type="button"
+              >
+                {isAskingAgain ? "Asking…" : "Ask again"}
+              </Button>
+            </div>
           ) : (
             <div className="flex flex-wrap justify-center gap-2">
               {isJoinedElsewhere ? null : (
@@ -448,6 +483,7 @@ export function MeetingCallEmbed({
               ) : null}
             </div>
           )}
+          {isDenied ? null : (
           <details className="w-full rounded-lg border border-border-subtle bg-card px-3 py-2 text-left text-sm text-secondary-foreground">
             <summary className="cursor-pointer font-medium text-foreground">
               Technical details
@@ -467,6 +503,7 @@ export function MeetingCallEmbed({
               </div>
             </dl>
           </details>
+          )}
         </div>
       </div>
     );

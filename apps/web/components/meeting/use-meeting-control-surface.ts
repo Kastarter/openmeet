@@ -8,6 +8,7 @@ import { toast } from "@openmeet/ui";
 import {
   broadcastMeetingMessage,
   getActiveMeetingRoom,
+  HAND_RAISED_ATTRIBUTE,
   OPENMEET_CONTROL_TOPIC,
   parseMeetingMessage,
   readHandRaisedAt,
@@ -202,6 +203,20 @@ export function useMeetingControlSurface({
   useMeetingRoomEvent(RoomEvent.ParticipantDisconnected, refreshRoster, live);
   useMeetingRoomEvent(RoomEvent.ParticipantNameChanged, refreshRoster, live);
   useMeetingRoomEvent(RoomEvent.ParticipantAttributesChanged, refreshRoster, live);
+  // Hosts hear about a raised hand even when the tile is off screen.
+  useMeetingRoomEvent(
+    RoomEvent.ParticipantAttributesChanged,
+    (changed: Record<string, string>, participant: Participant) => {
+      if (!isHostRef.current || participant.isLocal || !(HAND_RAISED_ATTRIBUTE in changed)) {
+        return;
+      }
+      if (Number(changed[HAND_RAISED_ATTRIBUTE] ?? 0) > 0) {
+        const name = participant.name || participant.identity;
+        toast.info(`${name} raised their hand`, { id: `hand-${participant.identity}` });
+      }
+    },
+    live,
+  );
   useMeetingRoomEvent(RoomEvent.TrackMuted, refreshRoster, live);
   useMeetingRoomEvent(RoomEvent.TrackUnmuted, refreshRoster, live);
   useMeetingRoomEvent(RoomEvent.TrackPublished, refreshRoster, live);

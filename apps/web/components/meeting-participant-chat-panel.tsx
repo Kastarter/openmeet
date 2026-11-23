@@ -403,7 +403,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   if (resolutionState === "loading") {
     return (
       <section aria-busy="true" aria-label="Meeting chat" style={panelStyle}>
-        <strong>Meeting chat</strong>
+        {/* The side panel already titles this "Meeting chat". */}
+        <strong className="sr-only">Meeting chat</strong>
         <p style={mutedTextStyle}>Opening this meeting&apos;s persistent conversation…</p>
       </section>
     );
@@ -412,7 +413,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   if (resolutionState === "unavailable") {
     return (
       <section aria-labelledby="meeting-chat-title" style={panelStyle}>
-        <strong id="meeting-chat-title">Meeting chat</strong>
+        <strong className="sr-only" id="meeting-chat-title">Meeting chat</strong>
         <p aria-live="polite" role="status" style={mutedTextStyle}>
           {resolutionError}
         </p>
@@ -430,8 +431,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
 
   return (
     <section aria-labelledby="meeting-chat-title" style={panelStyle}>
-      <header className="portal-meeting-chat-header">
-        <strong id="meeting-chat-title">Meeting chat</strong>
+      <header className="portal-meeting-chat-header" style={{ justifyContent: "flex-end" }}>
+        <strong className="sr-only" id="meeting-chat-title">Meeting chat</strong>
         <a
           aria-label="Open this meeting chat in Chat"
           className="portal-meeting-chat-open-link"
