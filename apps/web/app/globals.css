@@ -9173,3 +9173,12 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 html[data-mini-call]:not([data-mini-call-dock]) .home-responsive-container:last-child {
   padding-bottom: 14rem;
 }
+
+/* Phones: an open conversation has its own header with a back arrow, so the
+   shell's hamburger bar above it is a second header. Hide it there (the
+   conversation list still shows it). */
+@media (max-width: 767px) {
+  body:has(.portal-messaging-layout[data-room-open="true"]) [data-slot="app-shell-mobile-bar"] {
+    display: none;
+  }
+}
