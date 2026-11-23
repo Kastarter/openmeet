@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   baseUrl,
   createFeatureFixture,
@@ -14,16 +14,9 @@ test.use({
 
 test.setTimeout(120_000);
 
-async function expectVisibleCardsHaveStatus(cards: Locator, status: string) {
-  const count = await cards.count();
-
-  expect(count).toBeGreaterThan(0);
-
-  for (let index = 0; index < count; index += 1) {
-    await expect(cards.nth(index)).toHaveAttribute("data-notes-status", status);
-  }
-}
-
+// Meetings: Upcoming is the default tab; ended meetings and their notes state
+// are under Past. Each row is a .portal-connect-meeting-row; notes actions that
+// depend on state live in the row's More menu.
 test("meetings tabs expose lifecycle badges and state-dependent actions", async ({
   page,
 }) => {
@@ -31,103 +24,88 @@ test("meetings tabs expose lifecycle badges and state-dependent actions", async 
   await loginAs(page, fixture, "/meetings");
 
   await expect(page.getByRole("heading", { name: "Meetings" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Past/ })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Upcoming/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Past/ })).toBeVisible();
 
-  const readyRow = page.locator("article").filter({
-    hasText: fixture.meetings.ready.title,
-  });
+  const row = (title: string) =>
+    page.locator(".portal-connect-meeting-row").filter({ hasText: title });
+  const moreMenu = async (title: string) => {
+    await page.getByRole("button", { name: `More options for ${title}` }).click();
+    return page.getByRole("menu");
+  };
+
+  const upcomingRow = row(fixture.meetings.upcoming.title);
+  await expect(upcomingRow).toBeVisible();
+  // Link-rendered Buttons keep the button role.
+  await expect(upcomingRow.getByRole("button", { name: "Join" })).toHaveAttribute(
+    "href",
+    `/m/${fixture.meetings.upcoming.slug}`,
+  );
+  let menu = await moreMenu(fixture.meetings.upcoming.title);
+  await expect(menu.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("tab", { name: /Past/ }).click();
+
+  const readyRow = row(fixture.meetings.ready.title);
   await expect(readyRow).toBeVisible();
-  await expect(readyRow).toContainText("Recording");
   await expect(readyRow).toContainText("AI notes ready");
   await expect(readyRow).toContainText("2 actions");
-  await expect(readyRow.getByText("Open notes")).toBeVisible();
+  await expect(readyRow).toContainText("Recording ready");
+  await expect(readyRow.getByRole("button", { name: "Summary" })).toBeVisible();
+  menu = await moreMenu(fixture.meetings.ready.title);
+  await expect(menu.getByRole("menuitem", { name: "Open notes" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  const failedRow = page.locator("article").filter({
-    hasText: fixture.meetings.failed.title,
-  });
+  const failedRow = row(fixture.meetings.failed.title);
   await expect(failedRow).toBeVisible();
   await expect(failedRow).toContainText("Failed");
-  await expect(failedRow.getByRole("button", { name: "Retry AI notes" })).toBeVisible();
+  menu = await moreMenu(fixture.meetings.failed.title);
+  await expect(menu.getByRole("menuitem", { name: "Retry AI notes" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
-  const generatingRow = page.locator("article").filter({
-    hasText: fixture.meetings.generating.title,
-  });
+  const generatingRow = row(fixture.meetings.generating.title);
   await expect(generatingRow).toBeVisible();
   await expect(generatingRow).toContainText("Generating");
-  await expect(generatingRow.getByRole("button", { name: "Generating..." })).toBeDisabled();
-
-  await page.getByRole("tab", { name: /Upcoming/ }).click();
-  const upcomingRow = page.locator("article").filter({
-    hasText: fixture.meetings.upcoming.title,
-  });
-  await expect(upcomingRow).toBeVisible();
-  await expect(upcomingRow.getByRole("link", { name: "Join" })).toBeVisible();
-  await expect(upcomingRow.getByRole("button", { name: "Copy link" })).toBeVisible();
+  menu = await moreMenu(fixture.meetings.generating.title);
+  await expect(menu.getByRole("menuitem", { name: "Generating notes" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await page.keyboard.press("Escape");
 });
 
-test("notes workspace search, status filters, and open action route to notes", async ({
-  page,
-}) => {
+// Notes: one list of meeting rows (data-notes-status) with server search over
+// titles, transcripts and notes; a row opens that meeting's notes.
+test("notes workspace search and rows route to notes", async ({ page }) => {
   const fixture = await createFeatureFixture("notes-workspace");
   await loginAs(page, fixture, "/notes");
 
   await expect(page.getByRole("heading", { name: "Notes", exact: true })).toBeVisible();
-  const cards = page.getByTestId("notes-card");
-  await expect(cards).toHaveCount(4);
+  const rows = page.locator("[data-notes-status]");
+  const rowFor = (title: string) => rows.filter({ hasText: title });
 
-  await page.getByLabel("Search notes").fill(fixture.meetings.ready.title);
-  await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText(fixture.meetings.ready.title);
-  await expect(cards.first()).toContainText("Title");
+  await expect(rowFor(fixture.meetings.ready.title)).toHaveAttribute("data-notes-status", "ready");
+  await expect(rowFor(fixture.meetings.failed.title)).toHaveAttribute("data-notes-status", "failed");
+  await expect(rowFor(fixture.meetings.generating.title)).toHaveAttribute(
+    "data-notes-status",
+    "generating",
+  );
+  await expect(rowFor(fixture.meetings.rough.title)).toHaveAttribute("data-notes-status", "rough");
 
-  await page.getByLabel("Search notes").fill("payroll exception");
-  await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText(fixture.meetings.ready.title);
-  await expect(cards.first()).toContainText("Transcript");
-  await expect(cards.first().locator("mark")).toContainText(/payroll exception/i);
+  const search = page.getByLabel("Search notes");
+  for (const [query, title] of [
+    [fixture.meetings.ready.title, fixture.meetings.ready.title],
+    ["payroll exception", fixture.meetings.ready.title],
+    ["fiduciary launch marker", fixture.meetings.ready.title],
+    ["rough phoenix marker", fixture.meetings.rough.title],
+  ] as const) {
+    await search.fill(query);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(title);
+  }
 
-  await page.getByRole("button", { name: "Rough only" }).click();
-  await expect(cards).toHaveCount(0);
-  await expect(page.getByText("No matches in this filter")).toBeVisible();
-  await page.getByRole("button", { name: "All" }).click();
-  await expect(cards).toHaveCount(1);
-
-  await page.getByLabel("Search notes").fill("fiduciary launch marker");
-  await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText(fixture.meetings.ready.title);
-  await expect(cards.first()).toContainText("Notes");
-  await expect(cards.first().locator("mark")).toContainText(/fiduciary launch marker/i);
-
-  await page.getByLabel("Search notes").fill("rough phoenix marker");
-  await expect(cards).toHaveCount(1);
-  await expect(cards.first()).toContainText(fixture.meetings.rough.title);
-  await expect(cards.first()).toContainText("Notes");
-  await expect(cards.first().locator("mark")).toContainText(/rough phoenix marker/i);
-
-  await page.getByLabel("Search notes").fill("");
-  await page.getByRole("button", { name: "Ready" }).click();
-  await expect(cards).toHaveCount(1);
-  await expectVisibleCardsHaveStatus(cards, "ready");
-  await expect(cards.first()).toContainText(fixture.meetings.ready.title);
-
-  await page.getByRole("button", { name: "Generating" }).click();
-  await expect(cards).toHaveCount(1);
-  await expectVisibleCardsHaveStatus(cards, "generating");
-  await expect(cards.first()).toContainText(fixture.meetings.generating.title);
-
-  await page.getByRole("button", { name: "Failed" }).click();
-  await expect(cards).toHaveCount(1);
-  await expectVisibleCardsHaveStatus(cards, "failed");
-  await expect(cards.first()).toContainText(fixture.meetings.failed.title);
-
-  await page.getByRole("button", { name: "Rough only" }).click();
-  await expect(cards).toHaveCount(1);
-  await expectVisibleCardsHaveStatus(cards, "rough");
-  await expect(cards.first()).toContainText(fixture.meetings.rough.title);
-
-  await page.getByRole("button", { name: "All" }).click();
-  await expect(cards).toHaveCount(4);
-  await cards.filter({ hasText: fixture.meetings.ready.title }).getByText("Open").click();
+  await search.fill("");
+  await rowFor(fixture.meetings.ready.title).click();
   await expect(page).toHaveURL(`${baseUrl}/m/${fixture.meetings.ready.slug}/notes`);
 });

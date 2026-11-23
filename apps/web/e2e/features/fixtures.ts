@@ -149,11 +149,16 @@ export async function loginAs(
   user: { userEmail: string; userName: string },
   nextPath = "/",
 ) {
-  const loginUrl = `/login${nextPath === "/" ? "" : `?next=${encodeURIComponent(nextPath)}`}`;
+  // /login is a chooser now, and the name-only form there makes a guest
+  // scoped to one meeting. Workspace users sign in through developer sign-in
+  // (OPENMEET_DEV_LOGIN=1), which reuses the user by email and adds the
+  // workspace membership.
+  const loginUrl = `/login/sign-in${nextPath === "/" ? "" : `?next=${encodeURIComponent(nextPath)}`}`;
   await page.goto(loginUrl);
-  await page.getByLabel("Name").fill(user.userName);
-  await page.getByLabel("Email").fill(user.userEmail);
-  await page.getByRole("button", { name: "Continue" }).click();
+  const devForm = page.locator("form").filter({ hasText: "Developer sign-in" });
+  await devForm.getByLabel("Name").fill(user.userName);
+  await devForm.getByLabel("Email").fill(user.userEmail);
+  await devForm.getByRole("button", { name: "Sign in as developer" }).click();
   await expect(page).toHaveURL(new URL(nextPath, baseUrl).toString());
 }
 
