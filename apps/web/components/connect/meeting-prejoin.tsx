@@ -836,7 +836,7 @@ export function MeetingPrejoin({
         className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl lg:grid-cols-[minmax(0,1.07fr)_minmax(360px,0.93fr)]"
       >
         <div className="border-b border-border p-4 sm:p-6 lg:border-b-0 lg:border-r lg:p-8">
-          <div className="relative isolate aspect-video min-h-[270px] overflow-hidden rounded-2xl bg-neutral-900 shadow-inner">
+          <div className="relative isolate aspect-video overflow-hidden rounded-2xl bg-neutral-900 sm:min-h-[270px] shadow-inner">
             <video
               aria-label="Camera preview"
               autoPlay
