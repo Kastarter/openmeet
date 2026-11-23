@@ -197,9 +197,21 @@ function AppShellSidebar({
     if (!drawer) return;
     if (drawerOpen) {
       wasOpen.current = true;
-      const frame = requestAnimationFrame(() => {
-        ref.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
-      });
+      // Retry for a few frames: while the drawer is still becoming visible,
+      // focus() is ignored and focus stayed on the menu button outside it,
+      // so Escape and the Tab trap did nothing. Hidden matches are skipped.
+      let frame = 0;
+      let tries = 0;
+      const focusFirst = () => {
+        const target = Array.from(
+          ref.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? [],
+        ).find((element) => element.getClientRects().length > 0);
+        target?.focus();
+        if (target && document.activeElement !== target && tries++ < 20) {
+          frame = requestAnimationFrame(focusFirst);
+        }
+      };
+      frame = requestAnimationFrame(focusFirst);
       return () => cancelAnimationFrame(frame);
     }
     if (wasOpen.current) {
@@ -207,6 +219,17 @@ function AppShellSidebar({
       drawer.menuButtonRef.current?.focus();
     }
     return undefined;
+  }, [drawer, drawerOpen]);
+
+  // Escape closes the drawer wherever focus is (the handler below only sees
+  // keys pressed inside it). Popups that handle Escape themselves prevent it.
+  React.useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) drawer?.setOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [drawer, drawerOpen]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
