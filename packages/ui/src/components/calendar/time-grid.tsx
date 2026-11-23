@@ -483,8 +483,14 @@ export function TimeGrid({
 
 /* Current time line */
 
+const subscribeNever = () => () => undefined;
+
 export function CurrentTimeLine({ now, startHour }: { now: Date; startHour: number }) {
+  // The server renders in its own clock and time zone; drawing the line only
+  // in the browser avoids a hydration mismatch on its position and label.
+  const inBrowser = React.useSyncExternalStore(subscribeNever, () => true, () => false);
   const top = minutesToPx(minutesIntoDay(now, now), startHour);
+  if (!inBrowser) return null;
   return (
     <div
       data-slot="current-time-marker"
