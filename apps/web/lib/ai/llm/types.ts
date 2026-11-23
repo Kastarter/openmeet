@@ -29,6 +29,12 @@ export type LlmToolResultBlock = {
 export type LlmContentBlock = LlmTextBlock | LlmToolResultBlock | LlmToolUseBlock;
 
 export type LlmMessage = {
+  /**
+   * Prompt-cache breakpoint: the provider may cache everything up to and
+   * including this message (tools, system, earlier messages). Bedrock emits a
+   * Converse cachePoint; providers without caching ignore it.
+   */
+  cache?: boolean;
   content: LlmContentBlock[] | string;
   role: "assistant" | "user";
 };
@@ -69,7 +75,17 @@ export type LlmResponse = {
   content: LlmContentBlock[];
   model: string;
   stopReason: LlmStopReason;
-  usage?: { inputTokens?: number; outputTokens?: number };
+  usage?: LlmUsage;
+};
+
+export type LlmUsage = {
+  /** Prompt tokens read from the provider's prompt cache. */
+  cacheReadInputTokens?: number;
+  /** Prompt tokens written to the provider's prompt cache. */
+  cacheWriteInputTokens?: number;
+  /** Uncached prompt tokens. */
+  inputTokens?: number;
+  outputTokens?: number;
 };
 
 /**
@@ -81,6 +97,7 @@ export type LlmStreamEvent =
   | { id: string; input: unknown; name: string; type: "tool_use" }
   /** A tool call has started streaming its input; `tool_use` follows with the input. */
   | { id: string; name: string; type: "tool_start" }
+  | { type: "usage"; usage: LlmUsage }
   | { stopReason: LlmStopReason; type: "stop" };
 
 export type LlmProviderId = "bedrock" | "openai-compatible";

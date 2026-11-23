@@ -111,10 +111,12 @@ test("the tool loop runs tool calls, returns results, and forces a text answer l
         yield { id: "call-1", name: "echo", type: "tool_start" };
         yield { id: "call-1", input: { q: "x" }, name: "echo", type: "tool_use" };
         yield { stopReason: "tool_use", type: "stop" };
+        yield { type: "usage", usage: { cacheWriteInputTokens: 900, inputTokens: 10, outputTokens: 5 } };
         return;
       }
       yield { text: "Done.", type: "text" };
       yield { stopReason: "end_turn", type: "stop" };
+      yield { type: "usage", usage: { cacheReadInputTokens: 900, inputTokens: 20, outputTokens: 3 } };
     },
   };
   const ran = [];
@@ -141,6 +143,12 @@ test("the tool loop runs tool calls, returns results, and forces a text answer l
   });
   assert.deepEqual(ran, [{ q: "x" }]);
   assert.deepEqual(started, [{ id: "call-1", name: "echo" }]);
+  assert.deepEqual(result.usage, {
+    cacheReadInputTokens: 900,
+    cacheWriteInputTokens: 900,
+    inputTokens: 30,
+    outputTokens: 8,
+  });
   assert.equal(result.text, "Checking.\n\nDone.");
   assert.equal(streamed, result.text);
   assert.equal(requests[0].tools.length, 1);

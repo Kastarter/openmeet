@@ -33,7 +33,7 @@ export function flattenToolBlocks(messages: LlmMessage[]): LlmMessage[] {
       .filter((value) => value.trim())
       .join("\n\n");
 
-    return { content: text || "(no content)", role: message.role };
+    return { ...message, content: text || "(no content)" };
   });
 }
 

@@ -80,7 +80,10 @@ function toBedrockMessages(messages: LlmMessage[]): Message[] {
       .filter((block): block is ContentBlock => block !== null);
 
     return {
-      content: content.length ? content : [{ text: "(no content)" }],
+      content: [
+        ...(content.length ? content : [{ text: "(no content)" }]),
+        ...(message.cache ? [{ cachePoint: { type: "default" } } as ContentBlock] : []),
+      ],
       role: message.role,
     };
   });
@@ -183,6 +186,8 @@ export function createBedrockLlmProvider(config: BedrockLlmConfig): LlmProvider 
           model: input.modelId,
           stopReason: mapStopReason(response.stopReason),
           usage: {
+            cacheReadInputTokens: response.usage?.cacheReadInputTokens,
+            cacheWriteInputTokens: response.usage?.cacheWriteInputTokens,
             inputTokens: response.usage?.inputTokens,
             outputTokens: response.usage?.outputTokens,
           },
@@ -234,6 +239,17 @@ export function createBedrockLlmProvider(config: BedrockLlmConfig): LlmProvider 
             }
           } else if (event.messageStop) {
             yield { stopReason: mapStopReason(event.messageStop.stopReason), type: "stop" };
+          } else if (event.metadata?.usage) {
+            const usage = event.metadata.usage;
+            yield {
+              type: "usage",
+              usage: {
+                cacheReadInputTokens: usage.cacheReadInputTokens,
+                cacheWriteInputTokens: usage.cacheWriteInputTokens,
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+              },
+            };
           } else {
             const streamError =
               event.internalServerException ??

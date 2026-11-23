@@ -1,6 +1,13 @@
 import "server-only";
 
-import type { LlmMessage, LlmProvider, LlmRequest, LlmStopReason, LlmTool } from "./llm";
+import type {
+  LlmMessage,
+  LlmProvider,
+  LlmRequest,
+  LlmStopReason,
+  LlmTool,
+  LlmUsage,
+} from "./llm";
 
 /**
  * A streaming tool-calling loop over `LlmProvider.stream`. Text deltas are
@@ -33,6 +40,13 @@ export async function runToolLoop(options: ToolLoopOptions) {
   const messages = [...initial];
   let stopReason: LlmStopReason = "other";
   let text = "";
+  // Summed over every round, for cost and cache measurement.
+  const usage: Required<LlmUsage> = {
+    cacheReadInputTokens: 0,
+    cacheWriteInputTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  };
 
   for (let round = 0; round < maxRounds; round += 1) {
     const lastRound = round === maxRounds - 1 || tools.length === 0;
@@ -54,6 +68,8 @@ export async function runToolLoop(options: ToolLoopOptions) {
         onToolStart?.({ id: event.id, name: event.name });
       } else if (event.type === "tool_use") {
         calls.push({ id: event.id, input: event.input, name: event.name });
+      } else if (event.type === "usage") {
+        for (const key of Object.keys(usage) as Array<keyof LlmUsage>) usage[key] += event.usage[key] ?? 0;
       } else if (event.type === "stop") {
         stopReason = event.stopReason;
       }
@@ -91,5 +107,5 @@ export async function runToolLoop(options: ToolLoopOptions) {
     messages.push({ content: results, role: "user" });
   }
 
-  return { stopReason, text };
+  return { stopReason, text, usage };
 }
