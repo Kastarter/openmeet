@@ -70,12 +70,20 @@ function isNameUniqueInDirectory(
   ).length === 1;
 }
 
-function parseDueDate(value: string | null) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Due dates are free text from meeting notes ("Nov 24", "2026-12-01").
+ * `new Date("Nov 24")` is Nov 24, 2001 in V8, which made every year-less date
+ * overdue, so a missing year is taken from `now`.
+ */
+function parseDueDate(value: string | null, now: Date) {
   if (!value) {
     return null;
   }
 
-  const date = new Date(value);
+  const withYear = /\b\d{4}\b/.test(value) ? value : `${value} ${now.getUTCFullYear()}`;
+  const date = new Date(withYear);
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
@@ -178,8 +186,9 @@ function actionItemCard(
     return null;
   }
 
-  const dueDate = parseDueDate(item.due);
-  const overdue = dueDate !== null && dueDate.getTime() < now.getTime();
+  const dueDate = parseDueDate(item.due, now);
+  // A date-only due date is overdue once that whole day has passed.
+  const overdue = dueDate !== null && dueDate.getTime() + DAY_MS < now.getTime();
   const dueCopy = item.due
     ? overdue
       ? `Due date has passed: ${item.due}.`

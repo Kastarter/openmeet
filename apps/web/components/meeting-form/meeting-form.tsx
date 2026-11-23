@@ -2198,6 +2198,15 @@ export function MeetingForm({
     () => directory.filter((member) => member.id !== currentUserId),
     [currentUserId, directory],
   );
+  const attendeeSuggestions = useMemo(
+    () =>
+      teamMembers.map((member) => ({
+        description: member.email,
+        label: member.name || member.email,
+        value: member.email,
+      })),
+    [teamMembers],
+  );
   const update = <Key extends keyof MeetingFormDraft>(
     key: Key,
     value: MeetingFormDraft[Key],
@@ -2673,7 +2682,7 @@ export function MeetingForm({
         description={
           isWebinar
             ? "Add an email, then choose attendee, optional or co-host."
-            : "Type an email and press Enter, or paste a list."
+            : "Type a name or email and press Enter, or paste a list."
         }
         error={errors.attendeeEmails ?? errors.coHostEmails}
         icon={<Users />}
@@ -2702,7 +2711,8 @@ export function MeetingForm({
                 ),
               });
             }}
-            placeholder="Add people by email"
+            placeholder="Add people by name or email"
+            suggestions={attendeeSuggestions}
             renderAddon={(email) => {
               const normalizedEmail = email.trim().toLowerCase();
               return isWebinar ? (

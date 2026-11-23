@@ -68,6 +68,18 @@ export interface TokenInputProps {
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
+  /**
+   * People to suggest while typing (matched on name or value). Picking one adds
+   * its value; chips for known values show the label instead of the raw value.
+   */
+  suggestions?: TokenSuggestion[];
+}
+
+export interface TokenSuggestion {
+  /** The token added when picked, such as an email address. */
+  value: string;
+  label: string;
+  description?: string;
 }
 
 /**
@@ -100,6 +112,7 @@ export function TokenInput({
   className,
   inputRef: inputRefProp,
   "aria-describedby": describedByProp,
+  suggestions,
   ...aria
 }: TokenInputProps) {
   const autoId = React.useId().replace(/:/g, "");
@@ -110,6 +123,25 @@ export function TokenInput({
   const [draft, setDraft] = React.useState("");
   const [rejected, setRejected] = React.useState<string[]>([]);
   const isValid = validate ?? (type === "email" ? isEmailToken : () => true);
+  const listboxId = `${inputId}-suggestions`;
+  const [activeIndex, setActiveIndex] = React.useState(0);
+  const [suggestionsOpen, setSuggestionsOpen] = React.useState(false);
+  const query = draft.trim().toLowerCase();
+  const taken = new Set(value.map(dedupeKey));
+  const matches =
+    suggestions && query
+      ? suggestions
+          .filter(
+            (suggestion) =>
+              !taken.has(dedupeKey(suggestion.value)) &&
+              (suggestion.label.toLowerCase().includes(query) ||
+                suggestion.value.toLowerCase().includes(query)),
+          )
+          .slice(0, 6)
+      : [];
+  const showSuggestions = suggestionsOpen && matches.length > 0;
+  const labelFor = (token: string) =>
+    suggestions?.find((suggestion) => dedupeKey(suggestion.value) === dedupeKey(token))?.label;
 
   React.useEffect(() => {
     valueRef.current = value;
@@ -165,8 +197,33 @@ export function TokenInput({
     inputRef.current?.focus();
   };
 
+  const pick = (suggestion: TokenSuggestion) => {
+    commit(suggestion.value);
+    setSuggestionsOpen(false);
+    setActiveIndex(0);
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (showSuggestions) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setActiveIndex((current) => (current + step + matches.length) % matches.length);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setSuggestionsOpen(false);
+        return;
+      }
+      if ((event.key === "Enter" || event.key === "Tab") && matches[activeIndex]) {
+        event.preventDefault();
+        pick(matches[activeIndex]);
+        return;
+      }
+    }
     if (commitKeys.includes(event.key)) {
       event.preventDefault();
       commit(draft);
@@ -222,7 +279,9 @@ export function TokenInput({
                 {initialOf(token)}
               </span>
             ) : null}
-            <span className={cn("min-w-0 truncate", !showAvatars && "ps-1.5")}>{renderLabel ? renderLabel(token) : token}</span>
+            <span className={cn("min-w-0 truncate", !showAvatars && "ps-1.5")} title={labelFor(token) ? token : undefined}>
+              {renderLabel ? renderLabel(token) : (labelFor(token) ?? token)}
+            </span>
             {renderAddon?.(token)}
             <button
               type="button"
@@ -248,14 +307,24 @@ export function TokenInput({
           placeholder={value.length === 0 ? placeholder : undefined}
           aria-invalid={showError || undefined}
           aria-describedby={describedBy}
+          role={suggestions ? "combobox" : undefined}
+          aria-autocomplete={suggestions ? "list" : undefined}
+          aria-expanded={suggestions ? showSuggestions : undefined}
+          aria-controls={showSuggestions ? listboxId : undefined}
+          aria-activedescendant={showSuggestions ? `${listboxId}-${activeIndex}` : undefined}
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
+            setSuggestionsOpen(true);
+            setActiveIndex(0);
             if (rejected.length > 0) reportRejected([]);
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          onBlur={() => commit(draft)}
+          onBlur={() => {
+            setSuggestionsOpen(false);
+            commit(draft);
+          }}
           className={cn(
             "h-8 min-w-[8rem] flex-1 rounded-full border border-transparent bg-transparent px-1.5 text-base text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed sm:h-7 sm:text-sm",
             rejected.length > 0 && "border-destructive/60 bg-destructive/5 px-2.5 text-destructive",
@@ -263,6 +332,45 @@ export function TokenInput({
           {...aria}
         />
       </div>
+      {showSuggestions ? (
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-label="Suggestions"
+          // In flow, not floating: inside a dialog body (the only scroller) a
+          // floating list would be clipped. At most six rows.
+          className="rounded-xl border border-border bg-dialog-raised p-1 shadow-sm"
+        >
+          {matches.map((suggestion, index) => (
+            <div
+              key={suggestion.value}
+              id={`${listboxId}-${index}`}
+              role="option"
+              aria-selected={index === activeIndex}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => pick(suggestion)}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm sm:min-h-9",
+                index === activeIndex && "bg-accent",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-soft-primary text-[11px] font-semibold text-soft-primary-foreground"
+              >
+                {initialOf(suggestion.label)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-foreground">{suggestion.label}</span>
+                {suggestion.description ? (
+                  <span className="block truncate text-xs text-muted-foreground">{suggestion.description}</span>
+                ) : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {rejected.length > 0 ? (
         <p id={errorId} role="alert" dir="auto" className="text-sm leading-5 text-destructive">
           {invalidMessage} {rejected.join(", ")}

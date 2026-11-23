@@ -37,6 +37,7 @@ import {
   TimePicker,
   TimeZonePicker,
   TokenInput,
+  type TokenSuggestion,
   cn,
   joinDateTimeLocal,
   scrollToFirstError,
@@ -48,6 +49,7 @@ import {
 } from "@openmeet/ui";
 import {
   AlignLeft,
+  Check,
   CircleAlert,
   CircleCheck,
   Clock3,
@@ -182,7 +184,7 @@ const COPY = {
   addEvent: "Add event",
   attendees: "Attendees",
   allDay: "All day",
-  attendeesHint: "Press Enter after each email, or paste a list.",
+  attendeesHint: "Pick a teammate, or type an email and press Enter.",
   busy: "Busy",
   cancel: "Cancel",
   create: "Create event",
@@ -298,6 +300,13 @@ const RSVP_LABELS: Record<CalendarEventRsvpStatus, string> = {
   tentative: "Tentative",
 };
 
+/** The saved response, as a status ("Accepted"), not the button verb ("Accept"). */
+const RSVP_STATUS_LABELS: Record<CalendarEventRsvpStatus, string> = {
+  accepted: "Accepted",
+  declined: "Declined",
+  tentative: "Tentative",
+};
+
 const LIST_DAY_FORMAT = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
   month: "long",
@@ -388,13 +397,63 @@ function formatEventDate(
     return "—";
   }
 
-  const dateFormat = new Intl.DateTimeFormat(displayLocale(false), {
+  const locale = displayLocale(false);
+  // Same-day events read "Mon, Nov 23 · 1:30 – 2:00 AM", not the date twice.
+  if (end && !allDay && start.toDateString() === end.toDateString()) {
+    const day = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      weekday: "short",
+    }).format(start);
+    const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
+    return `${day} · ${time.formatRange(start, end)}`;
+  }
+
+  const dateFormat = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     ...(allDay ? {} : { timeStyle: "short" }),
   });
   const startText = dateFormat.format(start);
 
   return end ? `${startText} – ${dateFormat.format(end)}` : startText;
+}
+
+const RRULE_DAYS: Record<string, string> = {
+  FR: "Fri",
+  MO: "Mon",
+  SA: "Sat",
+  SU: "Sun",
+  TH: "Thu",
+  TU: "Tue",
+  WE: "Wed",
+};
+
+/** "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE" -> "Every 2 weeks on Mon, Wed". */
+function describeRecurrenceRule(rule: string) {
+  const parts = Object.fromEntries(
+    rule
+      .replace(/^RRULE:/, "")
+      .split(";")
+      .map((part) => part.split("=") as [string, string]),
+  );
+  const unit = { DAILY: "day", MONTHLY: "month", WEEKLY: "week", YEARLY: "year" }[
+    parts.FREQ as "DAILY" | "MONTHLY" | "WEEKLY" | "YEARLY"
+  ];
+  if (!unit) return rule;
+  const interval = Number(parts.INTERVAL) || 1;
+  let text = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}s`;
+  if (parts.BYDAY) {
+    text += ` on ${parts.BYDAY.split(",").map((day: string) => RRULE_DAYS[day] ?? day).join(", ")}`;
+  }
+  if (parts.UNTIL) {
+    const until = new Date(parts.UNTIL);
+    if (Number.isFinite(until.getTime())) {
+      text += `, until ${new Intl.DateTimeFormat(displayLocale(false), { dateStyle: "medium" }).format(until)}`;
+    }
+  } else if (parts.COUNT) {
+    text += `, ${parts.COUNT} times`;
+  }
+  return text;
 }
 
 function formatTimeRange(start: Date | null, end: Date | null, allDay: boolean) {
@@ -1281,7 +1340,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
         current ? { ...current, viewerRsvpStatus: rsvpStatus } : current,
       );
       refetch();
-      toast.success(`Response saved: ${RSVP_LABELS[rsvpStatus]}.`);
+      toast.success(`Response saved: ${RSVP_STATUS_LABELS[rsvpStatus]}.`);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Your response could not be saved.",
@@ -1699,6 +1758,11 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                               })
                             }
                             optionalEmails={createDraft.optionalAttendeeEmails}
+                            suggestions={teamMembers.map((member) => ({
+                              description: member.email,
+                              label: member.name || member.email,
+                              value: member.email,
+                            }))}
                             value={createDraft.attendeeEmails}
                           />
                         )}
@@ -1888,7 +1952,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     <Dialog.Title
                       ref={eventTitleRef}
                       tabIndex={-1}
-                      className="min-w-0 text-lg leading-7 break-words group-data-[layout=sectioned]/dialog:text-lg group-data-[layout=sectioned]/dialog:leading-7">
+                      className="min-w-0 text-lg leading-7 break-words outline-none group-data-[layout=sectioned]/dialog:text-lg group-data-[layout=sectioned]/dialog:leading-7">
                       {selectedEvent.title}
                     </Dialog.Title>
                     {selectedEvent.detailsVisibility === "busy" ? (
@@ -1920,7 +1984,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                   </DetailRow>
                   <DetailRow icon={<CircleCheck />} label="Your response">
                     {selectedEvent.viewerRsvpStatus
-                      ? RSVP_LABELS[selectedEvent.viewerRsvpStatus]
+                      ? RSVP_STATUS_LABELS[selectedEvent.viewerRsvpStatus]
                       : selectedEvent.viewerCanRsvp
                         ? "Awaiting response"
                         : "Not an attendee"}
@@ -1934,19 +1998,20 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                           ? "OpenMeet meeting"
                           : "Calendar event"}
                   </DetailRow>
-                  <DetailRow icon={<MapPin />} label={COPY.location}>
-                    {selectedEvent.location ?? (
-                      <span className="text-muted-foreground">No location</span>
-                    )}
-                  </DetailRow>
-                  {selectedEvent.recurrenceRule ? (
-                    <DetailRow className="sm:col-span-2" icon={<Repeat2 />} label={COPY.recurrence}>
-                      <span className="font-mono text-xs break-all">
-                        {selectedEvent.recurrenceRule}
-                      </span>
+                  {selectedEvent.location ? (
+                    <DetailRow icon={<MapPin />} label={COPY.location}>
+                      {selectedEvent.location}
                     </DetailRow>
                   ) : null}
-                  {selectedEvent.detailsVisibility === "full" ? (
+                  {selectedEvent.recurrenceRule ? (
+                    <DetailRow className="sm:col-span-2" icon={<Repeat2 />} label={COPY.recurrence}>
+                      {describeRecurrenceRule(selectedEvent.recurrenceRule)}
+                    </DetailRow>
+                  ) : null}
+                  {/* Invitees do not receive the attendee list, so an empty list
+                      only means "none" for the owner. */}
+                  {selectedEvent.detailsVisibility === "full" &&
+                  (selectedEvent.attendees.length > 0 || selectedEvent.isOwner) ? (
                     <DetailRow className="sm:col-span-2" icon={<UsersRound />} label={COPY.attendees}>
                       {selectedEvent.attendees.length > 0 ? (
                         selectedEvent.attendees
@@ -2277,8 +2342,14 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     <Button
                       appearance="ghost"
                       className="rounded-xl max-sm:h-11"
+                      aria-pressed={selectedEvent.viewerRsvpStatus === "declined"}
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("declined")}
+                      startIcon={
+                        selectedEvent.viewerRsvpStatus === "declined" ? (
+                          <Check aria-hidden="true" className="size-4" />
+                        ) : undefined
+                      }
                       size="md"
                       variant="destructive"
                     >
@@ -2287,8 +2358,14 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     <Button
                       appearance="outline"
                       className="rounded-xl max-sm:h-11"
+                      aria-pressed={selectedEvent.viewerRsvpStatus === "tentative"}
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("tentative")}
+                      startIcon={
+                        selectedEvent.viewerRsvpStatus === "tentative" ? (
+                          <Check aria-hidden="true" className="size-4" />
+                        ) : undefined
+                      }
                       size="md"
                       variant="secondary"
                     >
@@ -2297,8 +2374,14 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     <Button
                       appearance="outline"
                       className="rounded-xl max-sm:h-11"
+                      aria-pressed={selectedEvent.viewerRsvpStatus === "accepted"}
                       disabled={Boolean(rsvpSaving)}
                       onClick={() => void updateRsvp("accepted")}
+                      startIcon={
+                        selectedEvent.viewerRsvpStatus === "accepted" ? (
+                          <Check aria-hidden="true" className="size-4" />
+                        ) : undefined
+                      }
                       size="md"
                       variant="secondary"
                     >
@@ -2374,6 +2457,7 @@ function AttendeeTokens({
   id,
   onChange,
   optionalEmails,
+  suggestions,
   value,
 }: {
   describedBy?: string;
@@ -2381,6 +2465,7 @@ function AttendeeTokens({
   id: string;
   onChange: (attendeeEmails: string[], optionalAttendeeEmails: string[]) => void;
   optionalEmails: string[];
+  suggestions: TokenSuggestion[];
   value: string[];
 }) {
   const optionalSet = new Set(optionalEmails.map((email) => email.trim().toLowerCase()));
@@ -2403,7 +2488,8 @@ function AttendeeTokens({
           ),
         );
       }}
-      placeholder="Add people by email"
+      placeholder="Add people by name or email"
+      suggestions={suggestions}
       renderAddon={(email) => {
         const normalized = email.trim().toLowerCase();
         const optionality: AttendeeOptionality = optionalSet.has(normalized)
