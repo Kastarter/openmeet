@@ -332,7 +332,7 @@ export function AdminShell({
                 return (
                   <div key={member.id}>
                     {index > 0 ? <Separator /> : null}
-                    <div className="flex min-w-0 flex-wrap items-center gap-4 px-6 py-4">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-6">
                       <Avatar
                         alt=""
                         className="shrink-0"
@@ -342,7 +342,9 @@ export function AdminShell({
                         src={`/api/profile/avatar/${encodeURIComponent(member.userId)}`}
                       />
 
-                      <div className="min-w-0 flex-1">
+                      {/* min width so the actions wrap below on phones instead of
+                          squeezing the name to one letter per line */}
+                      <div className="min-w-[12rem] flex-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <p className="truncate font-semibold text-foreground" dir="auto">
                             {member.name}
