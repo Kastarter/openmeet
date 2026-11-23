@@ -91,7 +91,7 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose. Live captions 
 ### AI features locally
 
 - **LLM.** Set `LLM_PROVIDER=bedrock` with AWS credentials and `BEDROCK_*` model ids, or `LLM_PROVIDER=openai-compatible` with `LLM_OPENAI_BASE_URL` and `LLM_OPENAI_MODEL` pointing at a local server such as Ollama.
-- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon.
+- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon. With a HUMAIN Sautech key, `SPEECH_PROVIDER=humain` and `SAUTECH_ASR_API_KEY` use HUMAIN's realtime recognition instead (keep `SPEECH_OPENAI_BASE_URL` for the translated voice).
 
 ## Checks to run
 
@@ -131,6 +131,8 @@ E2E_BASE_URL=http://localhost:3001 npx playwright test e2e/meeting-live-captions
 ```
 
 The live captions spec needs macOS (it generates speech with `say` and `sox`), the meeting agent, and a speech provider.
+
+To measure caption accuracy (WER/CER and latency) after a speech change, run `node scripts/speech-accuracy.mjs` from `apps/web` (macOS). It streams generated English, Arabic and mixed speech through the configured provider. `--hard --gain=-20 --snr=15` adds hesitations, coughs, room reverb and a quiet, noisy mic; `--mode=livekit` sends the audio through a real meeting and the running meeting agent instead.
 
 If you change `prisma/schema.prisma`, add a migration with `npx prisma migrate dev --name <short_name>` and commit it. Migrations must be additive and safe to apply before the code that uses them is deployed.
 
