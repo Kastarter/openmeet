@@ -124,37 +124,48 @@ export async function withSystemEventNames(event: MessagingRoomEventDto): Promis
   return { ...event, message };
 }
 
+const PREVIEW_MENTION = /@([A-Za-z0-9._-]+)/g;
+
 /**
- * Room-list previews: a last message that is a system event ("added someone")
- * is rewritten with the resolved display name of the person acted on.
+ * Room-list previews are plain text, so they still carry internal usernames:
+ * a system event says "added someone", and "@om_maya_8dfc3a70ca" mentions
+ * show the generated username. Both are rewritten with display names.
  */
 export async function withSystemPreviewNames<
   T extends { lastMessageSystem?: MessagingSystemEventDto | null; lastMessageText: string | null },
 >(rooms: readonly T[]): Promise<T[]> {
-  const usernames = [
-    ...new Set(
-      rooms
-        .map((room) => room.lastMessageSystem?.target?.username)
-        .filter((username): username is string => Boolean(username)),
-    ),
-  ];
-  if (!usernames.length) return [...rooms];
+  const usernames = new Set<string>();
+  for (const room of rooms) {
+    const target = room.lastMessageSystem?.target?.username;
+    if (target) usernames.add(target);
+    if (!room.lastMessageSystem && room.lastMessageText) {
+      for (const match of room.lastMessageText.matchAll(PREVIEW_MENTION)) {
+        if (match[1] !== "all" && match[1] !== "here") usernames.add(match[1]);
+      }
+    }
+  }
+  if (!usernames.size) return [...rooms];
   let people: Map<string, ResolvedPerson>;
   try {
-    people = await lookup(usernames);
+    people = await lookup([...usernames]);
   } catch (error) {
-    console.warn("[messaging] could not resolve system preview names", error);
+    console.warn("[messaging] could not resolve preview names", error);
     return [...rooms];
   }
   return rooms.map((room) => {
     const event = room.lastMessageSystem;
     const target = event?.target;
-    if (!event || !target) return room;
-    const name = people.get(cacheKey(target.username))?.name;
-    if (!name) return room;
-    return {
-      ...room,
-      lastMessageText: systemEventPreviewText({ ...event, target: { ...target, name } }),
-    };
+    if (event && target) {
+      const name = people.get(cacheKey(target.username))?.name;
+      return name
+        ? { ...room, lastMessageText: systemEventPreviewText({ ...event, target: { ...target, name } }) }
+        : room;
+    }
+    if (!room.lastMessageText) return room;
+    const text = room.lastMessageText.replace(PREVIEW_MENTION, (whole, username: string) => {
+      const name = people.get(cacheKey(username))?.name;
+      return name ? `@${name}` : whole;
+    });
+    return text === room.lastMessageText ? room : { ...room, lastMessageText: text };
   });
 }
