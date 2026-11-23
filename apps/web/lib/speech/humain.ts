@@ -160,8 +160,22 @@ export function humainResultLanguage(payload: HumainResult, text: string, fallba
   return languageFromScript(text) ?? fallback;
 }
 
+// HUMAIN's realtime stream sometimes writes the definite article with a hamza
+// ("ألخميس" for "الخميس"). Real words that start with "أل" are mostly the
+// أفعال plural pattern (ألوان, ألعاب) or the few below, so leave those alone.
+const HAMZA_ARTICLE = /(^|[\s،.؟!])أل(\p{Script=Arabic}{3,})/gu;
+const REAL_HAMZA_LAM_WORD = /^(?:.ا.|ف.*|م|ما|مان.*|يس|قى|سن.*|ياف|ذي|تي|ست)$/u;
+
+function fixHamzaArticle(text: string) {
+  return text.replace(HAMZA_ARTICLE, (match, lead: string, rest: string) =>
+    REAL_HAMZA_LAM_WORD.test(rest) ? match : `${lead}ال${rest}`,
+  );
+}
+
 export function cleanHumainText(value: unknown) {
-  return typeof value === "string" ? value.replace(ARABIC_DIACRITICS, "").replace(/\s+/gu, " ").trim() : "";
+  return typeof value === "string"
+    ? fixHamzaArticle(value.replace(ARABIC_DIACRITICS, "")).replace(/\s+/gu, " ").trim()
+    : "";
 }
 
 /** The parts of a socket.io client socket the session uses; tests pass a fake. */
