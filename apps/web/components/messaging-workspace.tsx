@@ -179,6 +179,7 @@ import {
   type SystemPerson,
 } from "@/components/messaging/system-message";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
 import { agentsApi } from "@/components/agents/agents-api";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
@@ -263,7 +264,7 @@ const UI_EN = {
   removeFile: "Remove file",
   replyInThread: "Reply in thread",
   searchPlaceholder: "Search",
-  sendHint: "Enter to send, Shift+Enter for a new line",
+  chatListOptions: "Chat options",
   someone: "Someone",
   strike: "Strikethrough",
   unreadOnly: "Unread only",
@@ -294,7 +295,7 @@ const UI_AR: typeof UI_EN = {
   removeFile: "إزالة الملف",
   replyInThread: "الرد في سلسلة",
   searchPlaceholder: "بحث",
-  sendHint: "Enter للإرسال، Shift+Enter لسطر جديد",
+  chatListOptions: "خيارات الدردشة",
   someone: "شخص ما",
   strike: "يتوسطه خط",
   unreadOnly: "غير المقروءة فقط",
@@ -390,7 +391,6 @@ const NEW_MESSAGE_LABELS: Record<"ar" | "en", NewMessageViewLabels> = {
     placeholder: "ابدأ رسالة جديدة",
     removeRecipient: "إزالة",
     send: "إرسال",
-    sendHint: "Enter للإرسال، Shift+Enter لسطر جديد",
     title: "رسالة جديدة",
     to: "إلى:",
     toPlaceholder: "اسم، أو #قناة، أو وكيل",
@@ -404,7 +404,6 @@ const NEW_MESSAGE_LABELS: Record<"ar" | "en", NewMessageViewLabels> = {
     placeholder: "Start a new message",
     removeRecipient: "Remove",
     send: "Send",
-    sendHint: "Enter to send, Shift+Enter for a new line",
     title: "New message",
     to: "To:",
     toPlaceholder: "Name, #channel or agent",
@@ -562,7 +561,8 @@ const EN = {
   deleteChat: "Delete chat",
   deleteChatConfirm: "Delete this chat from your list? This only removes it from your list. The other participant’s copy and messages remain.",
   deleteMessage: "Delete message",
-  deleteMessageConfirm: "Delete this message? This can’t be undone.",
+  deleteMessageConfirm: "This can’t be undone.",
+  deleteMessageTitle: "Delete this message?",
   directMessages: "Direct messages",
   description: "Description",
   dropFile: "Drop to upload",
@@ -785,7 +785,8 @@ const AR: Record<keyof typeof EN, string> = {
   deleteChat: "حذف الدردشة",
   deleteChatConfirm: "هل تريد حذف هذه الدردشة من قائمتك؟ سيؤدي ذلك إلى إزالتها من قائمتك فقط، وستبقى الرسائل ونسخة الطرف الآخر كما هي.",
   deleteMessage: "حذف الرسالة",
-  deleteMessageConfirm: "هل تريد حذف هذه الرسالة؟ لا يمكن التراجع عن ذلك.",
+  deleteMessageConfirm: "لا يمكن التراجع عن ذلك.",
+  deleteMessageTitle: "هل تريد حذف هذه الرسالة؟",
   directMessages: "الرسائل المباشرة",
   description: "الوصف",
   dropFile: "أفلت الملف للرفع",
@@ -1367,6 +1368,11 @@ function MessageEditForm({
         disabled={pending}
         maxLength={5_000}
         onChange={(event) => onChange(event.target.value)}
+        // Start editing at the end of the message, like Slack, not before its first word.
+        onFocus={(event) => {
+          const end = event.currentTarget.value.length;
+          event.currentTarget.setSelectionRange(end, end);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -1631,6 +1637,8 @@ export function MessagingWorkspace({
   const [newMarker, setNewMarker] = useState<{ count: number; roomId: string } | null>(null);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [membersVersion, setMembersVersion] = useState(0);
+  const [confirmAction, confirmDialog] = useConfirmDialog();
   const [headerMembers, setHeaderMembers] = useState<{
     members: MessagingRoomMemberDto[];
     roomId: string;
@@ -2665,6 +2673,14 @@ export function MessagingWorkspace({
         }
 
         const { message } = roomEvent;
+        // Joins, leaves, adds and removes change the header member count.
+        if (
+          roomEvent.type === "message.created" &&
+          message.system &&
+          ["user-added", "user-joined", "user-left", "user-removed"].includes(message.system.type)
+        ) {
+          setMembersVersion((current) => current + 1);
+        }
         setPinnedMessages((current) => updatePinnedCollection(current, message));
         setSavedMessages((current) =>
           current.flatMap((result) => {
@@ -3834,7 +3850,17 @@ export function MessagingWorkspace({
 
   async function deleteMessage(message: MessagingMessageDto) {
     if (editPending || deletingMessageId) return;
-    if (!window.confirm(copy.deleteMessageConfirm)) return;
+    if (
+      !(await confirmAction({
+        cancelLabel: copy.cancel,
+        confirmLabel: copy.deleteMessage,
+        description: copy.deleteMessageConfirm,
+        destructive: true,
+        title: copy.deleteMessageTitle,
+      }))
+    ) {
+      return;
+    }
     const operationId = ++messageMutationOperationRef.current;
     const roomId = message.roomId;
     setDeletingMessageId(message.id);
@@ -4895,7 +4921,7 @@ export function MessagingWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [access.available, selectedRoomId, selectedRoomKind]);
+  }, [access.available, membersVersion, selectedRoomId, selectedRoomKind]);
 
   // A prompt sent from Home arrives as ?prompt= on an OpenMeet AI thread and
   // is sent once, so Home and Chat share one assistant history.
@@ -5666,7 +5692,7 @@ export function MessagingWorkspace({
                 </ChatNavIconButton>
                 <DropdownMenu.Simple
                   trigger={
-                    <ChatNavIconButton className="size-8 [&_svg]:size-4" label={copy.conversationActions}>
+                    <ChatNavIconButton className="size-8 [&_svg]:size-4" label={ui.chatListOptions}>
                       <Ellipsis aria-hidden="true" />
                     </ChatNavIconButton>
                   }
@@ -5967,14 +5993,20 @@ export function MessagingWorkspace({
                   </>
                 ) : (
                   <>
+                    {/* The sidebar has New thread and All threads from md up; these cover phones. */}
                     <ChatToolbarButton
+                      className="md:hidden"
                       disabled={aiChatPending}
                       label={sidebarCopy.newThread}
                       onClick={() => void createAiChat()}
                     >
                       <SquarePen aria-hidden="true" />
                     </ChatToolbarButton>
-                    <ChatToolbarButton label={sidebarCopy.allThreads} onClick={() => setAiThreadsOpen(true)}>
+                    <ChatToolbarButton
+                      className="md:hidden"
+                      label={sidebarCopy.allThreads}
+                      onClick={() => setAiThreadsOpen(true)}
+                    >
                       <History aria-hidden="true" />
                     </ChatToolbarButton>
                   </>
@@ -6321,9 +6353,7 @@ export function MessagingWorkspace({
                       </span>
                     ) : sending && selectedRoom.kind === "ai" ? (
                       <span className="truncate">{copy.aiThinking}</span>
-                    ) : (
-                      <span className="ms-auto hidden sm:inline">{ui.sendHint}</span>
-                    )}
+                    ) : null}
                   </div>
                 </>
               )}
@@ -7064,9 +7094,14 @@ export function MessagingWorkspace({
         isArabic={isArabic}
         onClose={() => setCreateChannelOpen(false)}
         onCreated={onConversationCreated}
-        onMembersAdded={() => void fetchMessagingRooms().then(applyRooms).catch(() => undefined)}
+        onMembersAdded={() => {
+          setMembersVersion((current) => current + 1);
+          void fetchMessagingRooms().then(applyRooms).catch(() => undefined);
+        }}
         open={createChannelOpen}
       />
+
+      {confirmDialog}
 
       <AddPeopleDialog
         excludeIds={
@@ -7075,7 +7110,10 @@ export function MessagingWorkspace({
           )
         }
         isArabic={isArabic}
-        onAdded={() => void fetchMessagingRooms().then(applyRooms).catch(() => undefined)}
+        onAdded={() => {
+          setMembersVersion((current) => current + 1);
+          void fetchMessagingRooms().then(applyRooms).catch(() => undefined);
+        }}
         onClose={() => setAddMembersDialog(false)}
         open={addMembersDialog}
         room={selectedRoom && selectedRoom.kind !== "direct" ? selectedRoom : null}

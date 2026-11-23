@@ -1,6 +1,11 @@
 import "server-only";
 
-import type { MessagingMessageDto, MessagingRoomEventDto } from "@/lib/messaging/contracts";
+import type {
+  MessagingMessageDto,
+  MessagingRoomEventDto,
+  MessagingSystemEventDto,
+} from "@/lib/messaging/contracts";
+import { systemEventPreviewText } from "@/lib/messaging/rocketchat";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -117,4 +122,39 @@ export async function withSystemEventNames(event: MessagingRoomEventDto): Promis
   if (!event.message.system?.target) return event;
   const [message] = await withSystemMessageNames([event.message]);
   return { ...event, message };
+}
+
+/**
+ * Room-list previews: a last message that is a system event ("added someone")
+ * is rewritten with the resolved display name of the person acted on.
+ */
+export async function withSystemPreviewNames<
+  T extends { lastMessageSystem?: MessagingSystemEventDto | null; lastMessageText: string | null },
+>(rooms: readonly T[]): Promise<T[]> {
+  const usernames = [
+    ...new Set(
+      rooms
+        .map((room) => room.lastMessageSystem?.target?.username)
+        .filter((username): username is string => Boolean(username)),
+    ),
+  ];
+  if (!usernames.length) return [...rooms];
+  let people: Map<string, ResolvedPerson>;
+  try {
+    people = await lookup(usernames);
+  } catch (error) {
+    console.warn("[messaging] could not resolve system preview names", error);
+    return [...rooms];
+  }
+  return rooms.map((room) => {
+    const event = room.lastMessageSystem;
+    const target = event?.target;
+    if (!event || !target) return room;
+    const name = people.get(cacheKey(target.username))?.name;
+    if (!name) return room;
+    return {
+      ...room,
+      lastMessageText: systemEventPreviewText({ ...event, target: { ...target, name } }),
+    };
+  });
 }

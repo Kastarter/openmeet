@@ -35,7 +35,6 @@ export interface NewMessageViewLabels {
   placeholder: string;
   removeRecipient: string;
   send: string;
-  sendHint: string;
   title: string;
   to: string;
   toPlaceholder: string;
@@ -261,7 +260,6 @@ export function NewMessageView({
             value={text}
           />
         </ChatComposer>
-        <p className="h-5 px-1 pt-1 text-end text-[12px] text-muted-foreground max-sm:hidden">{labels.sendHint}</p>
       </div>
     </div>
   );

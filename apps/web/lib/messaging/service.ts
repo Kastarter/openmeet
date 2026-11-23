@@ -91,7 +91,11 @@ import {
 } from "@/lib/notifications/contracts.mjs";
 import { createMentionNotifications } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
-import { withSystemEventNames, withSystemMessageNames } from "@/lib/messaging/system-names";
+import {
+  withSystemEventNames,
+  withSystemMessageNames,
+  withSystemPreviewNames,
+} from "@/lib/messaging/system-names";
 
 export interface MessagingActor extends MessagingIdentityUser {
   organizationId?: string;
@@ -394,8 +398,11 @@ function mapMessagingRoom(
     priority?: MessagingRoomPriorityDto;
   } = {},
 ): MessagingRoom {
+  // The raw system event only feeds the preview text; it is not part of the DTO.
+  const dto: RocketChatRoom = { ...room };
+  delete dto.lastMessageSystem;
   return {
-    ...room,
+    ...dto,
     aiAssistant,
     aiConversation: aiConversation ? mapAiConversationDto(aiConversation) : null,
     displayName: displayName ?? room.displayName,
@@ -771,15 +778,19 @@ export async function listMessagingRooms(actor: MessagingActor) {
         !room.name.startsWith(LEGACY_AI_ROOM_NAME_PREFIX) ||
         aiIndex.byRoomName.has(room.name),
     );
-    const rooms = await withPortalDirectMessageNames(visibleRooms);
+    const rooms = await withSystemPreviewNames(
+      await withPortalDirectMessageNames(visibleRooms),
+    );
     const priorityByRoomId = await messagingRoomPriorityById(
       actor.id,
       rooms.map((room) => room.id),
     );
-    const meetingRoomIds = new Set(
+    // Meeting chat rooms are named "meeting-<slug>" in Rocket.Chat; show the
+    // meeting's title instead of that internal name.
+    const meetingTitleByRoomId = new Map(
       (
         await prisma.meeting.findMany({
-          select: { messagingRoomId: true },
+          select: { messagingRoomId: true, title: true },
           where: {
             messagingRoomId: {
               in: rooms
@@ -788,10 +799,11 @@ export async function listMessagingRooms(actor: MessagingActor) {
             },
           },
         })
-      )
-        .map((meeting) => meeting.messagingRoomId)
-        .filter((roomId): roomId is string => Boolean(roomId)),
+      ).flatMap((meeting) =>
+        meeting.messagingRoomId ? [[meeting.messagingRoomId, meeting.title] as const] : [],
+      ),
     );
+    const meetingRoomIds = new Set(meetingTitleByRoomId.keys());
     const peerUserIds = rooms.flatMap((room) => room.peerUserIds);
     const presence = await context.client.getPresence(context.credentials, [
       context.identity.rcUserId,
@@ -815,7 +827,10 @@ export async function listMessagingRooms(actor: MessagingActor) {
           aiAssistant: aiRoom ? MESSAGING_AI_ASSISTANT : null,
           aiConversation: aiRoom ? conversation : null,
           // Show the thread's title instead of the internal openmeet-ai-* room name.
-          displayName: aiRoom && conversation ? conversation.title : room.displayName,
+          displayName:
+            aiRoom && conversation
+              ? conversation.title
+              : meetingTitleByRoomId.get(room.id)?.trim() || room.displayName,
           groupName: group ? room.displayName : "",
           kind: aiRoom ? "ai" : group ? "group" : room.kind,
           presence: roomPresence(room, presenceById),

@@ -55,6 +55,8 @@ export interface RocketChatRoom {
   id: string;
   kind: RocketChatRoomKind;
   lastMessageAt: string | null;
+  /** Set when the last message is a system event, so the preview can name the person. */
+  lastMessageSystem?: MessagingSystemEventDto | null;
   lastMessageText: string | null;
   mentions: number;
   name: string;
@@ -312,6 +314,7 @@ function normalizeChannelRoom(room: RcRoomShape, fallbackName = ""): RocketChatR
     id,
     kind: "channel",
     lastMessageAt: normalizeDate(room.lastMessage?.ts),
+    lastMessageSystem: room.lastMessage ? systemEvent(room.lastMessage) : null,
     lastMessageText: previewText(room.lastMessage),
     mentions: 0,
     name,
@@ -607,10 +610,24 @@ function isStarredForViewer(value: unknown, credentials?: RocketChatCredentials)
  * One-line preview for room lists: markdown markers (bold, italics, code,
  * headings, links) are dropped so AI replies do not show `**Title**`.
  */
-function previewText(message: { msg?: string; role?: string; t?: string } | null | undefined) {
+function previewFileName(message: { file?: unknown; files?: unknown[] }) {
+  const file = message.files?.[0] ?? message.file;
+  if (!file || typeof file !== "object") return null;
+  const name = (file as { name?: unknown }).name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+function previewText(
+  message: { file?: unknown; files?: unknown[]; msg?: string; role?: string; t?: string } | null | undefined,
+) {
   if (!message) return null;
   const systemText = systemMessageText(message);
   if (systemText !== null) return systemText;
+  // A file sent without text previews as the file name, not an empty line.
+  if (!message.msg?.trim()) {
+    const fileName = previewFileName(message);
+    if (fileName) return `Shared ${fileName}`;
+  }
   if (typeof message.msg !== "string") return null;
   return message.msg
     .replace(/```[\s\S]*?```/g, " ")
@@ -687,19 +704,29 @@ const SYSTEM_EVENT_FALLBACK_TEXT: Record<MessagingSystemEventType, (event: Messa
   "privacy-changed": ({ value }) => (value ? `made the channel ${value.toLocaleLowerCase("en")}` : "changed who can join"),
   "read-only-removed": () => "let everyone post",
   "read-only-set": () => "made the channel read-only",
-  "role-added": ({ role }) => (role ? `gave someone the ${role} role` : "changed a member's role"),
-  "role-removed": ({ role }) => (role ? `removed someone's ${role} role` : "changed a member's role"),
+  "role-added": ({ role, target }) => (role ? `gave ${targetName(target)} the ${role} role` : "changed a member's role"),
+  "role-removed": ({ role, target }) => (role ? `removed ${targetName(target)}'s ${role} role` : "changed a member's role"),
   "room-archived": () => "archived the channel",
   "room-renamed": ({ value }) => (value ? `renamed the channel to ${value}` : "renamed the channel"),
   "room-unarchived": () => "unarchived the channel",
   "topic-changed": ({ value }) => (value ? `changed the topic to: ${value}` : "removed the topic"),
-  "user-added": () => "added someone to the conversation",
+  "user-added": ({ target }) => `added ${targetName(target)} to the conversation`,
   "user-joined": () => "joined the channel",
   "user-left": () => "left the channel",
-  "user-muted": () => "muted someone",
-  "user-removed": () => "removed someone from the conversation",
-  "user-unmuted": () => "unmuted someone",
+  "user-muted": ({ target }) => `muted ${targetName(target)}`,
+  "user-removed": ({ target }) => `removed ${targetName(target)} from the conversation`,
+  "user-unmuted": ({ target }) => `unmuted ${targetName(target)}`,
 };
+
+// The internal username is never shown; an unresolved target reads "someone".
+function targetName(target: MessagingSystemEventDto["target"]) {
+  return target?.name?.trim() || "someone";
+}
+
+/** Preview text for a system event whose target name has been resolved. */
+export function systemEventPreviewText(event: MessagingSystemEventDto) {
+  return SYSTEM_EVENT_FALLBACK_TEXT[event.type](event);
+}
 
 function systemMessageText(message: { msg?: string; role?: string; t?: string }) {
   const event = systemEvent(message);
@@ -1204,6 +1231,7 @@ export class RocketChatClient {
         id: subscription.rid,
         kind,
         lastMessageAt: normalizeDate(room?.lastMessage?.ts),
+        lastMessageSystem: room?.lastMessage ? systemEvent(room?.lastMessage) : null,
         lastMessageText: previewText(room?.lastMessage),
         mentions: Math.max(0, subscription.userMentions ?? 0),
         name,
@@ -1269,6 +1297,7 @@ export class RocketChatClient {
       id: roomId,
       kind: "direct",
       lastMessageAt: normalizeDate(room.lastMessage?.ts),
+      lastMessageSystem: room.lastMessage ? systemEvent(room.lastMessage) : null,
       lastMessageText: previewText(room.lastMessage),
       mentions: 0,
       name: room.name ?? (peers.join(", ") || "Direct message"),
