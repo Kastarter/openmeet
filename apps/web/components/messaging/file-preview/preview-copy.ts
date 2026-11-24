@@ -19,6 +19,7 @@ export interface PreviewCopy {
   showInConversation: string;
   showPanel: string;
   thread: string;
+  backToFile: string;
   download: string;
   loadingPreview: string;
   next: string;
@@ -58,6 +59,7 @@ export const PREVIEW_COPY_EN: PreviewCopy = {
   showInConversation: "Show in conversation",
   showPanel: "Show side panel",
   thread: "Thread",
+  backToFile: "Back to file",
   download: "Download",
   loadingPreview: "Loading preview",
   next: "Next file",
@@ -97,6 +99,7 @@ export const PREVIEW_COPY_AR: PreviewCopy = {
   showInConversation: "عرض في المحادثة",
   showPanel: "إظهار اللوحة الجانبية",
   thread: "سلسلة الرسائل",
+  backToFile: "العودة إلى الملف",
   download: "تنزيل",
   loadingPreview: "جارٍ تحميل المعاينة",
   next: "الملف التالي",

@@ -150,6 +150,7 @@ import {
 } from "@/components/messaging-message-content";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { useAgentBots } from "@/components/agents/use-agent-bots";
+import { acquireRoomStream, messagingClientCache } from "@/components/messaging/workspace-cache";
 import type {
   MessagingConversationListCollectionDto,
   MessagingConversationListDto,
@@ -446,6 +447,8 @@ interface MessagingWorkspaceProps {
   initialPrompt?: string | null;
   initialRoomId: string | null;
   isArabic: boolean;
+  /** Signed-in user; keys the in-memory cache that makes coming back to Chat instant. */
+  viewerId: string;
 }
 
 interface ApiEnvelope<T> {
@@ -1319,41 +1322,6 @@ function fetchMessagingThread(
 }
 
 /** The message behind a previewed file and its replies, for the viewer's side panel. */
-function FileThreadContext({
-  message,
-  renderMessage,
-  repliesLabel,
-}: {
-  message: MessagingMessageDto;
-  renderMessage: (message: MessagingMessageDto, previous: MessagingMessageDto | null) => ReactNode;
-  repliesLabel: (count: number) => string;
-}) {
-  const [replies, setReplies] = useState<MessagingMessageDto[]>([]);
-  useEffect(() => {
-    if (!message.replyCount) return;
-    const controller = new AbortController();
-    fetchMessagingThread(message.roomId, message.id, 0, controller.signal)
-      .then((page) => setReplies(page.messages.filter((reply) => reply.id !== message.id)))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [message.id, message.replyCount, message.roomId]);
-  return (
-    <>
-      {renderMessage(message, null)}
-      {message.replyCount ? (
-        <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted-foreground">
-          <span className="shrink-0">{repliesLabel(message.replyCount)}</span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
-      ) : null}
-      {replies.map((reply, index) => (
-        <Fragment key={reply.id}>{renderMessage(reply, replies[index - 1] ?? message)}</Fragment>
-      ))}
-    </>
-  );
-}
-
-
 function EditMessageInput({
   editLabel,
   onCancel,
@@ -1466,14 +1434,28 @@ function roomPriorityKind(room: MessagingRoomDto): "channel" | "direct" | "priva
  return "direct";
 }
 
+function scrollParentOf(node: HTMLElement | null) {
+  for (let current = node?.parentElement ?? null; current; current = current.parentElement) {
+    const overflow = window.getComputedStyle(current).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return current;
+  }
+  return null;
+}
+
+function isScrolledToBottom(scroller: HTMLElement) {
+  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+}
+
 export function MessagingWorkspace({
   access,
   initialMessageId,
   initialPrompt,
   initialRoomId,
   isArabic,
+  viewerId,
 }: MessagingWorkspaceProps) {
   const router = useRouter();
+  const cache = messagingClientCache(viewerId);
   const copy = isArabic ? AR : EN;
   const locale = displayLocale(isArabic);
   const outputLanguage = isArabic ? "ar" : "en";
@@ -1517,7 +1499,7 @@ export function MessagingWorkspace({
   }, [rooms]);
   const [conversationLists, setConversationLists] = useState<
     MessagingConversationListDto[]
-  >([]);
+  >(() => cache.lists?.lists ?? []);
   const [selectedConversationListId, setSelectedConversationListId] = useState<
     string | null
   >(null);
@@ -1555,7 +1537,7 @@ export function MessagingWorkspace({
   );
   const [pendingJumpMessageId, setPendingJumpMessageId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
-  const [roomsLoading, setRoomsLoading] = useState(access.available);
+  const [roomsLoading, setRoomsLoading] = useState(access.available && !cache.rooms);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [sending, setSending] = useState(false);
   const [aiChatPending, setAiChatPending] = useState(false);
@@ -1599,6 +1581,14 @@ export function MessagingWorkspace({
   const [roomDocumentsPanel, setRoomDocumentsPanel] = useState(false);
   const [conversationInfoPanel, setConversationInfoPanelState] = useState(false);
   const [profilePerson, setProfilePerson] = useState<{ id: string; name: string } | null>(null);
+  // While the file viewer shows a file's thread, the thread lives in the
+  // viewer's Thread tab and the side panel stays unmounted (they share refs).
+  // On close the thread that was open before (or none) comes back.
+  const [viewerThread, setViewerThread] = useState<{
+    changed: boolean;
+    restoreParent: MessagingMessageDto | null;
+  } | null>(null);
+  const viewerThreadRef = useRef<typeof viewerThread>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [formattingOpen, setFormattingOpen] = useState(false);
   // Your own name opens the same quick profile as Account menu > Profile.
@@ -1700,6 +1690,10 @@ export function MessagingWorkspace({
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const autoSentPromptRef = useRef(false);
   const messageEndRef = useRef<HTMLDivElement>(null);
+  const restoredRoomRef = useRef<string | null>(null);
+  const pendingScrollRef = useRef<{ atBottom: boolean; top: number } | null>(null);
+  const draftRoomRef = useRef<string | null>(null);
+  const composerTextRef = useRef(initialPrompt ?? "");
   const composerRef = useRef<ComposerInputHandle>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const messageNodesRef = useRef(new Map<string, HTMLElement>());
@@ -2379,9 +2373,13 @@ export function MessagingWorkspace({
         } else if (initialMessageId) {
           setMessageOpenError(true);
         } else {
+          // Reopen the room the person was last in, like coming back to a Slack channel.
+          const last = cache.lastRoomId;
           next = window.matchMedia("(max-width: 768px)").matches
             ? null
-            : payload.rooms[0]?.id ?? null;
+            : last && payload.rooms.some((room) => room.id === last)
+              ? last
+              : payload.rooms[0]?.id ?? null;
         }
         setLoadingMessages(Boolean(next));
       } else if (current && !currentIsAccessible) {
@@ -2417,27 +2415,39 @@ export function MessagingWorkspace({
       selectedRoomIdRef.current = next;
       setSelectedRoomId(next);
     },
-    [clearRemoteTyping, closeThread, initialMessageId, initialRoomId],
+    [cache, clearRemoteTyping, closeThread, initialMessageId, initialRoomId],
   );
+
+  // Paint the last known room list before the first frame; the fetch below
+  // then refreshes it in place.
+  useLayoutEffect(() => {
+    if (access.available && cache.rooms && !initialRoomsLoadedRef.current) applyRooms(cache.rooms);
+    // Only on mount: later room lists come from the fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!access.available) return;
     const controller = new AbortController();
     fetchMessagingRooms(controller.signal)
-      .then(applyRooms)
+      .then((payload) => {
+        cache.rooms = payload;
+        applyRooms(payload);
+      })
       .catch((caught) => {
         const message = errorText(caught);
         if (message) setError(message);
       })
       .finally(() => setRoomsLoading(false));
     return () => controller.abort();
-  }, [access.available, applyRooms]);
+  }, [access.available, applyRooms, cache]);
 
   useEffect(() => {
     if (!access.available) return;
     const controller = new AbortController();
     fetchMessagingConversationLists(controller.signal)
       .then((payload) => {
+        cache.lists = payload;
         setConversationLists(payload.lists);
         setSelectedConversationListId((current) =>
           current && !payload.lists.some((list) => list.id === current)
@@ -2500,7 +2510,12 @@ export function MessagingWorkspace({
       );
       setMessagePage(page);
       if (offset === 0) {
-        shouldScrollRef.current = true;
+        // Refreshing a room painted from cache keeps the reader's place unless
+        // they were at the bottom, where new messages should stay in view.
+        const restored = restoredRoomRef.current === roomId;
+        restoredRoomRef.current = null;
+        const scroller = scrollParentOf(messageEndRef.current);
+        shouldScrollRef.current = !restored || !scroller || isScrolledToBottom(scroller);
         markRoomRead(roomId);
       }
     },
@@ -2702,9 +2717,12 @@ export function MessagingWorkspace({
     if (!selectedRoomId || !access.available) return;
     // OpenMeet AI threads subscribe too: the reply streams in as edits.
     const aiRoom = aiRoomIdsRef.current.has(selectedRoomId);
-    const source = new EventSource(
+    // Pooled: leaving the room or Chat keeps the stream open briefly, so
+    // coming straight back does not reconnect.
+    const stream = acquireRoomStream(
       `/api/messaging/rooms/${encodeURIComponent(selectedRoomId)}/events`,
     );
+    const source = stream.source;
     const onRoomEvent = (event: Event) => {
       try {
         const roomEvent = JSON.parse(
@@ -2823,7 +2841,9 @@ export function MessagingWorkspace({
     source.addEventListener("message", onRoomEvent);
     source.addEventListener("upstream-error", onUpstreamError);
     return () => {
-      source.close();
+      source.removeEventListener("message", onRoomEvent);
+      source.removeEventListener("upstream-error", onUpstreamError);
+      stream.release();
       if (readReceiptTimerRef.current) {
         window.clearTimeout(readReceiptTimerRef.current);
         readReceiptTimerRef.current = null;
@@ -2843,11 +2863,96 @@ export function MessagingWorkspace({
     self?.rcUserId,
   ]);
 
-  useEffect(() => {
+  // Before paint, so a room never flashes at the wrong scroll position.
+  useLayoutEffect(() => {
     if (!shouldScrollRef.current) return;
     shouldScrollRef.current = false;
+    const saved = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    const scroller = scrollParentOf(messageEndRef.current);
+    if (saved && !saved.atBottom && scroller) {
+      scroller.scrollTop = saved.top;
+      return;
+    }
     messageEndRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
+
+  // Paint the room's last known messages at once; the fetch above refreshes them.
+  useLayoutEffect(() => {
+    if (!selectedRoomId || messageTargetRef.current?.roomId === selectedRoomId) {
+      restoredRoomRef.current = null;
+      return;
+    }
+    const snapshot = cache.roomSnapshot(selectedRoomId);
+    if (!snapshot) {
+      restoredRoomRef.current = null;
+      return;
+    }
+    restoredRoomRef.current = selectedRoomId;
+    pendingScrollRef.current = cache.scroll.get(selectedRoomId) ?? null;
+    shouldScrollRef.current = true;
+    setMessages(snapshot.messages);
+    setMessagePage(snapshot.page);
+    setLoadingMessages(false);
+  }, [cache, selectedRoomId]);
+
+  // Keep the open room's snapshot current (live events included).
+  useEffect(() => {
+    if (!selectedRoomId || loadingMessages || messageTarget) return;
+    cache.saveRoomSnapshot(selectedRoomId, messages, messagePage);
+  }, [cache, loadingMessages, messagePage, messageTarget, messages, selectedRoomId]);
+
+  // Remember where the reader was in each room.
+  useEffect(() => {
+    const scroller = scrollParentOf(messageEndRef.current);
+    if (!scroller || !selectedRoomId) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const roomId = selectedRoomIdRef.current;
+        if (roomId) cache.scroll.set(roomId, { atBottom: isScrolledToBottom(scroller), top: scroller.scrollTop });
+      });
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [cache, selectedRoomId, loadingMessages]);
+
+  // One draft per room: switching rooms (or leaving Chat) keeps what was typed.
+  useLayoutEffect(() => {
+    const previous = draftRoomRef.current;
+    if (previous === selectedRoomId) return;
+    if (previous) {
+      const text = composerTextRef.current;
+      if (text.trim()) cache.drafts.set(previous, text);
+      else cache.drafts.delete(previous);
+    }
+    draftRoomRef.current = selectedRoomId;
+    if (!selectedRoomId) return;
+    cache.lastRoomId = selectedRoomId;
+    // A prompt carried in from Home seeds the first room; do not replace it.
+    if (previous === null && composerTextRef.current) return;
+    setComposerText(cache.drafts.get(selectedRoomId) ?? "");
+  }, [cache, selectedRoomId]);
+
+  useEffect(() => {
+    composerTextRef.current = composerText;
+  }, [composerText]);
+
+  useEffect(
+    () => () => {
+      const roomId = draftRoomRef.current;
+      if (!roomId) return;
+      const text = composerTextRef.current;
+      if (text.trim()) cache.drafts.set(roomId, text);
+      else cache.drafts.delete(roomId);
+    },
+    [cache],
+  );
 
   const registerMessageNode = useCallback(
     (messageId: string, node: HTMLElement | null) => {
@@ -5653,29 +5758,225 @@ export function MessagingWorkspace({
     );
   }
 
-  function renderContextMessage(message: MessagingMessageDto, previous: MessagingMessageDto | null) {
-    const sent = new Date(message.sentAt);
+  /**
+   * The open thread's replies and its reply composer. The thread panel and the
+   * file viewer's Thread tab both render this; only one is mounted at a time.
+   */
+  function renderThreadConversation() {
     return (
-      <ChatMessageRow
-        author={groupsWith(previous, message) ? undefined : senderDisplayName(message)}
-        avatar={groupsWith(previous, message) ? undefined : messageAvatar(message)}
-        gutterTime={timeFormatter.format(sent).replace(/\s?[AP]M$/iu, "")}
-        meta={messageMeta(message)}
-        time={timeFormatter.format(sent)}
-        timeTitle={fullDateFormatter.format(sent)}
-      >
-        <MessagingMessageContent
-          mentionNames={mentionNames}
-          message={splitVoiceMessage(message).rest}
-          selfUsername={self?.rcUsername}
-        />
-      </ChatMessageRow>
+      <>
+        <div className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite">
+          {threadLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
+              <LoaderCircle className="portal-messaging-spin size-4" />
+              <span>{copy.threadLoading}</span>
+            </div>
+          ) : null}
+          {!threadLoading && threadLoadError ? (
+            <div className="px-4 py-8 text-center text-[13px] text-muted-foreground" role="alert">
+              {threadLoadError}
+            </div>
+          ) : null}
+          {threadParent ? (
+            <>
+              {renderThreadMessage(threadParent, null)}
+              {/* A thread with no replies yet (started from a file) shows only its parent. */}
+              {threadParent.replyCount > 0 || threadReplies.length > 0 ? (
+                <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted-foreground">
+                  <span className="shrink-0">
+                    {threadParent.replyCount}{" "}
+                    {threadParent.replyCount === 1 ? copy.threadReply : copy.threadReplies}
+                  </span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {threadReplies.map((message, index) =>
+            renderThreadMessage(message, threadReplies[index - 1] ?? null),
+          )}
+          {!threadLoading && threadPage?.hasMore ? (
+            <div className="flex justify-center py-2">
+              <Button
+                appearance="ghost"
+                disabled={threadLoadingMore}
+                onClick={() => void loadMoreThreadReplies()}
+                size="sm"
+                variant="secondary"
+              >
+                {copy.loadMoreReplies}
+              </Button>
+            </div>
+          ) : null}
+          <div ref={threadEndRef} />
+        </div>
+
+        <div className="shrink-0 px-3 pb-3">
+          <div className="relative">
+            <MentionAutocomplete
+              label={copy.people}
+              onChoose={chooseComposerMention}
+              state={composerMention?.surface === "thread" ? composerMention : null}
+            />
+          </div>
+          <ChatComposer
+            dragging={dragSurface === "thread"}
+            dropLabel={copy.dropFile}
+            header={threadUploads.length ? threadUploads.map((pending) => renderUploadChip(pending)) : undefined}
+            onDragEnter={(event) => dragUpload(event, "thread")}
+            onDragLeave={leaveUpload}
+            onDragOver={(event) => dragUpload(event, "thread")}
+            onDrop={(event) => dropUpload(event, "thread")}
+            toolbar={
+              <>
+                <ChatToolbarButton
+                  disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
+                  label={copy.attachFile}
+                  onClick={() => threadUploadInputRef.current?.click()}
+                >
+                  <Plus aria-hidden="true" />
+                </ChatToolbarButton>
+                <span className="portal-chat-emoji-trigger">
+                  <EmojiPicker
+                    disabled={threadSending}
+                    onSelect={(shortname) => insertEmoji(shortname, "thread")}
+                    triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    triggerIcon={<Smile aria-hidden="true" className="size-4" />}
+                    triggerLabel={ui.emoji}
+                  />
+                </span>
+                <ChatToolbarButton
+                  disabled={threadSending}
+                  label={ui.mention}
+                  onClick={() => insertMentionTrigger("thread")}
+                >
+                  <AtSign aria-hidden="true" />
+                </ChatToolbarButton>
+                <label className="ms-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 truncate text-[12px] text-secondary-foreground">
+                  <input
+                    checked={threadBroadcast}
+                    className="size-3.5 accent-[var(--primary)]"
+                    disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
+                    onChange={(event) => setThreadBroadcast(event.target.checked)}
+                    type="checkbox"
+                  />
+                  <span className="truncate">
+                    {selectedRoom?.kind === "direct" ? copy.alsoSendToConversation : copy.alsoSendToChannel}
+                  </span>
+                </label>
+                <span className="flex-1" />
+                <DictationButton
+                  appearance="composer"
+                  disabled={threadSending || threadLoading || !threadParent}
+                  isArabic={isArabic}
+                  onTranscript={(text) => insertDictation(text, "thread")}
+                />
+                <ChatSendButton
+                  busy={threadSending || uploadState?.surface === "thread"}
+                  disabled={
+                    threadSending ||
+                    Boolean(uploadState) ||
+                    !threadParent ||
+                    (!threadComposerText.trim() && !threadUploads.length)
+                  }
+                  label={copy.sendReply}
+                  onClick={() => void sendThreadMessage()}
+                  title={copy.sendReply}
+                />
+              </>
+            }
+          >
+            <input
+              accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
+              className="sr-only"
+              multiple
+              onChange={(event) => chooseUpload(event, "thread")}
+              ref={threadUploadInputRef}
+              tabIndex={-1}
+              type="file"
+            />
+            <MarkdownComposerInput
+              aria-activedescendant={
+                composerMention?.surface === "thread" && composerMention.suggestions.length
+                  ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
+                  : undefined
+              }
+              aria-autocomplete="list"
+              aria-controls={composerMention?.surface === "thread" ? "portal-messaging-thread-mentions" : undefined}
+              aria-expanded={composerMention?.surface === "thread"}
+              aria-haspopup="listbox"
+              aria-label={copy.writeReply}
+              className="portal-chat-textarea block max-h-48 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
+              dir="auto"
+              disabled={threadSending || threadLoading || !threadParent}
+              maxLength={5_000}
+              name="threadReply"
+              onChange={(event) => changeComposer(event, "thread")}
+              onKeyDown={threadComposerKeyDown}
+              onPaste={(event) => pasteUpload(event, "thread")}
+              placeholder={copy.writeReply}
+              ref={threadComposerRef}
+              role="combobox"
+              value={threadComposerText}
+            />
+          </ChatComposer>
+        </div>
+      </>
     );
   }
 
+  /** The message a previewed file came with: timeline, thread parent or reply. */
+  function previewFileMessage(file: PreviewFile | null) {
+    const id = file?.messageId;
+    if (!id) return null;
+    return (
+      messages.find((candidate) => candidate.id === id) ??
+      (threadParent?.id === id ? threadParent : null) ??
+      threadReplies.find((candidate) => candidate.id === id) ??
+      null
+    );
+  }
+
+  function canOpenFileThread(message: MessagingMessageDto) {
+    return !message.system && !message.ai && selectedRoom?.kind !== "ai" && !message.id.startsWith("local-");
+  }
+
+  function updateViewerThread(next: typeof viewerThread) {
+    viewerThreadRef.current = next;
+    setViewerThread(next);
+  }
+
+  /** Keeps the open thread on the previewed file's thread, like Slack. */
+  function followPreviewedFile(file: PreviewFile | null) {
+    const current = viewerThreadRef.current;
+    if (!file) {
+      if (!current) return;
+      updateViewerThread(null);
+      if (!current.changed) return;
+      if (current.restoreParent) openThread(current.restoreParent, false);
+      else closeThread(false);
+      return;
+    }
+    const message = previewFileMessage(file);
+    const base = current ?? {
+      changed: false,
+      restoreParent: activeThreadIdRef.current
+        ? threadParent ?? messages.find((candidate) => candidate.id === activeThreadIdRef.current) ?? null
+        : null,
+    };
+    const threadId = message && canOpenFileThread(message) ? message.threadId ?? message.id : null;
+    if (message && threadId && threadId !== activeThreadIdRef.current) {
+      openThread(message, false);
+      updateViewerThread({ ...base, changed: true });
+    } else if (!current) {
+      updateViewerThread(base);
+    }
+  }
+
   function describePreviewFile(file: PreviewFile): FilePreviewSource | null {
-    const message = file.messageId ? messages.find((candidate) => candidate.id === file.messageId) : null;
+    const message = previewFileMessage(file);
     if (!message) return null;
+    const threadId = canOpenFileThread(message) ? message.threadId ?? message.id : null;
     const room = rooms.find((candidate) => candidate.id === message.roomId);
     const sent = new Date(message.sentAt);
     return {
@@ -5684,14 +5985,16 @@ export function MessagingWorkspace({
       roomLabel: room ? `${room.kind === "channel" ? "#" : ""}${room.displayName}` : "",
       senderName: senderDisplayName(message),
       sentAt: `${dayLabel(message.sentAt)}, ${timeFormatter.format(sent)}`,
-      thread: (
-        <FileThreadContext
-          key={message.id}
-          message={message}
-          renderMessage={renderContextMessage}
-          repliesLabel={(count) => `${count} ${count === 1 ? copy.threadReply : copy.threadReplies}`}
-        />
-      ),
+      thread: threadId ? (
+        activeThreadId === threadId ? (
+          renderThreadConversation()
+        ) : (
+          <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
+            <LoaderCircle className="portal-messaging-spin size-4" />
+            <span>{copy.threadLoading}</span>
+          </div>
+        )
+      ) : undefined,
     };
   }
 
@@ -5717,11 +6020,16 @@ export function MessagingWorkspace({
   const showVoicePanel = voicePanelOpen && !activeThreadId && !profilePerson && selectedRoom?.kind === "ai";
 
   return (
-    <FilePreviewProvider describe={describePreviewFile} gallery={timelineGallery} isArabic={isArabic}>
+    <FilePreviewProvider
+      describe={describePreviewFile}
+      gallery={timelineGallery}
+      isArabic={isArabic}
+      onActiveFileChange={followPreviewedFile}
+    >
     <main
       className="portal-messaging-layout portal-chat-layout h-full min-h-[520px] min-w-0"
       data-room-open={String(Boolean(selectedRoom) || newMessageOpen)}
-      data-thread-open={String(Boolean(activeThreadId || profilePerson || showVoicePanel))}
+      data-thread-open={String(Boolean((activeThreadId && !viewerThread) || profilePerson || showVoicePanel))}
       id="messages-content"
     >
       <aside
@@ -6504,7 +6812,7 @@ export function MessagingWorkspace({
         )}
       </section>
 
-      {activeThreadId ? (
+      {activeThreadId && !viewerThread ? (
         <aside
           aria-busy={threadLoading}
           aria-labelledby="portal-messaging-thread-title"
@@ -6545,159 +6853,7 @@ export function MessagingWorkspace({
             </ChatToolbarButton>
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite">
-            {threadLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
-                <LoaderCircle className="portal-messaging-spin size-4" />
-                <span>{copy.threadLoading}</span>
-              </div>
-            ) : null}
-            {!threadLoading && threadLoadError ? (
-              <div className="px-4 py-8 text-center text-[13px] text-muted-foreground" role="alert">
-                {threadLoadError}
-              </div>
-            ) : null}
-            {threadParent ? (
-              <>
-                {renderThreadMessage(threadParent, null)}
-                <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted-foreground">
-                  <span className="shrink-0">
-                    {threadParent.replyCount}{" "}
-                    {threadParent.replyCount === 1 ? copy.threadReply : copy.threadReplies}
-                  </span>
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-              </>
-            ) : null}
-            {threadReplies.map((message, index) =>
-              renderThreadMessage(message, threadReplies[index - 1] ?? null),
-            )}
-            {!threadLoading && threadPage?.hasMore ? (
-              <div className="flex justify-center py-2">
-                <Button
-                  appearance="ghost"
-                  disabled={threadLoadingMore}
-                  onClick={() => void loadMoreThreadReplies()}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {copy.loadMoreReplies}
-                </Button>
-              </div>
-            ) : null}
-            <div ref={threadEndRef} />
-          </div>
-
-          <div className="shrink-0 px-3 pb-3">
-            <div className="relative">
-              <MentionAutocomplete
-                label={copy.people}
-                onChoose={chooseComposerMention}
-                state={composerMention?.surface === "thread" ? composerMention : null}
-              />
-            </div>
-            <ChatComposer
-              dragging={dragSurface === "thread"}
-              dropLabel={copy.dropFile}
-              header={threadUploads.length ? threadUploads.map((pending) => renderUploadChip(pending)) : undefined}
-              onDragEnter={(event) => dragUpload(event, "thread")}
-              onDragLeave={leaveUpload}
-              onDragOver={(event) => dragUpload(event, "thread")}
-              onDrop={(event) => dropUpload(event, "thread")}
-              toolbar={
-                <>
-                  <ChatToolbarButton
-                    disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
-                    label={copy.attachFile}
-                    onClick={() => threadUploadInputRef.current?.click()}
-                  >
-                    <Plus aria-hidden="true" />
-                  </ChatToolbarButton>
-                  <span className="portal-chat-emoji-trigger">
-                    <EmojiPicker
-                      disabled={threadSending}
-                      onSelect={(shortname) => insertEmoji(shortname, "thread")}
-                      triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      triggerIcon={<Smile aria-hidden="true" className="size-4" />}
-                      triggerLabel={ui.emoji}
-                    />
-                  </span>
-                  <ChatToolbarButton
-                    disabled={threadSending}
-                    label={ui.mention}
-                    onClick={() => insertMentionTrigger("thread")}
-                  >
-                    <AtSign aria-hidden="true" />
-                  </ChatToolbarButton>
-                  <label className="ms-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 truncate text-[12px] text-secondary-foreground">
-                    <input
-                      checked={threadBroadcast}
-                      className="size-3.5 accent-[var(--primary)]"
-                      disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
-                      onChange={(event) => setThreadBroadcast(event.target.checked)}
-                      type="checkbox"
-                    />
-                    <span className="truncate">
-                      {selectedRoom?.kind === "direct" ? copy.alsoSendToConversation : copy.alsoSendToChannel}
-                    </span>
-                  </label>
-                  <span className="flex-1" />
-                  <DictationButton
-                    appearance="composer"
-                    disabled={threadSending || threadLoading || !threadParent}
-                    isArabic={isArabic}
-                    onTranscript={(text) => insertDictation(text, "thread")}
-                  />
-                  <ChatSendButton
-                    busy={threadSending || uploadState?.surface === "thread"}
-                    disabled={
-                      threadSending ||
-                      Boolean(uploadState) ||
-                      !threadParent ||
-                      (!threadComposerText.trim() && !threadUploads.length)
-                    }
-                    label={copy.sendReply}
-                    onClick={() => void sendThreadMessage()}
-                    title={copy.sendReply}
-                  />
-                </>
-              }
-            >
-              <input
-                accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
-                className="sr-only"
-                multiple
-                onChange={(event) => chooseUpload(event, "thread")}
-                ref={threadUploadInputRef}
-                tabIndex={-1}
-                type="file"
-              />
-              <MarkdownComposerInput
-                aria-activedescendant={
-                  composerMention?.surface === "thread" && composerMention.suggestions.length
-                    ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
-                    : undefined
-                }
-                aria-autocomplete="list"
-                aria-controls={composerMention?.surface === "thread" ? "portal-messaging-thread-mentions" : undefined}
-                aria-expanded={composerMention?.surface === "thread"}
-                aria-haspopup="listbox"
-                aria-label={copy.writeReply}
-                className="portal-chat-textarea block max-h-48 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
-                dir="auto"
-                disabled={threadSending || threadLoading || !threadParent}
-                maxLength={5_000}
-                name="threadReply"
-                onChange={(event) => changeComposer(event, "thread")}
-                onKeyDown={threadComposerKeyDown}
-                onPaste={(event) => pasteUpload(event, "thread")}
-                placeholder={copy.writeReply}
-                ref={threadComposerRef}
-                role="combobox"
-                value={threadComposerText}
-              />
-            </ChatComposer>
-          </div>
+          {renderThreadConversation()}
         </aside>
       ) : null}
 

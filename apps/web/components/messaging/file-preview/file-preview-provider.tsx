@@ -18,6 +18,7 @@ import {
   toast,
 } from "@openmeet/ui";
 import {
+  ChevronLeft,
   Download,
   Ellipsis,
   ExternalLink,
@@ -31,7 +32,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -75,7 +78,10 @@ export interface FilePreviewSource {
   roomLabel: string;
   senderName: string;
   sentAt: string;
-  /** The message and its replies, shown in the side panel. */
+  /**
+   * The whole thread (parent, replies, reply composer), shown in the side
+   * panel. It manages its own scrolling and should fill the height.
+   */
   thread?: ReactNode;
   onShowInConversation?: () => void;
 }
@@ -226,10 +232,13 @@ export function FilePreviewProvider({
   describe,
   gallery,
   isArabic = false,
+  onActiveFileChange,
 }: {
   children: ReactNode;
   /** Sender, room and thread for a file, when it came from a message. */
   describe?: (file: PreviewFile) => FilePreviewSource | null;
+  /** Called with the file on screen, and with null when the viewer closes. */
+  onActiveFileChange?: (file: PreviewFile | null) => void;
   gallery?: readonly PreviewFile[];
   isArabic?: boolean;
 }) {
@@ -240,6 +249,8 @@ export function FilePreviewProvider({
   const [pageInfo, setPageInfo] = useState<{ page: number; total: number } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState<"thread" | "details">("thread");
+  // Under 1024px the panel covers the viewer only while this is on.
+  const [compactPanelOpen, setCompactPanelOpen] = useState(false);
 
   const openPreview = useCallback((files: PreviewFile[], index: number) => {
     if (!files[index]) return;
@@ -247,6 +258,8 @@ export function FilePreviewProvider({
     setZoomIndex(2);
     setPageInfo(null);
     setPanelOpen(readPanelPreference());
+    setCompactPanelOpen(false);
+    setPanelTab("thread");
     setOpen(true);
   }, []);
 
@@ -267,6 +280,16 @@ export function FilePreviewProvider({
   const kind = file ? messagingPreviewKind(file.type, file.name) : "none";
   const count = state?.files.length ?? 0;
   const source = file && describe ? describe(file) : null;
+  const activeFile = open ? file : null;
+  const onActiveFileChangeRef = useRef(onActiveFileChange);
+  useEffect(() => {
+    onActiveFileChangeRef.current = onActiveFileChange;
+  });
+  useEffect(() => {
+    onActiveFileChangeRef.current?.(activeFile);
+    // Only a different file (or closing) is a change; the object is rebuilt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFile?.url, activeFile?.messageId]);
   const step = (delta: number) => {
     setState((current) =>
       current
@@ -334,13 +357,22 @@ export function FilePreviewProvider({
   ) : null;
 
   const aside =
-    file && source && panelOpen ? (
+    file && source && (panelOpen || compactPanelOpen) ? (
       <Tabs
         className="flex min-h-0 flex-1 flex-col"
         onValueChange={(next) => setPanelTab(next as "thread" | "details")}
         value={source.thread ? panelTab : "details"}
       >
         <div className="flex h-14 shrink-0 items-end gap-2 border-b border-border ps-3 pe-2">
+          {compactPanelOpen ? (
+            <FileViewerIconButton
+              className="mb-2 lg:hidden"
+              label={copy.backToFile}
+              onClick={() => setCompactPanelOpen(false)}
+            >
+              <ChevronLeft aria-hidden="true" className="rtl:-scale-x-100" />
+            </FileViewerIconButton>
+          ) : null}
           <TabsList align="start" className="min-w-0 flex-1 border-none" size="sm" variant="bordered">
             {source.thread ? <TabsTrigger value="thread">{copy.thread}</TabsTrigger> : null}
             <TabsTrigger value="details">{copy.details}</TabsTrigger>
@@ -348,7 +380,7 @@ export function FilePreviewProvider({
           <FileViewerClose className="mb-2.5" label={copy.close} />
         </div>
         {source.thread ? (
-          <TabsContent className="min-h-0 flex-1 overflow-y-auto py-2" value="thread">
+          <TabsContent className="flex min-h-0 flex-1 flex-col" value="thread">
             {source.thread}
           </TabsContent>
         ) : null}
@@ -358,6 +390,7 @@ export function FilePreviewProvider({
       </Tabs>
     ) : undefined;
 
+  const openUrl = file ? (kind === "office" ? messagingFilePreviewUrl(file.url, "pdf") : file.url) : "";
   const toolbar = file ? (
     <>
       {zoomable(kind) ? (
@@ -397,14 +430,27 @@ export function FilePreviewProvider({
       </a>
       <a
         aria-label={copy.openInNewTab}
-        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
-        href={kind === "office" ? messagingFilePreviewUrl(file.url, "pdf") : file.url}
+        // On phones the toolbar is full with the Thread button; this moves into More.
+        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11 max-sm:hidden"
+        href={openUrl}
         rel="noopener noreferrer"
         target="_blank"
         title={copy.openInNewTab}
       >
         <ExternalLink aria-hidden="true" className="size-[18px]" />
       </a>
+      {source?.thread ? (
+        <FileViewerIconButton
+          className="lg:hidden"
+          label={copy.thread}
+          onClick={() => {
+            setPanelTab("thread");
+            setCompactPanelOpen(true);
+          }}
+        >
+          <MessageSquareText aria-hidden="true" />
+        </FileViewerIconButton>
+      ) : null}
       {source ? (
         <FileViewerIconButton
           aria-pressed={panelOpen}
@@ -424,6 +470,13 @@ export function FilePreviewProvider({
           }
         />
         <DropdownMenu.Popup align="end" className="dark w-56 py-1" side="top" sideOffset={6}>
+          <DropdownMenu.Item
+            className="mx-1 py-1.5 font-medium pointer-coarse:py-3 sm:hidden"
+            icon={<ExternalLink />}
+            onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
+          >
+            {copy.openInNewTab}
+          </DropdownMenu.Item>
           <DropdownMenu.Item className="mx-1 py-1.5 font-medium pointer-coarse:py-3" icon={<Link2 />} onClick={() => void copyFileLink()}>
             {copy.copyLink}
           </DropdownMenu.Item>
@@ -450,8 +503,10 @@ export function FilePreviewProvider({
       {file ? (
         <FileViewer
           aside={aside}
+          asideCompactOpen={compactPanelOpen && Boolean(aside)}
           closeLabel={copy.close}
           description={description}
+          dir={isArabic ? "rtl" : "ltr"}
           icon={
             source ? (
               <span className="flex size-9 items-center justify-center overflow-hidden rounded-lg">{source.avatar}</span>

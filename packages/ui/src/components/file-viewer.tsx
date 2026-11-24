@@ -28,6 +28,13 @@ export interface FileViewerProps {
   actions?: React.ReactNode;
   /** Side panel beside the stage (thread, details). Hidden under 1024px. */
   aside?: React.ReactNode;
+  /**
+   * Under 1024px the side panel is hidden. Set this to show it over the
+   * whole viewer instead (put a way back to the file in its header).
+   */
+  asideCompactOpen?: boolean;
+  /** Text direction; the viewer is portalled, so it does not inherit one. */
+  dir?: "ltr" | "rtl";
   /** Bottom toolbar under the stage: zoom, page count, download. */
   toolbar?: React.ReactNode;
   onPrevious?: () => void;
@@ -54,6 +61,8 @@ export function FileViewer({
   icon,
   actions,
   aside,
+  asideCompactOpen = false,
+  dir,
   toolbar,
   onPrevious,
   onNext,
@@ -84,6 +93,7 @@ export function FileViewer({
         />
         <Base.Popup
           data-slot="file-viewer"
+          dir={dir}
           onKeyDown={handleKeyDown}
           className={cn(
             "dark fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none sm:inset-6 sm:rounded-xl sm:border sm:border-border sm:shadow-(--shadow-dialog)",
@@ -91,7 +101,7 @@ export function FileViewer({
             overlayPopupMotionClass,
           )}
         >
-          <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border ps-3 pe-2 sm:ps-4">
                 {icon ? <span className="flex shrink-0 items-center">{icon}</span> : null}
@@ -157,7 +167,12 @@ export function FileViewer({
             </div>
             {aside ? (
               <div
-                className="flex w-full max-w-[380px] shrink-0 flex-col border-s border-border bg-background max-lg:hidden"
+                className={cn(
+                  "flex w-full max-w-[380px] shrink-0 flex-col border-s border-border bg-background",
+                  asideCompactOpen
+                    ? "max-lg:absolute max-lg:inset-0 max-lg:z-20 max-lg:max-w-none max-lg:border-s-0 max-lg:pb-[env(safe-area-inset-bottom)]"
+                    : "max-lg:hidden",
+                )}
                 data-slot="file-viewer-aside"
               >
                 {aside}

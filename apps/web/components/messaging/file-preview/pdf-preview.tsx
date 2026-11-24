@@ -89,6 +89,9 @@ function PdfPage({
     <div
       className="mx-auto bg-white shadow-[0_1px_4px_var(--shadow-ink)]"
       data-pdf-page={pageNumber}
+      // pdf.js positions its text layer for left-to-right; under an RTL viewer
+      // the selectable text drifts off the rendered glyphs.
+      dir="ltr"
       ref={holderRef}
       style={size ? { height: size.height, width: size.width } : { aspectRatio: "1 / 1.414", width: "min(100%, 800px)" }}
     >
