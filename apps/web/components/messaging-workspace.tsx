@@ -607,6 +607,7 @@ const EN = {
   loadEarlier: "Load earlier messages",
   loadMoreReplies: "Load more replies",
   loading: "Loading messages…",
+  messagesSlow: "Messages are taking too long to load. Open the conversation again to retry.",
   listName: "List name",
   manuallyMarkedUnread: "Manually marked unread",
   markRead: "Mark as read",
@@ -836,6 +837,7 @@ const AR: Record<keyof typeof EN, string> = {
   loadEarlier: "تحميل رسائل أقدم",
   loadMoreReplies: "تحميل المزيد من الردود",
   loading: "جارٍ تحميل الرسائل…",
+  messagesSlow: "يستغرق تحميل الرسائل وقتًا طويلًا. افتح المحادثة مرة أخرى لإعادة المحاولة.",
   listName: "اسم القائمة",
   manuallyMarkedUnread: "تم وضع علامة غير مقروءة",
   markRead: "وضع علامة مقروءة",
@@ -1092,6 +1094,8 @@ const EMPTY_AI_CARDS: AiConversationCards = {
   conversationId: null,
   proposals: [],
 };
+
+const MESSAGES_LOAD_TIMEOUT_MS = 20_000;
 
 function errorText(error: unknown) {
   if (error instanceof DOMException && error.name === "AbortError") return null;
@@ -1521,6 +1525,7 @@ export function MessagingWorkspace({
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(initialRoomId);
   const [messages, setMessages] = useState<MessagingMessageDto[]>([]);
   const [messagePage, setMessagePage] = useState<MessagingMessagePageDto | null>(null);
+  const [messagesRequest, setMessagesRequest] = useState(0);
   const [loadingMessages, setLoadingMessages] = useState(
     access.available && Boolean(initialRoomId),
   );
@@ -2321,7 +2326,12 @@ export function MessagingWorkspace({
       setForwardRoomId("");
       setForwardComment("");
       shouldScrollRef.current = false;
-      if (reloads) setLoadingMessages(Boolean(roomId));
+      if (reloads) {
+        setLoadingMessages(Boolean(roomId));
+        // Re-runs the load even when a quick A -> B -> A lands back on the
+        // committed room id, which left the loader up with nothing fetching.
+        setMessagesRequest((current) => current + 1);
+      }
 
       if (updateUrl) {
         const nextPath = messagingPath(roomId, messageId);
@@ -2528,10 +2538,12 @@ export function MessagingWorkspace({
     const activeTarget =
       messageTarget?.roomId === selectedRoomId ? messageTarget.messageId : null;
     let active = true;
+    // A stalled upstream used to leave "Loading messages…" up for good.
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MESSAGES_LOAD_TIMEOUT_MS)]);
 
     const request = activeTarget
-      ? fetchMessagingMessageWindow(selectedRoomId, activeTarget, controller.signal)
-      : fetchMessagingMessages(selectedRoomId, 0, controller.signal);
+      ? fetchMessagingMessageWindow(selectedRoomId, activeTarget, signal)
+      : fetchMessagingMessages(selectedRoomId, 0, signal);
 
     request
       .then((payload) => {
@@ -2556,10 +2568,14 @@ export function MessagingWorkspace({
       })
       .catch((caught) => {
         if (!active) return;
-        const message = errorText(caught);
+        const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
+        const message = timedOut ? copy.messagesSlow : errorText(caught);
         if (message) {
-          setMessages([]);
-          setMessagePage(null);
+          // A room painted from cache keeps those messages on screen.
+          if (restoredRoomRef.current !== selectedRoomId) {
+            setMessages([]);
+            setMessagePage(null);
+          }
           if (activeTarget) {
             setPendingJumpMessageId(null);
             setMessageOpenError(true);
@@ -2579,8 +2595,10 @@ export function MessagingWorkspace({
     access.available,
     applyMessagePage,
     copy.cantOpenMessageDetail,
+    copy.messagesSlow,
     markRoomRead,
     messageTarget,
+    messagesRequest,
     roomsLoading,
     recordThreadState,
     selectedRoomId,
