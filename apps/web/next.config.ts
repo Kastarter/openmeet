@@ -41,6 +41,12 @@ const nextConfig: NextConfig = {
   ...standaloneOutput,
   allowedDevOrigins,
   transpilePackages: ["@openmeet/ui"],
+  experimental: {
+    // Revisiting a section within 30 s shows it from the client cache at once,
+    // and a hover prefetch (production only) is used for 30 s. Server actions
+    // and router.refresh() still clear the cache after a change.
+    staleTimes: { dynamic: 30, static: 30 },
+  },
   devIndicators: false,
   async redirects() {
     return [

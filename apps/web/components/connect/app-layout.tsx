@@ -20,12 +20,16 @@ import {
   Video,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import type { PrefetchOptions } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   createContext,
+  useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
+  useTransition,
   type ReactNode,
 } from "react";
 
@@ -87,7 +91,9 @@ export function PageChrome({
     ],
   );
 
-  useEffect(() => {
+  // Layout effect: the new page's chrome must be in place before the first
+  // paint, or a section switch flashes the previous page's toolbar and padding.
+  useLayoutEffect(() => {
     context?.setPageChrome(chrome);
     return () => context?.setPageChrome(null);
   }, [chrome, context]);
@@ -112,6 +118,14 @@ function getPageTitle(pathname: string) {
   if (pathname.startsWith("/m/")) return "Meeting";
   return "OpenMeet";
 }
+
+/**
+ * A full prefetch: the whole page payload, so the click needs no server round
+ * trip. Kept for `experimental.staleTimes.static` (30 s, next.config.ts).
+ * Next.js skips prefetching in `next dev`, so this only shows in production.
+ */
+const FULL_PREFETCH = { kind: "full" } as unknown as PrefetchOptions;
+const PREFETCH_TTL_MS = 30_000;
 
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
@@ -149,6 +163,34 @@ export function AppLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [pageChrome, setPageChrome] = useState<PageChrome | null>(null);
+  const [navigating, startNavigation] = useTransition();
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const prefetchedAt = useRef(new Map<string, number>());
+
+  // Hover, focus or press warms the destination, so the click itself rarely
+  // waits on the server.
+  const warm = useCallback(
+    (href: string) => {
+      const last = prefetchedAt.current.get(href) ?? 0;
+      if (href === pathname || Date.now() - last < PREFETCH_TTL_MS) return;
+      prefetchedAt.current.set(href, Date.now());
+      router.prefetch(href, FULL_PREFETCH);
+    },
+    [pathname, router],
+  );
+
+  const navigate = useCallback(
+    (href: string) => {
+      if (href === pathname) return;
+      // The rail highlights the destination at once; the old section stays
+      // until the new one is ready (no full-panel skeleton in between).
+      setPendingHref(href);
+      startNavigation(() => router.push(href));
+    },
+    [pathname, router],
+  );
+
+  const activePath = navigating && pendingHref ? pendingHref : pathname;
   const resolvedPageTitle = pageChrome?.pageTitle ?? pageTitle ?? getPageTitle(pathname);
   const resolvedShowToolbar = pageChrome?.showToolbar ?? showToolbar;
   const resolvedBodyPadding = pageChrome?.bodyPadding ?? bodyPadding;
@@ -186,8 +228,11 @@ export function AppLayout({
                   // Foundation renders `href` as a plain anchor, which would full-page
                   // reload and tear down the persistent call session. Route on click so
                   // navigation stays client-side.
-                  onClick={() => router.push(item.href)}
-                  isActive={isActive(pathname, item.href)}
+                  onClick={() => navigate(item.href)}
+                  onFocus={() => warm(item.href)}
+                  onPointerDown={() => warm(item.href)}
+                  onPointerEnter={() => warm(item.href)}
+                  isActive={isActive(activePath, item.href)}
                 />
               ))}
               {/* Connect keeps the rail to five destinations. Webinars, Todos
@@ -206,6 +251,9 @@ export function AppLayout({
         </SidebarProvider>
       </AppShell.Sidebar>
       <AppShell.Panel flex={1} label={resolvedPageTitle}>
+        {/* The previous section stays on screen until the next one is ready;
+            this bar is the only sign of a slow switch. */}
+        <div aria-hidden="true" className="portal-nav-progress" data-active={navigating || undefined} />
         <AppShellCard bodyPadding={resolvedBodyPadding} bodyClassName={resolvedBodyClassName}>
           {/* On phones the actions wrap below the title once the title would
               drop under 12rem; they used to squeeze it to one word per line. */}

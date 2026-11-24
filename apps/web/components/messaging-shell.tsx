@@ -17,6 +17,7 @@ interface MessagingShellProps {
   initialPrompt: string | null;
   initialRoomId: string | null;
   isArabic: boolean;
+  viewerId: string;
 }
 
 export function MessagingShell({
@@ -25,6 +26,7 @@ export function MessagingShell({
   initialPrompt,
   initialRoomId,
   isArabic,
+  viewerId,
 }: MessagingShellProps) {
   return (
     <div
@@ -49,6 +51,7 @@ export function MessagingShell({
         initialPrompt={initialPrompt}
         initialRoomId={initialRoomId}
         isArabic={isArabic}
+        viewerId={viewerId}
       />
     </div>
   );
