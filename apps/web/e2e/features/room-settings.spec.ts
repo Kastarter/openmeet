@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
   baseUrl,
   createFeatureFixture,
@@ -22,45 +22,135 @@ test.use({
 
 test.setTimeout(180_000);
 
-test("room shows waiting stage, timer, minimized draggable call, return, and leave", async ({
+type RoomProbe = { marker: string | null; states: string[] };
+
+/** Joins from the pre-join screen and starts recording the Room's state changes. */
+async function joinAndProbe(page: Page, slug: string) {
+  await page.goto(`/m/${slug}`);
+  await page.getByRole("button", { name: /^(Join now|Ask to join)$/ }).click();
+  await page.waitForFunction(() => window.__openMeetLiveKitRoom?.state === "connected", undefined, {
+    timeout: 60_000,
+  });
+  await expect(page.getByTestId("meeting-stage")).toBeVisible();
+  // Tag the Room instance and log every state change, so the test can prove
+  // the same connection survived minimize and return (no reconnect, no rejoin).
+  await page.evaluate(() => {
+    const room = window.__openMeetLiveKitRoom as unknown as {
+      __qaMarker?: string;
+      on: (event: string, listener: (state: string) => void) => void;
+    };
+    const probe = window as unknown as { __qaStates: string[] };
+    probe.__qaStates = [];
+    room.__qaMarker = "joined-once";
+    room.on("connectionStateChanged", (state) => probe.__qaStates.push(state));
+  });
+}
+
+async function readProbe(page: Page): Promise<RoomProbe> {
+  return page.evaluate(() => ({
+    marker:
+      (window.__openMeetLiveKitRoom as unknown as { __qaMarker?: string } | undefined)?.__qaMarker ??
+      null,
+    states: (window as unknown as { __qaStates?: string[] }).__qaStates ?? [],
+  }));
+}
+
+async function expectSameLiveCall(page: Page) {
+  const probe = await readProbe(page);
+  expect(probe.marker, "the Room instance must survive minimize").toBe("joined-once");
+  expect(probe.states, "the call must never leave the connected state").toEqual([]);
+  expect(await page.evaluate(() => window.__openMeetLiveKitRoom?.state)).toBe("connected");
+  // Camera and microphone are still published on the same connection.
+  expect(
+    await page.evaluate(() => {
+      const local = window.__openMeetLiveKitRoom?.localParticipant;
+      return Boolean(local?.isMicrophoneEnabled && local?.isCameraEnabled);
+    }),
+  ).toBe(true);
+}
+
+async function minimizeFromMoreMenu(page: Page) {
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page.getByRole("menuitem", { name: "Minimize call" }).click();
+  await expect(page).toHaveURL(`${baseUrl}/`);
+  const widget = page.getByTestId("minimized-call-widget");
+  await expect(widget).toBeVisible();
+  return widget;
+}
+
+async function leaveAsOrganizer(page: Page, slug: string) {
+  await page.getByTestId("room-leave-button").click();
+  await page.getByRole("menuitem", { name: "Leave meeting" }).click();
+  await expect(page).toHaveURL(new RegExp(`/m/${slug}/notes`));
+  await expect(page.getByTestId("minimized-call-widget")).toHaveCount(0);
+  await page.waitForFunction(() => window.__openMeetLiveKitRoom?.state !== "connected");
+}
+
+test("desktop: the LiveKit room minimizes to a draggable card, survives navigation, and returns", async ({
   page,
 }) => {
   const fixture = await createFeatureFixture("room");
-  await loginAs(page, fixture, `/m/${fixture.meetings.upcoming.slug}`);
+  const slug = fixture.meetings.upcoming.slug;
+  await loginAs(page, fixture, "/");
+  await joinAndProbe(page, slug);
 
-  await expect(page.getByRole("main", { name: "OpenMeet room" })).toBeVisible();
-  await expect(page.getByText("Waiting for others")).toBeVisible();
-  await expect(page.getByText(/Live · 00:0[0-9]/).first()).toBeVisible();
+  // LiveKit room chrome: title, timer and count, our own tile, the dock.
+  await expect(page.getByRole("button", { name: /^Meeting info:/ })).toBeVisible();
+  await expect(page.getByText("1 participant", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByTestId("call-tile")).toHaveCount(1);
+  await expect(page.getByRole("toolbar", { name: "Meeting controls" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Minimize" }).click();
-  await expect(page).toHaveURL(`${baseUrl}/`);
-
-  const widget = page.getByTestId("minimized-call-widget");
-  await expect(widget).toBeVisible();
+  const widget = await minimizeFromMoreMenu(page);
+  await expect(widget.getByTestId("meeting-stage")).toHaveCount(0);
   const before = await widget.boundingBox();
-  expect(before, "minimized widget should have a layout box").toBeTruthy();
-
-  if (!before) {
-    throw new Error("Minimized widget had no bounding box");
-  }
-
-  await page.mouse.move(before.x + 80, before.y + 40);
+  if (!before) throw new Error("Minimized card had no bounding box");
+  await page.mouse.move(before.x + 80, before.y + 30);
   await page.mouse.down();
-  await page.mouse.move(before.x - 120, before.y - 80, { steps: 5 });
+  await page.mouse.move(before.x - 120, before.y - 80, { steps: 6 });
   await page.mouse.up();
-
   const after = await widget.boundingBox();
-  expect(after, "minimized widget should remain visible after drag").toBeTruthy();
   expect(Math.abs((after?.x ?? before.x) - before.x)).toBeGreaterThan(20);
 
-  await widget.getByRole("button", { name: "Return" }).click();
-  await expect(page).toHaveURL(`${baseUrl}/m/${fixture.meetings.upcoming.slug}`);
+  // In-app navigation keeps the one persistent call.
+  await page.locator('a[href="/calendar"]').first().click();
+  await expect(page).toHaveURL(`${baseUrl}/calendar`);
+  await expect(widget).toBeVisible();
+  await expectSameLiveCall(page);
 
-  await page.getByTestId("room-leave-button").click();
-  await expect(page).toHaveURL(
-    `${baseUrl}/m/${fixture.meetings.upcoming.slug}/notes`,
-  );
+  await widget.getByRole("button", { name: /^Return/ }).click();
+  await expect(page).toHaveURL(`${baseUrl}/m/${slug}`);
   await expect(page.getByTestId("minimized-call-widget")).toHaveCount(0);
+  await expect(page.getByTestId("call-tile")).toHaveCount(1);
+  await expect(page.locator('[data-testid="call-tile"][data-video="on"]')).toHaveCount(1);
+  await expectSameLiveCall(page);
+
+  await leaveAsOrganizer(page, slug);
+});
+
+test("phone: the LiveKit room minimizes to a docked call bar and returns", async ({ page }) => {
+  await page.setViewportSize({ height: 844, width: 390 });
+  const fixture = await createFeatureFixture("room-phone");
+  const slug = fixture.meetings.upcoming.slug;
+  await loginAs(page, fixture, "/");
+  await joinAndProbe(page, slug);
+
+  const widget = await minimizeFromMoreMenu(page);
+  // Under 640px the call is a bar docked to an edge that reserves its strip.
+  await expect(page.locator("html")).toHaveAttribute("data-mini-call-dock", /^(top|bottom)$/);
+  const box = await widget.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThan(300);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+  await expectSameLiveCall(page);
+
+  await widget.getByRole("button", { name: "Return to call" }).first().click();
+  await expect(page).toHaveURL(`${baseUrl}/m/${slug}`);
+  await expect(page.getByTestId("minimized-call-widget")).toHaveCount(0);
+  await expect(page.getByTestId("call-tile")).toHaveCount(1);
+  await expectSameLiveCall(page);
+
+  await leaveAsOrganizer(page, slug);
 });
 
 test("settings persist Arabic generation preference without changing existing English direction", async ({
