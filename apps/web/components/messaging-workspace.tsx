@@ -2392,6 +2392,8 @@ export function MessagingWorkspace({
               : payload.rooms[0]?.id ?? null;
         }
         setLoadingMessages(Boolean(next));
+        // Load (again) even if messages for this room already finished loading.
+        if (next) setMessagesRequest((current) => current + 1);
       } else if (current && !currentIsAccessible) {
         closeThread(false);
         clearRemoteTyping();
@@ -2448,7 +2450,12 @@ export function MessagingWorkspace({
         const message = errorText(caught);
         if (message) setError(message);
       })
-      .finally(() => setRoomsLoading(false));
+      .finally(() => {
+        // An aborted load (remount, React dev double effects) must not mark
+        // rooms loaded: the room's messages would load, then the real room
+        // list would arrive and switch the loader back on for good.
+        if (!controller.signal.aborted) setRoomsLoading(false);
+      });
     return () => controller.abort();
   }, [access.available, applyRooms, cache]);
 
