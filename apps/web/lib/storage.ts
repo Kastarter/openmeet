@@ -79,6 +79,20 @@ export async function ensureRecordingsBucket() {
   }
 }
 
+/**
+ * A fresh self-hosted store (the stack's RustFS volume) starts with no bucket,
+ * so the first write creates it. Checked once per process; a failure is
+ * retried on the next write.
+ */
+let bucketReady: Promise<void> | null = null;
+function ensureBucketOnce() {
+  bucketReady ??= ensureRecordingsBucket().catch((error: unknown) => {
+    bucketReady = null;
+    throw error;
+  });
+  return bucketReady;
+}
+
 export async function recordingObjectExists(objectKey: string) {
   const { bucket, client } = createClient();
 
@@ -129,6 +143,7 @@ export async function uploadRecordingObject({
   filePath: string;
   objectKey: string;
 }) {
+  await ensureBucketOnce();
   const { bucket, client } = createClient();
 
   await client.send(
@@ -153,6 +168,7 @@ export async function uploadMeetingAttachmentObject({
   data: Uint8Array;
   objectKey: string;
 }) {
+  await ensureBucketOnce();
   const { bucket, client } = createClient();
 
   await client.send(

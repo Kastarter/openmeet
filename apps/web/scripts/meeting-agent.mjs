@@ -6,7 +6,8 @@
 // Env: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, DATABASE_URL,
 // SPEECH_PROVIDER (+ provider settings), LLM settings for translation.
 // MEETING_AGENT_PORT (default 8791) serves GET /health and POST /wake on
-// 127.0.0.1 only. The portal calls /wake when someone turns captions on.
+// MEETING_AGENT_HOST (default 127.0.0.1; the compose stack sets 0.0.0.0 on
+// its internal network). The portal calls /wake when someone turns captions on.
 
 import http from "node:http";
 import path from "node:path";
@@ -50,8 +51,9 @@ const server = http.createServer((request, response) => {
   response.writeHead(404);
   response.end();
 });
-server.listen(port, "127.0.0.1", () => {
-  console.log(`[meeting-agent] control on http://127.0.0.1:${port}`);
+const host = process.env.MEETING_AGENT_HOST?.trim() || "127.0.0.1";
+server.listen(port, host, () => {
+  console.log(`[meeting-agent] control on http://${host}:${port}`);
 });
 
 async function shutdown() {

@@ -30,6 +30,7 @@ x-app-env: &app-env
   S3_REGION: ${S3_REGION:-us-east-1}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openmeet}
   CAPTIONS_PORTAL_INTERNAL_URL: http://web:3000
+  MEETING_AGENT_URL: http://meeting-agent:8791
   WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-searxng}
   SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
 
@@ -191,7 +192,7 @@ services:
 
   # Applies Prisma migrations, then exits. web and worker wait for it.
   migrate:
-    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-main}
     restart: "no"
     depends_on:
       postgres:
@@ -201,7 +202,7 @@ services:
     command: ["npx", "--no-install", "prisma", "migrate", "deploy"]
 
   web:
-    image: ${OPENMEET_WEB_IMAGE:-ghcr.io/kastarter/openmeet-web}:${OPENMEET_VERSION:-latest}
+    image: ${OPENMEET_WEB_IMAGE:-ghcr.io/kastarter/openmeet-web}:${OPENMEET_VERSION:-main}
     restart: unless-stopped
     depends_on:
       migrate:
@@ -225,7 +226,7 @@ services:
       retries: 10
 
   worker:
-    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-main}
     restart: unless-stopped
     depends_on:
       migrate:
@@ -247,25 +248,34 @@ services:
       timeout: 5s
       retries: 5
 
-  # Meeting agent (apps/web/scripts/meeting-agent.mjs: live captions,
-  # transcripts, spoken translation). It is still being built and is not in the
-  # images yet: it loads TypeScript through jiti (a dev dependency) and
-  # tsconfig.json, and it listens on 127.0.0.1 while the web app calls it on
-  # localhost. Once it runs from the worker image and binds a container
-  # address, enable a block like this and point the web app at it:
-  #
-  # meeting-agent:
-  #   image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-latest}
-  #   restart: unless-stopped
-  #   depends_on:
-  #     web:
-  #       condition: service_healthy
-  #   env_file:
-  #     - path: .env
-  #       required: false
-  #   environment:
-  #     <<: *app-env
-  #   command: ["node", "scripts/meeting-agent.mjs"]
+  # Meeting agent: live captions, the live transcript and spoken translation
+  # (apps/web/scripts/meeting-agent.mjs). Off by default. Turn it on in .env:
+  #   COMPOSE_PROFILES=captions
+  #   SPEECH_PROVIDER=humain        plus HUMAIN_STT_API_KEY (or aws / openai-compatible)
+  #   LLM settings (Bedrock)        for caption translation
+  # then run: docker compose up -d
+  meeting-agent:
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-main}
+    profiles: ["captions"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      livekit:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      MEETING_AGENT_HOST: 0.0.0.0
+    command: ["node", "scripts/meeting-agent.mjs"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8791/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
 
   # Web search for OpenMeet AI research (JSON API, internal network only).
   # Set WEB_SEARCH_PROVIDER=brave|tavily|off in .env to use a hosted API or

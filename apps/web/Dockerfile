@@ -9,6 +9,8 @@
 # The web image runs the Next.js standalone server on port 3000.
 # The worker image runs scripts/worker.mjs and also carries the Prisma CLI, so
 # deploy/docker-compose.yml uses it to apply migrations before the app starts.
+# The same image runs the meeting agent (scripts/meeting-agent.mjs, which loads
+# lib/speech through jiti and tsconfig.json paths).
 #
 # No NEXT_PUBLIC_* values are set at build time, so server code reads them at
 # runtime and one image works for any domain. Client components that read
@@ -70,6 +72,13 @@ FROM base AS web
 ENV NODE_ENV=production \
   PORT=3000 \
   HOSTNAME=0.0.0.0
+# LibreOffice converts Meeting AI files to docx/pdf and renders Office
+# previews in chat. Headless (-nogui) packages only; Noto covers Arabic.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+    fonts-noto-core fonts-dejavu-core \
+  && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=builder --chown=node:node /app/apps/web/public ./apps/web/public
@@ -92,7 +101,7 @@ ENV NODE_ENV=production \
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/apps/web/node_modules ./apps/web/node_modules
 COPY --from=builder /app/apps/web/generated ./apps/web/generated
-COPY apps/web/package.json apps/web/prisma.config.ts ./apps/web/
+COPY apps/web/package.json apps/web/prisma.config.ts apps/web/tsconfig.json ./apps/web/
 COPY apps/web/prisma ./apps/web/prisma
 COPY apps/web/scripts ./apps/web/scripts
 COPY apps/web/lib ./apps/web/lib
