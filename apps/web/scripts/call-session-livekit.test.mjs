@@ -30,8 +30,10 @@ const [
 test("the call stage lives inside the persistent host and is never torn out by DOM calls", () => {
   assert.match(
     provider,
-    /data-testid="persistent-call-frame-host"[\s\S]*?<MeetingStage layout=\{layout\} \/>[\s\S]*?<RoomAudioRenderer \/>/,
+    /data-testid="persistent-call-frame-host"[\s\S]*?<RoomContext\.Provider value=\{activeRoom\}>\s*<MeetingStage\b[^>]*?\blayout=\{layout\}[^>]*?\/>\s*<RoomAudioRenderer \/>\s*<\/RoomContext\.Provider>/,
   );
+  // The stage gets the media watchdog's view of stalled tracks.
+  assert.match(provider, /<MeetingStage\b[^>]*?\bmediaStalled=\{watchdog\.mediaStalled\}[^>]*?\bstalledIdentities=\{watchdog\.stalledIdentities\}/);
   // React owns the host's children now; imperative clearing would drop the call.
   assert.doesNotMatch(provider, /replaceChildren\(/);
 });

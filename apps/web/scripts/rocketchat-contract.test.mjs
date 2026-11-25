@@ -1069,6 +1069,9 @@ test("joined rooms, channel discovery, writes, search, and presence normalize to
     id: "room-channel",
     kind: "channel",
     lastMessageAt: "2026-07-13T12:00:00.000Z",
+    // The adapter keeps the raw system event for name resolution; the
+    // service strips it before the DTO leaves the server.
+    lastMessageSystem: null,
     lastMessageText: "Most recent",
     mentions: 1,
     name: "general",
@@ -1868,11 +1871,29 @@ test("edit and delete preserve auth, subscription, binding, ownership, and write
   assert.equal(route.match(/\{ write: true \}/g)?.length, 2);
   assert.match(workspace, /roomEvent\.type === "message\.deleted"[\s\S]*?removeMessageEverywhere/);
   assert.match(workspace, /setMessages\(\(current\) => mergeMessages\(current, \[normalizedParent\]\)\)/);
-  assert.match(workspace, /message\.editedAt \? <span>\(\{copy\.edited\}\)<\/span>/);
+  // People's edits are labelled; OpenMeet AI and agent replies stream by
+  // editing one message, so they are not.
   assert.match(
-    await readFile(new URL("../components/messaging/message-actions-menu.tsx", import.meta.url), "utf8"),
-    /\{own \? \([\s\S]*?choose\(onEdit\)[\s\S]*?choose\(onDelete\)/,
+    workspace,
+    /\{message\.editedAt && !\(selectedRoom\?\.kind === "ai" && message\.sender\.id !== self\?\.rcUserId\) \? \(\s*<span>\(\{copy\.edited\}\)<\/span>/,
   );
+  const agentMeta = workspace.slice(
+    workspace.indexOf("const fromAgent = agentBots.byUserId.has(message.sender.id);"),
+    workspace.indexOf("if (!message.editedAt && !message.pinned"),
+  );
+  assert.match(agentMeta, /if \(fromAgent\) \{[\s\S]*?<AppBadge>/);
+  assert.doesNotMatch(agentMeta, /copy\.edited/);
+  // Edit and delete appear only on the viewer's own messages.
+  const actionsMenu = await readFile(
+    new URL("../components/messaging/message-actions-menu.tsx", import.meta.url),
+    "utf8",
+  );
+  const ownActions = actionsMenu.slice(actionsMenu.indexOf("{own ? ("));
+  assert.ok(actionsMenu.includes("{own ? ("));
+  assert.match(ownActions, /^\{own \? \([\s\S]*?onClick=\{onEdit\}[\s\S]*?onClick=\{onDelete\}[\s\S]*?\) : null\}/);
+  assert.equal(actionsMenu.split("onClick={onEdit}").length, 2);
+  assert.equal(actionsMenu.split("onClick={onDelete}").length, 2);
+  assert.match(workspace, /const own = message\.sender\.id === self\?\.rcUserId;[\s\S]*?<MessageActionsMenu[\s\S]*?own=\{own\}/);
 });
 
 test("pin, save, quote, and forward preserve delegated ACL and write boundaries", async () => {
@@ -2056,14 +2077,11 @@ test("typing activity preserves auth, throttle, realtime union, and self filteri
 });
 
 test("multi-person DMs validate every org target and delegate im.create as the actor", async () => {
-  const [route, service, adapter, createConversationDialog, workspace] = await Promise.all([
+  const [route, service, adapter, newMessageView, workspace] = await Promise.all([
     readFile(new URL("../app/api/messaging/dms/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/messaging/rocketchat.ts", import.meta.url), "utf8"),
-    readFile(
-      new URL("../components/messaging/create-conversation-dialog.tsx", import.meta.url),
-      "utf8",
-    ),
+    readFile(new URL("../components/messaging/new-message-view.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/messaging-workspace.tsx", import.meta.url), "utf8"),
   ]);
 
@@ -2081,10 +2099,15 @@ test("multi-person DMs validate every org target and delegate im.create as the a
   assert.match(service, /const refreshed = \(await roomsForContext\(context\)\)\.find/);
   assert.match(service, /withPortalDirectMessageNames/);
   assert.match(adapter, /usernames\.join\(","\)[\s\S]*?path: "\/api\/v1\/im\.create"/);
+  // Group DMs start from the New message view: every chosen person goes to
+  // POST /api/messaging/dms in one request, then the first message is sent.
+  assert.match(newMessageView, /const MAX_PEOPLE = \d+;/);
+  assert.match(newMessageView, /onSend\(\s*selected\.map\(\(person\) => person\.id\),/);
   assert.match(
-    createConversationDialog,
-    /body: JSON\.stringify\(\{ targetUserIds: memberUserIds \}\)/,
+    workspace,
+    /async function sendNewMessage\(personIds: string\[\], text: string\) \{[\s\S]*?"\/api\/messaging\/dms", \{\s*body: JSON\.stringify\(\{ targetUserIds: personIds \}\)/,
   );
+  assert.match(workspace, /<NewMessageView[\s\S]*?onSend=\{sendNewMessage\}/);
   assert.match(
     workspace,
     /selectedRoom\.kind === "direct" && roomHasMultiplePeers\(selectedRoom\)/,
@@ -2252,7 +2275,14 @@ test("the workspace exposes a responsive and keyboard-accessible thread reader",
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(component, /data-thread-open=\{String\(Boolean\(activeThreadId\)\)\}/);
+  // The side column opens for the thread drawer, a profile or the voice
+  // panel. A thread shown inside the file viewer has no drawer, so it must
+  // not open the column either: both use the same condition.
+  assert.match(
+    component,
+    /data-thread-open=\{String\(Boolean\(\(activeThreadId && !viewerThread\) \|\| profilePerson \|\| showVoicePanel\)\)\}/,
+  );
+  assert.match(component, /\{activeThreadId && !viewerThread \? \(\s*<aside[\s\S]*?className="portal-messaging-thread-drawer[ "]/);
   assert.match(component, /className="portal-messaging-thread-drawer[ "]/);
   assert.match(component, /active=\{threadFollowing\}/);
   assert.match(
@@ -2300,8 +2330,22 @@ test("the portal persists only the OpenMeet-to-Rocket.Chat identity bridge", asy
   assert.doesNotMatch(packageJson, /"(?:mongodb|mongoose)"\s*:/);
   assert.doesNotMatch(service, /\$executeRaw|\$queryRaw|MongoClient/);
   assert.match(service, /context\.client\.sendMessage/);
-  assert.match(service, /const adminCredentials = await context\.client\.authenticateAdmin\(\)/);
-  assert.match(service, /context\.client\.inviteUserToRoom\(\s*adminCredentials,/);
+  // Adding people: the actor invites as themselves in private groups and as a
+  // channel owner or moderator; other channel members go through the service
+  // account. A private group never falls back to the service account.
+  assert.match(
+    service,
+    /const canInviteAsSelf =\s*room\.kind === "private" \|\|\s*room\.actorRoles\.some\(\(role\) => role === "owner" \|\| role === "moderator"\);/,
+  );
+  assert.match(
+    service,
+    /let inviterCredentials = canInviteAsSelf\s*\? context\.credentials\s*: await context\.client\.authenticateAdmin\(\);/,
+  );
+  assert.match(service, /context\.client\.inviteUserToRoom\(\s*inviterCredentials,/);
+  assert.match(
+    service,
+    /if \(room\.kind === "private" \|\| inviterCredentials !== context\.credentials\) throw error;\s*inviterCredentials = await context\.client\.authenticateAdmin\(\);/,
+  );
   assert.match(service, /context\.client\.joinPublicChannel\(\s*context\.credentials,/);
   assert.match(service, /const rooms = await roomsForContext\(context\)/);
   assert.match(
