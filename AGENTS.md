@@ -232,6 +232,9 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 
 - `apps/web/Dockerfile` builds the `web` (Next standalone, `NEXT_OUTPUT_STANDALONE=1`) and `worker` targets from the repo root; the worker image also runs `prisma migrate deploy`. Images set no `NEXT_PUBLIC_*` at build, so server code reads them at runtime.
 - `scripts/install.sh` writes `deploy/` files plus a generated `.env` and starts the stack. LiveKit signalling is proxied on `/livekit`; media uses one UDP port, and host and container media ports must match.
+- Images default to the `main` tag (`latest` exists only after a `v*` tag). GHCR packages are private, so a server needs `docker login ghcr.io` or `install.sh --build <checkout>`; the installer stops with that hint when a pull fails.
+- The web image carries headless LibreOffice. The worker image also runs the meeting agent (`meeting-agent` service, compose profile `captions`, off unless `COMPOSE_PROFILES=captions` and `SPEECH_PROVIDER` are set). The app creates the S3 bucket on its first upload (a fresh RustFS volume has none).
+- A local dry run of the production stack belongs in its own Docker VM (for example `colima start --profile <name> --network-address`), with `LIVEKIT_NODE_IP` set to the VM address for real UDP media. Starting a Colima profile switches the global Docker context; switch it back.
 - MinIO no longer publishes container images; the production stack uses RustFS. `apps/web/docker-compose.yml` still references `minio/minio:latest` for dev.
 - Colima only mounts `$HOME`, so a local test install must use a directory under it.
 

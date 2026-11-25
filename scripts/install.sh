@@ -17,7 +17,8 @@
 #   --domain NAME       Public domain (asked for when missing).
 #   --email ADDRESS     Admin email for certificates (asked for when missing).
 #   --dir PATH          Install directory.
-#   --version TAG       Image tag (default: latest).
+#   --version TAG       Image tag (default: main; a release such as 0.2.0 once
+#                       one is tagged, or latest for the newest release).
 #   --upgrade           Refresh compose files, pull new images, restart.
 #   --build PATH        Build images from an OpenMeet checkout instead of pulling.
 #   --set KEY=VALUE     Write KEY=VALUE into .env (repeatable).
@@ -172,7 +173,9 @@ env_set OPENMEET_DOMAIN "${DOMAIN}"
 env_set OPENMEET_ADMIN_EMAIL "${EMAIL}"
 [[ -n "${PROJECT}" ]] && env_set COMPOSE_PROJECT_NAME "${PROJECT}"
 [[ -n "${VERSION}" ]] && env_set OPENMEET_VERSION "${VERSION}"
-env_default OPENMEET_VERSION latest
+# Images are published as :main on every push to main and as :latest only
+# for v* release tags, so main is the default until a release exists.
+env_default OPENMEET_VERSION main
 [[ -n "${HTTP_PORT}" ]] && env_set HTTP_PORT "${HTTP_PORT}"
 [[ -n "${HTTPS_PORT}" ]] && env_set HTTPS_PORT "${HTTPS_PORT}"
 
@@ -258,7 +261,15 @@ if [[ -n "${BUILD_SRC}" ]]; then
 else
   bold "Pulling images"
   # Locally built images (an earlier --build run) are not in a registry.
-  compose pull --quiet --ignore-pull-failures
+  compose pull --quiet --ignore-pull-failures || true
+  version="$(env_get OPENMEET_VERSION)"
+  missing=""
+  for name in $(compose config --images 2>/dev/null | grep -E 'openmeet-(web|worker)' | sort -u); do
+    docker image inspect "${name}" >/dev/null 2>&1 || missing="${missing} ${name}"
+  done
+  if [[ -n "${missing}" ]]; then
+    die "could not get${missing}. If the images are private, run: docker login ghcr.io (a GitHub token with read:packages), then re-run. Or build from a checkout with --build PATH. Tag in use: ${version}."
+  fi
 fi
 
 # --- Start -------------------------------------------------------------------

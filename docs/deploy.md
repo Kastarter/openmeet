@@ -38,14 +38,31 @@ The installer:
    `docker-compose.yml`, `Caddyfile` and `.env`.
 3. Generates every secret with `openssl rand` on the first run. Re-running it
    keeps existing values, so it is safe to run again.
-4. Pulls `ghcr.io/kastarter/openmeet-web` and `-worker`, starts the stack and
-   waits until every service is healthy. Migrations run on each start.
+4. Pulls `ghcr.io/kastarter/openmeet-web` and `-worker` (tag `main` by
+   default), starts the stack and waits until every service is healthy.
+   Migrations run on each start.
 5. Prints the URL and the team access code.
 
-Options: `--dir`, `--version v1.2.3`, `--upgrade`, `--build <checkout>` (build
+Options: `--dir`, `--version 1.2.3`, `--upgrade`, `--build <checkout>` (build
 images locally instead of pulling), `--set KEY=VALUE`, `--http-port`,
 `--https-port`, `--project`, `--no-start`, `--yes`. Run with `--help` for the
 list.
+
+Image tags: `main` is published on every push to `main` and is the default.
+`latest` exists only after a `v*` release tag, so pass `--version latest` (or a
+release such as `--version 1.2.3`) once releases exist.
+
+While the repository and its GHCR packages are private, the one-line `curl`
+install cannot download `install.sh`, and pulls fail without a login. Either
+clone the repository on the server and run `scripts/install.sh --build .`, or
+log in first with a GitHub token that has `read:packages`:
+
+```sh
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
+bash scripts/install.sh --domain meet.example.com --email admin@example.com
+```
+
+The installer stops with this hint when the images cannot be pulled.
 
 ### First admin steps
 
@@ -63,6 +80,11 @@ list.
    `BEDROCK_*` values (or `LLM_OPENAI_*` for an OpenAI-compatible server) from
    `.env.example`.
 5. Optional: SMTP (`OPENMEET_SMTP_*`) for invite email.
+6. Optional: live captions, the live transcript and spoken translation. Set
+   `COMPOSE_PROFILES=captions`, `SPEECH_PROVIDER=humain` with
+   `HUMAIN_STT_API_KEY` (or `aws`, or `openai-compatible` with
+   `SPEECH_OPENAI_*`), plus the Bedrock settings from step 4 for translation,
+   then run `docker compose up -d`. This starts the `meeting-agent` service.
 
 ### Upgrades and operations
 
@@ -73,7 +95,8 @@ docker compose ps                 # health of every service
 docker compose logs -f web worker # app logs
 ```
 
-Pin a release with `--version v1.2.3` (stored as `OPENMEET_VERSION`). Back up
+Pin a release with `--version 1.2.3` (stored as `OPENMEET_VERSION`).
+`--upgrade` keeps every value in `.env`, including the generated secrets. Back up
 the `.env` file and the `postgres_data`, `mongo_data`, `rocketchat_uploads` and
 `storage_data` volumes. `docker compose exec postgres pg_dump -U openmeet
 openmeet` produces a logical dump.
@@ -85,14 +108,15 @@ openmeet` produces a logical dump.
 | Service | Image | Notes |
 | --- | --- | --- |
 | caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/` and LiveKit on `/livekit`. |
-| web | `ghcr.io/kastarter/openmeet-web` | Next.js standalone server, health at `/api/health`. |
+| web | `ghcr.io/kastarter/openmeet-web` | Next.js standalone server, health at `/api/health`. Includes headless LibreOffice (Meeting AI docx/pdf files, Office previews in chat). |
 | worker | `ghcr.io/kastarter/openmeet-worker` | `scripts/worker.mjs`: AI jobs, email outbox, reminders. |
 | migrate | worker image | `prisma migrate deploy`, then exits. web and worker wait for it. |
+| meeting-agent | worker image | Live captions, transcript and spoken translation. Only with `COMPOSE_PROFILES=captions`. |
 | postgres | `postgres:17` | Internal only. |
 | rocketchat, mongo, mongo-init | Rocket.Chat 8.5, MongoDB 8.2 | Single-node replica set. Internal only; the web app is the only client. |
 | livekit | `livekit/livekit-server:v1.13.11` | Media on 7881/tcp and 7882/udp, `room.auto_create: false`. |
 | searxng | `searxng/searxng:2026.10.30-ffa88e3ba` | Private web search for OpenMeet AI research (JSON API, internal only). Set `WEB_SEARCH_PROVIDER=brave` or `tavily` with its API key to use a hosted API instead, or `off` to disable research. |
-| storage | `rustfs/rustfs:1.0.6` | S3-compatible storage. MinIO stopped publishing community images, so the stack ships RustFS. Set `S3_ENDPOINT` and the `S3_*` keys to use another S3 service. |
+| storage | `rustfs/rustfs:1.0.6` | S3-compatible storage. MinIO stopped publishing community images, so the stack ships RustFS. Set `S3_ENDPOINT` and the `S3_*` keys to use another S3 service. The app creates the bucket on its first upload. |
 
 Each service has a health check, and services start in dependency order.
 
@@ -123,6 +147,12 @@ scripts/install.sh --dir ~/openmeet-test --project openmeet-test \
 # open https://localhost:8443 (Caddy's internal CA; accept the warning)
 docker compose --project-directory ~/openmeet-test down -v
 ```
+
+Docker in a VM (Colima, Docker Desktop) forwards TCP ports to the Mac but not
+UDP. For real UDP media, give the VM an address (`colima start
+--network-address`) and add `--set LIVEKIT_NODE_IP=<VM address>`; otherwise
+calls fall back to TCP. Colima only mounts `$HOME` by default, so put `--dir`
+under it or add a `--mount` for the directory.
 
 ## Container images
 
@@ -201,12 +231,10 @@ section. No button is provided until a maintained template exists.
 - Recording is not on LiveKit yet. The worker still scans `JIBRI_RECORDINGS_DIR`
   (an empty volume in the stack) and would call `docker` for ffmpeg, which is not
   available inside the worker container. Recording will move to LiveKit Egress.
-- Live captions and translation are off in this stack, because the meeting
-  agent that produces them is not in it yet.
-- The meeting agent (`apps/web/scripts/meeting-agent.mjs`) is not in the stack
-  yet. It loads TypeScript at runtime and listens on loopback only, so it needs
-  changes before it can run in its own container. `deploy/docker-compose.yml`
-  has a commented block for it.
+- The meeting agent (captions) joins calls from inside the Docker network but
+  reaches LiveKit media on the advertised public address. Cloud hosts that do
+  not route a VM's own public IP back to it (no hairpin NAT, for example AWS
+  Elastic IPs) can block the agent's media; check captions on the real server.
 - The worker image is about 1.9 GB because it installs every production
   dependency of the web app. A slimmer dependency set is possible later.
 - The Rocket.Chat admin UI is not exposed. Add a site block to the Caddyfile if
