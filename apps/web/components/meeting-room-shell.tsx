@@ -12,6 +12,7 @@ import {
   Captions,
   Check,
   ChevronDown,
+  Bot,
   Circle,
   Film,
   Hand,
@@ -1105,8 +1106,9 @@ export function MeetingRoomShell({
     participantCount,
     participantPresenceNotice,
     recordingStatus: callRecordingStatus,
-    roomAdminAvailable,
     setLobbyEnabled,
+    setVoiceAgentEnabled,
+    voiceAgent,
     startRecording,
     session,
     setLayout,
@@ -1703,16 +1705,12 @@ export function MeetingRoomShell({
                 ? `Participants (${waitingCount} waiting)`
                 : `Participants (${participantCount})`}
             </DropdownMenu.Item>
-            {/* Raise hand writes a participant attribute through the server
-                API, which a hosted LiveKit does not offer. */}
-            {roomAdminAvailable ? (
-              <DropdownMenu.Item
-                icon={<Hand className="size-4" />}
-                onClick={handleToggleRaiseHand}
-              >
-                {isHandRaised ? "Lower hand" : "Raise hand"}
-              </DropdownMenu.Item>
-            ) : null}
+            <DropdownMenu.Item
+              icon={<Hand className="size-4" />}
+              onClick={handleToggleRaiseHand}
+            >
+              {isHandRaised ? "Lower hand" : "Raise hand"}
+            </DropdownMenu.Item>
             {liveCaptions.available ? (
               <DropdownMenu.Item
                 icon={<Captions className="size-4" />}
@@ -1777,6 +1775,24 @@ export function MeetingRoomShell({
               {meetingLobbyEnabled ? "Turn off waiting room" : "Turn on waiting room"}
             </DropdownMenu.Item>
           </>
+        ) : null}
+        {isHost && voiceAgent ? (
+          <DropdownMenu.Item
+            icon={<Bot className="size-4" />}
+            onClick={() => {
+              const enable = !voiceAgent.enabled;
+              toast.info(
+                enable
+                  ? "Adding the HUMAIN voice agent. The call reconnects for a moment."
+                  : "Removing the HUMAIN voice agent. The call reconnects for a moment.",
+              );
+              void setVoiceAgentEnabled(enable).then((ok) => {
+                if (!ok) toast.error("The voice agent could not be changed. Try again.");
+              });
+            }}
+          >
+            {voiceAgent.enabled ? "Remove HUMAIN voice agent" : "Add HUMAIN voice agent"}
+          </DropdownMenu.Item>
         ) : null}
         {RECORDING_AVAILABLE && isHost ? (
           <DropdownMenu.Item
@@ -1927,15 +1943,13 @@ export function MeetingRoomShell({
             <MessageCircle className="size-5" />
           </MeetingDockButton>
           <MeetingDockDivider />
-          {roomAdminAvailable ? (
-            <MeetingDockButton
-              active={isHandRaised}
-              label={isHandRaised ? "Lower hand" : "Raise hand"}
-              onClick={handleToggleRaiseHand}
-            >
-              <Hand className="size-5" />
-            </MeetingDockButton>
-          ) : null}
+          <MeetingDockButton
+            active={isHandRaised}
+            label={isHandRaised ? "Lower hand" : "Raise hand"}
+            onClick={handleToggleRaiseHand}
+          >
+            <Hand className="size-5" />
+          </MeetingDockButton>
           <MeetingDockReactions controlSurface={controlSurface} />
           <MeetingDockButton
             active={liveCaptions.active}

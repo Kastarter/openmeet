@@ -135,6 +135,46 @@ Each service has a health check, and services start in dependency order.
 - One LiveKit node handles a few hundred participants. Multi-node needs Redis
   and is out of scope for this compose file.
 
+### Hosted LiveKit (HUMAIN token endpoint)
+
+Calls can run on HUMAIN's managed LiveKit instead of the bundled server. Set
+in `.env` and run `docker compose up -d`:
+
+```sh
+LIVEKIT_TOKEN_PROVIDER=humain-endpoint
+HUMAIN_VOICE_AGENT_URL=wss://...          # from HUMAIN
+HUMAIN_VOICE_AGENT_TOKEN_URL=https://...  # from HUMAIN
+HUMAIN_VOICE_AGENT_KEY=...
+HUMAIN_VOICE_AGENT_SECRET=...
+```
+
+OpenMeet still runs every access check (waiting room, guest scope, ended
+meetings) and then asks the endpoint for the join token. Rooms are named
+`om-<HMAC(slug, secret)>` (`LIVEKIT_ROOM_NAME_SECRET`, else `BETTER_AUTH_SECRET`)
+so they cannot be guessed on the shared server. The bundled `livekit` service
+then sits idle.
+
+Differences and limits, because the endpoint gives no room admin and there is
+no server API:
+
+- Host mute, mute all and remove are hidden. Raise hand works as a data
+  message plus portal state. "End meeting for all" is a host message that
+  clients act on after the meeting status confirms it.
+- Who is in a call comes from client pings (`/livekit/presence`) held in the
+  web process's memory. One web process (this compose stack) is correct;
+  behind several processes each sees only its own pings, which affects
+  in-call chat access, waiting-room re-admission and the meeting agent.
+- Webinar attendees: the endpoint always grants publish, so the app keeps
+  attendees from publishing on the client only. A modified client could still
+  publish into the webinar room.
+- A join token is valid for 6 hours and cannot be revoked; someone removed or
+  whose meeting ended could reconnect to that room name until it expires
+  (nobody else gets a token for it).
+- Hosts can add HUMAIN's voice agent as a test participant (More > Add HUMAIN
+  voice agent). The provider dispatches it only when a room is created, so
+  the call moves to a fresh room and everyone reconnects for a moment. It
+  shows as "HUMAIN voice agent" and never counts as a person.
+
 ### Local test of the full stack
 
 From a checkout, on a Mac or Linux machine with Docker:

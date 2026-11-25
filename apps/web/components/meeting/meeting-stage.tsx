@@ -27,7 +27,9 @@ import { Hand, LoaderCircle, MicOff, MonitorUp, Volume2, WifiOff } from "lucide-
 import {
   HAND_RAISED_ATTRIBUTE,
   isAgentParticipant,
+  isVisibleAgent,
   readParticipantProfile,
+  VOICE_AGENT_LABEL,
 } from "@/components/meeting/livekit-room";
 
 export type MeetingStageLayout = "grid" | "speaker";
@@ -172,7 +174,9 @@ function ParticipantTile({
     (participant.isLocal || trackRef.publication.isSubscribed);
   const profile = readParticipantProfile(participant);
   const handRaised = Boolean(Number(attributes?.[HAND_RAISED_ATTRIBUTE] ?? 0));
-  const displayName = (name || identity || "Participant") + (participant.isLocal ? " (You)" : "");
+  const displayName = isVisibleAgent(participant)
+    ? VOICE_AGENT_LABEL
+    : (name || identity || "Participant") + (participant.isLocal ? " (You)" : "");
   const avatarSize = tiny ? "sm" : compact ? "lg" : "2xl";
 
   return (
@@ -207,12 +211,12 @@ function ParticipantTile({
             <MonitorUp className="size-8 text-white/50" />
           ) : (
             <Avatar
-              alt={name || identity}
+              alt={isVisibleAgent(participant) ? VOICE_AGENT_LABEL : name || identity}
               className={cn(
                 "shadow-lg",
                 isSpeaking ? "ring-2 ring-primary ring-offset-2 ring-offset-[#16191d]" : null,
               )}
-              fallback={name || identity}
+              fallback={isVisibleAgent(participant) ? "AI" : name || identity}
               shape="circle"
               size={avatarSize}
               softColor="slate"
@@ -295,7 +299,10 @@ export function MeetingStage({
   );
   // Agent participants (the "OpenMeet AI" captions agent) never get a tile.
   const cameraTracks = useMemo(
-    () => allCameraTracks.filter((trackRef) => !isAgentParticipant(trackRef.participant)),
+    () =>
+      allCameraTracks.filter(
+        (trackRef) => !isAgentParticipant(trackRef.participant) || isVisibleAgent(trackRef.participant),
+      ),
     [allCameraTracks],
   );
   const screenShareTracks = useTracks([Track.Source.ScreenShare], {

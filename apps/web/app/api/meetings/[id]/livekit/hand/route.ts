@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { LiveKitNotConfiguredError, setParticipantHandRaised } from "@/lib/livekit";
+import { setHostedHand } from "@/lib/livekit-presence";
+import { isHostedLiveKit } from "@/lib/livekit-token-endpoint";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 
 export const runtime = "nodejs";
@@ -59,6 +61,17 @@ export async function POST(request: Request, { params }: RouteContext) {
     return NextResponse.json(
       { error: "host_required" },
       { headers: NO_STORE_HEADERS, status: 403 },
+    );
+  }
+
+  if (isHostedLiveKit()) {
+    // No server API on a hosted LiveKit: keep the state here and let the
+    // client broadcast it as a "hand" data message.
+    const raisedAt = parsed.data.raised ? Date.now() : null;
+    setHostedHand(access.slug, target, raisedAt);
+    return NextResponse.json(
+      { hosted: true, identity: target, ok: true, raisedAt },
+      { headers: NO_STORE_HEADERS },
     );
   }
 

@@ -13,6 +13,13 @@ import {
   requestHostedLiveKitToken,
 } from "@/lib/livekit-token-endpoint";
 import { listHostedCallIdentities } from "@/lib/livekit-presence";
+import {
+  claimVoiceAgentDispatch,
+  hostedRoomName,
+  hostedVoiceAgentEnabled,
+  HUMAIN_VOICE_AGENT_METADATA,
+  HUMAIN_VOICE_AGENT_NAME,
+} from "@/lib/livekit-hosted-rooms";
 
 /**
  * Server side of the meeting call surface.
@@ -93,6 +100,8 @@ function requireLiveKitConfig() {
 
 /** One LiveKit room per meeting, named from the meeting slug. */
 export function liveKitRoomNameForSlug(slug: string) {
+  // A shared hosted server gets unguessable names (HMAC of slug + generation).
+  if (isHostedLiveKit()) return hostedRoomName(slug);
   return `${ROOM_NAME_PREFIX}${slug}`;
 }
 
@@ -122,6 +131,9 @@ export async function mintMeetingAccessToken({
     // The hosted endpoint takes attributes but no metadata: the avatar rides
     // in an attribute, which readParticipantProfile also reads.
     const hosted = await requestHostedLiveKitToken({
+      agent: claimVoiceAgentDispatch(slug)
+        ? { name: HUMAIN_VOICE_AGENT_NAME, roomMetadata: HUMAIN_VOICE_AGENT_METADATA }
+        : undefined,
       attributes: {
         "openmeet.role": role,
         ...(metadata.avatarUrl ? { "openmeet.avatarUrl": metadata.avatarUrl } : {}),
@@ -183,8 +195,13 @@ export class LiveKitRoomAdminUnavailableError extends Error {
 }
 
 /** What the call UI may offer on this LiveKit backend. */
-export function liveKitCapabilities() {
-  return { roomAdmin: !isHostedLiveKit() };
+export function liveKitCapabilities(slug?: string) {
+  const hosted = isHostedLiveKit();
+  return {
+    roomAdmin: !hosted,
+    // HUMAIN's voice agent as a test participant (hosted LiveKit only).
+    voiceAgent: hosted ? { enabled: slug ? hostedVoiceAgentEnabled(slug) : false } : null,
+  };
 }
 
 function roomService() {

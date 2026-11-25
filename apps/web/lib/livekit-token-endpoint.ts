@@ -8,8 +8,9 @@ import "server-only";
  * The endpoint mints a join token for any identity and room name we ask for
  * (publish, subscribe and data, never roomAdmin). We have no server API there,
  * so room creation, deletion, moderation and listing are unavailable; every
- * OpenMeet access check still runs before we ask for a token. Never send
- * `agentName`: that dispatches the provider's AI agent into the room.
+ * OpenMeet access check still runs before we ask for a token. `agentName`
+ * dispatches HUMAIN's voice agent and is sent only when a host asked for it
+ * (lib/livekit-hosted-rooms.ts).
  *
  * HUMAIN_VOICE_AGENT_TOKEN_URL  POST endpoint
  * HUMAIN_VOICE_AGENT_KEY / _SECRET  sent as "Authorization: Bearer KEY:SECRET"
@@ -56,6 +57,8 @@ export class HostedLiveKitTokenError extends Error {
 
 /** Asks the hosted endpoint for a join token. Throws when it is not configured or refuses. */
 export async function requestHostedLiveKitToken(input: {
+  /** Only for the HUMAIN voice agent test participant; dispatches on room creation. */
+  agent?: { name: string; roomMetadata: Record<string, string> };
   attributes?: Record<string, string>;
   identity: string;
   participantName?: string;
@@ -69,6 +72,7 @@ export async function requestHostedLiveKitToken(input: {
       identity: input.identity,
       participantName: input.participantName,
       roomName: input.roomName,
+      ...(input.agent ? { agentName: input.agent.name, roomMetadata: input.agent.roomMetadata } : {}),
     }),
     headers: {
       Authorization: `Bearer ${config.key}:${config.secret}`,

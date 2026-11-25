@@ -49,3 +49,31 @@ export function hostedCallCounts(now = Date.now()) {
   }
   return counts;
 }
+
+// Raised hands on a hosted LiveKit, where participant attributes cannot be
+// written from the server. Clients also broadcast a "hand" data message; this
+// copy lets someone who joins later see hands that are already up.
+function hands(): Map<string, Map<string, number>> {
+  const holder = globalThis as typeof globalThis & { __openMeetHostedHands?: Map<string, Map<string, number>> };
+  holder.__openMeetHostedHands ??= new Map();
+  return holder.__openMeetHostedHands;
+}
+
+export function setHostedHand(slug: string, identity: string, raisedAt: number | null) {
+  const all = hands();
+  const room = all.get(slug) ?? new Map<string, number>();
+  if (raisedAt === null) room.delete(identity);
+  else room.set(identity, raisedAt);
+  if (room.size) all.set(slug, room);
+  else all.delete(slug);
+}
+
+/** Hands that are up, for people still in the call. */
+export function listHostedHands(slug: string, now = Date.now()) {
+  const present = listHostedCallIdentities(slug, now);
+  const result: Record<string, number> = {};
+  for (const [identity, raisedAt] of hands().get(slug) ?? []) {
+    if (present.has(identity)) result[identity] = raisedAt;
+  }
+  return result;
+}

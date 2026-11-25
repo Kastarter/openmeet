@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import type { Participant, Room, RoomEventCallbacks } from "livekit-client";
+import { ParticipantEvent, RoomEvent, type Participant, type Room, type RoomEventCallbacks } from "livekit-client";
 
 /**
  * Low-level seam onto the persistent LiveKit `Room`.
@@ -96,7 +96,11 @@ export type OpenMeetingBroadcast =
   | { identity: string; kind: "ask-unmute" }
   | { identity: string; kind: "lower-hand" }
   /** A host ended the meeting; receivers confirm with the meeting status. */
-  | { kind: "meeting-ended" };
+  | { kind: "meeting-ended" }
+  /** Hosted LiveKit: the call moved to a fresh room (voice agent added/removed). */
+  | { kind: "call-moved" }
+  /** Hosted LiveKit: a hand went up (raisedAt) or down (null). */
+  | { identity: string; kind: "hand"; raisedAt: number | null };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -166,6 +170,18 @@ export function parseMeetingMessage(payload: Uint8Array): OpenMeetingBroadcast |
     return { kind: "meeting-ended" };
   }
 
+  if (record.kind === "call-moved") {
+    return { kind: "call-moved" };
+  }
+
+  if (
+    record.kind === "hand" &&
+    typeof record.identity === "string" &&
+    (record.raisedAt === null || (typeof record.raisedAt === "number" && Number.isFinite(record.raisedAt)))
+  ) {
+    return { identity: record.identity.slice(0, 200), kind: "hand", raisedAt: record.raisedAt as number | null };
+  }
+
   if (
     (record.kind === "ask-unmute" || record.kind === "lower-hand") &&
     typeof record.identity === "string"
@@ -215,6 +231,17 @@ export function isAgentParticipant(participant: Pick<Participant, "identity" | "
   return participant.isAgent || participant.identity === MEETING_AGENT_IDENTITY;
 }
 
+/**
+ * Agents that should show in the call as a tile: everything but OpenMeet AI
+ * (our captions agent), for example HUMAIN's voice agent added as a test
+ * participant. They still never count as people (attendance, counts, notes).
+ */
+export function isVisibleAgent(participant: Pick<Participant, "identity" | "isAgent">) {
+  return isAgentParticipant(participant) && participant.identity !== MEETING_AGENT_IDENTITY;
+}
+
+export const VOICE_AGENT_LABEL = "HUMAIN voice agent";
+
 export const HAND_RAISED_ATTRIBUTE = "openmeet.handRaisedAt";
 
 export function readHandRaisedAt(participant: Participant) {
@@ -242,6 +269,15 @@ export async function setMeetingHandRaised(
     );
 
     if (response.ok) {
+      const payload = (await response.json().catch(() => null)) as
+        | { hosted?: unknown; identity?: unknown; raisedAt?: unknown }
+        | null;
+      // Hosted LiveKit: the server cannot set the attribute, so tell everyone.
+      if (payload?.hosted === true && typeof payload.identity === "string") {
+        const raisedAt = typeof payload.raisedAt === "number" ? payload.raisedAt : null;
+        applyHandState(payload.identity, raisedAt);
+        broadcastMeetingMessage({ identity: payload.identity, kind: "hand", raisedAt });
+      }
       return null;
     }
 
@@ -289,4 +325,26 @@ export async function moderateMeetingParticipant(
   } catch {
     return "The action could not be completed. Check your connection.";
   }
+}
+
+/**
+ * Hosted LiveKit: show a hand state that arrived as a data message (or from
+ * the presence endpoint) as if it were the participant attribute, so every
+ * reader (tiles, roster, raised-hands panel) keeps working unchanged.
+ */
+export function applyHandState(identity: string, raisedAt: number | null) {
+  const room = activeRoom;
+  if (!room) return;
+  const participant =
+    room.localParticipant.identity === identity
+      ? room.localParticipant
+      : room.remoteParticipants.get(identity);
+  if (!participant) return;
+  const next = { ...participant.attributes };
+  if (raisedAt === null) delete next[HAND_RAISED_ATTRIBUTE];
+  else next[HAND_RAISED_ATTRIBUTE] = String(raisedAt);
+  const changed = { [HAND_RAISED_ATTRIBUTE]: raisedAt === null ? "" : String(raisedAt) };
+  (participant as unknown as { attributes: Record<string, string> }).attributes = next;
+  participant.emit(ParticipantEvent.AttributesChanged, changed);
+  room.emit(RoomEvent.ParticipantAttributesChanged, changed, participant);
 }

@@ -65,7 +65,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     });
 
     return NextResponse.json(
-      { ...grant, capabilities: liveKitCapabilities(), role: access.role },
+      { ...grant, capabilities: liveKitCapabilities(access.slug), role: access.role },
       { headers: NO_STORE_HEADERS },
     );
   } catch (error) {

@@ -367,7 +367,7 @@ const SHARE_SOURCE_COPY: Record<ShareSource, { description: string; frameRate: n
   screen: {
     description:
       "Best for slides and documents. Sharpness is prioritised over motion.",
-    frameRate: 5,
+    frameRate: 15,
   },
   tab: {
     description: "Best for video or animation played in a browser tab.",

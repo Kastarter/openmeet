@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
+import { hostedRoomForAgent } from "@/lib/livekit-hosted-rooms";
 import { hostedCallCounts } from "@/lib/livekit-presence";
 
 export const runtime = "nodejs";
@@ -24,5 +25,11 @@ export async function GET(request: Request) {
   if (!expected || !provided || !secretsMatch(provided, expected)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return NextResponse.json({ calls: hostedCallCounts() }, { headers: { "Cache-Control": "no-store" } });
+  const calls = hostedCallCounts();
+  const rooms: Record<string, string> = {};
+  for (const slug of Object.keys(calls)) {
+    const room = hostedRoomForAgent(slug);
+    if (room) rooms[slug] = room;
+  }
+  return NextResponse.json({ calls, rooms }, { headers: { "Cache-Control": "no-store" } });
 }

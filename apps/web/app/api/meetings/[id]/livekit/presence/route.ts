@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { isHostedLiveKit } from "@/lib/livekit-token-endpoint";
-import { markCallPresence } from "@/lib/livekit-presence";
+import { listHostedHands, markCallPresence } from "@/lib/livekit-presence";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 
 export const runtime = "nodejs";
@@ -47,4 +47,22 @@ export async function POST(request: Request, { params }: RouteContext) {
   }
   markCallPresence(access.slug, user.id, true);
   return new NextResponse(null, { headers: NO_STORE_HEADERS, status: 204 });
+}
+
+/** Raised hands in the call, for someone who just joined (hosted LiveKit only). */
+export async function GET(request: Request, { params }: RouteContext) {
+  if (!isHostedLiveKit()) {
+    return NextResponse.json({ hands: {} }, { headers: NO_STORE_HEADERS });
+  }
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "unauthorized" }, { headers: NO_STORE_HEADERS, status: 401 });
+  }
+  const slug = new URL(request.url).searchParams.get("slug")?.trim() ?? "";
+  const meetingId = (await params).id.trim();
+  const access = slug ? await resolveMeetingCallAccess(user, meetingId, slug) : null;
+  if (!access?.ok) {
+    return NextResponse.json({ error: "forbidden" }, { headers: NO_STORE_HEADERS, status: 403 });
+  }
+  return NextResponse.json({ hands: listHostedHands(access.slug) }, { headers: NO_STORE_HEADERS });
 }

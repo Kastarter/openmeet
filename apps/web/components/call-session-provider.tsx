@@ -36,6 +36,8 @@ import {
   type LiveCaptionsController,
 } from "@/components/live-captions-card";
 import {
+  applyHandState,
+  broadcastMeetingMessage,
   isAgentParticipant,
   HAND_RAISED_ATTRIBUTE,
   OPENMEET_CONTROL_TOPIC,
@@ -130,6 +132,10 @@ interface CallSessionContextValue {
    * raise hand). False on a hosted LiveKit reached through a token endpoint.
    */
   roomAdminAvailable: boolean;
+  /** Hosted LiveKit only: HUMAIN voice agent state, null when not offered. */
+  voiceAgent: { enabled: boolean } | null;
+  /** Host: add or remove the HUMAIN voice agent (moves the call to a fresh room). */
+  setVoiceAgentEnabled: (enabled: boolean) => Promise<boolean>;
   isScreenSharing: boolean;
   layout: MeetingStageLayout;
   liveCaptions: LiveCaptionsController;
@@ -301,6 +307,10 @@ class CallTokenError extends Error {
 interface CallGrant {
   /** False on a hosted LiveKit: no server room admin (moderation, hand attribute). */
   roomAdmin: boolean;
+  /** Who may publish media: webinar attendees may not, even where the token allows it. */
+  role: string | null;
+  /** Hosted LiveKit: HUMAIN voice agent test participant, null elsewhere. */
+  voiceAgent: { enabled: boolean } | null;
   token: string;
   url: string;
 }
@@ -317,7 +327,13 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
     },
   );
   const payload = (await response.json().catch(() => null)) as
-    | { capabilities?: { roomAdmin?: unknown }; error?: unknown; token?: unknown; url?: unknown }
+    | {
+        capabilities?: { roomAdmin?: unknown; voiceAgent?: { enabled?: unknown } | null };
+        error?: unknown;
+        role?: unknown;
+        token?: unknown;
+        url?: unknown;
+      }
     | null;
 
   if (!response.ok) {
@@ -332,9 +348,13 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
   }
 
   return {
+    role: typeof payload.role === "string" ? payload.role : null,
     roomAdmin: payload.capabilities?.roomAdmin !== false,
     token: payload.token,
     url: payload.url,
+    voiceAgent: payload.capabilities?.voiceAgent
+      ? { enabled: payload.capabilities.voiceAgent.enabled === true }
+      : null,
   } satisfies CallGrant;
 }
 
@@ -861,6 +881,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [hasStageTarget, setHasStageTarget] = useState(false);
   const [hasJoined, setHasJoined] = useState(false);
   const [roomAdminAvailable, setRoomAdminAvailable] = useState(true);
+  const [voiceAgent, setVoiceAgent] = useState<{ enabled: boolean } | null>(null);
+  const retrySessionRef = useRef<() => boolean>(() => false);
+  // Webinar attendees never publish, even where the token would allow it
+  // (a hosted LiveKit token endpoint always grants publish).
+  const canPublishRef = useRef(true);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -1103,6 +1128,30 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     return true;
   }, [session]);
 
+  useEffect(() => {
+    retrySessionRef.current = retrySession;
+  }, [retrySession]);
+
+  const setVoiceAgentEnabled = useCallback(
+    async (enabled: boolean) => {
+      if (!session?.meetingId || !session.roomName) return false;
+      const response = await fetch(
+        `/api/meetings/${encodeURIComponent(session.meetingId)}/livekit/voice-agent`,
+        {
+          body: JSON.stringify({ enabled, slug: session.roomName }),
+          headers: { "Content-Type": "application/json" },
+          method: "POST",
+        },
+      ).catch(() => null);
+      if (!response?.ok) return false;
+      // The agent is dispatched only into a new room: everyone moves there.
+      broadcastMeetingMessage({ kind: "call-moved" });
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+      return retrySession();
+    },
+    [retrySession, session],
+  );
+
   const toggleAudio = useCallback(() => {
     const participant = roomRef.current?.localParticipant;
 
@@ -1113,6 +1162,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     }
 
     const next = !participant.isMicrophoneEnabled;
+    if (next && !canPublishRef.current) {
+      toast.info("Attendees listen in this webinar; the hosts speak.");
+      return;
+    }
     void participant.setMicrophoneEnabled(next).catch(() => {
       toast.error("Your microphone could not be turned on. Check the browser permission.");
     });
@@ -1127,6 +1180,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     }
 
     const next = !participant.isCameraEnabled;
+    if (next && !canPublishRef.current) {
+      toast.info("Attendees listen in this webinar; the hosts speak.");
+      return;
+    }
     void participant.setCameraEnabled(next).catch(() => {
       toast.error("Your camera could not be turned on. Check the browser permission.");
     });
@@ -1140,14 +1197,21 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     }
 
     const next = !participant.isScreenShareEnabled;
+    if (next && !canPublishRef.current) {
+      toast.info("Attendees cannot share their screen in this webinar.");
+      return;
+    }
     const frameRate = options.frameRate ?? 15;
+    // Text and slides stay sharp at 15 fps ("detail"); a 30 fps tab share is
+    // video, so it favours smooth motion.
+    const motion = frameRate >= 30;
     void participant
       .setScreenShareEnabled(
         next,
         {
           // Tab/system audio is offered by the browser where supported.
           audio: true,
-          contentHint: frameRate <= 5 ? "detail" : "motion",
+          contentHint: motion ? "motion" : "detail",
           resolution: { ...ScreenSharePresets.h1080fps15.resolution, frameRate },
           selfBrowserSurface: "exclude",
           surfaceSwitching: "include",
@@ -1155,7 +1219,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         },
         {
           screenShareEncoding: {
-            ...ScreenSharePresets.h1080fps15.encoding,
+            ...(motion ? ScreenSharePresets.h1080fps30 : ScreenSharePresets.h1080fps15).encoding,
             maxFramerate: frameRate,
           },
         },
@@ -1327,6 +1391,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       disconnectOnPageLeave: true,
       dynacast: true,
       publishDefaults: {
+        // ~40 kbps Opus for speech (LiveKit's speech preset is 24 kbps);
+        // DTX and RED as LiveKit recommends for voice.
+        audioPreset: { maxBitrate: 40_000 },
         dtx: true,
         red: true,
         screenShareEncoding: ScreenSharePresets.h1080fps15.encoding,
@@ -1603,6 +1670,25 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         const message = parseMeetingMessage(payload);
         const local = room.localParticipant;
 
+        if (message?.kind === "hand") {
+          // Hosted LiveKit hand raise: your own hand, or a host lowering one.
+          const sender = _participant;
+          if (
+            sender &&
+            (sender.identity === message.identity ||
+              (message.raisedAt === null && sender.attributes["openmeet.role"] === "host"))
+          ) {
+            applyHandState(message.identity, message.raisedAt);
+          }
+          return;
+        }
+
+        if (message?.kind === "call-moved" && _participant?.attributes["openmeet.role"] === "host") {
+          toast.info("The host restarted the call. Reconnecting…");
+          retrySessionRef.current();
+          return;
+        }
+
         // A hosted LiveKit room cannot be deleted from the server, so "End
         // meeting for all" also arrives as a host message. The meeting status
         // decides, so a spoofed message cannot end anyone's call.
@@ -1649,7 +1735,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             action: {
               label: "Unmute",
               onClick: () => {
-                void local.setMicrophoneEnabled(true).catch(() => undefined);
+                if (canPublishRef.current) {
+                  void local.setMicrophoneEnabled(true).catch(() => undefined);
+                }
               },
             },
             duration: 10_000,
@@ -1710,6 +1798,22 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         setConnectionFailure(null);
         setConnectionState("connected");
         setRoomAdminAvailable(grant.roomAdmin);
+        if (!grant.roomAdmin) {
+          // Hosted LiveKit: hands already up live in the portal, not in attributes.
+          void fetch(
+            `/api/meetings/${encodeURIComponent(meetingId)}/livekit/presence?slug=${encodeURIComponent(roomName)}`,
+            { cache: "no-store" },
+          )
+            .then((response) => (response.ok ? response.json() : null))
+            .then((payload: { hands?: Record<string, number> } | null) => {
+              if (!isCurrent()) return;
+              for (const [identity, raisedAt] of Object.entries(payload?.hands ?? {})) {
+                applyHandState(identity, raisedAt);
+              }
+            })
+            .catch(() => undefined);
+        }
+        setVoiceAgent(grant.voiceAgent);
         setHasJoined(true);
         setStatus("ready");
         syncParticipantCount();
@@ -1721,7 +1825,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           void room.switchActiveDevice("audiooutput", audioOutput).catch(() => undefined);
         }
 
-        const canPublish = room.localParticipant.permissions?.canPublish !== false;
+        const canPublish =
+          room.localParticipant.permissions?.canPublish !== false && grant.role !== "attendee";
+        canPublishRef.current = canPublish;
         const startAudioMuted = sessionRef.current?.startWithAudioMuted ?? false;
         const startVideoMuted = sessionRef.current?.startWithVideoMuted ?? false;
 
@@ -1950,6 +2056,8 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       isPoorConnectionQuality: effectivePoorQuality,
       isScreenSharing,
       roomAdminAvailable,
+      setVoiceAgentEnabled,
+      voiceAgent,
       layout,
       liveCaptions,
       minimizeCall,
@@ -1986,6 +2094,8 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       effectivePoorQuality,
       isScreenSharing,
       roomAdminAvailable,
+      setVoiceAgentEnabled,
+      voiceAgent,
       layout,
       liveCaptions,
       minimizeCall,

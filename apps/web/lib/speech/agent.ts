@@ -491,7 +491,10 @@ class MeetingRoomSession {
 }
 
 /** Calls with people in them, from the portal (hosted LiveKit only). */
-async function fetchHostedCallCounts(): Promise<Record<string, number>> {
+async function fetchHostedCallCounts(): Promise<{
+  calls: Record<string, number>;
+  rooms: Record<string, string>;
+}> {
   const base =
     process.env.CAPTIONS_PORTAL_INTERNAL_URL?.trim() ||
     process.env.OPENMEET_PORTAL_URL?.trim() ||
@@ -505,8 +508,8 @@ async function fetchHostedCallCounts(): Promise<Record<string, number>> {
     signal: AbortSignal.timeout(5_000),
   });
   if (!response.ok) throw new Error(`call presence answered ${response.status}`);
-  const body = (await response.json()) as { calls?: Record<string, number> };
-  return body.calls ?? {};
+  const body = (await response.json()) as { calls?: Record<string, number>; rooms?: Record<string, string> };
+  return { calls: body.calls ?? {}, rooms: body.rooms ?? {} };
 }
 
 export function createMeetingAgent(options: MeetingAgentOptions = {}) {
@@ -525,14 +528,21 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
     const hosted = isHostedLiveKit();
     const service = hosted ? null : new RoomServiceClient(config.httpUrl, config.apiKey, config.apiSecret);
     const active = new Map<string, number>();
+    const hostedRoomNames = new Map<string, string>();
     if (service) {
       const rooms = (await service.listRooms()).filter((room) => room.name.startsWith(ROOM_PREFIX));
       for (const room of rooms) active.set(room.name.slice(ROOM_PREFIX.length), room.numParticipants);
     } else {
       // No listRooms on a hosted LiveKit: the portal knows who is in which
       // call from the clients' presence pings.
-      for (const [slug, people] of Object.entries(await fetchHostedCallCounts())) {
-        active.set(slug, people);
+      const hosted = await fetchHostedCallCounts();
+      for (const [slug, people] of Object.entries(hosted.calls)) {
+        // Rooms on a hosted server have unguessable names the portal gives us.
+        const room = hosted.rooms[slug];
+        if (room) {
+          active.set(slug, people);
+          hostedRoomNames.set(slug, room);
+        }
       }
     }
 
@@ -556,7 +566,7 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
 
     const wanted = new Map<string, string>();
     for (const meeting of meetings) {
-      const roomName = `${ROOM_PREFIX}${meeting.slug}`;
+      const roomName = hostedRoomNames.get(meeting.slug) ?? `${ROOM_PREFIX}${meeting.slug}`;
       const joined = sessions.get(roomName);
       // listRooms counts the agent and participants still leaving, so ask for the people.
       const humans = joined
