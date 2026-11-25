@@ -4,8 +4,10 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   ensureMeetingRoom,
   LiveKitNotConfiguredError,
+  liveKitCapabilities,
   mintMeetingAccessToken,
 } from "@/lib/livekit";
+import { HostedLiveKitTokenError } from "@/lib/livekit-token-endpoint";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 
 export const runtime = "nodejs";
@@ -63,10 +65,17 @@ export async function POST(request: Request, { params }: RouteContext) {
     });
 
     return NextResponse.json(
-      { ...grant, role: access.role },
+      { ...grant, capabilities: liveKitCapabilities(), role: access.role },
       { headers: NO_STORE_HEADERS },
     );
   } catch (error) {
+    if (error instanceof HostedLiveKitTokenError) {
+      console.error("[livekit] hosted token endpoint failed", error.message);
+      return NextResponse.json(
+        { error: "video_unavailable" },
+        { headers: NO_STORE_HEADERS, status: 503 },
+      );
+    }
     if (error instanceof LiveKitNotConfiguredError) {
       return NextResponse.json(
         { error: "video_unavailable" },

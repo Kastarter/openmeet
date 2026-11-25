@@ -1,0 +1,28 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { hostedCallCounts } from "@/lib/livekit-presence";
+
+export const runtime = "nodejs";
+
+function secretsMatch(provided: string, expected: string) {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * For the meeting agent on a hosted LiveKit (no listRooms): which calls have
+ * people in them right now, from client presence pings. Bearer is
+ * AI_JOB_RUNNER_SECRET (CAPTIONS_FINALIZE_SECRET outside production).
+ */
+export async function GET(request: Request) {
+  const expected =
+    process.env.AI_JOB_RUNNER_SECRET ??
+    (process.env.NODE_ENV === "production" ? undefined : process.env.CAPTIONS_FINALIZE_SECRET);
+  const authorization = request.headers.get("authorization") ?? "";
+  const provided = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  if (!expected || !provided || !secretsMatch(provided, expected)) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  return NextResponse.json({ calls: hostedCallCounts() }, { headers: { "Cache-Control": "no-store" } });
+}

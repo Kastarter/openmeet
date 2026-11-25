@@ -6,6 +6,7 @@ import { RoomEvent, Track, type Participant, type Room } from "livekit-client";
 import { toast } from "@openmeet/ui";
 
 import {
+  isAgentParticipant,
   broadcastMeetingMessage,
   getActiveMeetingRoom,
   HAND_RAISED_ATTRIBUTE,
@@ -121,7 +122,7 @@ function buildRoster(room: Room | null): Record<string, MeetingRosterEntry> {
 
   for (const participant of [room.localParticipant, ...room.remoteParticipants.values()]) {
     // The meeting agent shows as a chip on the stage, not as a person.
-    if (participant.identity && !participant.isAgent) {
+    if (participant.identity && !isAgentParticipant(participant)) {
       next[participant.identity] = toRosterEntry(participant);
     }
   }

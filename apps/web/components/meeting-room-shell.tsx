@@ -93,6 +93,7 @@ import {
 } from "@/components/meeting/use-meeting-control-surface";
 import { MeetingNotesPanel } from "@/components/meeting-notes-panel";
 import { MeetingParticipantChatPanel } from "@/components/meeting-participant-chat-panel";
+import { broadcastMeetingMessage } from "@/components/meeting/livekit-room";
 import type { CurrentUser } from "@/lib/auth";
 import type { StructuredNotesTemplate } from "@/lib/ai/templates";
 import {
@@ -1104,6 +1105,7 @@ export function MeetingRoomShell({
     participantCount,
     participantPresenceNotice,
     recordingStatus: callRecordingStatus,
+    roomAdminAvailable,
     setLobbyEnabled,
     startRecording,
     session,
@@ -1486,6 +1488,10 @@ export function MeetingRoomShell({
       }
 
       setIsEndMeetingConfirmOpen(false);
+      // On a hosted LiveKit the room is not deleted, so tell everyone.
+      broadcastMeetingMessage({ kind: "meeting-ended" });
+      // Give the reliable message a moment to leave before disconnecting.
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
       endCall({
         navigateTo: `${meetingPath}/notes?feedback=1`,
         normalEndForAll: true,
@@ -1697,12 +1703,16 @@ export function MeetingRoomShell({
                 ? `Participants (${waitingCount} waiting)`
                 : `Participants (${participantCount})`}
             </DropdownMenu.Item>
-            <DropdownMenu.Item
-              icon={<Hand className="size-4" />}
-              onClick={handleToggleRaiseHand}
-            >
-              {isHandRaised ? "Lower hand" : "Raise hand"}
-            </DropdownMenu.Item>
+            {/* Raise hand writes a participant attribute through the server
+                API, which a hosted LiveKit does not offer. */}
+            {roomAdminAvailable ? (
+              <DropdownMenu.Item
+                icon={<Hand className="size-4" />}
+                onClick={handleToggleRaiseHand}
+              >
+                {isHandRaised ? "Lower hand" : "Raise hand"}
+              </DropdownMenu.Item>
+            ) : null}
             {liveCaptions.available ? (
               <DropdownMenu.Item
                 icon={<Captions className="size-4" />}
@@ -1917,13 +1927,15 @@ export function MeetingRoomShell({
             <MessageCircle className="size-5" />
           </MeetingDockButton>
           <MeetingDockDivider />
-          <MeetingDockButton
-            active={isHandRaised}
-            label={isHandRaised ? "Lower hand" : "Raise hand"}
-            onClick={handleToggleRaiseHand}
-          >
-            <Hand className="size-5" />
-          </MeetingDockButton>
+          {roomAdminAvailable ? (
+            <MeetingDockButton
+              active={isHandRaised}
+              label={isHandRaised ? "Lower hand" : "Raise hand"}
+              onClick={handleToggleRaiseHand}
+            >
+              <Hand className="size-5" />
+            </MeetingDockButton>
+          ) : null}
           <MeetingDockReactions controlSurface={controlSurface} />
           <MeetingDockButton
             active={liveCaptions.active}

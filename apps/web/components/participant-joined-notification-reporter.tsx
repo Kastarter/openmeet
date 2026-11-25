@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { RoomEvent, type RemoteParticipant } from "livekit-client";
 import { useCallSession } from "@/components/call-session-provider";
-import { useActiveMeetingRoom } from "@/components/meeting/livekit-room";
+import { isAgentParticipant, useActiveMeetingRoom } from "@/components/meeting/livekit-room";
 
 const PARTICIPANT_PRESENCE_BURST_MS = 2_400;
 const MAX_PARTICIPANT_NAMES = 20;
@@ -71,7 +71,7 @@ export function ParticipantJoinedNotificationReporter() {
 
     const onParticipantJoined = (participant: RemoteParticipant) => {
       // The captions agent ("OpenMeet AI") is not a person joining.
-      if (!participant.identity || participant.identity === userId || participant.isAgent) {
+      if (!participant.identity || participant.identity === userId || isAgentParticipant(participant)) {
         return;
       }
 

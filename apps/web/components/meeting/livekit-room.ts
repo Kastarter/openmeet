@@ -94,7 +94,9 @@ export type OpenMeetingBroadcast =
   | { allowChat: boolean; allowReactions: boolean; kind: "options" }
   | { kind: "options-request" }
   | { identity: string; kind: "ask-unmute" }
-  | { identity: string; kind: "lower-hand" };
+  | { identity: string; kind: "lower-hand" }
+  /** A host ended the meeting; receivers confirm with the meeting status. */
+  | { kind: "meeting-ended" };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -160,6 +162,10 @@ export function parseMeetingMessage(payload: Uint8Array): OpenMeetingBroadcast |
     return { kind: "options-request" };
   }
 
+  if (record.kind === "meeting-ended") {
+    return { kind: "meeting-ended" };
+  }
+
   if (
     (record.kind === "ask-unmute" || record.kind === "lower-hand") &&
     typeof record.identity === "string"
@@ -190,10 +196,23 @@ export function readParticipantProfile(participant: Participant): MeetingPartici
     avatarUrl = null;
   }
 
+  if (!avatarUrl) {
+    // A hosted LiveKit token carries attributes only, so the avatar is one.
+    const attribute = participant.attributes["openmeet.avatarUrl"];
+    avatarUrl = attribute && /^(https?:\/\/|\/)/i.test(attribute) ? attribute : null;
+  }
+
   return {
     avatarUrl,
     isHost: participant.attributes["openmeet.role"] === "host",
   };
+}
+
+/** The OpenMeet AI participant. A hosted LiveKit gives it a standard (not agent) kind. */
+export const MEETING_AGENT_IDENTITY = "openmeet-ai";
+
+export function isAgentParticipant(participant: Pick<Participant, "identity" | "isAgent">) {
+  return participant.isAgent || participant.identity === MEETING_AGENT_IDENTITY;
 }
 
 export const HAND_RAISED_ATTRIBUTE = "openmeet.handRaisedAt";

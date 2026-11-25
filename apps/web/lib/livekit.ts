@@ -7,6 +7,12 @@ import {
   TrackType,
 } from "livekit-server-sdk";
 import type { CurrentUser } from "@/lib/auth";
+import {
+  hostedLiveKitConfig,
+  isHostedLiveKit,
+  requestHostedLiveKitToken,
+} from "@/lib/livekit-token-endpoint";
+import { listHostedCallIdentities } from "@/lib/livekit-presence";
 
 /**
  * Server side of the meeting call surface.
@@ -49,6 +55,11 @@ function toWebSocketUrl(value: string) {
 
 function toHttpUrl(value: string) {
   return value.replace(/^ws(s?):\/\//i, (_match, secure: string) => `http${secure}://`);
+}
+
+/** True when calls can connect: a local server we sign for, or a hosted token endpoint. */
+export function isLiveKitAvailable() {
+  return isHostedLiveKit() ? Boolean(hostedLiveKitConfig()) : Boolean(getLiveKitConfig());
 }
 
 export function getLiveKitConfig(): LiveKitServerConfig | null {
@@ -99,7 +110,6 @@ export async function mintMeetingAccessToken({
   slug: string;
   user: Pick<CurrentUser, "id" | "image" | "name">;
 }) {
-  const config = requireLiveKitConfig();
   const room = liveKitRoomNameForSlug(slug);
   const image = user.image?.trim() ?? "";
   const metadata: MeetingParticipantMetadata = {
@@ -108,6 +118,23 @@ export async function mintMeetingAccessToken({
       image && image.length <= 2048 && /^(https?:\/\/|\/)/i.test(image) ? image : null,
     role,
   };
+  if (isHostedLiveKit()) {
+    // The hosted endpoint takes attributes but no metadata: the avatar rides
+    // in an attribute, which readParticipantProfile also reads.
+    const hosted = await requestHostedLiveKitToken({
+      attributes: {
+        "openmeet.role": role,
+        ...(metadata.avatarUrl ? { "openmeet.avatarUrl": metadata.avatarUrl } : {}),
+      },
+      identity: user.id,
+      participantName: user.name,
+      roomName: room,
+    });
+    if (!hosted) throw new LiveKitNotConfiguredError();
+    return { identity: user.id, room, token: hosted.token, url: hosted.url };
+  }
+
+  const config = requireLiveKitConfig();
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     // Shown to other participants only through the room; never the email.
     attributes: { "openmeet.role": role },
@@ -147,7 +174,21 @@ export async function mintMeetingAccessToken({
   };
 }
 
+/** Server API calls (room admin) are unavailable on a hosted LiveKit. */
+export class LiveKitRoomAdminUnavailableError extends Error {
+  constructor() {
+    super("This LiveKit server does not allow room administration from OpenMeet.");
+    this.name = "LiveKitRoomAdminUnavailableError";
+  }
+}
+
+/** What the call UI may offer on this LiveKit backend. */
+export function liveKitCapabilities() {
+  return { roomAdmin: !isHostedLiveKit() };
+}
+
 function roomService() {
+  if (isHostedLiveKit()) throw new LiveKitRoomAdminUnavailableError();
   const config = requireLiveKitConfig();
   return new RoomServiceClient(config.httpUrl, config.apiKey, config.apiSecret);
 }
@@ -166,6 +207,8 @@ function isNotFound(error: unknown) {
  * CreateRoom is idempotent for an existing room.
  */
 export async function ensureMeetingRoom(slug: string) {
+  // A hosted LiveKit creates rooms on join; our access check gates the token.
+  if (isHostedLiveKit()) return;
   await roomService().createRoom({
     departureTimeout: MEETING_ROOM_DEPARTURE_TIMEOUT_SECONDS,
     emptyTimeout: MEETING_ROOM_EMPTY_TIMEOUT_SECONDS,
@@ -178,6 +221,7 @@ export async function ensureMeetingRoom(slug: string) {
  * not configured or the room does not exist (no call in progress).
  */
 export async function listMeetingCallIdentities(slug: string): Promise<Set<string>> {
+  if (isHostedLiveKit()) return listHostedCallIdentities(slug);
   if (!getLiveKitConfig()) return new Set();
   try {
     const participants = await roomService().listParticipants(liveKitRoomNameForSlug(slug));
@@ -268,7 +312,8 @@ export async function removeMeetingParticipant(slug: string, identity: string) {
  * room that never started (or already emptied) is not an error.
  */
 export async function closeMeetingRoom(slug: string) {
-  if (!getLiveKitConfig()) {
+  // Hosted LiveKit: clients leave when the meeting status says ended.
+  if (isHostedLiveKit() || !getLiveKitConfig()) {
     return false;
   }
 

@@ -18,6 +18,7 @@ import {
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { isHostedLiveKit, requestHostedLiveKitToken } from "@/lib/livekit-token-endpoint";
 import { prisma } from "@/lib/prisma";
 import {
   appendLiveSegment,
@@ -76,6 +77,10 @@ interface LiveKitAgentConfig {
 }
 
 function readLiveKitConfig(): LiveKitAgentConfig {
+  if (isHostedLiveKit()) {
+    // Hosted LiveKit: tokens come from the endpoint and there is no server API.
+    return { apiKey: "", apiSecret: "", httpUrl: "", wsUrl: "" };
+  }
   const url = process.env.LIVEKIT_URL?.trim();
   const apiKey = process.env.LIVEKIT_API_KEY?.trim();
   const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
@@ -91,6 +96,19 @@ function readLiveKitConfig(): LiveKitAgentConfig {
 }
 
 async function mintAgentToken(config: LiveKitAgentConfig, room: string) {
+  if (isHostedLiveKit()) {
+    // The endpoint cannot mark us as an agent participant; clients recognise
+    // the "openmeet-ai" identity instead. No agentName: that would dispatch
+    // the provider's own AI agent.
+    const hosted = await requestHostedLiveKitToken({
+      attributes: { "openmeet.role": MEETING_AGENT_ROLE },
+      identity: MEETING_AGENT_IDENTITY,
+      participantName: MEETING_AGENT_NAME,
+      roomName: room,
+    });
+    if (!hosted) throw new Error("HUMAIN_VOICE_AGENT_TOKEN_URL, _KEY and _SECRET are required.");
+    return hosted;
+  }
   const token = new AccessToken(config.apiKey, config.apiSecret, {
     attributes: { "openmeet.role": MEETING_AGENT_ROLE },
     identity: MEETING_AGENT_IDENTITY,
@@ -106,7 +124,7 @@ async function mintAgentToken(config: LiveKitAgentConfig, room: string) {
     room,
     roomJoin: true,
   });
-  return token.toJwt();
+  return { token: await token.toJwt(), url: config.wsUrl };
 }
 
 function isHuman(participant: RemoteParticipant) {
@@ -155,7 +173,7 @@ class MeetingRoomSession {
   ) {}
 
   async start(config: LiveKitAgentConfig) {
-    const token = await mintAgentToken(config, this.roomName);
+    const grant = await mintAgentToken(config, this.roomName);
     this.room
       .on(RoomEvent.TrackPublished, (publication, participant) =>
         this.subscribeIfMicrophone(publication, participant),
@@ -187,7 +205,7 @@ class MeetingRoomSession {
 
     // Microphones only: an auto-subscribed camera made every sender keep its
     // top simulcast layers alive for the agent, even on a starved uplink.
-    await this.room.connect(config.wsUrl, token, { autoSubscribe: false, dynacast: false });
+    await this.room.connect(grant.url, grant.token, { autoSubscribe: false, dynacast: false });
     for (const participant of this.room.remoteParticipants.values()) {
       for (const publication of participant.trackPublications.values()) {
         this.subscribeIfMicrophone(publication, participant);
@@ -472,6 +490,25 @@ class MeetingRoomSession {
   }
 }
 
+/** Calls with people in them, from the portal (hosted LiveKit only). */
+async function fetchHostedCallCounts(): Promise<Record<string, number>> {
+  const base =
+    process.env.CAPTIONS_PORTAL_INTERNAL_URL?.trim() ||
+    process.env.OPENMEET_PORTAL_URL?.trim() ||
+    "http://127.0.0.1:3001";
+  const secret =
+    process.env.AI_JOB_RUNNER_SECRET?.trim() ||
+    (process.env.NODE_ENV === "production" ? "" : process.env.CAPTIONS_FINALIZE_SECRET?.trim() ?? "");
+  if (!secret) throw new Error("AI_JOB_RUNNER_SECRET is required to find calls on a hosted LiveKit.");
+  const response = await fetch(`${base.replace(/\/+$/u, "")}/api/internal/call-presence`, {
+    headers: { Authorization: `Bearer ${secret}` },
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`call presence answered ${response.status}`);
+  const body = (await response.json()) as { calls?: Record<string, number> };
+  return body.calls ?? {};
+}
+
 export function createMeetingAgent(options: MeetingAgentOptions = {}) {
   const log: Log =
     options.log ?? ((message, extra) => console.log(`[meeting-agent] ${message}`, extra ? JSON.stringify(extra) : ""));
@@ -485,10 +522,19 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
   async function reconcile() {
     if (!isSpeechConfigured()) return;
     const config = readLiveKitConfig();
-    const service = new RoomServiceClient(config.httpUrl, config.apiKey, config.apiSecret);
-    const rooms = (await service.listRooms()).filter((room) => room.name.startsWith(ROOM_PREFIX));
+    const hosted = isHostedLiveKit();
+    const service = hosted ? null : new RoomServiceClient(config.httpUrl, config.apiKey, config.apiSecret);
     const active = new Map<string, number>();
-    for (const room of rooms) active.set(room.name.slice(ROOM_PREFIX.length), room.numParticipants);
+    if (service) {
+      const rooms = (await service.listRooms()).filter((room) => room.name.startsWith(ROOM_PREFIX));
+      for (const room of rooms) active.set(room.name.slice(ROOM_PREFIX.length), room.numParticipants);
+    } else {
+      // No listRooms on a hosted LiveKit: the portal knows who is in which
+      // call from the clients' presence pings.
+      for (const [slug, people] of Object.entries(await fetchHostedCallCounts())) {
+        active.set(slug, people);
+      }
+    }
 
     const meetings = active.size
       ? await prisma.meeting.findMany({
@@ -515,7 +561,9 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
       // listRooms counts the agent and participants still leaving, so ask for the people.
       const humans = joined
         ? joined.humanCount()
-        : (active.get(meeting.slug) ?? 0) > 0
+        : !service
+          ? (active.get(meeting.slug) ?? 0)
+          : (active.get(meeting.slug) ?? 0) > 0
           ? (await service.listParticipants(roomName).catch(() => [])).filter(
               (participant) => participant.identity !== MEETING_AGENT_IDENTITY && participant.kind !== 4,
             ).length

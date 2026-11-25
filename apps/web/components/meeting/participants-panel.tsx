@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallSession } from "@/components/call-session-provider";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertDialog,
@@ -52,6 +53,10 @@ export function MeetingParticipantsPanel({
   roster: MeetingRosterEntry[];
   waitingSlot?: ReactNode;
 }) {
+  // Mute, mute all and remove need LiveKit room admin, which a hosted
+  // LiveKit reached through a token endpoint does not give us.
+  const { roomAdminAvailable } = useCallSession();
+  const canModerate = isHost && roomAdminAvailable;
   const [query, setQuery] = useState("");
   const [removeTarget, setRemoveTarget] = useState<MeetingRosterEntry | null>(null);
 
@@ -129,7 +134,7 @@ export function MeetingParticipantsPanel({
             value={query}
           />
         </div>
-        {isHost ? (
+        {canModerate ? (
           <Button
             appearance="ghost"
             className="shrink-0"
@@ -186,7 +191,7 @@ export function MeetingParticipantsPanel({
                 ) : (
                   <Mic aria-label="Microphone on" className="size-4" />
                 )}
-                {isHost && !entry.isSelf ? (
+                {canModerate && !entry.isSelf ? (
                   <DropdownMenu.Simple
                     trigger={
                       <Button

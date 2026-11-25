@@ -24,7 +24,11 @@ import {
 import { Avatar, Button, cn } from "@openmeet/ui";
 import { Hand, LoaderCircle, MicOff, MonitorUp, Volume2, WifiOff } from "lucide-react";
 
-import { HAND_RAISED_ATTRIBUTE, readParticipantProfile } from "@/components/meeting/livekit-room";
+import {
+  HAND_RAISED_ATTRIBUTE,
+  isAgentParticipant,
+  readParticipantProfile,
+} from "@/components/meeting/livekit-room";
 
 export type MeetingStageLayout = "grid" | "speaker";
 
@@ -291,7 +295,7 @@ export function MeetingStage({
   );
   // Agent participants (the "OpenMeet AI" captions agent) never get a tile.
   const cameraTracks = useMemo(
-    () => allCameraTracks.filter((trackRef) => !trackRef.participant.isAgent),
+    () => allCameraTracks.filter((trackRef) => !isAgentParticipant(trackRef.participant)),
     [allCameraTracks],
   );
   const screenShareTracks = useTracks([Track.Source.ScreenShare], {
@@ -303,7 +307,7 @@ export function MeetingStage({
   // Remember the most recent remote speaker so speaker view does not flicker
   // back to the first tile in every silence (state adjusted during render).
   const remoteSpeaker = speakers.find(
-    (participant) => !participant.isLocal && !participant.isAgent,
+    (participant) => !participant.isLocal && !isAgentParticipant(participant),
   );
   if (remoteSpeaker && remoteSpeaker.identity !== lastSpeakerIdentity) {
     setLastSpeakerIdentity(remoteSpeaker.identity);

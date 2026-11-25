@@ -11,6 +11,8 @@ import {
   type Room,
 } from "livekit-client";
 
+import { isAgentParticipant } from "@/components/meeting/livekit-room";
+
 /** No inbound bytes from live (unmuted, subscribed) tracks for this long = stalled. */
 const STALL_MS = 3_000;
 /** Inbound audio loss above this over the last few seconds counts as a starved downlink. */
@@ -140,7 +142,7 @@ export function useMediaWatchdog(room: Room | null, active: boolean): MediaWatch
         let received = 0;
 
         for (const participant of room.remoteParticipants.values()) {
-          if (participant.isAgent) continue;
+          if (isAgentParticipant(participant)) continue;
           const sample = await sampleParticipant(participant);
           if (cancelled) return;
           if (!sample) {

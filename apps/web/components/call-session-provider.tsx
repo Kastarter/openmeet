@@ -36,6 +36,7 @@ import {
   type LiveCaptionsController,
 } from "@/components/live-captions-card";
 import {
+  isAgentParticipant,
   HAND_RAISED_ATTRIBUTE,
   OPENMEET_CONTROL_TOPIC,
   parseMeetingMessage,
@@ -124,6 +125,11 @@ interface CallSessionContextValue {
   isHandRaised: boolean;
   isMuted: boolean;
   isPoorConnectionQuality: boolean;
+  /**
+   * The call backend allows server room administration (host mute/remove,
+   * raise hand). False on a hosted LiveKit reached through a token endpoint.
+   */
+  roomAdminAvailable: boolean;
   isScreenSharing: boolean;
   layout: MeetingStageLayout;
   liveCaptions: LiveCaptionsController;
@@ -293,6 +299,8 @@ class CallTokenError extends Error {
 }
 
 interface CallGrant {
+  /** False on a hosted LiveKit: no server room admin (moderation, hand attribute). */
+  roomAdmin: boolean;
   token: string;
   url: string;
 }
@@ -309,7 +317,7 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
     },
   );
   const payload = (await response.json().catch(() => null)) as
-    | { error?: unknown; token?: unknown; url?: unknown }
+    | { capabilities?: { roomAdmin?: unknown }; error?: unknown; token?: unknown; url?: unknown }
     | null;
 
   if (!response.ok) {
@@ -323,7 +331,11 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
     throw new CallTokenError(CALL_TOKEN_FAILED, response.status);
   }
 
-  return { token: payload.token, url: payload.url } satisfies CallGrant;
+  return {
+    roomAdmin: payload.capabilities?.roomAdmin !== false,
+    token: payload.token,
+    url: payload.url,
+  } satisfies CallGrant;
 }
 
 function sleep(ms: number, signal: AbortSignal) {
@@ -848,6 +860,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [frameHost, setFrameHost] = useState<HTMLDivElement | null>(null);
   const [hasStageTarget, setHasStageTarget] = useState(false);
   const [hasJoined, setHasJoined] = useState(false);
+  const [roomAdminAvailable, setRoomAdminAvailable] = useState(true);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -1348,7 +1361,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         // The meeting agent ("OpenMeet AI") is not a person in the call.
         let humans = 1;
         room.remoteParticipants.forEach((participant) => {
-          if (!participant.isAgent) humans += 1;
+          if (!isAgentParticipant(participant)) humans += 1;
         });
         setParticipantCount(humans);
       }
@@ -1543,11 +1556,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         handleUnexpectedDisconnect();
       })
       .on(RoomEvent.ParticipantConnected, (participant) => {
-        if (!participant.isAgent) queueParticipantPresenceNotice("joined", participant);
+        if (!isAgentParticipant(participant)) queueParticipantPresenceNotice("joined", participant);
         syncParticipantCount();
       })
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
-        if (!participant.isAgent) queueParticipantPresenceNotice("left", participant);
+        if (!isAgentParticipant(participant)) queueParticipantPresenceNotice("left", participant);
         syncParticipantCount();
       })
       .on(RoomEvent.LocalTrackPublished, syncLocalState)
@@ -1589,6 +1602,30 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
 
         const message = parseMeetingMessage(payload);
         const local = room.localParticipant;
+
+        // A hosted LiveKit room cannot be deleted from the server, so "End
+        // meeting for all" also arrives as a host message. The meeting status
+        // decides, so a spoofed message cannot end anyone's call.
+        if (
+          message?.kind === "meeting-ended" &&
+          _participant?.attributes["openmeet.role"] === "host"
+        ) {
+          void (async () => {
+            const response = await fetch(
+              `/api/meetings/${meetingId}/status?slug=${encodeURIComponent(roomName)}`,
+              { cache: "no-store", headers: { Accept: "application/json" } },
+            ).catch(() => null);
+            const status = (await response?.json().catch(() => null)) as { endedAt?: unknown } | null;
+            if (isCurrent() && typeof status?.endedAt === "string") {
+              endCallRef.current({
+                navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
+                normalEndForAll: true,
+                sendHangup: false,
+              });
+            }
+          })();
+          return;
+        }
 
         if (!message || !("identity" in message) || message.identity !== local.identity) {
           return;
@@ -1672,6 +1709,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         setActiveMeetingRoom(room);
         setConnectionFailure(null);
         setConnectionState("connected");
+        setRoomAdminAvailable(grant.roomAdmin);
         setHasJoined(true);
         setStatus("ready");
         syncParticipantCount();
@@ -1861,6 +1899,35 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(intervalId);
   }, [session, startedAt]);
 
+  // Hosted LiveKit has no server API to list who is in the call, so say so
+  // ourselves: every 20 s while connected, and a goodbye on leave.
+  useEffect(() => {
+    if (!hasJoined || roomAdminAvailable || !sessionMeetingId || !sessionRoomName) return;
+    const url = `/api/meetings/${encodeURIComponent(sessionMeetingId)}/livekit/presence`;
+    const send = (present: boolean) => {
+      const body = JSON.stringify({ present, slug: sessionRoomName });
+      if (!present && typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon(url, body);
+        return;
+      }
+      void fetch(url, {
+        body,
+        headers: { "Content-Type": "application/json" },
+        keepalive: !present,
+        method: "POST",
+      }).catch(() => undefined);
+    };
+    send(true);
+    const interval = window.setInterval(() => send(true), 20_000);
+    const onPageHide = () => send(false);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("pagehide", onPageHide);
+      send(false);
+    };
+  }, [hasJoined, roomAdminAvailable, sessionMeetingId, sessionRoomName]);
+
   const recordingStatus: RecordingStatus = "idle";
   const watchdog = useMediaWatchdog(activeRoom ?? null, hasJoined);
   // A media-only outage never changes the LiveKit connection state, so the
@@ -1882,6 +1949,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       isMuted,
       isPoorConnectionQuality: effectivePoorQuality,
       isScreenSharing,
+      roomAdminAvailable,
       layout,
       liveCaptions,
       minimizeCall,
@@ -1917,6 +1985,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       isMuted,
       effectivePoorQuality,
       isScreenSharing,
+      roomAdminAvailable,
       layout,
       liveCaptions,
       minimizeCall,
