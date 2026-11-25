@@ -15,6 +15,8 @@
 
 # next.js
 /.next/
+# Extra build directories (a second dev server with its own distDir)
+/.next-*/
 /out/
 
 # production

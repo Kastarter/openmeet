@@ -11,6 +11,10 @@
 @import "./connect.css";
 
 @source "../../../packages/ui/src";
+/* Never scan build output: a second dev server's distDir (.next-*) once fed
+   minified CSS back into this compile and broke it. */
+@source not "../.next";
+@source not "../.next-*";
 
 :root {
   --font-inter: "Inter Variable"; /* provided by @fontsource-variable/inter, imported in app/layout.tsx */
