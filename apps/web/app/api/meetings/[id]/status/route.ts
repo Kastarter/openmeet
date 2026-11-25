@@ -61,6 +61,7 @@ export async function GET(
   // access to notes, transcripts, recordings, or any meeting mutation.
   const meeting = await prisma.meeting.findFirst({
     select: {
+      callGeneration: true,
       endedAt: true,
     },
     where: { id, slug },
@@ -74,7 +75,11 @@ export async function GET(
   }
 
   return NextResponse.json(
-    { endedAt: meeting.endedAt?.toISOString() ?? null },
+    {
+      // A personal room's session ended when this moved past the client's.
+      callGeneration: meeting.callGeneration,
+      endedAt: meeting.endedAt?.toISOString() ?? null,
+    },
     { headers: NO_STORE_HEADERS },
   );
 }

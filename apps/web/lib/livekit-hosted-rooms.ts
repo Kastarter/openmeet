@@ -57,13 +57,18 @@ function roomNameSecret() {
   );
 }
 
-export function hostedRoomName(slug: string) {
+export function hostedRoomName(slug: string, callGeneration = 0) {
   const secret = roomNameSecret();
   if (!secret) {
     throw new Error("Set LIVEKIT_ROOM_NAME_SECRET (or BETTER_AUTH_SECRET) to name rooms on a hosted LiveKit.");
   }
   const { generation } = stateFor(slug);
-  const digest = createHmac("sha256", secret).update(`${slug}:${generation}`).digest("base64url").slice(0, 32);
+  // callGeneration (database) changes when a personal room ends a session;
+  // generation (memory) when the call moves for the voice agent.
+  const digest = createHmac("sha256", secret)
+    .update(`${slug}:${callGeneration}:${generation}`)
+    .digest("base64url")
+    .slice(0, 32);
   return `om-${digest}`;
 }
 
@@ -77,7 +82,6 @@ export function setHostedVoiceAgent(slug: string, enabled: boolean) {
   state.voiceAgent = enabled;
   state.generation += 1;
   state.agentDispatched = false;
-  return hostedRoomName(slug);
 }
 
 /** True once per generation: the token that should create the room with the agent. */
@@ -93,8 +97,8 @@ export function claimVoiceAgentDispatch(slug: string) {
  * call waits for the token that dispatches the voice agent: if our agent
  * created the new room first, the voice agent would never be dispatched.
  */
-export function hostedRoomForAgent(slug: string) {
+export function hostedRoomForAgent(slug: string, callGeneration = 0) {
   const state = stateFor(slug);
   if (state.voiceAgent && !state.agentDispatched) return null;
-  return hostedRoomName(slug);
+  return hostedRoomName(slug, callGeneration);
 }

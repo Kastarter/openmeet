@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { closeMeetingRoom } from "@/lib/livekit";
+import { closeMeetingRoom, liveKitRoomName } from "@/lib/livekit";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { syncMeetingMessagingRoomMembers } from "@/lib/messaging/meeting-room";
 import { prisma } from "@/lib/prisma";
@@ -28,7 +28,9 @@ export async function POST(
   const { id } = await params;
   const visibleMeeting = await prisma.meeting.findFirst({
     select: {
+      callGeneration: true,
       endedAt: true,
+      organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       slug: true,
     },
@@ -51,6 +53,29 @@ export async function POST(
   }
 
   const endedAt = new Date();
+
+  // A personal room is reusable: "End meeting for all" ends this call session
+  // (everyone disconnected, transcript and notes closed out) but never the
+  // room. The next session gets a new LiveKit room (callGeneration), so
+  // tokens from this one cannot rejoin.
+  if (visibleMeeting.organizer.personalRoomSlug === visibleMeeting.slug) {
+    const endedRoom = liveKitRoomName(visibleMeeting.slug, visibleMeeting.callGeneration);
+    const bumped = await prisma.meeting.update({
+      data: { callGeneration: { increment: 1 } },
+      select: { callGeneration: true },
+      where: { id },
+    });
+    await closeMeetingRoom(visibleMeeting.slug, endedRoom).catch((error: unknown) => {
+      console.error("LiveKit room close failed after ending a personal room session", error);
+    });
+    after(() => closeOutCallSession(id));
+    return NextResponse.json({
+      callGeneration: bumped.callGeneration,
+      endedAt: endedAt.toISOString(),
+      sessionEnded: true,
+    });
+  }
+
   const result = await prisma.$transaction(async (transaction) => {
     const updated = await transaction.meeting.updateMany({
       data: { endedAt },
@@ -91,18 +116,20 @@ export async function POST(
   // Notes from the live caption transcript, without a recording. Runs after
   // the response; the meeting agent also finalizes when it leaves, and both
   // paths are idempotent per transcript digest.
-  after(async () => {
-    // Let the agent save captions that were in flight when the room closed.
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    await finalizeLiveTranscript(id).catch((error: unknown) => {
-      console.error("Live transcript finalize failed after ending meeting", error);
-    });
-    // Nobody is in the call now: drop call-only chat members and deactivate
-    // guests' chat accounts.
-    await syncMeetingMessagingRoomMembers(id).catch((error: unknown) => {
-      console.error("Meeting chat membership sync failed after ending meeting", error);
-    });
-  });
+  after(() => closeOutCallSession(id));
 
   return NextResponse.json({ endedAt: endedAt.toISOString() });
+}
+
+async function closeOutCallSession(id: string) {
+  // Let the agent save captions that were in flight when the room closed.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  await finalizeLiveTranscript(id).catch((error: unknown) => {
+    console.error("Live transcript finalize failed after ending meeting", error);
+  });
+  // Nobody is in the call now: drop call-only chat members and deactivate
+  // guests' chat accounts.
+  await syncMeetingMessagingRoomMembers(id).catch((error: unknown) => {
+    console.error("Meeting chat membership sync failed after ending meeting", error);
+  });
 }

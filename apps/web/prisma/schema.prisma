@@ -574,6 +574,9 @@ model Meeting {
   cancelledAt       DateTime? @db.Timestamptz(3)
   endedAt           DateTime? @db.Timestamptz(3)
   lastActiveAt      DateTime? @db.Timestamptz(3)
+  /// Bumped when a reusable room (a personal room) ends a call session: the
+  /// LiveKit room name includes it, so tokens from the ended session cannot rejoin.
+  callGeneration    Int       @default(0)
   /// Set when someone in the call turns live captions on; the meeting agent joins while it is set.
   liveCaptionsRequestedAt DateTime? @db.Timestamptz(3)
   meetingType       MeetingType @default(regular)

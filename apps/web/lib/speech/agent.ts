@@ -529,9 +529,18 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
     const service = hosted ? null : new RoomServiceClient(config.httpUrl, config.apiKey, config.apiSecret);
     const active = new Map<string, number>();
     const hostedRoomNames = new Map<string, string>();
+    const roomsBySlug = new Map<string, string[]>();
     if (service) {
       const rooms = (await service.listRooms()).filter((room) => room.name.startsWith(ROOM_PREFIX));
-      for (const room of rooms) active.set(room.name.slice(ROOM_PREFIX.length), room.numParticipants);
+      for (const room of rooms) {
+        // "om-meeting-<slug>" or, for a personal room's later session,
+        // "om-meeting-<slug>.<generation>" (slugs never contain a dot).
+        const rest = room.name.slice(ROOM_PREFIX.length);
+        const dot = rest.lastIndexOf(".");
+        const slug = dot === -1 ? rest : rest.slice(0, dot);
+        roomsBySlug.set(slug, [...(roomsBySlug.get(slug) ?? []), room.name]);
+        active.set(slug, (active.get(slug) ?? 0) + room.numParticipants);
+      }
     } else {
       // No listRooms on a hosted LiveKit: the portal knows who is in which
       // call from the clients' presence pings.
@@ -557,6 +566,7 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
             lastActiveAt: true,
             liveCaptionsRequestedAt: true,
             organizer: { select: { aiNotesDefaultEnabled: true } },
+            callGeneration: true,
             scheduledAt: true,
             slug: true,
           },
@@ -566,7 +576,13 @@ export function createMeetingAgent(options: MeetingAgentOptions = {}) {
 
     const wanted = new Map<string, string>();
     for (const meeting of meetings) {
-      const roomName = hostedRoomNames.get(meeting.slug) ?? `${ROOM_PREFIX}${meeting.slug}`;
+      // Only the current session's room; an ended session's room may linger.
+      const roomName =
+        hostedRoomNames.get(meeting.slug) ??
+        `${ROOM_PREFIX}${meeting.slug}${meeting.callGeneration ? `.${meeting.callGeneration}` : ""}`;
+      if (!hostedRoomNames.has(meeting.slug) && !(roomsBySlug.get(meeting.slug) ?? []).includes(roomName)) {
+        continue;
+      }
       const joined = sessions.get(roomName);
       // listRooms counts the agent and participants still leaving, so ask for the people.
       const humans = joined

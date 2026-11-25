@@ -307,6 +307,8 @@ class CallTokenError extends Error {
 }
 
 interface CallGrant {
+  /** The meeting's call generation (personal rooms bump it per session). */
+  generation: number;
   /** False on a hosted LiveKit: no server room admin (moderation, hand attribute). */
   roomAdmin: boolean;
   /** Who may publish media: webinar attendees may not, even where the token allows it. */
@@ -332,6 +334,7 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
     | {
         capabilities?: { roomAdmin?: unknown; voiceAgent?: { enabled?: unknown } | null };
         error?: unknown;
+        generation?: unknown;
         role?: unknown;
         token?: unknown;
         url?: unknown;
@@ -350,6 +353,7 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
   }
 
   return {
+    generation: typeof payload.generation === "number" ? payload.generation : 0,
     role: typeof payload.role === "string" ? payload.role : null,
     roomAdmin: payload.capabilities?.roomAdmin !== false,
     token: payload.token,
@@ -358,6 +362,20 @@ async function fetchCallGrant(meetingId: string, slug: string, signal: AbortSign
       ? { enabled: payload.capabilities.voiceAgent.enabled === true }
       : null,
   } satisfies CallGrant;
+}
+
+/**
+ * True when the meeting status says this call is over for everyone: the
+ * meeting ended, or (personal rooms) its call generation moved past the one
+ * this connection joined.
+ */
+function sessionEndedFor(status: unknown, joinedGeneration: number) {
+  if (!status || typeof status !== "object") return false;
+  const record = status as { callGeneration?: unknown; endedAt?: unknown };
+  return (
+    typeof record.endedAt === "string" ||
+    (typeof record.callGeneration === "number" && record.callGeneration > joinedGeneration)
+  );
 }
 
 function sleep(ms: number, signal: AbortSignal) {
@@ -1376,6 +1394,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     const config = sessionRef.current;
     const noiseSuppression = config?.noiseSuppression ?? true;
     let joined = false;
+    // The call generation this connection joined; a newer one in the meeting
+    // status means a personal room's session was ended for everyone.
+    let joinedGeneration = 0;
     let terminalFailureRecorded = false;
     let terminationCheckInFlight = false;
     let participantPresenceTimerId: number | null = null;
@@ -1539,11 +1560,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             },
           );
           const payload: unknown = response.ok ? await response.json() : null;
-          endedForAll = Boolean(
-            payload &&
-              typeof payload === "object" &&
-              typeof (payload as { endedAt?: unknown }).endedAt === "string",
-          );
+          endedForAll = sessionEndedFor(payload, joinedGeneration);
         } catch {
           // A status check must not delay recovery when the call and network both stop.
         } finally {
@@ -1706,8 +1723,8 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               `/api/meetings/${meetingId}/status?slug=${encodeURIComponent(roomName)}`,
               { cache: "no-store", headers: { Accept: "application/json" } },
             ).catch(() => null);
-            const status = (await response?.json().catch(() => null)) as { endedAt?: unknown } | null;
-            if (isCurrent() && typeof status?.endedAt === "string") {
+            const status: unknown = await response?.json().catch(() => null);
+            if (isCurrent() && sessionEndedFor(status, joinedGeneration)) {
               endCallRef.current({
                 navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
                 normalEndForAll: true,
@@ -1802,6 +1819,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         setActiveMeetingRoom(room);
         setConnectionFailure(null);
         setConnectionState("connected");
+        joinedGeneration = grant.generation;
         setRoomAdminAvailable(grant.roomAdmin);
         if (!grant.roomAdmin) {
           // Hosted LiveKit: hands already up live in the portal, not in attributes.

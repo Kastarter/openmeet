@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { hostedRoomForAgent } from "@/lib/livekit-hosted-rooms";
 import { hostedCallCounts } from "@/lib/livekit-presence";
+import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -26,9 +27,17 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const calls = hostedCallCounts();
+  const generations = new Map(
+    (
+      await prisma.meeting.findMany({
+        select: { callGeneration: true, slug: true },
+        where: { slug: { in: Object.keys(calls) } },
+      })
+    ).map((meeting) => [meeting.slug, meeting.callGeneration]),
+  );
   const rooms: Record<string, string> = {};
   for (const slug of Object.keys(calls)) {
-    const room = hostedRoomForAgent(slug);
+    const room = hostedRoomForAgent(slug, generations.get(slug) ?? 0);
     if (room) rooms[slug] = room;
   }
   return NextResponse.json({ calls, rooms }, { headers: { "Cache-Control": "no-store" } });

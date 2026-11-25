@@ -7,6 +7,7 @@ import {
   TrackType,
 } from "livekit-server-sdk";
 import type { CurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import {
   hostedLiveKitConfig,
   isHostedLiveKit,
@@ -99,10 +100,21 @@ function requireLiveKitConfig() {
 }
 
 /** One LiveKit room per meeting, named from the meeting slug. */
-export function liveKitRoomNameForSlug(slug: string) {
+export function liveKitRoomName(slug: string, callGeneration = 0) {
   // A shared hosted server gets unguessable names (HMAC of slug + generation).
-  if (isHostedLiveKit()) return hostedRoomName(slug);
-  return `${ROOM_NAME_PREFIX}${slug}`;
+  if (isHostedLiveKit()) return hostedRoomName(slug, callGeneration);
+  // A personal room's later call sessions get a new room ("<slug>.<n>"), so
+  // tokens from an ended session cannot rejoin.
+  return `${ROOM_NAME_PREFIX}${slug}${callGeneration ? `.${callGeneration}` : ""}`;
+}
+
+/** The meeting's current LiveKit room name (reads its call generation). */
+export async function liveKitRoomNameForSlug(slug: string) {
+  const meeting = await prisma.meeting.findUnique({
+    select: { callGeneration: true },
+    where: { slug },
+  });
+  return liveKitRoomName(slug, meeting?.callGeneration ?? 0);
 }
 
 export interface MeetingParticipantMetadata {
@@ -119,7 +131,10 @@ export async function mintMeetingAccessToken({
   slug: string;
   user: Pick<CurrentUser, "id" | "image" | "name">;
 }) {
-  const room = liveKitRoomNameForSlug(slug);
+  const generation =
+    (await prisma.meeting.findUnique({ select: { callGeneration: true }, where: { slug } }))
+      ?.callGeneration ?? 0;
+  const room = liveKitRoomName(slug, generation);
   const image = user.image?.trim() ?? "";
   const metadata: MeetingParticipantMetadata = {
     // Only short URL avatars travel in the token; data URLs would bloat every join.
@@ -143,7 +158,7 @@ export async function mintMeetingAccessToken({
       roomName: room,
     });
     if (!hosted) throw new LiveKitNotConfiguredError();
-    return { identity: user.id, room, token: hosted.token, url: hosted.url };
+    return { generation, identity: user.id, room, token: hosted.token, url: hosted.url };
   }
 
   const config = requireLiveKitConfig();
@@ -179,6 +194,7 @@ export async function mintMeetingAccessToken({
   });
 
   return {
+    generation,
     identity: user.id,
     room,
     token: await token.toJwt(),
@@ -229,7 +245,7 @@ export async function ensureMeetingRoom(slug: string) {
   await roomService().createRoom({
     departureTimeout: MEETING_ROOM_DEPARTURE_TIMEOUT_SECONDS,
     emptyTimeout: MEETING_ROOM_EMPTY_TIMEOUT_SECONDS,
-    name: liveKitRoomNameForSlug(slug),
+    name: await liveKitRoomNameForSlug(slug),
   });
 }
 
@@ -241,7 +257,7 @@ export async function listMeetingCallIdentities(slug: string): Promise<Set<strin
   if (isHostedLiveKit()) return listHostedCallIdentities(slug);
   if (!getLiveKitConfig()) return new Set();
   try {
-    const participants = await roomService().listParticipants(liveKitRoomNameForSlug(slug));
+    const participants = await roomService().listParticipants(await liveKitRoomNameForSlug(slug));
     return new Set(participants.map((participant) => participant.identity));
   } catch (error) {
     if (isNotFound(error)) return new Set();
@@ -261,7 +277,7 @@ export async function setParticipantHandRaised(
   identity: string,
   raised: boolean,
 ) {
-  await roomService().updateParticipant(liveKitRoomNameForSlug(slug), identity, {
+  await roomService().updateParticipant(await liveKitRoomNameForSlug(slug), identity, {
     // An empty string removes the attribute.
     attributes: { [HAND_RAISED_ATTRIBUTE]: raised ? String(Date.now()) : "" },
   });
@@ -269,7 +285,7 @@ export async function setParticipantHandRaised(
 
 /** Server-side mute of one participant's microphone. Unmuting stays with the participant. */
 export async function muteParticipantMicrophone(slug: string, identity: string) {
-  const room = liveKitRoomNameForSlug(slug);
+  const room = await liveKitRoomNameForSlug(slug);
   const service = roomService();
   const participant = await service.getParticipant(room, identity);
   let muted = 0;
@@ -290,7 +306,7 @@ export async function muteParticipantMicrophone(slug: string, identity: string) 
 
 /** Mutes every microphone in the room except the caller's own. */
 export async function muteAllMicrophones(slug: string, exceptIdentity: string) {
-  const room = liveKitRoomNameForSlug(slug);
+  const room = await liveKitRoomNameForSlug(slug);
   const service = roomService();
   const participants = await service.listParticipants(room);
   let muted = 0;
@@ -320,7 +336,7 @@ export async function muteAllMicrophones(slug: string, exceptIdentity: string) {
 }
 
 export async function removeMeetingParticipant(slug: string, identity: string) {
-  await roomService().removeParticipant(liveKitRoomNameForSlug(slug), identity);
+  await roomService().removeParticipant(await liveKitRoomNameForSlug(slug), identity);
 }
 
 /**
@@ -328,14 +344,19 @@ export async function removeMeetingParticipant(slug: string, identity: string) {
  * `ROOM_DELETED` disconnect and treat it as "ended for all". Best effort: a
  * room that never started (or already emptied) is not an error.
  */
-export async function closeMeetingRoom(slug: string) {
+/**
+ * Deletes the meeting's LiveKit room. `roomName` names a specific room, for
+ * example a personal room's session that just ended (its generation was
+ * bumped first).
+ */
+export async function closeMeetingRoom(slug: string, roomName?: string) {
   // Hosted LiveKit: clients leave when the meeting status says ended.
   if (isHostedLiveKit() || !getLiveKitConfig()) {
     return false;
   }
 
   try {
-    await roomService().deleteRoom(liveKitRoomNameForSlug(slug));
+    await roomService().deleteRoom(roomName ?? (await liveKitRoomNameForSlug(slug)));
     return true;
   } catch (error) {
     if (isNotFound(error)) {
