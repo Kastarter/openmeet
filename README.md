@@ -75,19 +75,19 @@ Download the installer for macOS (universal), Windows or Linux from [Releases](h
 
 ### Chat
 
-Channels, direct messages and group conversations with threads in a side panel, reactions, mentions, file uploads, pinned and starred messages, unread counts and search. Messages from the same person are grouped, and the composer keeps files as chips until you send.
+Channels, direct messages and group conversations with threads in a side panel, reactions, mentions, file uploads, voice messages, pinned and starred messages, unread counts and search. Formatting shows as you type, each conversation keeps its own draft, and room events read as plain lines with names ("Maya Chen added Alex Morgan and Jordan Park"). Messages from the same person are grouped, and the composer keeps files as chips until you send.
 
 <p align="center"><img src="docs/images/chat-thread.gif" width="820" alt="Replying in a thread"></p>
 
 ### File preview
 
-Click any attachment to open it in a full-screen viewer: images, PDF, video, audio, text, code, Markdown, JSON and CSV in the browser, and Word, PowerPoint and spreadsheets converted on your server. Arrow keys move between every file in the conversation.
+Click any attachment to open it in a full-screen viewer: images, PDF, video, audio, text, code, Markdown, JSON and CSV in the browser, and Word, PowerPoint and spreadsheets converted on your server. Arrow keys move between every file in the conversation. The side panel shows the file's thread with a reply box, so you can discuss a file without closing it.
 
-<p align="center"><img src="docs/images/file-preview.png" width="820" alt="File viewer showing an image"></p>
+<p align="center"><img src="docs/images/file-preview.png" width="820" alt="File viewer showing a PDF next to its thread"></p>
 
 ### Meetings
 
-Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Meeting links work for guests, and invites go out by email with a calendar file.
+Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. In-call recording is not built yet (see the [roadmap](#roadmap)).
 
 ### Live captions and translation
 
@@ -97,7 +97,7 @@ Turn on captions and the meeting agent joins the call. Everyone picks the captio
 
 ### Meeting AI
 
-Ask about anything said so far in the call. Answers cite the transcript lines they come from.
+Ask about anything said so far in the call. Answers cite the transcript lines they come from. Meeting AI can also look things up on the web and write a file for the meeting, such as an agenda or a brief, which appears in the meeting's files.
 
 <p align="center"><img src="docs/images/meeting-ai.png" width="820" alt="Meeting AI answering a question about the call"></p>
 
@@ -109,13 +109,13 @@ When the meeting ends, OpenMeet writes notes from the transcript: summary, decis
 
 ### OpenMeet AI
 
-Ask from Home and the answer opens as a thread in chat. OpenMeet AI searches your messages, meetings, notes and calendar, drafts replies and follow-ups, and finds meeting times. It asks before it sends anything. Threads are named automatically and stay searchable.
+Ask from Home and the answer opens as a thread in chat. OpenMeet AI searches your messages, meetings, notes and calendar, looks things up on the web, drafts replies and follow-ups, and finds meeting times. It asks before it sends anything. Threads are named automatically and stay searchable.
 
 <p align="center"><img src="docs/images/openmeet-ai.png" width="820" alt="An OpenMeet AI thread answering from chat and meeting notes"></p>
 
 ### Agents
 
-- **Your own agents.** Connect an agent you run: pick the events it gets (mentions, DMs, every message in its channels) and its scopes, copy prefilled curl, Node and Python snippets, send a signed test event, and watch the delivery log. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
+- **Your own agents.** Connect an agent you run: pick the events it gets (mentions, DMs, every message in its channels) and its scopes, copy prefilled curl, Node and Python snippets, send a signed test event, and watch the delivery log. Failed deliveries are retried with backoff, and an agent can stream its reply by editing its message as it writes. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
 - **No-code agents.** Write instructions, pick tools (messages, calendar, meetings, notes, to-dos, posting), connect MCP servers, upload knowledge files, and test in a chat before you publish.
 - **MCP and API.** OpenMeet is an MCP server at `/api/mcp` and a REST API at `/api/agent/v1`, with OAuth, scopes and an audit log for every tool call.
 
@@ -242,6 +242,7 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | `BEDROCK_MODEL_ID`, `BEDROCK_FAST_MODEL_ID`, `AWS_REGION` | Models for Amazon Bedrock |
 | `LLM_OPENAI_BASE_URL`, `LLM_OPENAI_MODEL`, `LLM_OPENAI_FAST_MODEL` | Any OpenAI-compatible server (vLLM, Ollama, LiteLLM) |
 | `SPEECH_PROVIDER` | Live captions: `humain` (HUMAIN Voice), `aws`, `openai-compatible` (self-hosted Whisper), or empty for off |
+| `WEB_SEARCH_PROVIDER` | Web research for OpenMeet AI and Meeting AI: `searxng` (bundled), `brave`, `tavily`, or `off` |
 | `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode, off by default |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage |
 | `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_EMAIL_FROM` | Optional invite email |
