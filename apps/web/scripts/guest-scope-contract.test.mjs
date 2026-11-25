@@ -86,6 +86,7 @@ const GUEST_APIS = new Set([
   "/api/meetings/placeholder-id/live-captions",
   "/api/meetings/placeholder-id/livekit/hand",
   "/api/meetings/placeholder-id/livekit/moderation",
+  "/api/meetings/placeholder-id/livekit/presence",
   "/api/meetings/placeholder-id/livekit/token",
   "/api/meetings/placeholder-id/participant-joined",
   "/api/meetings/placeholder-id/room",
@@ -207,6 +208,9 @@ test("the auth helpers scope guests and handlers re-check", () => {
   const meetingRoom = readFileSync(path.join(portalRoot, "lib/messaging/meeting-room.ts"), "utf8");
   assert.match(meetingRoom, /meeting\.slug !== user\.invitedMeetingSlug/);
   assert.match(meetingRoom, /meeting_messaging_call_required/);
+  // Presence (hosted LiveKit) records a caller only after the same call access check as the token.
+  const presence = readFileSync(path.join(portalRoot, "app/api/meetings/[id]/livekit/presence/route.ts"), "utf8");
+  assert.match(presence, /resolveMeetingCallAccess\(user, meetingId, parsed\.data\.slug\)/);
   const chat = readFileSync(path.join(portalRoot, "app/api/meetings/[id]/chat/route.ts"), "utf8");
   assert.equal(chat.match(/if \(user\.guest\) \{\s*return meetingNotFound\(\);/g)?.length, 3);
   for (const file of [

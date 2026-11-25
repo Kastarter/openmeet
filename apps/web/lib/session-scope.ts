@@ -54,6 +54,8 @@ const SCOPED_MEETING_API = new Set([
   "live-captions",
   "livekit/hand",
   "livekit/moderation",
+  // Hosted LiveKit has no room listing: clients report that they are in the call.
+  "livekit/presence",
   "livekit/token",
   "participant-joined",
   // In-meeting chat. The handlers pin the room to this meeting's own room,
