@@ -3,6 +3,7 @@ import "server-only";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
+import type { MicrosoftEntraIDProfile } from "better-auth/social-providers";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import {
   BETTER_AUTH_COOKIE_PREFIX,
@@ -117,12 +118,13 @@ async function mapEntraUser(idToken: string) {
     email.slice(0, email.indexOf("@"));
 
   return {
-    data: claims,
+    // Verified ID-token claims; oid and tid were checked above. Better Auth reads
+    // profile.oid from here as the account id.
+    data: claims as unknown as MicrosoftEntraIDProfile,
     user: {
       email,
       emailVerified:
         reconciledUser?.emailVerified ?? claims.email_verified === true,
-      id: `${identity.tid}:${identity.oid}`,
       name,
     },
   };
@@ -145,7 +147,13 @@ async function validateMicrosoftAccount(
     ? await verifyEntraIdToken(account.idToken)
     : null;
   const identity = claims ? readEntraIdentity(claims) : null;
-  if (!identity || account.accountId !== `${identity.tid}:${identity.oid}`) {
+  // Better Auth 1.7 keys Microsoft accounts by the token's oid. Accounts linked
+  // before that used "tid:oid". readEntraIdentity already pins tid to our tenant.
+  const accountIdMatches =
+    identity &&
+    (account.accountId === identity.oid ||
+      account.accountId === `${identity.tid}:${identity.oid}`);
+  if (!identity || !accountIdMatches) {
     throw new Error("The Microsoft identity token is invalid for this tenant.");
   }
 
