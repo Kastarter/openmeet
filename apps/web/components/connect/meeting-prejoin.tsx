@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Badge,
   Button,
@@ -156,26 +156,39 @@ function selectedLabel(options: DeviceOption[], deviceId: string) {
   return options.find((option) => option.deviceId === deviceId)?.label;
 }
 
+function subscribeToNothing() {
+  return () => undefined;
+}
+
+/**
+ * The start time in the viewer's own zone and locale ("9:00 PM"). The server
+ * knows neither, so it renders nothing and the time appears after hydration;
+ * formatting it on the server produced a different string (zone and locale)
+ * and a hydration mismatch on every scheduled meeting.
+ */
+function useLocalStartTime(scheduledAt: string | null | undefined) {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => {
+      if (!scheduledAt) return null;
+      const date = new Date(scheduledAt);
+      return Number.isFinite(date.getTime())
+        ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date)
+        : null;
+    },
+    () => null,
+  );
+}
+
 function getMeetingMeta({
   durationMinutes,
   organizerName,
-  scheduledAt,
-}: Pick<
-  MeetingPrejoinProps,
-  "durationMinutes" | "organizerName" | "scheduledAt"
->) {
+  startTime,
+}: Pick<MeetingPrejoinProps, "durationMinutes" | "organizerName"> & { startTime: string | null }) {
   const parts: string[] = [];
 
-  if (scheduledAt) {
-    const date = new Date(scheduledAt);
-    if (Number.isFinite(date.getTime())) {
-      parts.push(
-        new Intl.DateTimeFormat(undefined, {
-          hour: "numeric",
-          minute: "2-digit",
-        }).format(date),
-      );
-    }
+  if (startTime) {
+    parts.push(startTime);
   }
 
   if (durationMinutes && durationMinutes > 0) {
@@ -345,16 +358,17 @@ export function MeetingPrejoin({
   const [hasCameraPreview, setHasCameraPreview] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [isSkippingForHandoff, setIsSkippingForHandoff] = useState(false);
-  const supportsSpeakerTest = useMemo(
-    () =>
-      typeof window !== "undefined" &&
-      typeof AudioContext !== "undefined" &&
-      "setSinkId" in AudioContext.prototype,
-    [],
+  // Browser-only capability: false during server render and hydration, so
+  // both render the same markup, then the real value after hydration.
+  const supportsSpeakerTest = useSyncExternalStore(
+    subscribeToNothing,
+    () => typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype,
+    () => false,
   );
+  const startTime = useLocalStartTime(scheduledAt);
   const meta = useMemo(
-    () => getMeetingMeta({ durationMinutes, organizerName, scheduledAt }),
-    [durationMinutes, organizerName, scheduledAt],
+    () => getMeetingMeta({ durationMinutes, organizerName, startTime }),
+    [durationMinutes, organizerName, startTime],
   );
   const initials = useMemo(() => getInitials(displayName), [displayName]);
 
