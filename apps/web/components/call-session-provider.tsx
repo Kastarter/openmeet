@@ -36,6 +36,8 @@ import {
   type LiveCaptionsController,
 } from "@/components/live-captions-card";
 import {
+  forgetHostedHands,
+  reapplyHostedHand,
   applyHandState,
   broadcastMeetingMessage,
   isAgentParticipant,
@@ -1381,6 +1383,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       joined: new Map<string, string>(),
       left: new Map<string, string>(),
     };
+    forgetHostedHands();
     const room = new Room({
       adaptiveStream: true,
       audioCaptureDefaults: {
@@ -1627,6 +1630,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         syncParticipantCount();
       })
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
+        forgetHostedHands(participant.identity);
         if (!isAgentParticipant(participant)) queueParticipantPresenceNotice("left", participant);
         syncParticipantCount();
       })
@@ -1643,6 +1647,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         }
       })
       .on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
+        reapplyHostedHand(participant);
         if (participant.isLocal) {
           syncLocalState();
         }

@@ -332,9 +332,13 @@ export async function moderateMeetingParticipant(
  * the presence endpoint) as if it were the participant attribute, so every
  * reader (tiles, roster, raised-hands panel) keeps working unchanged.
  */
+const hostedHands = new Map<string, number>();
+
 export function applyHandState(identity: string, raisedAt: number | null) {
   const room = activeRoom;
   if (!room) return;
+  if (raisedAt === null) hostedHands.delete(identity);
+  else hostedHands.set(identity, raisedAt);
   const participant =
     room.localParticipant.identity === identity
       ? room.localParticipant
@@ -344,7 +348,30 @@ export function applyHandState(identity: string, raisedAt: number | null) {
   if (raisedAt === null) delete next[HAND_RAISED_ATTRIBUTE];
   else next[HAND_RAISED_ATTRIBUTE] = String(raisedAt);
   const changed = { [HAND_RAISED_ATTRIBUTE]: raisedAt === null ? "" : String(raisedAt) };
-  (participant as unknown as { attributes: Record<string, string> }).attributes = next;
-  participant.emit(ParticipantEvent.AttributesChanged, changed);
+  // `attributes` is a getter over a private map; the SDK's own setter updates
+  // it and emits ParticipantEvent.AttributesChanged, as a server update would.
+  const target = participant as unknown as { _setAttributes?: (value: Record<string, string>) => void };
+  if (typeof target._setAttributes === "function") {
+    target._setAttributes(next);
+  } else {
+    participant.emit(ParticipantEvent.AttributesChanged, changed);
+  }
   room.emit(RoomEvent.ParticipantAttributesChanged, changed, participant);
+}
+
+/**
+ * A server participant update replaces attributes with the token's, which
+ * would drop a hosted hand. Put it back whenever that happens.
+ */
+export function reapplyHostedHand(participant: Participant) {
+  const raisedAt = hostedHands.get(participant.identity);
+  if (raisedAt === undefined) return;
+  if (participant.attributes[HAND_RAISED_ATTRIBUTE] !== String(raisedAt)) {
+    applyHandState(participant.identity, raisedAt);
+  }
+}
+
+export function forgetHostedHands(identity?: string) {
+  if (identity) hostedHands.delete(identity);
+  else hostedHands.clear();
 }
