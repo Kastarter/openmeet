@@ -3794,14 +3794,14 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   overflow-wrap: anywhere;
 }
 
+/* Context line above a legacy chat dialog title (the room it acts on). Quiet,
+   sentence case, like the library Dialog description. */
 .portal-messaging-eyebrow {
   display: block;
-  margin-bottom: 3px;
-  color: var(--teal);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  margin-bottom: 2px;
+  color: var(--fg2);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .portal-messaging-header-actions {
@@ -3915,8 +3915,22 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   cursor: pointer;
 }
 
+.portal-messaging-dialog-header > button {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.portal-messaging-dialog-header > button:hover {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--fg);
+}
+
 .portal-messaging-header-actions button:hover,
-.portal-messaging-dialog-header > button:hover,
 .portal-messaging-mobile-back:hover {
   border-color: color-mix(in srgb, var(--teal) 42%, var(--line2));
   color: var(--teal);
@@ -6016,29 +6030,33 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(15, 23, 42, 0.42);
+  background: rgb(0 0 0 / 40%);
   padding: 18px;
-  backdrop-filter: blur(3px);
 }
 
+/* Legacy chat dialogs, styled to match the library Dialog: opaque surface
+   (--card is translucent in dark mode), 16px radius, quiet header. */
 .portal-messaging-dialog {
   width: min(100%, 440px);
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--card);
+  background: var(--dialog);
   padding: 20px;
   color: var(--fg);
-  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.2);
+  box-shadow: var(--shadow-dialog);
 }
 
 .portal-messaging-dialog-header {
   justify-content: space-between;
+  align-items: flex-start;
   gap: 18px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .portal-messaging-dialog h2 {
-  font-size: 19px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .portal-messaging-dialog > label:not(.portal-messaging-search) {
@@ -6094,19 +6112,19 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-dialog-actions button {
   display: flex;
-  min-height: 42px;
+  min-height: 36px;
   align-items: center;
   justify-content: center;
   gap: 7px;
   border: 1px solid var(--line2);
-  border-radius: 10px;
-  background: var(--card);
-  padding: 8px 14px;
-  color: var(--fg2);
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 14px;
+  color: var(--fg);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  font-weight: 750;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .portal-messaging-dialog-actions button[type="submit"] {
@@ -6627,12 +6645,11 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-collection-list > button {
   display: grid;
-  min-height: 92px;
-  gap: 7px;
+  gap: 4px;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--s1);
-  padding: 11px 12px;
+  border-radius: 10px;
+  background: transparent;
+  padding: 10px 12px;
   color: var(--fg2);
   cursor: pointer;
   font: inherit;
@@ -6641,8 +6658,8 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-collection-list > button:hover,
 .portal-messaging-collection-list > button:focus-visible {
-  border-color: color-mix(in srgb, var(--teal) 46%, var(--line2));
-  background: var(--teal-soft);
+  border-color: var(--line2);
+  background: var(--accent);
   outline: none;
 }
 
@@ -6652,13 +6669,14 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   justify-content: space-between;
   gap: 12px;
   color: var(--fg3);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .portal-messaging-collection-meta strong {
   overflow: hidden;
   color: var(--fg);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -6666,8 +6684,8 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 .portal-messaging-collection-text {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--fg2);
-  font-size: 12.5px;
+  color: var(--fg);
+  font-size: 14px;
   line-height: 1.45;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -6677,9 +6695,9 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--teal);
-  font-size: 10.5px;
-  font-weight: 800;
+  color: var(--fg2);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .portal-messaging-collection-state {
@@ -6692,29 +6710,6 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   color: var(--fg3);
   font-size: 12px;
   text-align: center;
-}
-
-.portal-messaging-forward-dialog {
-  width: min(100%, 500px);
-}
-
-.portal-messaging-forward-dialog > label + label {
-  margin-top: 14px;
-}
-
-.portal-messaging-forward-preview {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 0 0 16px;
-  border-inline-start: 3px solid var(--teal);
-  border-radius: 8px;
-  background: var(--s1);
-  padding: 10px 12px;
-  color: var(--fg2);
-  font-size: 12px;
-  line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
 .portal-messaging-list-action:focus-visible,
@@ -7026,7 +7021,6 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
   .portal-messaging-dialog,
   .portal-messaging-directory-dialog,
   .portal-messaging-collection-dialog,
-  .portal-messaging-forward-dialog,
   .portal-messaging-settings-dialog {
     width: 100%;
     max-height: calc(100dvh - 24px);

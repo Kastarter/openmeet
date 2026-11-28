@@ -3322,6 +3322,18 @@ export async function addChannelMembers(
         );
       }
     }
+    // Rocket.Chat counts the "added you" line as a mention, so a new member saw
+    // a mention badge nobody wrote. Clear it as the new member; best effort.
+    await Promise.all(
+      targets.map(async (target) => {
+        try {
+          const session = await getMessagingUserSession(target);
+          await session.client.markRoomRead(session.credentials, room.id);
+        } catch (error) {
+          console.warn("Could not clear the join mention for a new member", error);
+        }
+      }),
+    );
     return { addedUserIds: targets.map((target) => target.id), roomId: normalizedRoomId };
   });
 }

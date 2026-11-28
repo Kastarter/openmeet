@@ -1,5 +1,6 @@
 "use client";
 
+import { SegmentedControl, cn } from "@openmeet/ui";
 import { LoaderCircle, Search, X } from "lucide-react";
 import {
   useCallback,
@@ -7,7 +8,6 @@ import {
   useId,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
 } from "react";
 import type {
@@ -232,37 +232,8 @@ export function InRoomSearch({
     onSelectResult(result);
   }
 
-  const panelStyle: CSSProperties = {
-    background: "var(--card)",
-    border: "1px solid var(--line)",
-    borderRadius: 14,
-    boxShadow: "0 16px 36px color-mix(in srgb, var(--fg) 18%, transparent)",
-    insetInlineEnd: 0,
-    maxHeight: "min(30rem, calc(100vh - 7rem))",
-    overflowY: "auto",
-    padding: 10,
-    position: "absolute",
-    top: "calc(100% + 8px)",
-    width: "min(22rem, calc(100vw - 1.5rem))",
-    zIndex: 30,
-  };
-
-  const compactActionStyle: CSSProperties = {
-    alignItems: "center",
-    background: "transparent",
-    border: 0,
-    borderRadius: 8,
-    color: "var(--fg2)",
-    cursor: "pointer",
-    display: "inline-flex",
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-    padding: 0,
-  };
-
   return (
-    <div style={{ flex: "0 0 auto", position: "relative" }}>
+    <div className="relative shrink-0">
       <button
         aria-controls={open ? panelId : undefined}
         aria-expanded={open}
@@ -279,107 +250,76 @@ export function InRoomSearch({
       {open ? (
         <div
           aria-label={copy.search}
+          className="absolute end-0 top-[calc(100%+8px)] z-30 max-h-[min(30rem,calc(100vh-7rem))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-border bg-dialog p-2.5 shadow-lg"
           id={panelId}
           onKeyDown={handleKeyDown}
           role="dialog"
-          style={panelStyle}
         >
-          <div style={{ alignItems: "center", display: "flex", gap: 6 }}>
-            <label style={{ flex: 1, minWidth: 0, position: "relative" }}>
+          <div className="flex items-center gap-1.5">
+            <label className="relative min-w-0 flex-1">
               <span className="sr-only">{copy.search}</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 autoComplete="off"
+                className={cn(
+                  "h-10 w-full rounded-lg border border-border bg-background ps-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-border-prominent max-sm:h-11 [&::-webkit-search-cancel-button]:appearance-none",
+                  query ? "pe-10" : "pe-3",
+                )}
                 maxLength={120}
                 onChange={(event) => changeQuery(event.target.value)}
                 placeholder={scope === "room" ? copy.placeholder : copy.allMessages}
                 ref={inputRef}
-                style={{ minHeight: 44, paddingInlineEnd: query ? 42 : 12, width: "100%" }}
                 type="search"
                 value={query}
               />
               {query ? (
                 <button
                   aria-label={copy.clear}
+                  className="absolute end-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                   onClick={() => changeQuery("")}
-                  style={{ ...compactActionStyle, insetInlineEnd: 0, position: "absolute", top: 0 }}
                   title={copy.clear}
                   type="button"
                 >
-                  <X aria-hidden="true" size={17} />
+                  <X aria-hidden="true" className="size-4" />
                 </button>
               ) : null}
             </label>
             <button
               aria-label={copy.close}
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-md text-secondary-foreground hover:bg-accent hover:text-foreground max-sm:size-11"
               onClick={() => closePanel(true)}
-              style={compactActionStyle}
               title={copy.close}
               type="button"
             >
-              <X aria-hidden="true" size={18} />
+              <X aria-hidden="true" className="size-4" />
             </button>
           </div>
 
-          <div
+          <SegmentedControl
             aria-label={isArabic ? "نطاق البحث" : "Search scope"}
-            role="group"
-            style={{ display: "flex", gap: 6, marginBlock: 10 }}
-          >
-            <button
-              aria-pressed={scope === "room"}
-              onClick={() => changeScope("room")}
-              style={{
-                background: scope === "room" ? "var(--teal)" : "transparent",
-                border: "1px solid var(--line)",
-                borderRadius: 9,
-                color: scope === "room" ? "var(--teal-on)" : "var(--fg)",
-                cursor: "pointer",
-                flex: 1,
-                minHeight: 44,
-                paddingInline: 10,
-              }}
-              type="button"
-            >
-              {copy.thisConversation}
-            </button>
-            <button
-              aria-pressed={scope === "all"}
-              onClick={() => changeScope("all")}
-              style={{
-                background: scope === "all" ? "var(--teal)" : "transparent",
-                border: "1px solid var(--line)",
-                borderRadius: 9,
-                color: scope === "all" ? "var(--teal-on)" : "var(--fg)",
-                cursor: "pointer",
-                flex: 1,
-                minHeight: 44,
-                paddingInline: 10,
-              }}
-              type="button"
-            >
-              {copy.allMessages}
-            </button>
-          </div>
+            className="mt-2.5"
+            fullWidth
+            onValueChange={changeScope}
+            options={[
+              { label: copy.thisConversation, value: "room" },
+              { label: copy.allMessages, value: "all" },
+            ]}
+            value={scope}
+          />
 
           {query.trim() ? (
-            <div aria-live="polite">
+            <div aria-live="polite" className="mt-2">
               {loading ? (
-                <p style={{ alignItems: "center", color: "var(--fg2)", display: "flex", gap: 8, margin: "8px 4px" }}>
-                  <LoaderCircle aria-hidden="true" className="portal-messaging-spin" size={16} />
+                <p className="mx-1 my-2 flex items-center gap-2 text-sm text-secondary-foreground">
+                  <LoaderCircle aria-hidden="true" className="portal-messaging-spin size-4" />
                   {copy.loading}
                 </p>
               ) : error ? (
-                <div role="alert" style={{ color: "var(--danger, #b42318)", margin: "8px 4px" }}>
-                  <p style={{ margin: 0 }}>{error}</p>
+                <div className="mx-1 my-2 text-sm text-destructive" role="alert">
+                  <p>{error}</p>
                   <button
+                    className="mt-2 inline-flex h-9 items-center rounded-md border border-border px-3 text-foreground hover:bg-accent"
                     onClick={retrySearch}
-                    style={{
-                      ...compactActionStyle,
-                      border: "1px solid currentColor",
-                      marginBlockStart: 8,
-                      minWidth: "auto",
-                      paddingInline: 12,
-                    }}
                     type="button"
                   >
                     {copy.retry}
@@ -387,41 +327,25 @@ export function InRoomSearch({
                 </div>
               ) : results.length ? (
                 <>
-                  <p style={{ color: "var(--fg2)", fontSize: 12, margin: "8px 4px" }}>
-                    {copy.results(results.length)}
-                  </p>
+                  <p className="mx-1 my-2 text-xs text-secondary-foreground">{copy.results(results.length)}</p>
                   <div>
                     {results.map((result) => (
                       <button
+                        className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-start text-foreground hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                         key={`${result.room.id}:${result.message.id}`}
                         onClick={() => chooseResult(result)}
-                        style={{
-                          alignItems: "flex-start",
-                          background: "transparent",
-                          border: 0,
-                          borderRadius: 10,
-                          color: "var(--fg)",
-                          cursor: "pointer",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 2,
-                          minHeight: 44,
-                          padding: "9px 10px",
-                          textAlign: "start",
-                          width: "100%",
-                        }}
                         type="button"
                       >
                         {scope === "all" ? (
-                          <span dir="auto" style={{ color: "var(--fg2)", fontSize: 12 }}>
+                          <span className="text-xs text-secondary-foreground" dir="auto">
                             {result.room.kind === "channel" ? "#" : ""}
                             {result.room.displayName}
                           </span>
                         ) : null}
-                        <strong dir="auto" style={{ fontSize: 13 }}>
+                        <strong className="text-[13px] font-semibold" dir="auto">
                           {result.message.sender.name}
                         </strong>
-                        <span dir="auto" style={{ color: "var(--fg2)", fontSize: 13 }}>
+                        <span className="line-clamp-2 text-[13px] text-secondary-foreground" dir="auto">
                           {displayMessagingMentions(
                             result.message.text.trim(),
                             mentionNames,
@@ -432,7 +356,7 @@ export function InRoomSearch({
                   </div>
                 </>
               ) : (
-                <p style={{ color: "var(--fg2)", margin: "8px 4px" }}>{copy.empty}</p>
+                <p className="mx-1 my-2 text-sm text-secondary-foreground">{copy.empty}</p>
               )}
             </div>
           ) : null}

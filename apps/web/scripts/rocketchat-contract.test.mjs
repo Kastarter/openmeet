@@ -1971,7 +1971,7 @@ test("pin, save, quote, and forward preserve delegated ACL and write boundaries"
   assert.match(workspace, /composerRef\.current\?\.focus\(\)/);
   assert.match(workspace, /\/api\/messaging\/starred/);
   assert.match(workspace, /\/pins\?count=100/);
-  assert.match(workspace, /className="portal-messaging-dialog portal-messaging-forward-dialog"/);
+  assert.match(workspace, /<ForwardMessageDialog[\s\S]*?rooms=\{rooms\.filter\(\(room\) => room\.kind !== "ai"/);
   assert.match(workspace, /setPinnedMessages\(\(current\) => updatePinnedCollection\(current, message\)\)/);
 });
 
@@ -2290,7 +2290,7 @@ test("the workspace exposes a responsive and keyboard-accessible thread reader",
   assert.match(component, /active=\{threadFollowing\}/);
   assert.match(
     component,
-    /body: JSON\.stringify\(\{ broadcast: threadBroadcast, text: outgoingMessageText\(text\) \}\)/,
+    /const outgoingText = outgoingMessageText\(text\);[\s\S]*?body: JSON\.stringify\(\{ broadcast: threadBroadcast, text: outgoingText \}\)/,
   );
   assert.match(component, /message\.showInChannel/);
   assert.match(component, /event\.key === "Escape"/);
@@ -2365,4 +2365,27 @@ test("system messages carry a structured event and never the internal username",
   const service = await readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8");
   assert.match(service, /withSystemMessageNames\(listed\.messages\)/);
   assert.match(service, /withSystemEventNames\(event\)/);
+});
+
+test("composers clear at send and stay editable while a message is in flight", async () => {
+  const workspace = await readFile(new URL("../components/messaging-workspace.tsx", import.meta.url), "utf8");
+  const send = workspace.slice(workspace.indexOf("  async function sendMessage() {"), workspace.indexOf("  async function startRoomCall("));
+  // Typing straight after Enter used to be dropped: the box was disabled and
+  // cleared only after the server answered.
+  assert.ok(send.indexOf('setComposerText("")') < send.indexOf("await apiJson"));
+  assert.match(send, /setComposerText\(\(current\) => \(current\.trim\(\) \? current : text\)\)/);
+  const thread = workspace.slice(workspace.indexOf("  async function sendThreadMessage() {"), workspace.indexOf("  async function toggleThreadFollowing()"));
+  assert.ok(thread.indexOf('setThreadComposerText("")') < thread.indexOf("await apiJson"));
+  assert.doesNotMatch(workspace, /canSend=\{!uploadState && Boolean\(composerText\.trim\(\) \|\| timelineUploads\.length\)\}\s*disabled=\{sending\}/);
+  assert.match(workspace, /disabled=\{threadLoading \|\| !threadParent\}\s*dragging=\{dragSurface === "thread"\}/);
+});
+
+test("pins read as a system line and added members get no phantom mention", async () => {
+  const [adapter, service] = await Promise.all([
+    readFile(new URL("../lib/messaging/rocketchat.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(adapter, /message_pinned: "message-pinned"/);
+  const add = service.slice(service.indexOf("export async function addChannelMembers"), service.indexOf("export async function removeGroupMember"));
+  assert.match(add, /markRoomRead\(session\.credentials, room\.id\)/);
 });

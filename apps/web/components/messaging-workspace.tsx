@@ -1,6 +1,7 @@
 "use client";
 
 import { ChatSpaceScope } from "@/components/spaces/entry-points";
+import { ForwardMessageDialog } from "@/components/messaging/forward-message-dialog";
 import {
   AgentAvatar,
   AppBadge,
@@ -45,7 +46,6 @@ import {
   Compass,
   Ellipsis,
   ExternalLink,
-  Forward,
   Files,
   Hash,
   List,
@@ -560,6 +560,7 @@ const EN = {
   copyLink: "Copy link",
   copyLinkFailed: "Couldn’t copy the message link.",
   commentOptional: "Comment (optional)",
+  clearSearch: "Clear search",
   closeThread: "Close thread",
   conversationActions: "Conversation actions",
   conversationDetails: "Conversation details",
@@ -790,6 +791,7 @@ const AR: Record<keyof typeof EN, string> = {
   copyLink: "نسخ الرابط",
   copyLinkFailed: "تعذّر نسخ رابط الرسالة.",
   commentOptional: "تعليق (اختياري)",
+  clearSearch: "مسح البحث",
   closeThread: "إغلاق السلسلة",
   conversationActions: "إجراءات المحادثة",
   conversationDetails: "تفاصيل المحادثة",
@@ -1623,6 +1625,7 @@ export function MessagingWorkspace({
   const [forwardingMessage, setForwardingMessage] =
     useState<MessagingMessageDto | null>(null);
   const [forwardRoomId, setForwardRoomId] = useState("");
+  const [forwardError, setForwardError] = useState<string | null>(null);
   const [forwardComment, setForwardComment] = useState("");
   const [forwardPending, setForwardPending] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -1703,6 +1706,7 @@ export function MessagingWorkspace({
   const restoredRoomRef = useRef<string | null>(null);
   const pendingScrollRef = useRef<{ atBottom: boolean; top: number } | null>(null);
   const draftRoomRef = useRef<string | null>(null);
+  const incomingDraftRef = useRef<string | null>(null);
   const composerTextRef = useRef(initialPrompt ?? "");
   const composerRef = useRef<ComposerInputHandle>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -2976,12 +2980,24 @@ export function MessagingWorkspace({
     cache.lastRoomId = selectedRoomId;
     // A prompt carried in from Home seeds the first room; do not replace it.
     if (previous === null && composerTextRef.current) return;
-    setComposerText(cache.drafts.get(selectedRoomId) ?? "");
+    const draft = cache.drafts.get(selectedRoomId) ?? "";
+    // Until this lands, composerText still holds the previous room's text.
+    incomingDraftRef.current = draft;
+    setComposerText(draft);
   }, [cache, selectedRoomId]);
 
   useEffect(() => {
     composerTextRef.current = composerText;
-  }, [composerText]);
+    // Save as you type, so a reload keeps the draft too.
+    const roomId = draftRoomRef.current;
+    if (!roomId || roomId !== selectedRoomId) return;
+    if (incomingDraftRef.current !== null) {
+      if (composerText !== incomingDraftRef.current) return;
+      incomingDraftRef.current = null;
+    }
+    if (composerText.trim()) cache.drafts.set(roomId, composerText);
+    else cache.drafts.delete(roomId);
+  }, [cache, composerText, selectedRoomId]);
 
   useEffect(
     () => () => {
@@ -3590,6 +3606,13 @@ export function MessagingWorkspace({
     setComposerMention(null);
     setSending(true);
     setError(null);
+    // Clear the box at once, as Slack does, so the next message can be typed
+    // while this one is in flight. On failure the text comes back if the box
+    // is still empty.
+    const sentQuote = composerQuote;
+    const outgoingText = aiRoomIdsRef.current.has(roomId) ? text : outgoingMessageText(text);
+    setComposerText("");
+    setComposerQuote(null);
     let optimisticMessageId: string | null = null;
     try {
       if (aiRoomIdsRef.current.has(roomId)) {
@@ -3644,8 +3667,6 @@ export function MessagingWorkspace({
               [payload.userMessage, payload.assistantMessage],
             ),
           );
-          setComposerText("");
-          setComposerQuote(null);
         }
         setRooms((current) =>
           current.map((room) =>
@@ -3697,7 +3718,7 @@ export function MessagingWorkspace({
       const payload = await apiJson<{ agent?: MeetingAgentAskResult; message: MessagingMessageDto }>(
         `/api/messaging/rooms/${encodeURIComponent(roomId)}/messages`,
         {
-          body: JSON.stringify({ text: outgoingMessageText(text) }),
+          body: JSON.stringify({ text: outgoingText }),
           method: "POST",
         },
       );
@@ -3705,8 +3726,6 @@ export function MessagingWorkspace({
       if (selectedRoomIdRef.current === roomId) {
         shouldScrollRef.current = true;
         setMessages((current) => mergeMessages(current, [payload.message]));
-        setComposerText("");
-        setComposerQuote(null);
         const agentNotice = meetingAgentNotice(payload.agent);
         if (agentNotice) setError(agentNotice);
       }
@@ -3729,6 +3748,8 @@ export function MessagingWorkspace({
         );
       }
       if (selectedRoomIdRef.current === roomId) {
+        setComposerText((current) => (current.trim() ? current : text));
+        setComposerQuote((current) => current ?? sentQuote);
         setError(errorText(caught));
       }
     } finally {
@@ -3847,11 +3868,13 @@ export function MessagingWorkspace({
     setComposerMention(null);
     setThreadSending(true);
     setError(null);
+    const outgoingText = outgoingMessageText(text);
+    setThreadComposerText("");
     try {
       const payload = await apiJson<{ message: MessagingMessageDto }>(
         `/api/messaging/rooms/${encodeURIComponent(roomId)}/threads/${encodeURIComponent(threadId)}`,
         {
-          body: JSON.stringify({ broadcast: threadBroadcast, text: outgoingMessageText(text) }),
+          body: JSON.stringify({ broadcast: threadBroadcast, text: outgoingText }),
           method: "POST",
         },
       );
@@ -3895,9 +3918,11 @@ export function MessagingWorkspace({
           ),
         );
       }
-      setThreadComposerText("");
     } catch (caught) {
       if (threadSendOperationRef.current === operationId) {
+        if (activeThreadIdRef.current === threadId) {
+          setThreadComposerText((current) => (current.trim() ? current : text));
+        }
         setError(errorText(caught));
       }
     } finally {
@@ -4408,18 +4433,18 @@ export function MessagingWorkspace({
   }
 
   function openForwardMessage(message: MessagingMessageDto) {
-    const target = rooms.find((room) => room.id !== message.roomId) ?? rooms[0];
-    setForwardRoomId(target?.id ?? "");
+    // Nothing preselected: the person picks where it goes.
+    setForwardRoomId("");
     setForwardComment("");
+    setForwardError(null);
     setForwardingMessage(message);
-    setError(null);
   }
 
   async function submitForward(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!forwardingMessage || !forwardRoomId || forwardPending) return;
     setForwardPending(true);
-    setError(null);
+    setForwardError(null);
     try {
       const payload = await apiJson<{
         message: MessagingMessageDto;
@@ -4455,7 +4480,7 @@ export function MessagingWorkspace({
       setForwardComment("");
       toast.success(copy.forwarded, { duration: 1600 });
     } catch (caught) {
-      setError(errorText(caught));
+      setForwardError(errorText(caught));
     } finally {
       setForwardPending(false);
     }
@@ -5762,7 +5787,7 @@ export function MessagingWorkspace({
             canSend={
               !uploadState && Boolean(threadParent) && Boolean(threadComposerText.trim() || threadUploads.length)
             }
-            disabled={threadSending || threadLoading || !threadParent}
+            disabled={threadLoading || !threadParent}
             dragging={dragSurface === "thread"}
             dropLabel={copy.dropFile}
             formatting={false}
@@ -6041,9 +6066,15 @@ export function MessagingWorkspace({
                 <input
                   aria-label={copy.searchMessages}
                   autoComplete="off"
-                  className="h-8 w-full rounded-md border border-border bg-background ps-8 pe-8 text-[14px] text-foreground outline-none placeholder:text-muted-foreground focus:border-border-prominent max-sm:h-10 max-sm:text-[16px]"
+                  className="h-8 w-full rounded-md border border-border bg-background ps-8 pe-8 text-[14px] text-foreground outline-none placeholder:text-muted-foreground focus:border-border-prominent max-sm:h-10 max-sm:text-[16px] [&::-webkit-search-cancel-button]:appearance-none"
                   name="messageSearch"
                   onChange={(event) => changeSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && searchQuery) {
+                      event.preventDefault();
+                      changeSearchQuery("");
+                    }
+                  }}
                   placeholder={ui.searchPlaceholder}
                   type="search"
                   value={searchQuery}
@@ -6053,6 +6084,16 @@ export function MessagingWorkspace({
                     aria-hidden="true"
                     className="portal-messaging-spin absolute end-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                   />
+                ) : searchQuery ? (
+                  <button
+                    aria-label={copy.clearSearch}
+                    className="absolute end-1 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-8"
+                    onClick={() => changeSearchQuery("")}
+                    title={copy.clearSearch}
+                    type="button"
+                  >
+                    <X aria-hidden="true" className="size-3.5" />
+                  </button>
                 ) : null}
               </div>
               {selectedConversationList || conversationFilter !== "all" ? (
@@ -6536,7 +6577,6 @@ export function MessagingWorkspace({
                     attachDisabled={Boolean(uploadState)}
                     busy={sending || uploadState?.surface === "timeline"}
                     canSend={!uploadState && Boolean(composerText.trim() || timelineUploads.length)}
-                    disabled={sending}
                     dragging={dragSurface === "timeline"}
                     dropLabel={copy.dropFile}
                     endTools={
@@ -6797,7 +6837,6 @@ export function MessagingWorkspace({
           >
             <div className="portal-messaging-dialog-header">
               <div>
-                <span className="portal-messaging-eyebrow">OpenMeet</span>
                 <h2 id="conversation-lists-title">{copy.conversationLists}</h2>
               </div>
               <button
@@ -7416,7 +7455,6 @@ export function MessagingWorkspace({
           >
             <div className="portal-messaging-dialog-header">
               <div>
-                <span className="portal-messaging-eyebrow">OpenMeet</span>
                 <h2 id="mentions-title">{copy.mentions}</h2>
               </div>
               <button
@@ -7482,7 +7520,6 @@ export function MessagingWorkspace({
           >
             <div className="portal-messaging-dialog-header">
               <div>
-                <span className="portal-messaging-eyebrow">OpenMeet</span>
                 <h2 id="saved-messages-title">{copy.savedMessages}</h2>
               </div>
               <button
@@ -7534,105 +7571,27 @@ export function MessagingWorkspace({
         </div>
       ) : null}
 
-      {forwardingMessage ? (
-        <div
-          className="portal-messaging-dialog-backdrop"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target && !forwardPending) {
-              setForwardingMessage(null);
-              setForwardRoomId("");
-              setForwardComment("");
-            }
-          }}
-          role="presentation"
-        >
-          <form
-            aria-labelledby="forward-message-title"
-            aria-modal="true"
-            className="portal-messaging-dialog portal-messaging-forward-dialog"
-            onSubmit={submitForward}
-            role="dialog"
-          >
-            <div className="portal-messaging-dialog-header">
-              <div>
-                <span className="portal-messaging-eyebrow">
-                  {forwardingMessage.sender.name}
-                </span>
-                <h2 id="forward-message-title">{copy.forwardMessage}</h2>
-              </div>
-              <button
-                aria-label={copy.cancel}
-                disabled={forwardPending}
-                onClick={() => {
-                  setForwardingMessage(null);
-                  setForwardRoomId("");
-                  setForwardComment("");
-                }}
-                type="button"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p className="portal-messaging-forward-preview" dir="auto">
-              {forwardingMessage.text}
-            </p>
-            <label>
-              <span>{copy.forwardTo}</span>
-              <select
-                autoFocus
-                disabled={forwardPending}
-                name="forwardRoom"
-                onChange={(event) => setForwardRoomId(event.target.value)}
-                required
-                value={forwardRoomId}
-              >
-                <option disabled value="">
-                  {copy.selectRoom}
-                </option>
-                {rooms.map((room) => (
-                  <option key={room.id} value={room.id}>
-                    {room.kind === "channel" ? "#" : ""}
-                    {room.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>{copy.commentOptional}</span>
-              <textarea
-                dir="auto"
-                disabled={forwardPending}
-                maxLength={1_000}
-                name="forwardComment"
-                onChange={(event) => setForwardComment(event.target.value)}
-                rows={4}
-                value={forwardComment}
-              />
-            </label>
-            <div className="portal-messaging-dialog-actions">
-              <button
-                disabled={forwardPending}
-                onClick={() => {
-                  setForwardingMessage(null);
-                  setForwardRoomId("");
-                  setForwardComment("");
-                }}
-                type="button"
-              >
-                {copy.cancel}
-              </button>
-              <button disabled={forwardPending || !forwardRoomId} type="submit">
-                {forwardPending ? (
-                  <LoaderCircle className="portal-messaging-spin" size={16} />
-                ) : (
-                  <Forward aria-hidden="true" size={16} />
-                )}
-                {forwardPending ? copy.forwarding : copy.forward}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
+      <ForwardMessageDialog
+        comment={forwardComment}
+        copy={copy}
+        error={forwardError}
+        isArabic={isArabic}
+        onClose={() => {
+          setForwardingMessage(null);
+          setForwardRoomId("");
+          setForwardComment("");
+          setForwardError(null);
+        }}
+        onCommentChange={setForwardComment}
+        onRoomChange={setForwardRoomId}
+        onSubmit={(event) => void submitForward(event)}
+        open={Boolean(forwardingMessage)}
+        pending={forwardPending}
+        preview={forwardingMessage ? displayMessagingMentions(forwardingMessage.text, mentionNames) : ""}
+        roomId={forwardRoomId}
+        rooms={rooms.filter((room) => room.kind !== "ai" && room.id !== forwardingMessage?.roomId)}
+        senderName={forwardingMessage?.sender.name ?? ""}
+      />
 
     </main>
     </FilePreviewProvider>

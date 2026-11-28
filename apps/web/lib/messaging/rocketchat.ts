@@ -662,6 +662,8 @@ const SYSTEM_EVENT_WITH_VALUE: Record<string, MessagingSystemEventType> = {
 };
 
 const SYSTEM_EVENT_PLAIN: Record<string, MessagingSystemEventType> = {
+  message_pinned: "message-pinned",
+  message_pinned_e2e: "message-pinned",
   room_changed_avatar: "avatar-changed",
   "room-archived": "room-archived",
   "room-removed-read-only": "read-only-removed",
@@ -700,6 +702,7 @@ function systemEvent(message: { msg?: string; role?: string; t?: string }): Mess
 const SYSTEM_EVENT_FALLBACK_TEXT: Record<MessagingSystemEventType, (event: MessagingSystemEventDto) => string> = {
   "announcement-changed": ({ value }) => (value ? `changed the announcement to: ${value}` : "removed the announcement"),
   "avatar-changed": () => "changed the channel image",
+  "message-pinned": () => "pinned a message",
   "description-changed": ({ value }) => (value ? `changed the description to: ${value}` : "removed the description"),
   "privacy-changed": ({ value }) => (value ? `made the channel ${value.toLocaleLowerCase("en")}` : "changed who can join"),
   "read-only-removed": () => "let everyone post",
@@ -799,6 +802,8 @@ function normalizeMessage(
   };
 }
 
+const REALTIME_CREATE_WINDOW_MS = 1_000;
+
 function normalizeRealtimeEvent(
   message: RcMessageShape,
   credentials: RocketChatCredentials,
@@ -814,9 +819,15 @@ function normalizeRealtimeEvent(
 
   const sentAt = normalizeDate(message.ts);
   const updatedAt = normalizeDate(message._updatedAt);
+  // Rocket.Chat 8 stamps `_updatedAt` a few milliseconds after `ts` on insert,
+  // so an exact comparison reported every new message as an update (no
+  // scroll, no read receipt, stale room preview for other viewers).
+  const updated =
+    Boolean(updatedAt && sentAt) &&
+    Date.parse(updatedAt!) - Date.parse(sentAt!) > REALTIME_CREATE_WINDOW_MS;
   return {
     message: normalizeMessage(message, credentials),
-    type: updatedAt && sentAt && updatedAt !== sentAt ? "message.updated" : "message.created",
+    type: updated || message.editedAt ? "message.updated" : "message.created",
   };
 }
 
@@ -2651,6 +2662,7 @@ export class RocketChatClient {
     const loginId = randomUUID();
     const messageSubscriptionId = randomUUID();
     const activitySubscriptionId = randomUUID();
+    const deleteSubscriptionId = randomUUID();
     const readySubscriptions = new Set<string>();
     let readySettled = false;
     let failureReported = false;
@@ -2717,15 +2729,23 @@ export class RocketChatClient {
             name: "stream-notify-room",
             params: [`${roomId}/user-activity`, false],
           });
+          // Deletions arrive here, not on stream-room-messages, so other
+          // viewers kept seeing a deleted message until they reloaded.
+          send({
+            id: deleteSubscriptionId,
+            msg: "sub",
+            name: "stream-notify-room",
+            params: [`${roomId}/deleteMessage`, false],
+          });
           return;
         }
         if (event.msg === "ready" && Array.isArray(event.subs)) {
           for (const id of event.subs) {
-            if (id === messageSubscriptionId || id === activitySubscriptionId) {
+            if (id === messageSubscriptionId || id === activitySubscriptionId || id === deleteSubscriptionId) {
               readySubscriptions.add(id);
             }
           }
-          if (readySubscriptions.size === 2 && !readySettled) {
+          if (readySubscriptions.size === 3 && !readySettled) {
             clearTimeout(connectionTimeout);
             readySettled = true;
             resolveReady();
@@ -2744,6 +2764,13 @@ export class RocketChatClient {
           const fields = event.fields as
             | { args?: unknown[]; eventName?: string }
             | undefined;
+          if (fields?.eventName === `${roomId}/deleteMessage`) {
+            const deleted = fields.args?.[0] as { _id?: unknown } | undefined;
+            if (typeof deleted?._id === "string" && deleted._id) {
+              onEvent({ deletedAt: null, messageId: deleted._id, roomId, type: "message.deleted" });
+            }
+            return;
+          }
           if (fields?.eventName !== `${roomId}/user-activity`) return;
           const username =
             typeof fields.args?.[0] === "string" ? fields.args[0].trim() : "";

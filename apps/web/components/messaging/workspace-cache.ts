@@ -11,8 +11,8 @@ import type {
  * In-memory state that outlives the chat page, so leaving Chat for another
  * section and coming back (or switching rooms) paints the last known rooms,
  * messages, drafts and scroll position at once while fresh data loads. Lives
- * only in this tab's memory and is keyed by the signed-in user, so another
- * account in the same tab starts empty.
+ * in this tab's memory (drafts are also saved to localStorage) and is keyed by
+ * the signed-in user, so another account in the same tab starts empty.
  */
 
 export interface RoomSnapshot {
@@ -31,15 +31,76 @@ const MAX_SNAPSHOT_MESSAGES = 200;
 /** An idle room stream stays open this long after the room or page closes. */
 const STREAM_GRACE_MS = 30_000;
 
+const MAX_DRAFTS = 50;
+
+/**
+ * Unsent text per room. Kept in memory and mirrored to localStorage per
+ * viewer, so a reload or a closed tab does not lose a half-written message.
+ * Storage can be missing or full; then drafts live in memory only.
+ */
+class DraftStore {
+  private readonly entries: Map<string, string>;
+  private readonly key: string;
+
+  constructor(viewerId: string) {
+    this.key = `openmeet:chat-drafts:${viewerId}`;
+    this.entries = new Map(this.read());
+  }
+
+  get(roomId: string) {
+    return this.entries.get(roomId);
+  }
+
+  set(roomId: string, text: string) {
+    if (this.entries.get(roomId) === text) return;
+    this.entries.delete(roomId);
+    this.entries.set(roomId, text);
+    while (this.entries.size > MAX_DRAFTS) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+    this.write();
+  }
+
+  delete(roomId: string) {
+    if (this.entries.delete(roomId)) this.write();
+  }
+
+  private read(): Array<[string, string]> {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(this.key) ?? "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (entry): entry is [string, string] =>
+          Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "string",
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private write() {
+    try {
+      if (this.entries.size) window.localStorage.setItem(this.key, JSON.stringify([...this.entries]));
+      else window.localStorage.removeItem(this.key);
+    } catch {
+      // Private windows and full storage: keep the in-memory copy.
+    }
+  }
+}
+
 class MessagingClientCache {
-  drafts = new Map<string, string>();
+  readonly drafts: DraftStore;
   lastRoomId: string | null = null;
   lists: MessagingConversationListCollectionDto | null = null;
   rooms: MessagingRoomListDto | null = null;
   scroll = new Map<string, RoomScroll>();
   private snapshots = new Map<string, RoomSnapshot>();
 
-  constructor(readonly viewerId: string) {}
+  constructor(readonly viewerId: string) {
+    this.drafts = new DraftStore(viewerId);
+  }
 
   roomSnapshot(roomId: string) {
     return this.snapshots.get(roomId) ?? null;
@@ -64,6 +125,19 @@ class MessagingClientCache {
     this.scroll.delete(roomId);
     if (this.lastRoomId === roomId) this.lastRoomId = null;
   }
+}
+
+/** Drops every saved chat draft in this browser, for sign-out. */
+export function clearChatDrafts() {
+  try {
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith("openmeet:chat-drafts:")) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage unavailable: nothing was saved.
+  }
+  current = null;
 }
 
 let current: MessagingClientCache | null = null;
