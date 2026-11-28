@@ -179,7 +179,12 @@ fi
 env_set OPENMEET_DOMAIN "${DOMAIN}"
 env_set OPENMEET_ADMIN_EMAIL "${EMAIL}"
 [[ -n "${PROJECT}" ]] && env_set COMPOSE_PROJECT_NAME "${PROJECT}"
-[[ -n "${VERSION}" ]] && env_set OPENMEET_VERSION "${VERSION}"
+if [[ -n "${VERSION}" && -z "${BUILD_SRC}" ]]; then
+  env_set OPENMEET_VERSION "${VERSION}"
+  # Switching from a --build install back to the published images.
+  if [[ "$(env_get OPENMEET_WEB_IMAGE)" == openmeet-web ]]; then env_set OPENMEET_WEB_IMAGE ""; fi
+  if [[ "$(env_get OPENMEET_WORKER_IMAGE)" == openmeet-worker ]]; then env_set OPENMEET_WORKER_IMAGE ""; fi
+fi
 # Images are published as :main on every push to main and as :latest only
 # for v* release tags, so main is the default until a release exists.
 env_default OPENMEET_VERSION main
@@ -209,9 +214,17 @@ if [[ "${DOMAIN}" == "localhost" || "${DOMAIN}" == *.localhost ]]; then
 fi
 
 https_port="$(env_get HTTPS_PORT)"
+# Browsers reach the app, LiveKit and the collab server on the HTTPS port.
+# The compose defaults assume 443, so any other port needs all three URLs.
 if [[ -n "${https_port}" && "${https_port}" != "443" ]]; then
   env_set OPENMEET_PUBLIC_URL "https://${DOMAIN}:${https_port}"
   env_set OPENMEET_LIVEKIT_PUBLIC_URL "wss://${DOMAIN}:${https_port}/livekit"
+  env_set OPENMEET_COLLAB_PUBLIC_URL "wss://${DOMAIN}:${https_port}/collab/"
+else
+  # Back on 443: drop the port URLs an earlier run wrote (not hand-set ones).
+  for key in OPENMEET_PUBLIC_URL OPENMEET_LIVEKIT_PUBLIC_URL OPENMEET_COLLAB_PUBLIC_URL; do
+    if [[ "$(env_get "${key}")" =~ ://${DOMAIN//./\\.}:[0-9]+(/|$) ]]; then env_set "${key}" ""; fi
+  done
 fi
 
 for setting in "${EXTRA_SETTINGS[@]+"${EXTRA_SETTINGS[@]}"}"; do
@@ -305,8 +318,15 @@ if [[ -n "${BUILD_SRC}" ]]; then
   env_set OPENMEET_VERSION local
 else
   bold "Pulling images"
-  # Locally built images (an earlier --build run) are not in a registry.
-  compose pull --quiet --ignore-pull-failures || true
+  if [[ "$(env_get OPENMEET_VERSION)" == local ]]; then
+    # An earlier --build run: the OpenMeet images exist only on this host, so
+    # pull just the third-party ones (no "pull access denied" noise).
+    # shellcheck disable=SC2046
+    compose pull --quiet --ignore-pull-failures \
+      $(compose config --services | grep -vxE 'migrate|web|worker|collab|meeting-agent') || true
+  else
+    compose pull --quiet --ignore-pull-failures || true
+  fi
   version="$(env_get OPENMEET_VERSION)"
   missing=""
   for name in $(compose config --images 2>/dev/null | grep -E 'openmeet-(web|worker)' | sort -u); do
@@ -346,8 +366,8 @@ http_port="$(env_get HTTP_PORT)"
 info "1. DNS: point ${DOMAIN} at this server. Open ports ${http_port:-80}/tcp, ${https_port:-443}/tcp+udp,"
 info "   ${lk_tcp:-7881}/tcp and ${lk_udp:-7882}/udp in the firewall."
 info "2. Open ${public_url}, sign in with your name, email and the access code."
-info "3. Admin rights: add Microsoft Entra sign-in (ENTRA_* in .env) and list"
-info "   admin emails in OPENMEET_ADMIN_EMAILS, then run: docker compose up -d"
+info "3. Make yourself an admin after your first sign-in:"
+info "   cd ${INSTALL_DIR} && docker compose exec worker node scripts/make-admin.mjs ${EMAIL}"
 info "4. AI notes and assistant: set the LLM values from .env.example in .env."
 if [[ "${RECORDING_ON}" -eq 1 ]]; then
   info "5. Recording: LiveKit Egress records on this server. Record one short test call;"
@@ -356,4 +376,8 @@ else
   info "5. Recording: the host's browser records calls. For server-side recording"
   info "   (LiveKit Egress), re-run the installer with --with-recording."
 fi
-info "Upgrade later with: bash install.sh --upgrade (or re-run the curl command with --upgrade)."
+if [[ -n "${BUILD_SRC}" ]]; then
+  info "Upgrade later: git pull in ${src}, then run this installer again with --build ${src} --upgrade."
+else
+  info "Upgrade later with: bash install.sh --upgrade (or re-run the curl command with --upgrade)."
+fi
