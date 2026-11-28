@@ -21,13 +21,24 @@ import {
   ChevronRight,
   HelpCircle,
   LogOut,
+  MonitorDown,
   Settings,
   ShieldCheck,
   UserCircle,
   Video,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+
+/** Where "Download desktop app" points. Self-hosters can point it at their own build. */
+const DESKTOP_DOWNLOAD_URL =
+  process.env.NEXT_PUBLIC_OPENMEET_DESKTOP_DOWNLOAD_URL ||
+  "https://github.com/Kastarter/openmeet/releases/latest";
+
+/** The desktop shell's bridge marks the page; the app itself needs no download link. */
+const inDesktopApp = () => document.documentElement.dataset.openmeetDesktop === "1";
+const noSubscription = () => () => {};
+const notDesktopOnServer = () => false;
 import { logoutAction } from "@/app/actions";
 import { PresenceDot } from "@/components/profile/profile-parts";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
@@ -62,6 +73,7 @@ function toShareUrl(path: string) {
 
 export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: AppUser }) {
   const router = useRouter();
+  const desktopApp = useSyncExternalStore(noSubscription, inDesktopApp, notDesktopOnServer);
   const { state } = useSidebar();
   const themeContext = useThemeOptional();
   const [signOutOpen, setSignOutOpen] = useState(false);
@@ -152,6 +164,14 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
           <NavAccountMenuItem icon={<HelpCircle />} onSelect={() => router.push("/support")}>
             Help
           </NavAccountMenuItem>
+          {desktopApp ? null : (
+            <NavAccountMenuItem
+              icon={<MonitorDown />}
+              onSelect={() => window.open(DESKTOP_DOWNLOAD_URL, "_blank", "noopener,noreferrer")}
+            >
+              Download desktop app
+            </NavAccountMenuItem>
+          )}
         </NavAccountMenuSection>
         <NavAccountMenuSeparator />
         <NavAccountMenuSection>
