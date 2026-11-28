@@ -16,7 +16,6 @@ export const runtime = "nodejs";
 const BASE_PLAYBACK_HEADERS = {
   "Accept-Ranges": "bytes",
   "Cache-Control": "private, no-store",
-  "Content-Type": "video/mp4",
   "Cross-Origin-Resource-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
@@ -45,7 +44,11 @@ function errorResponse(message: string, status: number, headers?: HeadersInit) {
  * laundered ASCII slug and the real (possibly Arabic) meeting title is carried
  * by the RFC 5987 `filename*` parameter.
  */
-function contentDisposition(disposition: "attachment" | "inline", title: string) {
+function contentDisposition(
+  disposition: "attachment" | "inline",
+  title: string,
+  extension: string,
+) {
   const trimmed = title.trim().slice(0, 80);
   const ascii =
     trimmed
@@ -53,9 +56,9 @@ function contentDisposition(disposition: "attachment" | "inline", title: string)
       .replace(/\s+/g, " ")
       .trim()
       .replace(/ /g, "-") || FALLBACK_FILENAME;
-  const utf8 = encodeURIComponent(`${trimmed || FALLBACK_FILENAME}.mp4`);
+  const utf8 = encodeURIComponent(`${trimmed || FALLBACK_FILENAME}.${extension}`);
 
-  return `${disposition}; filename="${ascii}.mp4"; filename*=UTF-8''${utf8}`;
+  return `${disposition}; filename="${ascii}.${extension}"; filename*=UTF-8''${utf8}`;
 }
 
 export async function GET(request: Request, context: PlaybackRouteContext) {
@@ -72,6 +75,7 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
 
   const recording = await prisma.recording.findFirst({
     select: {
+      contentType: true,
       meeting: { select: { title: true } },
       objectKey: true,
       passwordHash: true,
@@ -127,11 +131,15 @@ export async function GET(request: Request, context: PlaybackRouteContext) {
       ...(range ? { range: range.requestHeader } : {}),
     });
     const headers = new Headers(BASE_PLAYBACK_HEADERS);
+    // Browser recordings may be WebM; everything else is MP4.
+    const contentType = recording.contentType === "video/webm" ? "video/webm" : "video/mp4";
+    headers.set("Content-Type", contentType);
     headers.set(
       "Content-Disposition",
       contentDisposition(
         requestUrl.searchParams.get("download") === "1" ? "attachment" : "inline",
         recording.meeting.title,
+        contentType === "video/webm" ? "webm" : "mp4",
       ),
     );
     headers.set(

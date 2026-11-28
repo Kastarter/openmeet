@@ -10,12 +10,13 @@ import {
 import { prisma } from "@/lib/prisma";
 
 /**
- * Recording is not available until LiveKit Egress is wired, so the guest
- * consent screen states the real position instead of a blanket "this meeting
- * may be recorded". Keep this in step with RECORDING_AVAILABLE in
- * components/call-session-provider.tsx.
+ * Recording never starts on its own: a host starts it in the call
+ * (lib/recording), and everyone in the call sees a "Recording" indicator from
+ * then on, including people who join later. So the consent screen does not
+ * claim the meeting is recorded by default; its "the host can still turn them
+ * on during the call" line covers it.
  */
-const RECORDING_AVAILABLE = false;
+const RECORDS_BY_DEFAULT = false;
 
 export type JoinMeetingLifecycle = MeetingLifecycleStatus;
 
@@ -183,7 +184,7 @@ export async function resolveJoinMeeting({
       Boolean(user) || isInvited ? meeting.organizer.name : null,
     passcodeRequired: meeting.passcodeRequired,
     recordingEnabled:
-      RECORDING_AVAILABLE && meeting.organizer.recordingDefaultEnabled,
+      RECORDS_BY_DEFAULT && meeting.organizer.recordingDefaultEnabled,
     scheduledAt: meeting.scheduledAt?.toISOString() ?? null,
     shortLinkId: meeting.shortLinkId,
     slug: meeting.slug,

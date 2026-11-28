@@ -74,10 +74,11 @@ ENV NODE_ENV=production \
   HOSTNAME=0.0.0.0
 # LibreOffice converts Meeting AI files to docx/pdf and renders Office
 # previews in chat. Headless (-nogui) packages only; Noto covers Arabic.
+# ffmpeg remuxes browser call recordings so they seek (lib/recording).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
-    fonts-noto-core fonts-dejavu-core \
+    fonts-noto-core fonts-dejavu-core ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
 COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static

@@ -5,6 +5,7 @@ import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { syncMeetingMessagingRoomMembers } from "@/lib/messaging/meeting-room";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
+import { stopMeetingRecording } from "@/lib/recording/live-recordings";
 import { finalizeLiveTranscript } from "@/lib/speech/live-transcript";
 
 export const runtime = "nodejs";
@@ -127,6 +128,13 @@ async function closeOutCallSession(id: string) {
   await finalizeLiveTranscript(id).catch((error: unknown) => {
     console.error("Live transcript finalize failed after ending meeting", error);
   });
+  // The host's browser normally stops its recording as the call ends; this
+  // catches a capture that is still open (and egress, whose room just closed).
+  await stopMeetingRecording({ meetingId: id })
+    .then((stopped) => stopped?.finalize?.())
+    .catch((error: unknown) => {
+      console.error("Recording stop failed after ending meeting", error);
+    });
   // Nobody is in the call now: drop call-only chat members and deactivate
   // guests' chat accounts.
   await syncMeetingMessagingRoomMembers(id).catch((error: unknown) => {

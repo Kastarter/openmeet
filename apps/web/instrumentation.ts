@@ -8,6 +8,10 @@ export async function register() {
   // Link guests' meeting chat accounts expire after 24 hours.
   const { ensureGuestChatExpiryLoop } = await import("@/lib/messaging/meeting-room");
   ensureGuestChatExpiryLoop();
+  // Live call recordings: finish abandoned browser captures, enforce the
+  // length limit and pick up egress results whose webhook was missed.
+  const { ensureLiveRecordingSweepLoop } = await import("@/lib/recording/live-recordings");
+  ensureLiveRecordingSweepLoop();
   // Link guests are never organization members (lib/guest-cleanup.ts).
   const { removeGuestMemberships } = await import("@/lib/guest-cleanup");
   void removeGuestMemberships().catch((error: unknown) => {

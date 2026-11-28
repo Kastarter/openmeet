@@ -1,11 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Button, DropdownMenu, Popover } from "@openmeet/ui";
 import { MoreHorizontal, SmilePlus } from "lucide-react";
 
 import {
-  RECORDING_AVAILABLE,
   WHITEBOARD_AVAILABLE,
   formatElapsedSeconds,
   type RecordingStatus,
@@ -35,8 +34,22 @@ export interface MeetingControlExtrasProps {
   hasJoined: boolean;
   isHost: boolean;
   onStartRecording: () => void;
+  onStopRecording?: () => void;
   onToggleScreenShare: (options: { frameRate: number }) => void;
+  recordingMode?: "browser" | "egress" | "off";
+  /** Epoch ms the live recording started, for the stop dialog's "recorded so far". */
+  recordingStartedAt?: number | null;
   recordingStatus: RecordingStatus;
+}
+
+function useRecordedSeconds(startedAt: number | null | undefined, active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [active]);
+  return startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
 }
 
 /**
@@ -188,9 +201,13 @@ export function MeetingControlDialogs({
   elapsedSeconds,
   isHost,
   onStartRecording,
+  onStopRecording,
   onToggleScreenShare,
+  recordingMode = "off",
+  recordingStartedAt,
 }: Omit<MeetingControlExtrasProps, "captions" | "hasJoined" | "recordingStatus">) {
   const { activeDialog, closeDialog } = controlSurface;
+  const recordedSeconds = useRecordedSeconds(recordingStartedAt, activeDialog === "recording-stop");
 
   function startRecording(mode: RecordingMode) {
     // Only "full" is selectable today; the dialog disables audio-only because the
@@ -217,17 +234,18 @@ export function MeetingControlDialogs({
         onShare={onToggleScreenShare}
         open={activeDialog === "screen-share"}
       />
-      {RECORDING_AVAILABLE ? (
+      {recordingMode !== "off" ? (
         <>
           <StartRecordingDialog
+            mode={recordingMode}
             onClose={closeDialog}
             onStart={startRecording}
             open={activeDialog === "recording-start"}
           />
           <StopRecordingDialog
-            elapsedLabel={formatElapsedSeconds(elapsedSeconds)}
+            elapsedLabel={formatElapsedSeconds(recordingStartedAt ? recordedSeconds : elapsedSeconds)}
             onClose={closeDialog}
-            onStop={() => undefined}
+            onStop={() => onStopRecording?.()}
             open={activeDialog === "recording-stop"}
           />
         </>
