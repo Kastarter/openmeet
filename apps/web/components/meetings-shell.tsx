@@ -1184,7 +1184,7 @@ function ScheduleConfirmationCard({
 
           <div>
             <h2 style={{ fontSize: "18px", fontWeight: 700 }}>
-              Meeting scheduled
+              {meeting.meetingType === "webinar" ? "Webinar scheduled" : "Meeting scheduled"}
             </h2>
             <p style={{ color: "var(--fg2)", fontSize: "13.5px", lineHeight: 1.55, marginTop: "7px" }}>
               Invitations queued for {meeting.title}.
