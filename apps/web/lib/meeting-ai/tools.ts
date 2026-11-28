@@ -4,7 +4,12 @@ import type { ToolHandler } from "@/lib/ai/tool-loop";
 import { webResearchTools } from "@/lib/ai/web-tools";
 import { consumeRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
-import { createMeetingAiFile, MeetingAiFileError, type MeetingAiFileFormat } from "./files";
+import {
+  createMeetingAiFile,
+  MeetingAiFileError,
+  type MeetingAiFileFormat,
+  type MeetingAiFileOrigin,
+} from "./files";
 import type { MeetingAiFile, MeetingAiSource, MeetingAiStep } from "./protocol";
 
 const MAX_FILES_PER_TURN = 3;
@@ -16,6 +21,8 @@ export type MeetingAiToolContext = {
   meetingSlug: string;
   onFile: (file: MeetingAiFile) => void;
   onSource: (source: MeetingAiSource) => void;
+  /** Reported with each created file (`onMeetingAiFileCreated`). */
+  origin?: MeetingAiFileOrigin;
   report: (step: MeetingAiStep) => void;
   userId: string;
   userText: string;
@@ -75,6 +82,7 @@ export function meetingAiTools(context: MeetingAiToolContext): ToolHandler[] {
           markdown: content,
           meetingId: context.meetingId,
           meetingSlug: context.meetingSlug,
+          origin: context.origin,
           title,
           userId: context.userId,
         });

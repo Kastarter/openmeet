@@ -13,6 +13,7 @@ import {
   sendMessagingMessage,
 } from "@/lib/messaging/service";
 import { scheduleAgentTriggers } from "@/lib/agents/after-message";
+import { checkMeetingAgentAsk, startMeetingAgentRun } from "@/lib/meeting-agent/service";
 
 export const runtime = "nodejs";
 
@@ -58,8 +59,14 @@ export async function POST(request: Request, context: RoomRouteContext) {
     const body = objectInput(await readMessagingJson(request));
     const text = stringInput(body, "text", { max: 5_000 });
     const threadId = stringInput(body, "threadId", { max: 200, optional: true });
+    // "@agent" / "/agent" in a meeting's chat asks the shared meeting agent.
+    // Link guests are refused before their message is posted.
+    const agentAsk = threadId ? null : await checkMeetingAgentAsk({ roomId, text, user });
     const message = await sendMessagingMessage(user, roomId, text, threadId);
     scheduleAgentTriggers(request, user, roomId, message);
+    const agent = agentAsk
+      ? await startMeetingAgentRun({ ...agentAsk, prompt: message, request, roomId, user })
+      : undefined;
     try {
       await createMessagingMentionNotifications(user, roomId, text, message);
     } catch (error) {
@@ -67,6 +74,6 @@ export async function POST(request: Request, context: RoomRouteContext) {
       // let the dedupe key make a later repair safe instead of encouraging a resend.
       console.error("Could not create mention notifications:", error);
     }
-    return messagingJson({ data: { message }, ok: true }, { status: 201 });
+    return messagingJson({ data: { agent, message }, ok: true }, { status: 201 });
   }, { write: true });
 }

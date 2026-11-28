@@ -55,6 +55,7 @@ jobs:
         working-directory: apps/web
         run: |
           npm run test:speech
+          npm run test:meeting-agent
           npm run test:identity
           npm run test:seed-safety
           npm run test:meeting-integrity

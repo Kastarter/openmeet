@@ -106,6 +106,7 @@ npm run lint
 
 # Contract tests that need no database or other service
 npm run test:speech
+npm run test:meeting-agent
 npm run test:identity
 npm run test:seed-safety
 npm run test:meeting-integrity

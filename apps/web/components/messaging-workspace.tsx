@@ -203,6 +203,18 @@ import {
   serializeMessagingMentions,
   type ActiveMessagingMention,
 } from "@/lib/messaging/mentions";
+import {
+  MeetingAgentStopButton,
+  MeetingAgentSuggestionMenu,
+  meetingAgentNotice,
+  useMeetingAgentRuns,
+} from "@/components/meeting-agent/meeting-agent-ui";
+import type { MeetingAgentAskResult } from "@/lib/meeting-agent/contracts";
+import {
+  MEETING_AGENT_DISPLAY_NAME,
+  MEETING_AGENT_USERNAME,
+  meetingAgentSuggestionAt,
+} from "@/lib/meeting-agent/trigger";
 import { messagePermalinkPath, messagingPath } from "@/lib/messaging/permalink";
 import { displayLocale } from "@/lib/display-locale";
 
@@ -1581,6 +1593,10 @@ export function MessagingWorkspace({
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [composerMention, setComposerMention] =
     useState<ComposerMentionState | null>(null);
+  // The shared meeting agent: Stop on answers this viewer asked for, and the
+  // `/agent` command in a meeting's channel.
+  const meetingAgentRuns = useMeetingAgentRuns();
+  const [agentCommandDismissedFor, setAgentCommandDismissedFor] = useState<string | null>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, TypingUserState>>({});
   const [pinnedPanel, setPinnedPanel] = useState(false);
   const [roomDocumentsPanel, setRoomDocumentsPanel] = useState(false);
@@ -1762,6 +1778,15 @@ export function MessagingWorkspace({
     () => rooms.find((room) => room.id === selectedRoomId) ?? null,
     [rooms, selectedRoomId],
   );
+  // Meeting chats are the private groups named `meeting-<slug>`; the server
+  // decides for real, this only offers `/agent` there.
+  const agentCommandSuggestion = useMemo(() => {
+    if (agentCommandDismissedFor === composerText || selectedRoom?.kind !== "private" || !selectedRoom.name.startsWith("meeting-")) {
+      return null;
+    }
+    const suggestion = meetingAgentSuggestionAt(composerText, composerText.length);
+    return suggestion?.kind === "command" ? suggestion : null;
+  }, [agentCommandDismissedFor, composerText, selectedRoom]);
   // Lowercased Rocket.Chat username -> portal display name, so rendered mentions read
   //"@Alex" instead of "@om_alex_1useralex". Room members win over the directory.
   const agentBots = useAgentBots(access.available);
@@ -1780,6 +1805,7 @@ export function MessagingWorkspace({
     for (const bot of agentBots.bots) {
       names[bot.username.toLocaleLowerCase("en")] = bot.name;
     }
+    names[MEETING_AGENT_USERNAME] = MEETING_AGENT_DISPLAY_NAME;
     return names;
   }, [agentBots, headerMembers, mentionDirectory, roomMembers]);
   // Reverse map for serializing composer drafts: lowercased display name ->
@@ -3670,18 +3696,21 @@ export function MessagingWorkspace({
         }
         return;
       }
-      const payload = await apiJson<{ message: MessagingMessageDto }>(
+      const payload = await apiJson<{ agent?: MeetingAgentAskResult; message: MessagingMessageDto }>(
         `/api/messaging/rooms/${encodeURIComponent(roomId)}/messages`,
         {
           body: JSON.stringify({ text: outgoingMessageText(text) }),
           method: "POST",
         },
       );
+      meetingAgentRuns.track(payload.agent);
       if (selectedRoomIdRef.current === roomId) {
         shouldScrollRef.current = true;
         setMessages((current) => mergeMessages(current, [payload.message]));
         setComposerText("");
         setComposerQuote(null);
+        const agentNotice = meetingAgentNotice(payload.agent);
+        if (agentNotice) setError(agentNotice);
       }
       setRooms((current) =>
         current.map((room) =>
@@ -5089,11 +5118,32 @@ export function MessagingWorkspace({
 
   function composerKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (handleMentionKeyDown(event, "timeline")) return;
+    if (agentCommandSuggestion && !event.shiftKey && (event.key === "Enter" || event.key === "Tab")) {
+      event.preventDefault();
+      chooseAgentCommand();
+      return;
+    }
+    if (agentCommandSuggestion && event.key === "Escape") {
+      event.preventDefault();
+      setAgentCommandDismissedFor(composerText);
+      return;
+    }
     if (formatShortcut(event, "timeline")) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void sendMessage();
     }
+  }
+
+  function chooseAgentCommand() {
+    const text = "/agent ";
+    setComposerText(text);
+    window.requestAnimationFrame(() => {
+      const composer = composerRef.current;
+      if (!composer || composer.value !== text) return;
+      composer.focus();
+      composer.setSelectionRange(text.length, text.length);
+    });
   }
 
   function threadComposerKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -5593,6 +5643,7 @@ export function MessagingWorkspace({
     const assistant =
       Boolean(message.ai) ||
       message.sender.username === "openmeet" ||
+      message.sender.username === MEETING_AGENT_USERNAME ||
       (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
     if (assistant) {
       return (
@@ -5633,10 +5684,11 @@ export function MessagingWorkspace({
         </>
       );
     }
-    if (!message.editedAt && !message.pinned && !message.ai && !mentioned) return undefined;
+    const fromMeetingAgent = message.sender.username === MEETING_AGENT_USERNAME;
+    if (!message.editedAt && !message.pinned && !message.ai && !mentioned && !fromMeetingAgent) return undefined;
     return (
       <>
-        {message.ai || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
+        {message.ai || fromMeetingAgent || (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
           <span className="rounded bg-surface-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
             {ui.aiBadge}
           </span>
@@ -5648,7 +5700,7 @@ export function MessagingWorkspace({
           </span>
         ) : null}
         {/* OpenMeet AI replies stream by editing one message; that is not an edit. */}
-        {message.editedAt && !(selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
+        {message.editedAt && !fromMeetingAgent && !(selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId) ? (
           <span>({copy.edited})</span>
         ) : null}
       </>
@@ -5739,6 +5791,14 @@ export function MessagingWorkspace({
         >
           {renderMessageBody(message, "timeline")}
         </ChatMessageRow>
+        {meetingAgentRuns.runs[message.id] ? (
+          <div className="ps-[60px] pe-4 sm:pe-5">
+            <MeetingAgentStopButton
+              onStop={() => void meetingAgentRuns.stop(message.id)}
+              stopping={meetingAgentRuns.runs[message.id].stopping}
+            />
+          </div>
+        ) : null}
         {aiCardsForMessage(message.id).map((card) =>
           card.kind === "proposal" && card.proposal ? (
             <div className="ps-[60px] pe-4 sm:pe-5" key={card.id}>
@@ -6617,6 +6677,10 @@ export function MessagingWorkspace({
                       label={copy.people}
                       onChoose={chooseComposerMention}
                       state={composerMention?.surface === "timeline" ? composerMention : null}
+                    />
+                    <MeetingAgentSuggestionMenu
+                      onChoose={chooseAgentCommand}
+                      suggestion={agentCommandSuggestion}
                     />
                   </div>
                   {selectedRoom.kind !== "ai" ? (

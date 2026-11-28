@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/auth";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
 import { listMeetingCallIdentities } from "@/lib/livekit";
+import { findMeetingAgentBotRcUserId } from "@/lib/meeting-agent/bot";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { MessagingError } from "@/lib/messaging/errors";
 import {
@@ -409,7 +410,13 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
   }
 
   // Members who are not organizer or invitee stay only while they are in the call.
-  const strangers = existingMembers.filter((member) => !expectedMemberIds.has(member.id));
+  // The shared meeting agent's bot ("OpenMeet AI") stays once someone asked it here.
+  const agentBotId = existingMembers.some((member) => !expectedMemberIds.has(member.id))
+    ? await findMeetingAgentBotRcUserId()
+    : null;
+  const strangers = existingMembers.filter(
+    (member) => !expectedMemberIds.has(member.id) && member.id !== agentBotId,
+  );
   const inCall = strangers.length > 0 ? await listMeetingCallIdentities(meeting.slug) : new Set<string>();
   const strangerUsers = strangers.length > 0
     ? await prisma.messagingIdentity.findMany({
@@ -443,6 +450,62 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
   }
 
   return { callOnlyMembers, roomId: room.id };
+}
+
+/**
+ * Everyone in a meeting's chat right now, mapped to portal users where the
+ * Rocket.Chat account belongs to one (bots and unknown accounts have no
+ * `userId`). Listed through the organizer, who is always a member.
+ */
+export async function listMeetingChatMembers(meetingId: string) {
+  const meeting = await prisma.meeting.findUnique({
+    select: visibleMeetingRoomSelect,
+    where: { id: meetingId },
+  });
+  if (!meeting?.messagingRoomId) return null;
+  const organizerSession = await getMessagingUserSession({
+    email: meeting.organizer.email,
+    id: meeting.organizer.id,
+    name: meeting.organizer.name,
+  });
+  const room = { id: meeting.messagingRoomId, kind: "private" as const };
+  const members = await organizerSession.client.listRoomMembers(organizerSession.credentials, room);
+  const identities = await prisma.messagingIdentity.findMany({
+    select: { rcUserId: true, user: { select: { email: true, id: true, name: true } } },
+    where: { rcUserId: { in: members.map((member) => member.id) } },
+  });
+  const byRcId = new Map(identities.map((entry) => [entry.rcUserId, entry.user]));
+  return {
+    members: members.map((member) => {
+      const user = byRcId.get(member.id);
+      return {
+        email: user?.email ?? null,
+        name: user?.name ?? member.name,
+        rcUserId: member.id,
+        userId: user?.id ?? null,
+      };
+    }),
+    roomId: room.id,
+  };
+}
+
+/** Adds a Rocket.Chat account (the meeting agent's bot) to the meeting's group through an owner. */
+export async function ensureMeetingRoomMember(meetingId: string, rcUserId: string) {
+  const meeting = await prisma.meeting.findUnique({
+    select: visibleMeetingRoomSelect,
+    where: { id: meetingId },
+  });
+  if (!meeting?.messagingRoomId) throw new MeetingMessagingRoomNotFoundError();
+  const room = { id: meeting.messagingRoomId, kind: "private" as const };
+  const organizerSession = await getMessagingUserSession({
+    email: meeting.organizer.email,
+    id: meeting.organizer.id,
+    name: meeting.organizer.name,
+  });
+  const members = await organizerSession.client.listRoomMembers(organizerSession.credentials, room);
+  if (members.some((member) => member.id === rcUserId)) return;
+  const owner = await meetingRoomOwnerSession(meeting, room.id);
+  await owner.client.inviteUserToRoom(owner.credentials, room, rcUserId);
 }
 
 async function resolveMeetingMessagingRoomInternal(

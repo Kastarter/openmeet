@@ -10,7 +10,8 @@ const routePath = path.join(portalRoot, "app/api/meetings/[id]/chat/route.ts");
 const clientPath = path.join(portalRoot, "components/meeting-chat-panel.tsx");
 const shellPath = path.join(portalRoot, "components/meeting-notes-page-shell.tsx");
 const [routeSource, clientSource, shellSource] = await Promise.all([
-  readFile(routePath, "utf8"),
+  // The prompt and context builders moved to lib/meeting-ai/context.ts (shared with the meeting agent).
+  Promise.all([readFile(routePath, "utf8"), readFile(path.join(portalRoot, "lib/meeting-ai/context.ts"), "utf8")]).then((parts) => parts.join("\n")),
   readFile(clientPath, "utf8"),
   readFile(shellPath, "utf8"),
 ]);

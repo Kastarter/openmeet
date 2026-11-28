@@ -48,6 +48,11 @@ export const RATE_LIMIT_POLICIES = {
     scope: "meeting-creation",
     windowMs: HOUR_MS,
   },
+  meetingAgent: {
+    limit: 12,
+    scope: "meeting-agent",
+    windowMs: 5 * MINUTE_MS,
+  },
   meetingFeedback: {
     limit: 5,
     scope: "meeting-feedback",
@@ -93,6 +98,7 @@ export const RATE_LIMIT_MESSAGES = {
   login: "Too many sign-in attempts. Wait a few minutes and try again.",
   meetingCreation:
     "You have started several meetings recently. Slow down a moment and try again.",
+  meetingAgent: "OpenMeet AI is answering a lot of questions in this meeting. Try again in a moment.",
   meetingFeedback:
     "You have sent several feedback requests recently. Wait a moment and try again.",
   meetingAdmission:
