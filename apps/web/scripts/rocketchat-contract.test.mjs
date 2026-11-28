@@ -2389,3 +2389,18 @@ test("pins read as a system line and added members get no phantom mention", asyn
   const add = service.slice(service.indexOf("export async function addChannelMembers"), service.indexOf("export async function removeGroupMember"));
   assert.match(add, /markRoomRead\(session\.credentials, room\.id\)/);
 });
+
+test("source files upload as text and queued files stay in their conversation", async () => {
+  const typescript = await validateMessagingUpload(
+    new File(["export const a = 1;\n"], "add.ts", { type: "video/mp2t" }),
+  );
+  assert.equal(typescript.contentType, "text/plain");
+  const python = await validateMessagingUpload(new File(["print(1)\n"], "run.py", { type: "text/x-python" }));
+  assert.equal(python.contentType, "text/plain");
+  const workspace = await readFile(new URL("../components/messaging-workspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /entry\.surface === "timeline" && entry\.scope === timelineScope/);
+  assert.match(workspace, /scope: surface === "thread" \? threadScope : timelineScope/);
+  // One failed file no longer stops the rest of the queue.
+  const send = workspace.slice(workspace.indexOf("async function sendPendingUploads"));
+  assert.match(send.slice(0, 1200), /if \(failure === copy\.uploadRateLimited\) break;\s*continue;/);
+});
