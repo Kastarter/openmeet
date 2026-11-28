@@ -21,6 +21,8 @@ import * as Y from "yjs";
 import { BrandSymbol } from "@/components/brand-logo";
 import { useConfirmDialog } from "@/components/confirm-dialog";
 import { useActiveCall } from "@/components/call-session-provider";
+import { useCompactDock } from "@/components/meeting/meeting-dock";
+import { CallDock } from "@/components/meeting/mini-call";
 import {
   CANVAS_CLIPBOARD_PREFIX,
   type CanvasElement,
@@ -233,6 +235,7 @@ function SpaceWorkspaceInner({
   const [confirm, confirmElement] = useConfirmDialog();
   const status = useConnectionStatus(client);
   const activeCall = useActiveCall();
+  const phoneLayout = useCompactDock();
 
   const layoutMap = useMemo(() => client.canvasDoc.getMap<unknown>("layout"), [client]);
   const layoutVersion = useYjsVersion(layoutMap);
@@ -1013,7 +1016,9 @@ function SpaceWorkspaceInner({
         />
       </header>
 
-      <main className="relative min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1">
+      {activeCall && !phoneLayout ? <CallDock /> : null}
+      <main className="relative min-h-0 min-w-0 flex-1">
         <SpaceCanvas
           canEdit={canEdit}
           commentCounts={commentCounts}
@@ -1238,6 +1243,7 @@ function SpaceWorkspaceInner({
           />
         ) : null}
       </main>
+      </div>
       {confirmElement}
     </div>
   );

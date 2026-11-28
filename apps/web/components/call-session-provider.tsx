@@ -49,6 +49,14 @@ import {
   useActiveMeetingRoom,
 } from "@/components/meeting/livekit-room";
 import { MeetingStage, type MeetingStageLayout } from "@/components/meeting/meeting-stage";
+import {
+  MiniCallAvatars,
+  MiniCallControls,
+  MiniCallViewMenu,
+  type MiniCallView,
+  miniCallViewStorageKey,
+  readMiniCallView,
+} from "@/components/meeting/mini-call";
 import { useMediaWatchdog } from "@/components/meeting/use-media-watchdog";
 import { useMeetingRecording } from "@/components/meeting/use-meeting-recording";
 import {
@@ -143,6 +151,13 @@ interface CallSessionContextValue {
   layout: MeetingStageLayout;
   liveCaptions: LiveCaptionsController;
   minimizeCall: () => void;
+  /** How the minimized call shows: Speaker, Gallery or Collapse (remembered per person). */
+  miniView: MiniCallView;
+  setMiniView: (view: MiniCallView) => void;
+  /** A page that docks the minimized call (the Space's left panel) instead of the floating card. */
+  setCallDocked: (docked: boolean) => void;
+  /** Where the docked call's video goes (null in Collapse view). */
+  registerCallDock: (node: HTMLElement | null) => void;
   participantCount: number;
   participantPresenceNotice: ParticipantPresenceNotice | null;
   registerEndCallCleanup: (cleanup: () => void) => () => void;
@@ -412,7 +427,7 @@ function hideFrameHost(host: HTMLElement) {
 
 function getFrameHostClipElement(target: HTMLElement) {
   return target.closest<HTMLElement>(
-    ".portal-mini-call-preview, .portal-call-stage-shell",
+    ".portal-mini-call-preview, .portal-call-stage-shell, .portal-call-dock-stage",
   );
 }
 
@@ -545,6 +560,7 @@ function MinimizedCallWidget({
     offsetY: number;
   } | null>(null);
   const [position, setPosition] = useState(getInitialMiniPosition);
+  const { miniView } = useCallSession();
   const { failed, label: statusLabel } = describeMiniCallStatus(connectionFailure, status, hasJoined);
   const statusTone = failed ? "danger" : "default";
 
@@ -572,6 +588,17 @@ function MinimizedCallWidget({
   useEffect(() => {
     onTargetMoved();
   }, [onTargetMoved, position.x, position.y]);
+
+  // A taller view (Gallery) must not push the card off the bottom of the window.
+  useLayoutEffect(() => {
+    const rect = widgetRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPosition((current) => {
+      const maxY = Math.max(MINI_WIDGET_MARGIN, window.innerHeight - rect.height - MINI_WIDGET_MARGIN);
+      return current.y > maxY ? { ...current, y: maxY } : current;
+    });
+    onTargetMoved();
+  }, [miniView, onTargetMoved]);
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     const rect = widgetRef.current?.getBoundingClientRect();
@@ -625,13 +652,34 @@ function MinimizedCallWidget({
       ref={widgetRef}
       style={{ left: position.x, top: position.y }}
     >
+      {miniView === "collapse" ? (
+        <div
+          className="flex cursor-grab touch-none items-center gap-2 px-3 py-2.5 active:cursor-grabbing"
+          data-testid="mini-call-collapsed"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          style={{ background: "var(--dialog)" }}
+        >
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <MiniCallAvatars max={6} size="sm" />
+          </div>
+          <div onPointerDown={(event) => event.stopPropagation()}>
+            <MiniCallViewMenu />
+          </div>
+        </div>
+      ) : (
       <div
         className="portal-mini-call-preview"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         ref={registerFloatingTarget}
+        style={miniView === "gallery" ? { height: 220 } : undefined}
       >
+        <div className="absolute end-2 top-2 z-[3] rounded-lg bg-black/45" onPointerDown={(event) => event.stopPropagation()}>
+          <MiniCallViewMenu dark />
+        </div>
         {/* Once media is live the stage (active speaker, or their initials
             when the camera is off) shows through. Before that the widget
             shows your own initials, never the product logo. */}
@@ -654,6 +702,10 @@ function MinimizedCallWidget({
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 top-2 z-[2] h-1 w-8 -translate-x-1/2 rounded-full bg-white/60 shadow-sm"
         />
+      </div>
+      )}
+      <div className="flex justify-center border-t border-[var(--line)] px-3 py-2" style={{ background: "var(--dialog)" }}>
+        <MiniCallControls showLeave={false} showReturn={false} size="sm" />
       </div>
       {/* --card is translucent in dark mode; the widget floats over pages. */}
       <div className="portal-mini-call-footer" style={{ background: "var(--dialog)" }}>
@@ -891,6 +943,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const frameHostRef = useRef<HTMLDivElement | null>(null);
   const stageTargetRef = useRef<HTMLElement | null>(null);
   const floatingTargetRef = useRef<HTMLElement | null>(null);
+  const dockTargetRef = useRef<HTMLElement | null>(null);
+  const [callDocked, setCallDockedState] = useState(false);
+  const [miniView, setMiniViewState] = useState<MiniCallView>("speaker");
   const endCallRef = useRef<(options?: EndCallOptions) => void>(() => undefined);
   const endCallCleanupRef = useRef(new Set<() => void>());
   const isEndingCallRef = useRef(false);
@@ -1107,6 +1162,34 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     floatingTargetRef.current = node;
     setTargetVersion((value) => value + 1);
   }, []);
+
+  const registerCallDock = useCallback((node: HTMLElement | null) => {
+    dockTargetRef.current = node;
+    setTargetVersion((value) => value + 1);
+  }, []);
+
+  const setCallDocked = useCallback((docked: boolean) => {
+    setCallDockedState(docked);
+    setTargetVersion((value) => value + 1);
+  }, []);
+
+  const miniViewUserId = session?.userId;
+  useEffect(() => {
+    setMiniViewState(readMiniCallView(miniViewUserId));
+  }, [miniViewUserId]);
+  const setMiniView = useCallback(
+    (view: MiniCallView) => {
+      setMiniViewState(view);
+      setTargetVersion((value) => value + 1);
+      if (!miniViewUserId) return;
+      try {
+        window.localStorage.setItem(miniCallViewStorageKey(miniViewUserId), view);
+      } catch {
+        // Not remembered in private mode.
+      }
+    },
+    [miniViewUserId],
+  );
 
   const refreshFrameTarget = useCallback(() => {
     setTargetVersion((value) => value + 1);
@@ -1957,7 +2040,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     }
 
     const target = shouldFloat
-      ? floatingTargetRef.current
+      ? callDocked
+        ? dockTargetRef.current
+        : floatingTargetRef.current
       : stageTargetRef.current;
 
     let animationFrameId: number | null = null;
@@ -2020,6 +2105,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("scroll", schedulePlacementUpdate, true);
     };
   }, [
+    callDocked,
     frameHost,
     pathname,
     session,
@@ -2102,7 +2188,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       layout,
       liveCaptions,
       minimizeCall,
+      miniView,
       participantCount,
+      registerCallDock,
+      setCallDocked,
+      setMiniView,
       participantPresenceNotice,
       registerEndCallCleanup,
       registerStageTarget,
@@ -2144,7 +2234,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       layout,
       liveCaptions,
       minimizeCall,
+      miniView,
       participantCount,
+      registerCallDock,
+      setCallDocked,
+      setMiniView,
       participantPresenceNotice,
       registerEndCallCleanup,
       recordingAvailable,
@@ -2172,7 +2266,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   return (
     <CallSessionContext.Provider value={value}>
       {children}
-      {session && shouldFloat ? (
+      {session && shouldFloat && !callDocked ? (
         <MiniCallSurface
           phone={phoneLayout}
           connectionFailure={connectionFailure}
@@ -2198,7 +2292,9 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           {activeRoom ? (
             <RoomContext.Provider value={activeRoom}>
               <MeetingStage
-                layout={layout}
+                compactGrid={shouldFloat && miniView === "gallery"}
+                soloSpeaker={shouldFloat && miniView === "speaker"}
+                layout={shouldFloat ? (miniView === "gallery" ? "grid" : "speaker") : layout}
                 mediaStalled={watchdog.mediaStalled}
                 stalledIdentities={watchdog.stalledIdentities}
               />

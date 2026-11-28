@@ -277,10 +277,16 @@ function ParticipantTile({
  * automatic screen-share focus layout whenever someone presents.
  */
 export function MeetingStage({
+  compactGrid = false,
+  soloSpeaker = false,
   layout,
   mediaStalled = false,
   stalledIdentities,
 }: {
+  /** Gallery in a small minimized call: keep the grid instead of the main tile. */
+  compactGrid?: boolean;
+  /** Speaker in a minimized call: only the main tile, no filmstrip. */
+  soloSpeaker?: boolean;
   layout: MeetingStageLayout;
   /** This client receives no media at all (its own network is down). */
   mediaStalled?: boolean;
@@ -345,8 +351,8 @@ export function MeetingStage({
   }, [lastSpeakerIdentity, orderedCameras]);
 
   const focusTrack =
-    presenting ?? (layout === "speaker" || compact ? speakerTrack : null);
-  const showFilmstrip = Boolean(focusTrack) && !compact;
+    presenting ?? (layout === "speaker" || (compact && !compactGrid) ? speakerTrack : null);
+  const showFilmstrip = Boolean(focusTrack) && !compact && !soloSpeaker;
   const filmstrip = focusTrack
     ? orderedCameras.filter((trackRef) => trackKey(trackRef) !== trackKey(focusTrack))
     : [];
