@@ -369,6 +369,11 @@ export function MeetingStage({
   const tileWidth = Math.max(0, Math.floor(Math.min(cellWidth, cellHeight * TILE_ASPECT)));
   const tileHeight = Math.max(0, Math.floor(tileWidth / TILE_ASPECT));
   const fixedTiles = gridTracks.length > 1 && tileWidth > 0;
+  // A short last row (3 people in a 2x2 grid) sits centred, as in Teams.
+  const lastRowStart = (rows - 1) * columns;
+  const lastRowShiftPx = fixedTiles
+    ? ((columns - (gridTracks.length - lastRowStart)) * (tileWidth + TILE_GAP_PX)) / 2
+    : 0;
   const sideFilmstrip = size.width >= 900;
 
   return (
@@ -428,12 +433,17 @@ export function MeetingStage({
               : `repeat(${rows}, minmax(0, 1fr))`,
           }}
         >
-          {gridTracks.map((trackRef) => (
+          {gridTracks.map((trackRef, index) => (
             <ParticipantTile
               className="min-h-0 min-w-0"
               highlight={gridTracks.length > 1}
               key={trackKey(trackRef)}
               stalled={isStalled(trackRef)}
+              style={
+                lastRowShiftPx > 0 && index >= lastRowStart
+                  ? { translate: `${lastRowShiftPx}px 0` }
+                  : undefined
+              }
               trackRef={trackRef}
             />
           ))}

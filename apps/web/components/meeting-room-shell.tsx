@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -15,6 +16,7 @@ import {
   ChevronDown,
   Circle,
   Film,
+  GalleryThumbnails,
   Hand,
   LayoutGrid,
   ListOrdered,
@@ -180,10 +182,10 @@ const SECONDARY_PANEL_ICONS: Record<MeetingSecondaryPanel, ReactNode> = {
 };
 
 /** Stage layouts the header switcher offers (screen share always focuses). */
-const MEETING_VIEW_OPTIONS: Array<{ label: string; tileView: boolean }> = [
-  { label: "Gallery", tileView: true },
-  { label: "Speaker", tileView: false },
-];
+const MEETING_VIEW_OPTIONS = [
+  { Icon: LayoutGrid, label: "Gallery", tileView: true },
+  { Icon: GalleryThumbnails, label: "Speaker", tileView: false },
+] as const;
 
 function formatBytes(value: string) {
   const bytes = Number(value);
@@ -862,6 +864,7 @@ function MeetingRoomSidePanel({
             isHost={isHost}
             meetingId={meeting.id}
             meetingSlug={meeting.slug}
+            onLowerHand={controlSurface.lowerHand}
             onRefresh={controlSurface.refreshRoster}
             roster={controlSurface.roster}
             waitingSlot={hostAdmissionPanel}
@@ -1330,6 +1333,30 @@ export function MeetingRoomShell({
     setActivePanel(view);
   }
 
+  // The waiting chip alone was easy to miss; tell the host when someone knocks.
+  const handleNewWaitingRequests = useCallback(
+    (names: string[]) => {
+      const id = `meeting-waiting-${meeting.id}`;
+      toast(
+        names.length === 1
+          ? `${names[0]} is waiting to join`
+          : `${names.length} people are waiting to join`,
+        {
+          action: {
+            label: "View",
+            onClick: () => {
+              setActivePanel("participants");
+              toast.dismiss(id);
+            },
+          },
+          duration: 8000,
+          id,
+        },
+      );
+    },
+    [meeting.id],
+  );
+
   function closePanel() {
     setActivePanel(null);
   }
@@ -1650,6 +1677,7 @@ export function MeetingRoomShell({
         lobbyEnabled={meetingLobbyEnabled}
         meetingId={meeting.id}
         meetingSlug={meeting.slug}
+        onNewWaitingRequests={handleNewWaitingRequests}
         onWaitingCountChange={setWaitingCount}
         preferredLanguage={user.preferredLanguage}
       />
@@ -2090,7 +2118,13 @@ export function MeetingRoomShell({
                   disabled={!hasJoined}
                   endIcon={<ChevronDown className="size-4" />}
                   size="sm"
-                  startIcon={<LayoutGrid className="size-4" />}
+                  startIcon={
+                    isTileView ? (
+                      <LayoutGrid className="size-4" />
+                    ) : (
+                      <GalleryThumbnails className="size-4" />
+                    )
+                  }
                   variant="secondary"
                 >
                   {isTileView ? "Gallery" : "Speaker"}
@@ -2105,7 +2139,7 @@ export function MeetingRoomShell({
                         option.tileView === isTileView ? (
                           <Check className="size-4" />
                         ) : (
-                          <LayoutGrid className="size-4" />
+                          <option.Icon className="size-4" />
                         )
                       }
                       key={option.label}
