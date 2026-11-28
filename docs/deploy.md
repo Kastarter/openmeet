@@ -41,7 +41,7 @@ The installer:
 4. Pulls `ghcr.io/kastarter/openmeet-web` and `-worker` (tag `main` by
    default), starts the stack and waits until every service is healthy.
    Migrations run on each start.
-5. Prints the URL and the team access code.
+5. Prints the URL, the team access code and the first steps.
 
 Options: `--dir`, `--version 1.2.3`, `--upgrade`, `--build <checkout>` (build
 images locally instead of pulling), `--set KEY=VALUE`, `--with-recording`
@@ -66,13 +66,24 @@ The installer stops with this hint when the images cannot be pulled.
 
 ### First admin steps
 
-1. Open `https://<domain>` and sign in with your name, your email and the access
-   code the installer printed (also `OPENMEET_ACCESS_CODE` in `.env`). Share the
-   code only with your team.
-2. Organization admins need a verified identity. Register an app in Microsoft
-   Entra ID, set `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`,
-   `ENTRA_REDIRECT_URI` (`https://<domain>/api/auth/callback/microsoft`) and
-   `OPENMEET_ADMIN_EMAILS` in `.env`, then run `docker compose up -d`.
+1. Open `https://<domain>`, choose **Sign in with your work account**, and
+   enter your name, your email and the access code the installer printed (also
+   `OPENMEET_ACCESS_CODE` in `.env`), then **Sign in**. Share the code only
+   with your team. Without an email you join as a meeting guest instead.
+2. Make yourself an organization admin (Admin page: members, roles, the
+   recording switch). From the install directory:
+
+   ```sh
+   docker compose exec worker node scripts/make-admin.mjs you@example.com
+   ```
+
+   It promotes someone who has signed in once and records it in the admin
+   audit log. To promote people automatically instead, add Microsoft Entra ID
+   sign-in: register an app, set `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`,
+   `ENTRA_CLIENT_SECRET`, `ENTRA_REDIRECT_URI`
+   (`https://<domain>/api/auth/callback/microsoft`) and `OPENMEET_ADMIN_EMAILS`
+   in `.env`, then run `docker compose up -d`. `OPENMEET_ADMIN_EMAILS` only
+   promotes verified Microsoft sign-ins.
 3. Chat works for access-code members because the installer sets
    `OPENMEET_MESSAGING_PILOT=1`. Set it to `0` once everyone signs in with
    Microsoft.
@@ -136,10 +147,42 @@ docker compose logs -f web worker # app logs
 ```
 
 Pin a release with `--version 1.2.3` (stored as `OPENMEET_VERSION`).
-`--upgrade` keeps every value in `.env`, including the generated secrets. Back up
+`--upgrade` keeps every value in `.env`, including the generated secrets,
+refreshes `docker-compose.yml` and `Caddyfile`, restarts Caddy when its file
+changed, and runs any new migrations before the app starts. An install made
+with `--build` upgrades from its checkout:
+
+```sh
+cd ~/openmeet-src && git pull
+scripts/install.sh --dir /opt/openmeet --build . --upgrade
+```
+
+Passing `--version` without `--build` switches a `--build` install back to the
+published images. Back up
 the `.env` file and the `postgres_data`, `mongo_data`, `rocketchat_uploads` and
 `storage_data` volumes. `docker compose exec postgres pg_dump -U openmeet
 openmeet` produces a logical dump.
+
+### Installs from before November 28, 2026
+
+Earlier stacks created Rocket.Chat's service account (`openmeet-bridge`, a
+Rocket.Chat admin) with `OPENMEET_ADMIN_EMAIL`. Whoever then signed in to
+OpenMeet with that email was linked to the service account. New installs give
+it `openmeet-bridge@openmeet.local`, and OpenMeet now refuses that link. To fix
+an older install, run from the install directory:
+
+```sh
+docker compose exec mongo mongosh rocketchat --quiet --eval \
+  'db.users.updateOne({username: "openmeet-bridge"}, {$set: {"emails.0.address": "openmeet-bridge@openmeet.local"}})'
+docker compose exec postgres psql -U openmeet openmeet -c \
+  "DELETE FROM \"AiConversation\" WHERE \"userId\" IN (SELECT \"userId\" FROM \"MessagingIdentity\" WHERE \"rcUsername\" = 'openmeet-bridge')" -c \
+  "DELETE FROM \"MessagingIdentity\" WHERE \"rcUsername\" = 'openmeet-bridge'"
+docker compose restart web
+```
+
+That person gets their own chat account on their next visit. Their OpenMeet AI
+chat threads are dropped (they lived in rooms of the service account); channel
+messages they sent stay, shown as the service account.
 
 ### What runs
 
@@ -147,7 +190,7 @@ openmeet` produces a logical dump.
 
 | Service | Image | Notes |
 | --- | --- | --- |
-| caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/`, LiveKit on `/livekit` and the collab server on `/collab/`. |
+| caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/`, LiveKit on `/livekit` and the collab server on `/collab` (its `/collab/internal/*` API answers 404). |
 | web | `ghcr.io/kastarter/openmeet-web` | Next.js standalone server, health at `/api/health`. Includes headless LibreOffice (Meeting AI docx/pdf files, Office previews in chat). |
 | worker | `ghcr.io/kastarter/openmeet-worker` | `scripts/worker.mjs`: AI jobs, email outbox, reminders. |
 | migrate | worker image | `prisma migrate deploy`, then exits. web and worker wait for it. |
@@ -219,22 +262,52 @@ no server API:
 
 ### Local test of the full stack
 
-From a checkout, on a Mac or Linux machine with Docker:
+From a checkout, on a Mac or Linux machine with Docker. This builds the images
+from the checkout, installs into a throwaway directory under `$HOME` with its
+own Compose project, and moves every host port off the defaults so it does not
+collide with a dev setup (Postgres, Rocket.Chat, LiveKit on 7880-7882, MinIO)
+or other apps:
 
 ```sh
+git clone https://github.com/Kastarter/openmeet.git ~/openmeet-src
+cd ~/openmeet-src
 scripts/install.sh --dir ~/openmeet-test --project openmeet-test \
   --domain localhost --email admin@example.com --build . \
-  --http-port 8080 --https-port 8443 \
+  --http-port 18080 --https-port 18443 \
   --set LIVEKIT_TCP_PORT=17881 --set LIVEKIT_UDP_PORT=17882 --set LIVEKIT_TURN_PORT=13478
-# open https://localhost:8443 (Caddy's internal CA; accept the warning)
-docker compose --project-directory ~/openmeet-test down -v
 ```
 
-Docker in a VM (Colima, Docker Desktop) forwards TCP ports to the Mac but not
-UDP. For real UDP media, give the VM an address (`colima start
---network-address`) and add `--set LIVEKIT_NODE_IP=<VM address>`; otherwise
-calls fall back to TCP. Colima only mounts `$HOME` by default, so put `--dir`
-under it or add a `--mount` for the directory.
+- Open `https://localhost:18443` and accept the certificate warning (Caddy's
+  internal CA for `localhost`). Sign in and make yourself admin as in
+  [First admin steps](#first-admin-steps), with `cd ~/openmeet-test` first.
+- The first run builds the images and pulls the rest: about 5 minutes on 8
+  CPUs, longer on smaller machines. Give Docker at least 4 CPUs and 8 GB of
+  memory.
+- Every host port is a flag: `--http-port`, `--https-port`, and
+  `LIVEKIT_TCP_PORT`, `LIVEKIT_UDP_PORT`, `LIVEKIT_TURN_PORT`. Nothing else is
+  published. Pick ports that are free (`lsof -nP -i :18443`).
+- With `localhost`, LiveKit advertises `127.0.0.1`. Docker Desktop and Colima
+  forward TCP ports to the Mac but not UDP, so calls use the 17881/tcp
+  fallback. For UDP media, run Docker in a VM with its own address, for
+  example `colima start --profile openmeet-test --network-address` (then
+  `colima list` shows the address), and add `--set LIVEKIT_NODE_IP=<VM
+  address>`. The meeting agent and Egress also need that address, because
+  they reach LiveKit media from inside Docker on the advertised IP.
+- Colima only mounts `$HOME`, so keep `--dir` under it. Starting a Colima
+  profile switches the global Docker context; switch it back with
+  `docker context use <previous>`, and run this test with
+  `DOCKER_CONTEXT=colima-openmeet-test` set instead.
+- Try the optional parts on the same install: `--with-recording` (Egress and
+  Redis; `--set LIVEKIT_EGRESS_ENABLED=false` removes them) and
+  `--set COMPOSE_PROFILES=captions --set SPEECH_PROVIDER=...` (meeting agent).
+
+Remove everything (containers, volumes, network, files, local images):
+
+```sh
+docker compose --project-directory ~/openmeet-test down -v --remove-orphans
+docker image rm openmeet-web:local openmeet-worker:local
+rm -rf ~/openmeet-test
+```
 
 ## Container images
 
@@ -319,7 +392,11 @@ section. No button is provided until a maintained template exists.
   reaches LiveKit media on the advertised public address. Cloud hosts that do
   not route a VM's own public IP back to it (no hairpin NAT, for example AWS
   Elastic IPs) can block the agent's media; check captions on the real server.
-- The worker image is about 1.9 GB because it installs every production
-  dependency of the web app. A slimmer dependency set is possible later.
+- Image sizes (linux/arm64): web about 1.6 GB on disk, 420 MB compressed
+  (Next standalone plus LibreOffice and ffmpeg); worker about 2.0 GB on disk,
+  380 MB compressed (every production dependency of the web app). A slimmer worker dependency set is possible
+  later.
+- The build installs `xlsx` (SheetJS) from `cdn.sheetjs.com`, not the npm
+  registry, so build hosts must reach that domain.
 - The Rocket.Chat admin UI is not exposed. Add a site block to the Caddyfile if
   you need it.

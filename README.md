@@ -53,7 +53,13 @@ curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/ins
   | bash -s -- --domain meet.example.com --email admin@example.com
 ```
 
-The installer writes `docker-compose.yml`, a `Caddyfile` and a `.env` with generated secrets, starts every service with automatic HTTPS, and prints the URL and your team access code. Run it again with `--upgrade` to update. See the [deploy guide](docs/deploy.md) for ports, sizing, backups and first admin steps.
+The installer writes `docker-compose.yml`, a `Caddyfile` and a `.env` with generated secrets, starts every service with automatic HTTPS, and prints the URL and your team access code. Sign in with your name, email and that code, then make yourself the first admin from the install directory (`/opt/openmeet`, or `~/openmeet` without root):
+
+```sh
+docker compose exec worker node scripts/make-admin.mjs admin@example.com
+```
+
+Run the installer again with `--upgrade` to update. See the [deploy guide](docs/deploy.md) for ports, sizing, backups, optional captions and recording, and a [local test install](docs/deploy.md#local-test-of-the-full-stack) on a Mac or Linux machine.
 
 ### Other ways to deploy
 
