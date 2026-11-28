@@ -6,7 +6,8 @@ import path from "node:path";
  * Browser call recording (RECORDING_MODE=browser, the hosted-LiveKit path)
  * with Chrome's fake camera and microphone.
  *
- * Needs a portal running with RECORDING_MODE=browser (or a hosted LiveKit),
+ * Needs a portal running with RECORDING_MODE=browser (or a hosted LiveKit;
+ * RECORDING_E2E_MODE=egress runs the first test against an Egress server),
  * S3 storage, OPENMEET_DEV_LOGIN=1 and LiveKit:
  *
  *   E2E_BASE_URL=http://localhost:3005 npx playwright test e2e/meeting-recording.spec.ts --workers=1
@@ -16,6 +17,8 @@ import path from "node:path";
  */
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3001";
+/** "browser" (default) or "egress": which recorder the server under test uses. */
+const recorder = process.env.RECORDING_E2E_MODE === "egress" ? "egress" : "browser";
 const shotsDir = path.resolve(process.env.RECORDING_E2E_SHOTS ?? "e2e/artifacts/recording");
 const host = { email: "alex@example.com", name: "Alex Morgan" };
 const guest = { email: "jordan@example.com", name: "Jordan Park" };
@@ -50,6 +53,13 @@ async function joinMeeting(page: Page, slug: string) {
   await expect(page.getByTestId("meeting-stage")).toBeVisible();
 }
 
+/** Recordings listed on the meeting's notes page. */
+async function savedRecordings(page: Page, slug: string) {
+  await page.goto(`/m/${slug}/notes`);
+  await page.locator("#meeting-recordings-heading").first().waitFor({ state: "attached" });
+  return page.getByRole("button", { name: /^Play recording \d+ in the player above$/ }).count();
+}
+
 async function shot(page: Page, name: string) {
   await mkdir(shotsDir, { recursive: true });
   await page.screenshot({ path: path.join(shotsDir, `${name}.png`) });
@@ -82,12 +92,13 @@ test.describe("Browser call recording", () => {
   });
 
   test("host records, a late joiner sees the indicator, the file plays back", async () => {
+    const before = await savedRecordings(hostPage, slug);
     await joinMeeting(hostPage, slug);
 
     // Only hosts get the control; the guest checks this below.
     await hostPage.getByTestId("meeting-more-options-button").click();
     await hostPage.getByTestId("room-recording-menu-item").click();
-    await expect(hostPage.getByTestId("recording-keep-tab-open")).toBeVisible();
+    await expect(hostPage.getByTestId("recording-keep-tab-open")).toHaveCount(recorder === "browser" ? 1 : 0);
     await shot(hostPage, "01-start-dialog");
     await hostPage.getByRole("button", { name: "Start recording" }).click();
 
@@ -135,16 +146,10 @@ test.describe("Browser call recording", () => {
     await expect(hostPage.getByTestId("call-recording-chip")).toHaveCount(0, { timeout: 60_000 });
     await expect(guestPage.getByTestId("call-recording-chip")).toHaveCount(0, { timeout: 30_000 });
 
-    // The saved recording plays on the notes page.
+    // The saved recording plays on the notes page (newest first).
     await expect
-      .poll(
-        async () => {
-          await hostPage.goto(`/m/${slug}/notes`);
-          return hostPage.locator('video[src*="/api/recordings/"]').count();
-        },
-        { intervals: [3000], timeout: 90_000 },
-      )
-      .toBeGreaterThan(0);
+      .poll(() => savedRecordings(hostPage, slug), { intervals: [3000], timeout: 120_000 })
+      .toBe(before + 1);
 
     const video = hostPage.locator('video[src*="/api/recordings/"]').first();
     const src = await video.getAttribute("src");
@@ -188,12 +193,9 @@ test.describe("Browser call recording", () => {
   });
 
   test("closing the host's tab mid-recording still saves what was uploaded", async () => {
+    test.skip(recorder !== "browser", "Egress records on the server; the host's tab does not matter.");
     const notes = await hostContext.newPage();
-    const savedRecordings = async () => {
-      await notes.goto(`/m/${slug}/notes`);
-      return notes.getByRole("button", { name: /^Play recording \d+ in the player above$/ }).count();
-    };
-    const before = await savedRecordings();
+    const before = await savedRecordings(notes, slug);
 
     await joinMeeting(hostPage, slug);
     await hostPage.getByTestId("meeting-more-options-button").click();
@@ -209,7 +211,9 @@ test.describe("Browser call recording", () => {
 
     // The page-hide beacon stops it; people still in the call see that.
     await expect(guestPage.getByTestId("call-recording-chip")).toHaveCount(0, { timeout: 60_000 });
-    await expect.poll(savedRecordings, { intervals: [3000], timeout: 120_000 }).toBe(before + 1);
+    await expect
+      .poll(() => savedRecordings(notes, slug), { intervals: [3000], timeout: 120_000 })
+      .toBe(before + 1);
 
     // Newest first: the player opens on the recording just saved.
     const playback = await notes

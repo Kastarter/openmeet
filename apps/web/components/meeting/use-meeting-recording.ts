@@ -38,6 +38,7 @@ export interface ActiveRecording {
 interface RecordingStateResponse {
   active: ActiveRecording | null;
   canRecord: boolean;
+  lastEnded?: { failureReason: string | null; id: string; saved: boolean } | null;
   maxSeconds: number;
   mode: "browser" | "egress" | "off";
 }
@@ -176,6 +177,14 @@ export function useMeetingRecording({
     const previousStarter = lastStarterRef.current;
     lastActiveIdRef.current = id;
     lastStarterRef.current = active?.startedById ?? null;
+    // A capture that ended by failing (Egress could not start, storage
+    // refused it): tell the hosts instead of letting the indicator vanish.
+    const lastEnded = server?.lastEnded;
+    if (!id && previous && lastEnded?.id === previous && lastEnded.failureReason) {
+      setError(lastEnded.failureReason);
+      toast.error(`Recording failed: ${lastEnded.failureReason}`);
+      return;
+    }
     // The host who started (or stopped) it already knows.
     if ((id ? active?.startedById : previousStarter) === userId) return;
     if (id) {
@@ -183,7 +192,7 @@ export function useMeetingRecording({
     } else if (previous) {
       toast.info("Recording stopped.");
     }
-  }, [active?.id, active?.startedById, userId]);
+  }, [active?.id, active?.startedById, server?.lastEnded, userId]);
 
   const finishLocal = useCallback(
     async (reason: "limit" | "server" | "storage" | "user", message?: string) => {

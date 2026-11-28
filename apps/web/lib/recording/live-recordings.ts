@@ -119,6 +119,30 @@ const ACTIVE_SELECT = {
   startedById: true,
 } as const;
 
+/**
+ * The meeting's most recent capture that ended in the last 10 minutes, so a
+ * host learns when a recording failed by itself (Egress could not start,
+ * storage refused it) instead of the indicator just disappearing.
+ */
+export async function getRecentlyEndedRecording(meetingId: string) {
+  const row = await prisma.recording.findFirst({
+    orderBy: { endedAt: "desc" },
+    select: { failedAt: true, failureReason: true, id: true, status: true },
+    where: {
+      endedAt: { gte: new Date(Date.now() - 10 * 60 * 1000) },
+      meetingId,
+      source: { not: null },
+    },
+  });
+  return row
+    ? {
+        failureReason: row.failedAt ? (row.failureReason ?? "The recording failed.") : null,
+        id: row.id,
+        saved: row.status === "uploaded",
+      }
+    : null;
+}
+
 export async function getActiveRecording(meetingId: string) {
   const row = await prisma.recording.findFirst({
     orderBy: { createdAt: "desc" },

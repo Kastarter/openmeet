@@ -7,6 +7,7 @@ import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
 import { maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
 import {
   getActiveRecording,
+  getRecentlyEndedRecording,
   RecordingError,
   startMeetingRecording,
   stopMeetingRecording,
@@ -67,9 +68,12 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   const mode = recordingMode();
+  const canRecord = mode !== "off" && access.role === "host";
   return json({
     active: mode === "off" ? null : await getActiveRecording(access.meetingId),
-    canRecord: mode !== "off" && access.role === "host",
+    canRecord,
+    // Hosts only: how the last capture ended (a failure reason is operational detail).
+    lastEnded: canRecord ? await getRecentlyEndedRecording(access.meetingId) : null,
     maxSeconds: maxRecordingSeconds(),
     mode,
   });
