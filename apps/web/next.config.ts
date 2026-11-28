@@ -39,6 +39,9 @@ const standaloneOutput: Partial<NextConfig> =
 
 const nextConfig: NextConfig = {
   ...standaloneOutput,
+  // A second local server (for example one with other env overrides) needs
+  // its own build directory: NEXT_DIST_DIR=.next-<name> (gitignored).
+  ...(process.env.NEXT_DIST_DIR?.startsWith(".next-") ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   allowedDevOrigins,
   transpilePackages: ["@openmeet/ui"],
   experimental: {

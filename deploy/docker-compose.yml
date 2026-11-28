@@ -11,7 +11,8 @@
 #   7881/tcp                   LiveKit media over TCP (fallback for networks that block UDP)
 #   7882/udp                   LiveKit media over UDP (one muxed port)
 #   3478/udp                   LiveKit TURN, only used when LIVEKIT_TURN_ENABLED=true
-# Postgres, MongoDB, Rocket.Chat and object storage stay on the internal network.
+# Postgres, MongoDB, Rocket.Chat, Redis, Egress and object storage stay on the
+# internal network.
 
 name: ${COMPOSE_PROJECT_NAME:-openmeet}
 
@@ -174,8 +175,19 @@ services:
           auto_create: false
           empty_timeout: 300
           departure_timeout: 20
+        # Egress (call recording) finds LiveKit through Redis and reports
+        # finished recordings to the portal through this webhook.
+        redis:
+          address: redis:6379
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls:
+            - http://web:3000/api/livekit/webhook
         logging:
           level: info
+    depends_on:
+      redis:
+        condition: service_healthy
     ports:
       # Media ports are advertised to browsers as-is, so host and container
       # ports must match.
@@ -187,6 +199,47 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
+
+  # LiveKit's message bus for Egress.
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Call recording (RECORDING_MODE=auto or egress): composites the room in a
+  # headless Chrome and uploads an MP4 straight to the storage bucket. Plan on
+  # 2-4 CPU cores per recording in progress. Set RECORDING_MODE=off in .env to
+  # hide recording and stop this service (docker compose stop egress).
+  egress:
+    image: livekit/egress:v1.11.0
+    restart: unless-stopped
+    depends_on:
+      livekit:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Chrome's sandbox inside the container.
+    cap_add:
+      - SYS_ADMIN
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: ${LIVEKIT_API_KEY}
+        api_secret: ${LIVEKIT_API_SECRET}
+        ws_url: ws://livekit:7880
+        redis:
+          address: redis:6379
+        health_port: 8080
+        log_level: info
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
 
   # -------------------------------------------------------------------------
   # OpenMeet

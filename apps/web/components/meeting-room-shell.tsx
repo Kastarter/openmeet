@@ -47,7 +47,6 @@ import {
 import type { AiNotesPayload } from "@/components/ai-notes-types";
 import {
   formatElapsedSeconds,
-  RECORDING_AVAILABLE,
   type CallConnectionState,
   type RecordingStatus,
   useCallSession,
@@ -272,23 +271,18 @@ function recordingStatusLabel(status: RecordingStatus) {
 function getHeaderRecordingPresentation(
   liveStatus: RecordingStatus,
   artifacts: MeetingRoomShellProps["recordingStatus"],
-): { color: "destructive" | "success" | "warning"; detail: string; label: string } | null {
-  if (!RECORDING_AVAILABLE) {
-    return null;
-  }
-
+  recordingAvailable: boolean,
+): {
+  color: "destructive" | "success" | "warning";
+  detail: string;
+  label: string;
+  /** Live capture: shown at every width (consent), not only on large screens. */
+  live: boolean;
+} | null {
   const artifactDetail =
     artifacts.totalCount > 0
       ? `${artifacts.uploadedCount}/${artifacts.totalCount} recording files ready.`
       : "Capture begins when recording starts.";
-
-  if (liveStatus === "failed") {
-    return {
-      color: "destructive",
-      detail: "The recorder stopped unexpectedly. Start it again to keep capturing.",
-      label: recordingStatusLabel(liveStatus),
-    };
-  }
 
   if (
     liveStatus === "recording"
@@ -297,8 +291,26 @@ function getHeaderRecordingPresentation(
   ) {
     return {
       color: liveStatus === "recording" ? "destructive" : "warning",
-      detail: artifactDetail,
+      detail:
+        liveStatus === "recording"
+          ? "This meeting is being recorded. The recording is saved to the meeting notes."
+          : artifactDetail,
       label: recordingStatusLabel(liveStatus),
+      live: true,
+    };
+  }
+
+  // Only the people who can record see the failed and uploaded states here.
+  if (!recordingAvailable) {
+    return null;
+  }
+
+  if (liveStatus === "failed") {
+    return {
+      color: "destructive",
+      detail: "The recorder stopped unexpectedly. Start it again to keep capturing.",
+      label: recordingStatusLabel(liveStatus),
+      live: false,
     };
   }
 
@@ -310,6 +322,7 @@ function getHeaderRecordingPresentation(
         artifacts.ingestingCount === 1
           ? "Uploading recording"
           : `Uploading ${artifacts.ingestingCount} recordings`,
+      live: false,
     };
   }
 
@@ -321,6 +334,7 @@ function getHeaderRecordingPresentation(
         artifacts.uploadedCount === 1
           ? "Recording uploaded"
           : `${artifacts.uploadedCount} recordings uploaded`,
+      live: false,
     };
   }
 
@@ -1106,9 +1120,13 @@ export function MeetingRoomShell({
     minimizeCall,
     participantCount,
     participantPresenceNotice,
+    recordingAvailable,
+    recordingMode,
+    recordingStartedAt,
     recordingStatus: callRecordingStatus,
     setLobbyEnabled,
     startRecording,
+    stopRecording,
     session,
     setLayout,
     toggleAudio,
@@ -1526,6 +1544,7 @@ export function MeetingRoomShell({
   const headerRecording = getHeaderRecordingPresentation(
     callRecordingStatus,
     recordingStatus,
+    recordingAvailable,
   );
 
   function renderRsvpControls(dark = false) {
@@ -1586,9 +1605,8 @@ export function MeetingRoomShell({
         prejoinSettings?.noiseSuppression ?? session?.noiseSuppression ?? true
       }
       organizerName={meeting.organizerName}
-      recordingDefaultEnabled={
-        RECORDING_AVAILABLE && isHost && user.recordingDefaultEnabled
-      }
+      // Recording never starts by itself; a host starts it in the call.
+      recordingDefaultEnabled={false}
       roomName={meeting.slug}
       // Returning from Minimize has no pre-join answers, so fall back to the
       // LIVE call state instead of the server defaults — otherwise resuming an
@@ -1775,8 +1793,9 @@ export function MeetingRoomShell({
             </DropdownMenu.Item>
           </>
         ) : null}
-        {RECORDING_AVAILABLE && isHost ? (
+        {recordingAvailable ? (
           <DropdownMenu.Item
+            data-testid="room-recording-menu-item"
             destructive={isRecording}
             icon={isRecording ? <Square className="size-4" /> : <Circle className="size-4" />}
             onClick={() =>
@@ -2014,8 +2033,9 @@ export function MeetingRoomShell({
                   <Badge
                     aria-label={`${headerRecording.label}. ${headerRecording.detail}`}
                     aria-live="polite"
-                    className="hidden lg:inline-flex"
+                    className={headerRecording.live ? "inline-flex" : "hidden lg:inline-flex"}
                     color={headerRecording.color}
+                    data-recording-state={callRecordingStatus}
                     data-testid="header-recording-indicator"
                     leadingIcon={<Radio className="size-3.5" />}
                     size="sm"
@@ -2188,7 +2208,10 @@ export function MeetingRoomShell({
         elapsedSeconds={elapsedSeconds}
         isHost={isHost}
         onStartRecording={startRecording}
+        onStopRecording={stopRecording}
         onToggleScreenShare={handleToggleScreenShare}
+        recordingMode={recordingMode}
+        recordingStartedAt={recordingStartedAt}
       />
       {endMeetingConfirmDialog}
       <InMeetingInvitePicker

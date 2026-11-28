@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import {
   normalizeRecordingId,
   visibleRecordingWhere,
@@ -7,6 +7,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
+import { finalizeBrowserRecording } from "@/lib/recording/live-recordings";
 
 export const runtime = "nodejs";
 
@@ -57,6 +58,7 @@ export async function POST(
       failedAt: true,
       id: true,
       meeting: { select: { id: true, organizerId: true, slug: true } },
+      source: true,
     },
     where: visibleRecordingWhere(user, recordingId),
   });
@@ -101,6 +103,11 @@ export async function POST(
     },
     where: { deletedAt: null, id: recording.id },
   });
+
+  // A browser recording keeps its chunks until it is assembled; join them again.
+  if (recording.source === "browser") {
+    after(() => finalizeBrowserRecording(recording.id));
+  }
 
   revalidatePath("/recordings");
   revalidatePath(`/m/${recording.meeting.slug}`);

@@ -90,6 +90,8 @@ const GUEST_APIS = new Set([
   "/api/meetings/placeholder-id/livekit/presence",
   "/api/meetings/placeholder-id/livekit/token",
   "/api/meetings/placeholder-id/participant-joined",
+  "/api/meetings/placeholder-id/recording",
+  "/api/meetings/placeholder-id/recording/parts",
   "/api/meetings/placeholder-id/room",
   "/api/meetings/placeholder-id/room/messages",
   "/api/meetings/placeholder-id/rsvp",

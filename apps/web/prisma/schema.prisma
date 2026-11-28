@@ -1008,6 +1008,8 @@ model MeetingNote {
 enum RecordingStatus {
   uploaded
   ingesting
+  /// A live call recording is being captured (LiveKit Egress or the host's browser).
+  recording
 }
 
 model Recording {
@@ -1022,11 +1024,25 @@ model Recording {
   deletedAt       DateTime?       @db.Timestamptz(3)
   failedAt        DateTime?       @db.Timestamptz(3)
   failureReason   String?         @db.Text
+  /// The stored file's real MIME type (video/mp4 or video/webm). Null = video/mp4.
+  contentType     String?         @db.VarChar(100)
+  /// How a live recording was captured: "egress" (LiveKit Egress) or "browser" (the host's tab).
+  source          String?         @db.VarChar(20)
+  egressId        String?         @unique @db.VarChar(100)
+  startedById     String?
+  startedAt       DateTime?       @db.Timestamptz(3)
+  /// When capture stopped (and, for browser recordings, when assembly was claimed).
+  endedAt         DateTime?       @db.Timestamptz(3)
+  /// Browser recordings: chunks stored so far, in order, and their total size.
+  partCount       Int             @default(0)
+  partBytes       BigInt          @default(0)
+  lastPartAt      DateTime?       @db.Timestamptz(3)
 
   meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
   @@index([meetingId])
+  @@index([status, lastPartAt])
 }
 
 // ---------------------------------------------------------------------------

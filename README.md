@@ -87,7 +87,7 @@ Click any attachment to open it in a full-screen viewer: images, PDF, video, aud
 
 ### Meetings
 
-Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. In-call recording is not built yet (see the [roadmap](#roadmap)).
+Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. Hosts can record a call: everyone in it sees a "Recording" indicator, and the file plays from the meeting notes. On your own LiveKit server the bundled LiveKit Egress service records; on a hosted LiveKit without Egress the host's browser records and uploads every two seconds (keep that tab open).
 
 ### Live captions and translation
 
@@ -250,6 +250,7 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | `WEB_SEARCH_PROVIDER` | Web research for OpenMeet AI and Meeting AI: `searxng` (bundled), `brave`, `tavily`, or `off` |
 | `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode, off by default |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage |
+| `RECORDING_MODE`, `RECORDING_MAX_MINUTES` | Call recording: `auto` (Egress on your own LiveKit, the host's browser on a hosted one), `egress`, `browser` or `off`; default 240 minute cap |
 | `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_EMAIL_FROM` | Optional invite email |
 | `AGENTS_SECRET_KEY` | Key that seals agent secrets at rest |
 
@@ -259,7 +260,7 @@ Secrets are server-only. Never put one in a `NEXT_PUBLIC_*` variable.
 
 ## Roadmap
 
-- In-call recording on LiveKit Egress (uploaded recordings already get transcripts and notes)
+- Transcripts and notes from in-call recordings when live captions were off (today notes come from live captions)
 - Breakout rooms, the shared whiteboard and co-hosts on LiveKit
 - Background blur and virtual backgrounds in calls
 - The meeting agent as a container in the production stack, so live captions work after a one-line install

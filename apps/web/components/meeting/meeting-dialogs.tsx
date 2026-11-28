@@ -459,14 +459,17 @@ export function ScreenShareDialog({
 
 /**
  * Start-recording confirmation. Only the modes this deployment's recorder can
- * actually produce are selectable — Jibri here writes a full audio+video file,
- * so audio-only is shown but disabled instead of silently recording video.
+ * actually produce are selectable: both recorders write audio and video, so
+ * audio-only is shown but disabled instead of silently recording video.
+ * A browser recording is made in this tab, so the host is told to keep it open.
  */
 export function StartRecordingDialog({
+  mode: recorder = "egress",
   onClose,
   onStart,
   open,
 }: {
+  mode?: "browser" | "egress";
   onClose: () => void;
   onStart: (mode: RecordingMode) => void;
   open: boolean;
@@ -500,7 +503,7 @@ export function StartRecordingDialog({
               },
               {
                 description:
-                  "Not available in this deployment — the recorder always captures audio and video.",
+                  "Not available: the recorder always captures audio and video.",
                 disabled: true,
                 label: "Audio only",
                 value: "audio",
@@ -509,10 +512,20 @@ export function StartRecordingDialog({
             onValueChange={(value: string) => setMode(value as RecordingMode)}
             value={mode}
           />
+          {recorder === "browser" ? (
+            <p
+              className="mt-4 rounded-md bg-warning/10 px-3 py-2 text-sm text-secondary-foreground"
+              data-testid="recording-keep-tab-open"
+            >
+              The recording is made in this browser tab. Keep this tab open until you stop
+              recording; it is saved every few seconds, so closing the tab loses at most the
+              last few seconds.
+            </p>
+          ) : null}
           <p className="mt-4 text-xs text-secondary-foreground">
             By starting, you confirm you have consent to record this meeting under your
-            organization&rsquo;s policy. AI notes are generated from the recording once it
-            finishes processing.
+            organization&rsquo;s policy. Everyone in the call sees that it is being recorded.
+            The recording appears in the meeting notes after you stop.
           </p>
         </Dialog.Body>
         <Dialog.Footer>
@@ -558,8 +571,8 @@ export function StopRecordingDialog({
         <Dialog.Header>
           <Dialog.Title>Stop recording?</Dialog.Title>
           <Dialog.Description>
-            {elapsedLabel} recorded so far. Processing and AI notes continue in the
-            background after you stop.
+            {elapsedLabel} recorded so far. The recording is saved to the meeting notes
+            after you stop.
           </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>

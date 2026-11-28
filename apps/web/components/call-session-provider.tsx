@@ -50,6 +50,7 @@ import {
 } from "@/components/meeting/livekit-room";
 import { MeetingStage, type MeetingStageLayout } from "@/components/meeting/meeting-stage";
 import { useMediaWatchdog } from "@/components/meeting/use-media-watchdog";
+import { useMeetingRecording } from "@/components/meeting/use-meeting-recording";
 import {
   getMeetingHeartbeatDelay,
   MEETING_HEARTBEAT_REQUEST_TIMEOUT_MS,
@@ -146,7 +147,13 @@ interface CallSessionContextValue {
   participantPresenceNotice: ParticipantPresenceNotice | null;
   registerEndCallCleanup: (cleanup: () => void) => () => void;
   registerStageTarget: (node: HTMLElement | null) => () => void;
+  /** This user may start and stop recording here (a host, and the deployment records). */
+  recordingAvailable: boolean;
   recordingError: string | null;
+  /** "browser": the host's tab records (hosted LiveKit); "egress": the LiveKit server does. */
+  recordingMode: "browser" | "egress" | "off";
+  /** When the live recording started (epoch ms), for everyone in the call. */
+  recordingStartedAt: number | null;
   recordingStatus: RecordingStatus;
   retrySession: () => boolean;
   returnToCall: () => void;
@@ -154,6 +161,7 @@ interface CallSessionContextValue {
   setLayout: (layout: MeetingStageLayout) => void;
   setLobbyEnabled: (enabled: boolean) => boolean;
   startRecording: () => void;
+  stopRecording: () => void;
   startSession: (config: CallSessionConfig) => void;
   status: CallStatus;
   toggleAudio: () => void;
@@ -177,10 +185,11 @@ const MINI_WIDGET_WIDTH = 360;
 const MINI_WIDGET_HEIGHT = 196;
 const MINI_WIDGET_MARGIN = 16;
 /**
- * Recording moves to LiveKit Egress, which is not wired yet. Every recording
- * control stays hidden or disabled ("coming soon") until it is.
+ * Recording is decided per deployment and per user at run time
+ * (`useMeetingRecording`, `GET /api/meetings/[id]/recording`): LiveKit Egress
+ * on our own LiveKit server, the host's browser on a hosted LiveKit. Read
+ * `recordingAvailable` from the call session; there is no build-time flag.
  */
-export const RECORDING_AVAILABLE = false;
 /**
  * The shared whiteboard moves to Excalidraw. Until then the whiteboard entry is
  * disabled with a "coming soon" hint.
@@ -915,7 +924,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const [participantCount, setParticipantCount] = useState(1);
   const [participantPresenceNotice, setParticipantPresenceNotice] =
     useState<ParticipantPresenceNotice | null>(null);
-  const [recordingError, setRecordingError] = useState<string | null>(null);
   const [session, setSession] = useState<CallSessionConfig | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [status, setStatus] = useState<CallStatus>("idle");
@@ -957,7 +965,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     setParticipantCount(1);
     setIsPoorConnectionQuality(false);
     setParticipantPresenceNotice(null);
-    setRecordingError(null);
     localHangupRequestedRef.current = false;
     normalEndForAllRef.current = false;
   }, []);
@@ -1295,9 +1302,17 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     [session?.isHost],
   );
 
-  const startRecording = useCallback(() => {
-    setRecordingError("Recording is coming soon.");
-  }, []);
+  const recording = useMeetingRecording({
+    enabled: hasJoined,
+    meetingId: session?.meetingId ?? "",
+    registerEndCallCleanup,
+    room: activeRoom ?? null,
+    slug: session?.roomName ?? "",
+    userId: session?.userId ?? "",
+  });
+  const startRecording = recording.start;
+  const stopRecording = recording.stop;
+  const recordingError = recording.error;
 
   const sessionMeetingId = session?.meetingId;
   const sessionRoomName = session?.roomName;
@@ -2057,7 +2072,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
     };
   }, [hasJoined, roomAdminAvailable, sessionMeetingId, sessionRoomName]);
 
-  const recordingStatus: RecordingStatus = "idle";
+  const recordingStatus: RecordingStatus = recording.status;
+  const recordingAvailable = recording.canRecord && Boolean(session?.isHost);
+  const recordingMode = recording.mode;
+  const recordingStartedAt = recording.startedAt;
   const watchdog = useMediaWatchdog(activeRoom ?? null, hasJoined);
   // A media-only outage never changes the LiveKit connection state, so the
   // watchdog's stall shows as reconnecting and a starved downlink as poor.
@@ -2088,7 +2106,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       participantPresenceNotice,
       registerEndCallCleanup,
       registerStageTarget,
+      recordingAvailable,
       recordingError,
+      recordingMode,
+      recordingStartedAt,
       recordingStatus,
       retrySession,
       returnToCall,
@@ -2096,6 +2117,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       setLayout,
       setLobbyEnabled,
       startRecording,
+      stopRecording,
       startSession,
       status,
       toggleAudio,
@@ -2125,7 +2147,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       participantCount,
       participantPresenceNotice,
       registerEndCallCleanup,
+      recordingAvailable,
       recordingError,
+      recordingMode,
+      recordingStartedAt,
       recordingStatus,
       registerStageTarget,
       retrySession,
@@ -2133,6 +2158,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       session,
       setLobbyEnabled,
       startRecording,
+      stopRecording,
       startSession,
       status,
       toggleAudio,
@@ -2178,6 +2204,19 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               />
               <RoomAudioRenderer />
             </RoomContext.Provider>
+          ) : null}
+          {/* Consent: everyone sees that the call is being recorded, in the
+              room and in the minimized call. */}
+          {activeRoom && recordingStatus === "recording" ? (
+            <div
+              aria-label="This meeting is being recorded"
+              className="pointer-events-none absolute start-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-xs font-semibold tracking-wide text-white"
+              data-testid="call-recording-chip"
+              role="status"
+            >
+              <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-destructive" />
+              REC
+            </div>
           ) : null}
         </div>
       </div>

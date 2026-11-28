@@ -100,7 +100,12 @@ export type OpenMeetingBroadcast =
   /** Hosted LiveKit: the call moved to a fresh room (voice agent added/removed). */
   | { kind: "call-moved" }
   /** Hosted LiveKit: a hand went up (raisedAt) or down (null). */
-  | { identity: string; kind: "hand"; raisedAt: number | null };
+  | { identity: string; kind: "hand"; raisedAt: number | null }
+  /**
+   * A host started or stopped recording. Receivers treat it as a hint and
+   * read the recording state from the server, which decides.
+   */
+  | { kind: "recording"; state: "started" | "stopped" };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -172,6 +177,10 @@ export function parseMeetingMessage(payload: Uint8Array): OpenMeetingBroadcast |
 
   if (record.kind === "call-moved") {
     return { kind: "call-moved" };
+  }
+
+  if (record.kind === "recording" && (record.state === "started" || record.state === "stopped")) {
+    return { kind: "recording", state: record.state };
   }
 
   if (

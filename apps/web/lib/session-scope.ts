@@ -61,6 +61,10 @@ const SCOPED_MEETING_API = new Set([
   "livekit/presence",
   "livekit/token",
   "participant-joined",
+  // Live recording: everyone reads its state (the indicator); the handlers
+  // let only a host start, stop or upload chunks.
+  "recording",
+  "recording/parts",
   // In-meeting chat. The handlers pin the room to this meeting's own room,
   // require the caller to be in its call, and 404 another meeting's slug.
   "room",

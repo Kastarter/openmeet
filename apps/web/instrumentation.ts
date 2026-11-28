@@ -11,6 +11,10 @@ export async function register() {
   // Files written by Meeting AI or the meeting-chat agent go onto the meeting's Space.
   const { ensureSpaceAiFileSubscription } = await import("@/lib/spaces/ai-files");
   ensureSpaceAiFileSubscription();
+  // Live call recordings: finish abandoned browser captures, enforce the
+  // length limit and pick up egress results whose webhook was missed.
+  const { ensureLiveRecordingSweepLoop } = await import("@/lib/recording/live-recordings");
+  ensureLiveRecordingSweepLoop();
   // Link guests are never organization members (lib/guest-cleanup.ts).
   const { removeGuestMemberships } = await import("@/lib/guest-cleanup");
   void removeGuestMemberships().catch((error: unknown) => {

@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -67,6 +68,64 @@ function createClient(endpointOverride?: string) {
 
 export function getRecordingsBucket() {
   return getStorageConfig().bucket;
+}
+
+/** True when every storage variable is set (recording can be offered). */
+export function isRecordingStorageConfigured() {
+  try {
+    getStorageConfig();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Storage settings handed to LiveKit Egress so it uploads the file itself.
+ * `LIVEKIT_EGRESS_S3_ENDPOINT` overrides the endpoint when Egress reaches the
+ * store at a different address than the web server (another container or
+ * host).
+ */
+export function getEgressStorageConfig() {
+  return getStorageConfig(process.env.LIVEKIT_EGRESS_S3_ENDPOINT?.trim() || undefined);
+}
+
+/** One chunk of a live browser recording. */
+export async function putRecordingPartObject({
+  data,
+  objectKey,
+}: {
+  data: Uint8Array;
+  objectKey: string;
+}) {
+  await ensureBucketOnce();
+  const { bucket, client } = createClient();
+
+  await client.send(
+    new PutObjectCommand({
+      Body: data,
+      Bucket: bucket,
+      ContentLength: data.byteLength,
+      ContentType: "application/octet-stream",
+      Key: objectKey,
+    }),
+  );
+}
+
+/** Deletes up to 1,000 objects per request; missing keys are not an error. */
+export async function deleteRecordingObjects(objectKeys: string[]) {
+  const { bucket, client } = createClient();
+
+  for (let index = 0; index < objectKeys.length; index += 1000) {
+    const batch = objectKeys.slice(index, index + 1000);
+    if (batch.length === 0) continue;
+    await client.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+      }),
+    );
+  }
 }
 
 export async function ensureRecordingsBucket() {
@@ -136,10 +195,12 @@ export async function recordingObjectExists(objectKey: string) {
 
 export async function uploadRecordingObject({
   contentLength,
+  contentType = "video/mp4",
   filePath,
   objectKey,
 }: {
   contentLength: number;
+  contentType?: string;
   filePath: string;
   objectKey: string;
 }) {
@@ -151,7 +212,7 @@ export async function uploadRecordingObject({
       Body: createReadStream(filePath),
       Bucket: bucket,
       ContentLength: contentLength,
-      ContentType: "video/mp4",
+      ContentType: contentType,
       Key: objectKey,
     }),
   );
