@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { saveSnapshotVersion } from "@/lib/spaces/review";
 
 import { prisma } from "@/lib/prisma";
 import {
@@ -79,24 +80,32 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   try {
     const doc = await loadItemDoc(context.spaceId, item.id);
+    if (body.saveOnly) {
+      // "Save a version" must be restorable: it used to store an export file,
+      // which Version history lists but cannot restore.
+      if (context.role !== "edit") {
+        doc.destroy();
+        return spaceError("Only editors can save versions.", 403);
+      }
+      const snapshot = await saveSnapshotVersion({
+        createdById: context.user.id,
+        doc,
+        item: item as { id: string; kind: "doc" | "sheet"; title: string },
+        label: `Saved by ${context.user.name}`,
+        spaceId: context.spaceId,
+      });
+      doc.destroy();
+      return spaceJson(
+        { version: { createdAt: new Date().toISOString(), filename: `${item.title}.json`, id: snapshot.id } },
+        { status: 201 },
+      );
+    }
     const bytes =
       item.kind === "doc"
         ? await exportDoc(doc, item.title, body.format as "docx" | "md" | "pdf")
         : await exportSheet(doc, body.format as "csv" | "xlsx", body.sheetId);
     doc.destroy();
     const filename = exportFilename(item.title, body.format);
-    if (body.saveOnly) {
-      if (context.role !== "edit") return spaceError("Only editors can save versions.", 403);
-      const version = await saveFileVersion({
-        bytes,
-        createdById: context.user.id,
-        filename,
-        format: body.format,
-        itemId: item.id,
-        spaceId: context.spaceId,
-      });
-      return spaceJson({ version: { createdAt: version.createdAt.toISOString(), filename, id: version.id } }, { status: 201 });
-    }
     await saveFileVersion({
       bytes,
       createdById: context.user.id,

@@ -1079,12 +1079,19 @@ export class RocketChatClient {
 
   async createUser(
     credentials: RocketChatCredentials,
-    input: { email: string; name: string; password: string; username: string },
+    input: {
+      email: string;
+      /** False for link guests: default channels (#general) are the workspace's. */
+      joinDefaultChannels?: boolean;
+      name: string;
+      password: string;
+      username: string;
+    },
   ): Promise<RocketChatUser> {
     const response = await this.request<{ user?: RcUserShape }>({
       body: {
         email: input.email,
-        joinDefaultChannels: true,
+        joinDefaultChannels: input.joinDefaultChannels ?? true,
         name: input.name,
         password: input.password,
         requirePasswordChange: false,

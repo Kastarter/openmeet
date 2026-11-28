@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { resolveDisplayTimeZone } from "@/lib/display-locale";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { getPortalOrigin } from "@/lib/ics";
 import { pipeTablesToBullets } from "@/lib/markdown";
@@ -76,12 +77,13 @@ function nestHeadings(markdown: string) {
   return markdown.replace(/^(#{1,4})(?=\s)/gm, "##$1");
 }
 
-function formatMeetingDate(value: Date) {
+function formatMeetingDate(value: Date, timeZone: string) {
   return new Intl.DateTimeFormat("en", {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
     month: "long",
+    timeZone,
     timeZoneName: "short",
     weekday: "long",
     year: "numeric",
@@ -193,6 +195,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
         },
       },
       createdAt: true,
+      scheduledTimeZone: true,
       enhancedNotes: {
         select: {
           actionItems: true,
@@ -252,6 +255,10 @@ export async function GET(_request: Request, context: ExportRouteContext) {
     pipeTablesToBullets(meeting.enhancedNotes?.contentMd.trim() ?? ""),
   );
   const origin = portalOrigin();
+  // The reader's time zone (else the meeting's): the export said "2:00 PM UTC"
+  // for a 9:00 AM Toronto meeting.
+  const profile = await prisma.user.findUnique({ select: { timeZone: true }, where: { id: user.id } });
+  const exportTimeZone = resolveDisplayTimeZone(profile?.timeZone ?? meeting.scheduledTimeZone);
   const transcript = meeting.transcript?.text.trim() ?? "";
   const filename = `${slugifyFilename(meeting.title)}-${meetingDate
     .toISOString()
@@ -259,7 +266,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
   const markdown = [
     `# ${meeting.title}`,
     "",
-    `**Date/time:** ${formatMeetingDate(meetingDate)}`,
+    `**Date/time:** ${formatMeetingDate(meetingDate, exportTimeZone)}`,
     "",
     "## Participants",
     "",
@@ -282,7 +289,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
       ? meeting.recordings
           .map(
             (recording) =>
-              `- ${formatMeetingDate(recording.createdAt)}${
+              `- ${formatMeetingDate(recording.createdAt, exportTimeZone)}${
                 recording.durationSeconds === null
                   ? ""
                   : ` (Duration: ${formatRecordingDuration(recording.durationSeconds)})`

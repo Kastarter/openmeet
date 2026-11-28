@@ -27,3 +27,11 @@ test("the meeting form's date and time field uses the calendar's display locale"
   const calendar = await read("components/calendar-workspace.tsx");
   assert.match(calendar, /<DateTimeRangeField[\s\S]*?locale=\{displayLocale\(false\)\}/u);
 });
+
+test("the notes Markdown export and pre-join time use the reader's zone and a fixed locale", async () => {
+  const exportRoute = await read("app/api/meetings/[id]/export.md/route.ts");
+  assert.match(exportRoute, /formatMeetingDate\(meetingDate, exportTimeZone\)/u);
+  assert.match(exportRoute, /formatMeetingDate\(recording\.createdAt, exportTimeZone\)/u);
+  const prejoin = await read("components/connect/meeting-prejoin.tsx");
+  assert.doesNotMatch(prejoin, /new Intl\.DateTimeFormat\(undefined/u);
+});

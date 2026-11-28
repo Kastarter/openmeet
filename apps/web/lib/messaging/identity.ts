@@ -1,4 +1,5 @@
 import "server-only";
+import { isGuestIdentityEmail } from "@/lib/guest-identity";
 
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
@@ -169,6 +170,9 @@ export async function ensureMessagingIdentity(user: MessagingIdentityUser) {
     try {
       return await client.createUser(adminCredentials, {
         email: user.email,
+        // A link guest's chat account must not land in the workspace's
+        // default channels: a guest showed up in #general.
+        joinDefaultChannels: !isGuestIdentityEmail(user.email),
         name: user.name,
         password: provisioningPassword(),
         username,

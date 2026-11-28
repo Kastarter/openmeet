@@ -2423,3 +2423,10 @@ test("message search keeps only messages containing every query word", async () 
   assert.equal(messageMatchesEveryWord("Launch PLAN for Q4", "launch plan"), true);
   assert.equal(messageMatchesEveryWord("anything", "a"), true);
 });
+
+test("link guests' chat accounts never join the workspace's default channels", async () => {
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /joinDefaultChannels: !isGuestIdentityEmail\(user\.email\)/u);
+  const client = await readFile(`${portalRoot}/lib/messaging/rocketchat.ts`, "utf8");
+  assert.match(client, /joinDefaultChannels: input\.joinDefaultChannels \?\? true/u);
+});

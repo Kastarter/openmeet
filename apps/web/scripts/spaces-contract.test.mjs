@@ -286,3 +286,10 @@ test("Word and Excel files are readable by OpenMeet AI but still open as co-edit
   // Display is unchanged: they still become doc and sheet cards.
   assert.equal(shared.filePreviewMode(docx.contentType, docx.filename), "none");
 });
+
+test("Save a version stores a restorable snapshot", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const route = await readFile(new URL("../app/api/meetings/[id]/space/items/[itemId]/export/route.ts", import.meta.url), "utf8");
+  // It used to store an export file that Version history could not restore.
+  assert.match(route, /if \(body\.saveOnly\) \{[\s\S]*?saveSnapshotVersion\(\{/u);
+});
