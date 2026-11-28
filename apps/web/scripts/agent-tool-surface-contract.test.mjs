@@ -348,3 +348,13 @@ test("RSVP input cannot nominate another user", async () => {
   assert.equal(state.rsvpInspections.length, 0);
   assert.equal(state.rsvpWrites.length, 0);
 });
+
+test("instant arguments tell models they need an explicit UTC offset", async () => {
+  const { z } = await import("zod");
+  const { listMeetingsInputSchema } = await jiti.import("../lib/agent-gateway/tools.ts");
+  const json = z.toJSONSchema(listMeetingsInputSchema, { io: "input", unrepresentable: "any" });
+  // The server rejects instants without an offset; the schema has to say so,
+  // or an agent's first list_meetings call fails with invalid_arguments.
+  assert.match(json.properties.from.description, /offset or Z/u);
+  assert.match(json.properties.to.description, /offset or Z/u);
+});
