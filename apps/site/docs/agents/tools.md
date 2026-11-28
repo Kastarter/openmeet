@@ -21,18 +21,18 @@ Write tools that act as a person never act on the first call. The two agent conv
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `dryRun` | boolean | Default `true` |
+| `dryRun` | boolean | Default `true`, or `false` when `confirm` is `true` |
 | `confirm` | boolean | Default `false` |
 | `confirmationToken` | string | From the dry run |
 | `idempotencyKey` | string | 8 to 200 visible ASCII characters, unique per write |
 
-1. Call the tool with your arguments. It returns a preview and a confirmation token, and changes nothing:
+1. Call the tool with your arguments. It returns a preview, a confirmation token and a `nextStep` hint, and changes nothing:
 
    ```json
-   { "dryRun": true, "requiresConfirmation": true, "preview": { "name": "launch-review" }, "confirmationToken": "om_confirm_...", "confirmationExpiresAt": "2026-12-01T09:10:00.000Z" }
+   { "dryRun": true, "requiresConfirmation": true, "preview": { "name": "launch-review" }, "confirmationToken": "om_confirm_...", "confirmationExpiresAt": "2026-12-01T09:10:00.000Z", "nextStep": "Nothing has changed yet. Show this preview to the person. ..." }
    ```
 
-2. Show the preview to the person. If they agree, call the tool again with the **same arguments** plus `dryRun: false`, `confirm: true`, the `confirmationToken` and a new `idempotencyKey`:
+2. Show the preview to the person. If they agree, call the tool again with the **same arguments** plus `confirm: true`, the `confirmationToken` and a new `idempotencyKey` (`dryRun: false` is implied; an explicit `dryRun: true` still previews):
 
    ```json
    { "dryRun": false, "idempotentReplay": false, "result": { } }

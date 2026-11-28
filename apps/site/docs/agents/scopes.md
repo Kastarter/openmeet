@@ -30,9 +30,11 @@ Every write tool also needs a [dry run and a confirmation](/docs/agents/tools/#w
 
 ## Scopes for AI clients
 
-An AI client asks for scopes when it connects, and you approve them on the **Authorize agent** consent screen. If it asks for none, it gets the read scopes and `offline_access`. Write scopes are granted only when the client asks for them and you approve.
+An AI client asks for scopes when it connects, and you approve them on the consent screen. Each permission there has a switch; switch off what you do not want and the client gets only the rest. If it asks for none, it gets the read scopes and `offline_access`. Write scopes are granted only when the client asks for them and you leave them on. The client sees only the tools its scopes allow.
 
-The `agent-conversations:*` scopes work only for clients linked to an external agent.
+A [personal access token](/docs/agents/connect-a-coding-agent/#personal-access-tokens) gets the scopes you tick when you create it.
+
+The `agent-conversations:*` scopes work only for clients linked to an external agent. They are not advertised to MCP clients, and an authorization request that includes them has them dropped.
 
 ## Scopes for external agents
 
@@ -55,4 +57,4 @@ A [no-code agent](/docs/agents/no-code/) runs its OpenMeet tools **as the person
 
 ## Review and revoke
 
-**Settings > Agent connections** lists the apps you approved under **Authorized apps** and an audit log of tool calls. Revoking an app signs it out right away. For an external agent, **Rotate secrets** on the agent page ends its secrets and tokens at once.
+**Settings > Agent connections** lists the apps and personal tokens you approved under **Connected apps**; **Agent settings** (`/settings/agents`) has the audit log of tool calls. Revoking an app signs it out right away. For an external agent, **Rotate secrets** on the agent page ends its secrets and tokens at once.

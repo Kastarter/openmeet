@@ -501,7 +501,7 @@ export const AGENT_TOOL_DEFINITIONS = {
     write: true,
   },
   delete_calendar_event: {
-    description: `Delete a calendar event the person can edit, or cancel a single occurrence of a repeating one (scope: "occurrence" with recurrenceInstanceDate). ${WRITE_FLOW}`,
+    description: `Delete a calendar event the person can edit, or cancel a single occurrence of a repeating one (set scope to occurrence and pass recurrenceInstanceDate). ${WRITE_FLOW}`,
     inputSchema: deleteCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Delete calendar event",
@@ -618,7 +618,7 @@ export const AGENT_TOOL_DEFINITIONS = {
     write: true,
   },
   update_calendar_event: {
-    description: `Change a calendar event the person can edit: the whole series (default) or one occurrence (scope: "occurrence" with recurrenceInstanceDate). Send only the fields that change. ${WRITE_FLOW}`,
+    description: `Change a calendar event the person can edit: the whole series (default) or one occurrence (set scope to occurrence and pass recurrenceInstanceDate). Send only the fields that change. ${WRITE_FLOW}`,
     inputSchema: updateCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Update calendar event",

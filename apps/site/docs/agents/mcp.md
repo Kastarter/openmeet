@@ -31,28 +31,37 @@ OpenMeet runs its own OAuth 2.1 authorization server.
 | Revocation | `/api/agent/oauth/revoke` |
 
 - Grant types: `authorization_code` (with PKCE, `S256` only), `refresh_token` and `client_credentials`. `client_credentials` is for [external agents](/docs/agents/api/#get-an-access-token).
-- Clients register themselves (dynamic client registration) or are registered by hand under **Settings > Agent connections > Registered clients**.
-- Redirect URIs must use `https`, or `http` on `localhost` and loopback addresses. They cannot carry credentials or a fragment.
+- Clients register themselves (dynamic client registration) or are registered by hand on **Agent settings** (`/settings/agents`). Registered clients are always public PKCE clients: a registration that asks for a secret-based `token_endpoint_auth_method` is registered as `none`, and the response says so.
+- Redirect URIs may use `https`; `http` on `localhost` or a loopback address; or a native app's private-use scheme (RFC 8252), such as `cursor://…`, `vscode://…` or a reverse-domain scheme like `com.example.app:/callback`. Script and local schemes (`javascript:`, `data:`, `file:` and similar) are refused, and so are credentials and fragments. A loopback redirect may use any port at sign-in time, and `http://127.0.0.1:33418` matches `http://127.0.0.1:33418/`.
 - Access tokens last one hour. A refresh token is issued only when the grant includes `offline_access`; refresh tokens last 30 days and rotate on use.
-- A request without a token gets `401` with `WWW-Authenticate: Bearer ... resource_metadata="https://<your-server>/.well-known/oauth-protected-resource"`, which is how clients discover the rest.
+- A request without a token gets `401` with `WWW-Authenticate: Bearer realm="OpenMeet", resource_metadata="https://<your-server>/.well-known/oauth-protected-resource/api/mcp"`, which is how clients discover the rest. A bad or expired token gets the same header plus `error="invalid_token"`. The JSON body says what to do next.
+- Protected resource metadata lists only the scopes a personal client can use. The `agent-conversations:*` scopes are for [external agents](/docs/agents/scopes/#scopes-for-external-agents); an authorization request that includes them has them dropped.
+- `/api/mcp` answers CORS preflights and exposes `WWW-Authenticate`, so browser-based clients such as the MCP Inspector can connect directly.
 
 ## Consent
 
-The authorization endpoint shows an **Authorize agent** page with the client's name and the scopes it asked for. You tick "I reviewed these permissions and want to connect this agent." and choose **Allow Access**, or **Deny**.
+The authorization endpoint shows "**&lt;Client&gt;** wants to access your OpenMeet account", the account you are signed in as (with **Not you? Switch account**), and the permissions the client asked for, grouped by area. Permissions that can change something carry a **Can make changes** tag. Each one has a switch: switch off what you do not want to allow, then choose **Allow**, or **Cancel**. **Show technical details** lists the client ID, the redirect address and the raw scopes.
 
+- Switching permissions off narrows the grant. Nothing on the page can add a scope the client did not ask for.
 - Only a full workspace session can approve. Guests and meeting-scoped sessions cannot.
-- The person approving needs a verified Microsoft sign-in. On a development server with developer sign-in, a developer sign-in counts too.
+- The person approving needs a Microsoft sign-in, or a team access-code sign-in when the server sets `OPENMEET_AGENTS_ACCESS_CODE=1` (the installer does). Changing `OPENMEET_ACCESS_CODE` stops every token approved through an access-code sign-in until the person signs in with the new code. On a development server, developer sign-in counts too.
 - If the client asks for no scopes, it gets the default read scopes: `availability:read`, `meetings:read`, `notes:read`, `action-items:read`, `messages:read`, `people:read`, `notifications:read` and `offline_access`.
 
-Revoke a client under **Settings > Agent connections > Authorized apps**. Its tokens stop working right away.
+Revoke a client under **Settings > Agent connections > Connected apps**. Its tokens stop working right away.
+
+## Personal access tokens
+
+**Settings > Agent connections > Personal access tokens** creates a bearer token for clients that cannot run the OAuth flow. You pick its permissions (any scope except `agent-conversations:*` and `offline_access`) and a lifetime of 7, 30 or 90 days. It is shown once, has no refresh token, and appears under **Connected apps**, where you revoke it. It has the same checks, limits and audit log as an OAuth client. See [Connect a coding agent](/docs/agents/connect-a-coding-agent/#personal-access-tokens).
 
 ## Tools over MCP
 
 Every tool in the [tools reference](/docs/agents/tools/) is registered with the same name, title, description and input schema as the REST API. MCP annotations mark read tools as read-only and write tools as destructive and idempotent.
 
-- A tool result is returned as JSON text and as `structuredContent`.
-- Write tools run as a dry run unless you pass `dryRun: false` with a confirmation token and an idempotency key. See [Writes: dry run, then confirm](/docs/agents/tools/#writes-dry-run-then-confirm).
-- Every call rechecks what you may see, is limited per client, and is written to the audit log in **Settings > Agent connections**.
+- `tools/list` shows only the tools the token's scopes allow. A client approved for read scopes sees no write tools.
+- The `initialize` result carries `instructions` that explain the write flow and where ids come from.
+- A tool result is returned as JSON text and as `structuredContent`. A failed call returns `isError: true` with `{"error", "message"}`.
+- Write tools run as a dry run first. The dry run returns a `confirmationToken` and a `nextStep` hint; call again with the same arguments plus `confirm: true`, the token and an `idempotencyKey`. See [Writes: dry run, then confirm](/docs/agents/tools/#writes-dry-run-then-confirm).
+- Every call rechecks what you may see, is limited per client, and is written to the audit log on **Agent settings**.
 
 ## The same tools over REST
 

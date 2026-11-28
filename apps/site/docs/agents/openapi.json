@@ -17,7 +17,7 @@
   "paths": {
     "/api/agent/v1/add_channel_members": {
       "post": {
-        "description": "Add organization-validated colleagues to a channel currently joined by the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Add colleagues to a chat channel the person has joined. Use after create_channel, or when asked to invite people to a channel. Look up userIds with list_org_directory first. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "add_channel_members",
         "requestBody": {
           "content": {
@@ -28,24 +28,28 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "roomId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Id of a channel the person has joined (create_channel returns it)."
                   },
                   "targetUserIds": {
                     "minItems": 1,
@@ -55,12 +59,12 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
-                    }
+                    },
+                    "description": "userId values from list_org_directory, 1 to 20."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "roomId",
                   "targetUserIds"
                 ],
@@ -130,7 +134,7 @@
     },
     "/api/agent/v1/book_meeting": {
       "post": {
-        "description": "Book a calendar event as the delegated employee, optionally creating an OpenMeet room and invitations. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Book a meeting on the person's calendar and, by default, create an OpenMeet video room and invite attendees. Use for \"set up a meeting with ...\". Check get_availability first; the preview lists attendee conflicts. Example: {\"title\": \"Launch review\", \"startsAt\": \"2026-12-01T15:00:00Z\", \"endsAt\": \"2026-12-01T15:30:00Z\", \"scheduledTimeZone\": \"Asia/Riyadh\", \"attendeeEmails\": [\"alex@example.com\"]}. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "book_meeting",
         "requestBody": {
           "content": {
@@ -141,22 +145,26 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "attendeeEmails": {
                     "default": [],
+                    "description": "Required attendees by email. Check get_availability first.",
                     "maxItems": 100,
                     "type": "array",
                     "items": {
@@ -167,6 +175,7 @@
                     }
                   },
                   "description": {
+                    "description": "Agenda, plain text.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -179,9 +188,11 @@
                   },
                   "endsAt": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "When the meeting ends. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "location": {
+                    "description": "Room or address, if not only online.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -194,10 +205,12 @@
                   },
                   "makeMeeting": {
                     "default": true,
+                    "description": "Create an OpenMeet video room with a join link (default true).",
                     "type": "boolean"
                   },
                   "optionalAttendeeEmails": {
                     "default": [],
+                    "description": "Optional attendees by email.",
                     "maxItems": 100,
                     "type": "array",
                     "items": {
@@ -210,16 +223,19 @@
                   "scheduledTimeZone": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 100
+                    "maxLength": 100,
+                    "description": "IANA time zone the person thinks in, e.g. Asia/Riyadh or America/New_York."
                   },
                   "startsAt": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "When the meeting starts. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Meeting title, e.g. \"Dispatch 2.0 launch review\"."
                   },
                   "visibility": {
                     "default": "private",
@@ -228,12 +244,12 @@
                       "org_busy",
                       "org_details",
                       "private"
-                    ]
+                    ],
+                    "description": "Who sees the event: private (only invitees), org_busy (others see busy), org_details (others see details)."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "attendeeEmails",
                   "endsAt",
                   "makeMeeting",
@@ -309,7 +325,7 @@
     },
     "/api/agent/v1/create_action_item": {
       "post": {
-        "description": "Create or normalize a manual action item on a meeting visible to the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Add an action item to a meeting the person can see. Use when they ask to record a follow-up from a meeting. Find the meetingId with list_meetings or search_meeting_notes. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "create_action_item",
         "requestBody": {
           "content": {
@@ -320,21 +336,25 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "due": {
+                    "description": "Due date as written, e.g. \"Friday\" or \"2026-12-05\".",
                     "anyOf": [
                       {
                         "type": "string",
@@ -348,9 +368,11 @@
                   "meetingId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Meeting id from list_meetings or search_meeting_notes (the `id` field)."
                   },
                   "owner": {
+                    "description": "Who owns it, by name. Omit for unassigned.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -364,12 +386,12 @@
                   "text": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 500
+                    "maxLength": 500,
+                    "description": "What needs to be done, e.g. \"Send the launch checklist to legal\"."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "meetingId",
                   "text"
                 ],
@@ -439,7 +461,7 @@
     },
     "/api/agent/v1/create_calendar_event": {
       "post": {
-        "description": "Create a timed or all-day calendar event as the delegated employee, with optional recurrence, attendees, sharing, and OpenMeet linkage. A recurring event may link a meeting; the whole series then shares one join link. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Create a calendar event (timed or all-day, optionally repeating, with attendees and sharing) as the person. Use book_meeting instead for a simple meeting with a video link. Set makeMeeting: true to attach an OpenMeet room; a repeating event then shares one join link. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "create_calendar_event",
         "requestBody": {
           "content": {
@@ -450,77 +472,25 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
-                  "allDay": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "attendeeEmails": {
-                    "default": [],
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 320,
-                      "format": "email",
-                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                    }
-                  },
-                  "description": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 10000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "endsAt": {
-                    "type": "string",
-                    "maxLength": 80
-                  },
-                  "location": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "makeMeeting": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "optionalAttendeeEmails": {
-                    "default": [],
-                    "maxItems": 100,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "maxLength": 320,
-                      "format": "email",
-                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                    }
-                  },
                   "recurrenceByWeekday": {
+                    "description": "For weekly repeats: weekdays, 0 = Sunday ... 6 = Saturday, e.g. [1, 3] for Monday and Wednesday.",
                     "anyOf": [
                       {
                         "maxItems": 7,
@@ -537,6 +507,7 @@
                     ]
                   },
                   "recurrenceCount": {
+                    "description": "Stop after this many occurrences.",
                     "anyOf": [
                       {
                         "type": "integer",
@@ -561,15 +532,11 @@
                       {
                         "type": "null"
                       }
-                    ]
-                  },
-                  "recurrenceInterval": {
-                    "default": 1,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
+                    ],
+                    "description": "Repeat daily, weekly or monthly. Omit or null for a one-off event."
                   },
                   "recurrenceRule": {
+                    "description": "Advanced: an RRULE string such as RRULE:FREQ=WEEKLY;BYDAY=MO. Prefer the recurrence* fields.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -581,22 +548,96 @@
                     ]
                   },
                   "recurrenceUntil": {
+                    "description": "Last day a repeat may start. ISO-8601 with an offset or Z.",
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 80
+                        "maxLength": 80,
+                        "description": "ISO-8601 instant with an offset or Z, e.g. 2026-12-01T15:00:00Z or 2026-12-01T18:00:00+03:00."
                       },
                       {
                         "type": "null"
                       }
                     ]
                   },
+                  "allDay": {
+                    "default": false,
+                    "description": "All-day event. startsAt and endsAt still need instants.",
+                    "type": "boolean"
+                  },
+                  "attendeeEmails": {
+                    "default": [],
+                    "description": "Required attendees by email.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "description": {
+                    "description": "Agenda or notes, plain text.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "description": "When the event ends. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
+                  },
+                  "location": {
+                    "description": "Room or address. Leave empty for an online meeting.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "makeMeeting": {
+                    "default": false,
+                    "description": "Also create an OpenMeet video room with a join link.",
+                    "type": "boolean"
+                  },
+                  "optionalAttendeeEmails": {
+                    "default": [],
+                    "description": "Optional attendees by email.",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "recurrenceInterval": {
+                    "default": 1,
+                    "description": "Repeat every N days, weeks or months.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
                   "scheduledTimeZone": {
+                    "description": "IANA time zone the person thinks in, e.g. Asia/Riyadh. Used for all-day and repeating events.",
                     "anyOf": [
                       {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 100
+                        "maxLength": 100,
+                        "description": "IANA time zone the person thinks in, e.g. Asia/Riyadh or America/New_York."
                       },
                       {
                         "type": "null"
@@ -605,6 +646,7 @@
                   },
                   "shares": {
                     "default": [],
+                    "description": "Give colleagues view or edit access to the event.",
                     "maxItems": 100,
                     "type": "array",
                     "items": {
@@ -620,7 +662,8 @@
                         "userId": {
                           "type": "string",
                           "minLength": 1,
-                          "maxLength": 200
+                          "maxLength": 200,
+                          "description": "userId from list_org_directory."
                         }
                       },
                       "required": [
@@ -632,12 +675,14 @@
                   },
                   "startsAt": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "When the event starts. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Event title, e.g. \"Launch review\"."
                   },
                   "visibility": {
                     "default": "private",
@@ -646,12 +691,12 @@
                       "org_busy",
                       "org_details",
                       "private"
-                    ]
+                    ],
+                    "description": "Who sees the event: private (only invitees), org_busy (others see busy), org_details (others see details)."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "allDay",
                   "attendeeEmails",
                   "endsAt",
@@ -729,7 +774,7 @@
     },
     "/api/agent/v1/create_channel": {
       "post": {
-        "description": "Create a portal-native Rocket.Chat channel as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Create a chat channel owned by the person. Returns the channel's roomId for add_channel_members and send_message. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "create_channel",
         "requestBody": {
           "content": {
@@ -740,29 +785,32 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "Channel name, e.g. launch-war-room. It is normalized to lowercase with dashes."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "name"
                 ],
                 "additionalProperties": false
@@ -831,7 +879,7 @@
     },
     "/api/agent/v1/delete_calendar_event": {
       "post": {
-        "description": "Delete a whole editable calendar series or cancel one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Delete a calendar event the person can edit, or cancel a single occurrence of a repeating one (set scope to occurrence and pass recurrenceInstanceDate). Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "delete_calendar_event",
         "requestBody": {
           "content": {
@@ -842,30 +890,36 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "eventId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Calendar event id: result.id from an executed create_calendar_event or book_meeting."
                   },
                   "recurrenceInstanceDate": {
+                    "description": "With scope occurrence: the original start of the occurrence to cancel, ISO-8601.",
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 80
+                        "maxLength": 80,
+                        "description": "ISO-8601 instant with an offset or Z, e.g. 2026-12-01T15:00:00Z or 2026-12-01T18:00:00+03:00."
                       },
                       {
                         "type": "null"
@@ -874,6 +928,7 @@
                   },
                   "scope": {
                     "default": "series",
+                    "description": "series (default) deletes the whole event; occurrence cancels one, given recurrenceInstanceDate.",
                     "type": "string",
                     "enum": [
                       "occurrence",
@@ -883,7 +938,6 @@
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "eventId",
                   "scope"
                 ],
@@ -953,7 +1007,7 @@
     },
     "/api/agent/v1/edit_agent_message": {
       "post": {
-        "description": "For a registered OpenMeet agent: replace the text of a message the agent itself posted. To stream a reply, post a placeholder with post_agent_message, then edit it as text arrives; edits are applied at most twice a second per message and the latest text always lands.",
+        "description": "Registered agents only (client-credentials token). Replace the whole text of a message this agent posted. To stream a reply: post a placeholder with post_agent_message, then call this with the full text so far as it grows. Edits land at most twice a second per message; a call that comes sooner returns applied: false and is replaced by the next, and the latest text always lands.",
         "operationId": "edit_agent_message",
         "requestBody": {
           "content": {
@@ -965,17 +1019,20 @@
                   "messageId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "messageId returned by post_agent_message. Only the agent's own messages can be edited."
                   },
                   "roomId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "conversation.roomId from the webhook event, or a roomId from list_agent_conversations."
                   },
                   "text": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 5000
+                    "maxLength": 5000,
+                    "description": "The full new text (not a diff), up to 5,000 characters."
                   }
                 },
                 "required": [
@@ -1049,7 +1106,7 @@
     },
     "/api/agent/v1/get_availability": {
       "post": {
-        "description": "Get redacted free/busy blocks for the delegated employee or named colleagues. Never returns event titles or private details.",
+        "description": "Get busy blocks for the person or for colleagues in a time window, to find a free slot before booking. Returns only busy start/end times, never titles or details. Example: {\"start\": \"2026-12-01T06:00:00Z\", \"end\": \"2026-12-01T16:00:00Z\", \"people\": [\"alex@example.com\"]}.",
         "operationId": "get_availability",
         "requestBody": {
           "content": {
@@ -1060,9 +1117,11 @@
                 "properties": {
                   "end": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "End of the window to check. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "people": {
+                    "description": "Colleagues by email or userId (from list_org_directory). Omit for the signed-in person only.",
                     "maxItems": 20,
                     "type": "array",
                     "items": {
@@ -1073,7 +1132,8 @@
                   },
                   "start": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "Start of the window to check. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   }
                 },
                 "required": [
@@ -1146,7 +1206,7 @@
     },
     "/api/agent/v1/get_meeting_notes": {
       "post": {
-        "description": "Get the full participant-visible notes bundle for one meeting, including shared AI notes, transcript, action items, and only the delegated employee's rough note.",
+        "description": "Get everything the person may see about one meeting: AI notes (summary, decisions), the transcript, action items and their own private rough note. Use after list_meetings or search_meeting_notes gave you a meetingId.",
         "operationId": "get_meeting_notes",
         "requestBody": {
           "content": {
@@ -1158,7 +1218,8 @@
                   "meetingId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Meeting id from list_meetings or search_meeting_notes (the `id` field)."
                   }
                 },
                 "required": [
@@ -1230,7 +1291,7 @@
     },
     "/api/agent/v1/list_action_items": {
       "post": {
-        "description": "List action items assigned to the delegated employee from meetings they can see, with optional status and meeting filters.",
+        "description": "List action items assigned to the person, open by default, optionally for one meeting. Use for \"what do I owe\" or \"my follow-ups\". Each item has an id for update_action_item.",
         "operationId": "list_action_items",
         "requestBody": {
           "content": {
@@ -1241,17 +1302,20 @@
                 "properties": {
                   "limit": {
                     "default": 50,
+                    "description": "Maximum items to return (1-100).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
                   },
                   "meetingId": {
+                    "description": "Only items from this meeting (id from list_meetings).",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
                   },
                   "status": {
                     "default": "open",
+                    "description": "open (default), completed, or all.",
                     "type": "string",
                     "enum": [
                       "all",
@@ -1330,7 +1394,7 @@
     },
     "/api/agent/v1/list_agent_conversations": {
       "post": {
-        "description": "For a registered OpenMeet agent: list the channels and direct messages the agent has been added to.",
+        "description": "Registered agents only (client-credentials token). List the channels and direct messages the agent has been added to, with their roomIds.",
         "operationId": "list_agent_conversations",
         "requestBody": {
           "content": {
@@ -1405,7 +1469,7 @@
     },
     "/api/agent/v1/list_meetings": {
       "post": {
-        "description": "List upcoming, past, or all meetings where the delegated employee is organizer or invitee.",
+        "description": "List the person's meetings (organizer or invitee): upcoming by default, or past or all, optionally within from/to. Returns ids, titles, times and whether AI notes are ready. Use get_meeting_notes for the content.",
         "operationId": "list_meetings",
         "requestBody": {
           "content": {
@@ -1416,16 +1480,19 @@
                 "properties": {
                   "from": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "Only meetings starting at or after this instant. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "limit": {
                     "default": 25,
+                    "description": "Maximum meetings to return (1-100).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
                   },
                   "range": {
                     "default": "upcoming",
+                    "description": "upcoming (default), past, or all.",
                     "type": "string",
                     "enum": [
                       "all",
@@ -1435,7 +1502,8 @@
                   },
                   "to": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "Only meetings starting before this instant. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   }
                 },
                 "required": [
@@ -1508,7 +1576,7 @@
     },
     "/api/agent/v1/list_notifications": {
       "post": {
-        "description": "List only the delegated employee's OpenMeet notifications, newest first, with bounded cursor pagination.",
+        "description": "List the person's OpenMeet notifications (mentions, invites, notes ready), newest first. Pass nextCursor back as cursor for the next page.",
         "operationId": "list_notifications",
         "requestBody": {
           "content": {
@@ -1518,12 +1586,14 @@
                 "type": "object",
                 "properties": {
                   "cursor": {
+                    "description": "nextCursor from the previous page. Omit for the newest.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 512
                   },
                   "limit": {
                     "default": 20,
+                    "description": "Maximum notifications to return (1-50).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 50
@@ -1598,7 +1668,7 @@
     },
     "/api/agent/v1/list_org_directory": {
       "post": {
-        "description": "List minimally identified colleagues from the delegated employee's authorized organization only.",
+        "description": "Find colleagues in the person's organization by name or email. Returns name, email and userId; use it to resolve people before get_availability, book_meeting, add_channel_members or send_message.",
         "operationId": "list_org_directory",
         "requestBody": {
           "content": {
@@ -1609,12 +1679,14 @@
                 "properties": {
                   "limit": {
                     "default": 50,
+                    "description": "Maximum people to return (1-100).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
                   },
                   "query": {
                     "default": "",
+                    "description": "Part of a name or email, e.g. \"maya\". Empty lists everyone.",
                     "type": "string",
                     "maxLength": 80
                   }
@@ -1689,7 +1761,7 @@
     },
     "/api/agent/v1/post_agent_message": {
       "post": {
-        "description": "For a registered OpenMeet agent: post a message as the agent in a conversation it has been added to, optionally as a thread reply. Use this to answer an event delivered to your webhook.",
+        "description": "Registered agents only (client-credentials token). Post as the agent in a conversation it was added to, optionally in a thread. Use it to answer an event delivered to the agent's webhook: pass conversation.roomId and, for a thread, conversation.threadId. Returns messageId for edit_agent_message.",
         "operationId": "post_agent_message",
         "requestBody": {
           "content": {
@@ -1701,17 +1773,27 @@
                   "roomId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "conversation.roomId from the webhook event, or a roomId from list_agent_conversations."
                   },
                   "text": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 5000
+                    "maxLength": 5000,
+                    "description": "Message text, GitHub-flavored Markdown, up to 5,000 characters."
                   },
                   "threadId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                    "description": "conversation.threadId from the event to answer inside that thread. Omit or null for the main timeline.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1784,7 +1866,7 @@
     },
     "/api/agent/v1/read_agent_conversation": {
       "post": {
-        "description": "For a registered OpenMeet agent: read recent messages, or one thread, in a conversation the agent has been added to.",
+        "description": "Registered agents only (client-credentials token). Read recent messages, or one thread, in a conversation the agent was added to.",
         "operationId": "read_agent_conversation",
         "requestBody": {
           "content": {
@@ -1795,6 +1877,7 @@
                 "properties": {
                   "limit": {
                     "default": 20,
+                    "description": "Messages to return (1-50).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 50
@@ -1802,12 +1885,21 @@
                   "roomId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "conversation.roomId from the webhook event, or a roomId from list_agent_conversations."
                   },
                   "threadId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
+                    "description": "conversation.threadId from the event to answer inside that thread. Omit or null for the main timeline.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1880,7 +1972,7 @@
     },
     "/api/agent/v1/rsvp_calendar_event": {
       "post": {
-        "description": "Accept, decline, or tentatively accept the delegated employee's own calendar invitation. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Accept, decline or tentatively accept a calendar invitation the person received. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "rsvp_calendar_event",
         "requestBody": {
           "content": {
@@ -1891,24 +1983,28 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "eventId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Calendar event id: result.id from an executed create_calendar_event or book_meeting."
                   },
                   "rsvpStatus": {
                     "type": "string",
@@ -1916,12 +2012,12 @@
                       "accepted",
                       "declined",
                       "tentative"
-                    ]
+                    ],
+                    "description": "The person's answer."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "eventId",
                   "rsvpStatus"
                 ],
@@ -1991,7 +2087,7 @@
     },
     "/api/agent/v1/search_messages": {
       "post": {
-        "description": "Search Rocket.Chat messages only across channels and direct messages currently joined by the delegated employee.",
+        "description": "Search chat messages in channels and direct messages the person has joined. Use for \"what did Alex say about ...\". Returns text, sender, room and time.",
         "operationId": "search_messages",
         "requestBody": {
           "content": {
@@ -2002,6 +2098,7 @@
                 "properties": {
                   "limit": {
                     "default": 20,
+                    "description": "Maximum messages to return (1-50).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 50
@@ -2009,7 +2106,8 @@
                   "query": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120
+                    "maxLength": 120,
+                    "description": "Words to find in chat messages, e.g. \"release date\"."
                   }
                 },
                 "required": [
@@ -2082,7 +2180,7 @@
     },
     "/api/agent/v1/search_meeting_notes": {
       "post": {
-        "description": "Search notes and transcripts only across meetings visible to the delegated employee.",
+        "description": "Search the titles, AI notes and transcripts of meetings the person can see. Returns matching meetings with a highlighted snippet and the meeting id for get_meeting_notes.",
         "operationId": "search_meeting_notes",
         "requestBody": {
           "content": {
@@ -2093,6 +2191,7 @@
                 "properties": {
                   "limit": {
                     "default": 10,
+                    "description": "Maximum meetings to return (1-20).",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20
@@ -2100,7 +2199,8 @@
                   "query": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120
+                    "maxLength": 120,
+                    "description": "Words to find in meeting titles, AI notes and transcripts, e.g. \"launch checklist\"."
                   }
                 },
                 "required": [
@@ -2173,7 +2273,7 @@
     },
     "/api/agent/v1/send_message": {
       "post": {
-        "description": "Post to a joined Rocket.Chat channel or direct message as the delegated employee. Opening a new direct message requires explicit dmConsent. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Post a chat message as the person to a channel they joined (#name) or to a colleague (@username or @email). Opening a new direct message also needs dmConsent: true. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "send_message",
         "requestBody": {
           "content": {
@@ -2184,38 +2284,43 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "channelOrUser": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "A joined channel as #name (e.g. #general) or a room id, or a person as @username or @email for a direct message."
                   },
                   "dmConsent": {
                     "default": false,
+                    "description": "Must be true to open a new direct message with someone the person has never messaged. Ask them first.",
                     "type": "boolean"
                   },
                   "text": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 5000
+                    "maxLength": 5000,
+                    "description": "Message text, GitHub-flavored Markdown, up to 5,000 characters."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "channelOrUser",
                   "dmConsent",
                   "text"
@@ -2286,7 +2391,7 @@
     },
     "/api/agent/v1/update_calendar_event": {
       "post": {
-        "description": "Update an editable calendar series or one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Change a calendar event the person can edit: the whole series (default) or one occurrence (set scope to occurrence and pass recurrenceInstanceDate). Send only the fields that change. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "update_calendar_event",
         "requestBody": {
           "content": {
@@ -2297,55 +2402,25 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
-                  },
-                  "allDay": {
-                    "type": "boolean"
-                  },
-                  "description": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 10000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "endsAt": {
-                    "type": "string",
-                    "maxLength": 80
-                  },
-                  "eventId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "location": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "recurrenceByWeekday": {
+                    "description": "For weekly repeats: weekdays, 0 = Sunday ... 6 = Saturday, e.g. [1, 3] for Monday and Wednesday.",
                     "anyOf": [
                       {
                         "maxItems": 7,
@@ -2362,6 +2437,7 @@
                     ]
                   },
                   "recurrenceCount": {
+                    "description": "Stop after this many occurrences.",
                     "anyOf": [
                       {
                         "type": "integer",
@@ -2386,25 +2462,11 @@
                       {
                         "type": "null"
                       }
-                    ]
-                  },
-                  "recurrenceInstanceDate": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 80
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "recurrenceInterval": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
+                    ],
+                    "description": "Repeat daily, weekly or monthly. Omit or null for a one-off event."
                   },
                   "recurrenceRule": {
+                    "description": "Advanced: an RRULE string such as RRULE:FREQ=WEEKLY;BYDAY=MO. Prefer the recurrence* fields.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -2416,18 +2478,79 @@
                     ]
                   },
                   "recurrenceUntil": {
+                    "description": "Last day a repeat may start. ISO-8601 with an offset or Z.",
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 80
+                        "maxLength": 80,
+                        "description": "ISO-8601 instant with an offset or Z, e.g. 2026-12-01T15:00:00Z or 2026-12-01T18:00:00+03:00."
                       },
                       {
                         "type": "null"
                       }
                     ]
                   },
+                  "allDay": {
+                    "description": "All-day event.",
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "description": "New agenda or notes; null clears it.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "description": "New end. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Calendar event id: result.id from an executed create_calendar_event or book_meeting."
+                  },
+                  "location": {
+                    "description": "New location; null clears it.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceInstanceDate": {
+                    "description": "With scope occurrence: the original start of the occurrence to change, ISO-8601.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80,
+                        "description": "ISO-8601 instant with an offset or Z, e.g. 2026-12-01T15:00:00Z or 2026-12-01T18:00:00+03:00."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceInterval": {
+                    "description": "Repeat every N days, weeks or months.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
                   "scope": {
                     "default": "series",
+                    "description": "series (default) changes every occurrence; occurrence changes one, given recurrenceInstanceDate.",
                     "type": "string",
                     "enum": [
                       "occurrence",
@@ -2436,9 +2559,11 @@
                   },
                   "startsAt": {
                     "type": "string",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "New start. ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z."
                   },
                   "title": {
+                    "description": "New title.",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
@@ -2449,12 +2574,12 @@
                       "org_busy",
                       "org_details",
                       "private"
-                    ]
+                    ],
+                    "description": "Who sees the event: private (only invitees), org_busy (others see busy), org_details (others see details)."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "eventId",
                   "scope"
                 ],
@@ -2524,7 +2649,7 @@
     },
     "/api/agent/v1/update_action_item": {
       "post": {
-        "description": "Mark an action item assigned to the delegated employee complete or incomplete. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "description": "Mark one of the person's action items done or not done. Get the id from list_action_items. Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).",
         "operationId": "update_action_item",
         "requestBody": {
           "content": {
@@ -2535,32 +2660,36 @@
                 "properties": {
                   "confirm": {
                     "default": false,
+                    "description": "Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey.",
                     "type": "boolean"
                   },
                   "confirmationToken": {
+                    "description": "confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "dryRun": {
-                    "default": true,
+                    "description": "Preview only, change nothing. Defaults to true, or to false when confirm is true.",
                     "type": "boolean"
                   },
                   "idempotencyKey": {
+                    "description": "New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write.",
                     "type": "string",
                     "maxLength": 200
                   },
                   "actionItemId": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "Action item id from list_action_items (the `id` field)."
                   },
                   "done": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "true marks it complete, false reopens it."
                   }
                 },
                 "required": [
                   "confirm",
-                  "dryRun",
                   "actionItemId",
                   "done"
                 ],

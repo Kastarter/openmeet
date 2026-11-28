@@ -75,7 +75,7 @@ curl -s https://meet.example.com/api/agent/v1/post_agent_message \
 | --- | --- | --- |
 | `roomId` | string | `conversation.roomId` from the event |
 | `text` | string, 1 to 5,000 characters | Markdown (GitHub flavored). Raw HTML is shown as text. |
-| `threadId` | string, optional | Answer inside a thread. Omit it to post in the main timeline. |
+| `threadId` | string or `null`, optional | Answer inside a thread. Omit it, or pass the event's `null`, to post in the main timeline. |
 
 Returns `{ "messageId", "roomId", "sentAt", "threadId" }`.
 
@@ -160,7 +160,9 @@ Errors use HTTP status codes and a JSON body: `{"error": "<code>", "error_descri
 
 ## Account requirements
 
-Agent tokens act for a person: an external agent's token acts for the agent's creator, and an AI client's token for the person who approved it. That person must stay a member of the organization and have a verified Microsoft sign-in (or a developer sign-in on a development server). Otherwise every call returns `401 invalid_token`.
+Agent tokens act for a person: an external agent's token acts for the agent's creator, and an AI client's token for the person who approved it. That person must stay a member of the organization and have a Microsoft sign-in, a team access-code sign-in when the server sets `OPENMEET_AGENTS_ACCESS_CODE=1`, or a developer sign-in on a development server. Otherwise every call returns `401 invalid_token`. An access-code sign-in is bound to the code: after `OPENMEET_ACCESS_CODE` changes, the person signs in again with the new code before their agents and clients work again.
+
+A [personal access token](/docs/agents/connect-a-coding-agent/#personal-access-tokens) from **Settings > Agent connections** also works as a bearer token here, for scripts that act as you.
 
 ## Security notes
 

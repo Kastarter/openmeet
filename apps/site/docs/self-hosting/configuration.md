@@ -31,6 +31,7 @@ The installer generates these. When you write `.env` by hand, fill each with `op
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_REDIRECT_URI` | Microsoft Entra ID sign-in. On only when all four are set. The redirect URI is `https://<domain>/api/auth/callback/microsoft`. |
 | `OPENMEET_ADMIN_EMAILS` | Comma-separated emails promoted to admin after a verified Microsoft sign-in |
 | `OPENMEET_MESSAGING_PILOT` | `1` lets access-code members use chat. Set it to `0` once everyone signs in with Microsoft. |
+| `OPENMEET_AGENTS_ACCESS_CODE` | `1` lets access-code members connect MCP clients, personal tokens and external agents. The installer sets it. Changing `OPENMEET_ACCESS_CODE` ends those connections until people sign in with the new code. |
 | `OPENMEET_DEV_LOGIN` | Developer sign-in. Keep it `0` in production. |
 
 ## AI

@@ -24,7 +24,7 @@ order: 4
 
 ## Agents
 
-- Connecting an AI client over MCP, and the tokens of external agents, need a verified Microsoft sign-in for the person they act for. Members who sign in only with the access code cannot delegate to agents.
+- Connecting an AI client over MCP, and the tokens of external agents, need a Microsoft sign-in for the person they act for, or an access-code sign-in when `OPENMEET_AGENTS_ACCESS_CODE=1` (the installer's default). The access code proves only that someone knows the shared code, so anyone with it can act as any member, in the browser and through agents alike; changing the code ends every agent token approved through it.
 - MCP servers added to a no-code agent support no auth, bearer tokens and OAuth client credentials, not the interactive OAuth sign-in flow.
 - Knowledge files are matched by keywords, not embeddings.
 - Behind several web processes, an agent's streaming edits are limited per process, so it can see up to two writes a second per process.
