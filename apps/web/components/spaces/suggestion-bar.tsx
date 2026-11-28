@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, toast } from "@openmeet/ui";
-import { Check, Sparkles, X } from "lucide-react";
+import { Check, MessageSquareText, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type * as Y from "yjs";
 
@@ -96,88 +96,47 @@ export function SuggestionBar({
   const anyBusy = all.some((id) => busy.has(id));
   const first = suggestions[0];
   const many = suggestions.length > 1;
+  const label = (text: string, wide: string) => (
+    <>
+      <span className="@md:hidden">{text}</span>
+      <span className="hidden @md:inline">{wide}</span>
+    </>
+  );
   return (
+    // A container: in a narrow card the buttons drop their words, never wrap.
     <div
-      className="relative z-[3] shrink-0 border-t border-[#6E56CF]/40 bg-[color-mix(in_srgb,#6E56CF_7%,var(--dialog))] px-3 py-2"
+      className="@container relative z-[3] shrink-0 border-t border-[#6E56CF]/40 bg-[color-mix(in_srgb,#6E56CF_7%,var(--dialog))] px-3 py-2"
       data-canvas-overlay=""
       data-comment-keep=""
       data-testid="space-suggestion-bar"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex min-w-0 items-center gap-2">
         <Sparkles aria-hidden="true" className="size-4 shrink-0 text-[#6E56CF]" />
         <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
           {kind === "doc" ? (
-            `OpenMeet AI suggests ${suggestions.length} changes`
+            label(`${suggestions.length} suggestions`, `OpenMeet AI suggests ${suggestions.length} changes`)
           ) : (
             <>
-              OpenMeet AI suggests: {first.summary || "an edit"}
+              {first.summary || "Suggested edit"}
               {many ? <span className="ms-1 text-xs text-muted-foreground">(1 of {suggestions.length})</span> : null}
             </>
           )}
         </p>
-        {canEdit ? (
-          <div className="flex items-center gap-1">
-            {kind === "sheet" ? (
-              <>
-                <Button
-                  appearance="ghost"
-                  data-testid="space-suggestion-ask"
-                  disabled={anyBusy}
-                  onClick={() => onAsk(first)}
-                  size="xs"
-                  variant="secondary"
-                >
-                  Ask to change…
-                </Button>
-                <Button
-                  appearance="ghost"
-                  aria-label={`Reject: ${first.summary}`}
-                  data-testid="space-suggestion-reject"
-                  disabled={anyBusy}
-                  onClick={() => onReview("reject", [first.id])}
-                  size="xs"
-                  startIcon={<X className="size-3.5" />}
-                  variant="secondary"
-                >
-                  Reject
-                </Button>
-                <Button
-                  aria-label={`Accept: ${first.summary}`}
-                  data-testid="space-suggestion-accept"
-                  disabled={anyBusy}
-                  onClick={() => onReview("accept", [first.id])}
-                  size="xs"
-                  startIcon={<Check className="size-3.5" />}
-                >
-                  Accept
-                </Button>
-              </>
-            ) : null}
-            {many ? (
-              <>
-                {kind === "sheet" ? <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" /> : null}
-                <Button
-                  appearance="ghost"
-                  data-testid="space-suggestion-reject-all"
-                  disabled={anyBusy}
-                  onClick={() => onReview("reject", all)}
-                  size="xs"
-                  variant="secondary"
-                >
-                  Reject all
-                </Button>
-                <Button
-                  appearance={kind === "sheet" ? "outline" : undefined}
-                  data-testid="space-suggestion-accept-all"
-                  disabled={anyBusy}
-                  onClick={() => onReview("accept", all)}
-                  size="xs"
-                  variant={kind === "sheet" ? "secondary" : undefined}
-                >
-                  Accept all
-                </Button>
-              </>
-            ) : null}
+        {canEdit && kind === "doc" ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              appearance="ghost"
+              data-testid="space-suggestion-reject-all"
+              disabled={anyBusy}
+              onClick={() => onReview("reject", all)}
+              size="xs"
+              variant="secondary"
+            >
+              Reject all
+            </Button>
+            <Button data-testid="space-suggestion-accept-all" disabled={anyBusy} onClick={() => onReview("accept", all)} size="xs">
+              Accept all
+            </Button>
           </div>
         ) : null}
       </div>
@@ -189,6 +148,72 @@ export function SuggestionBar({
             .join("   ")}
           {first.cells.length > 4 ? `   +${first.cells.length - 4} more` : ""}
         </p>
+      ) : null}
+      {canEdit && kind === "sheet" ? (
+        <div className="mt-1.5 flex flex-nowrap items-center justify-end gap-1">
+          <Button
+            appearance="ghost"
+            aria-label="Ask OpenMeet AI to change this suggestion"
+            className="@max-md:gap-0"
+            data-testid="space-suggestion-ask"
+            disabled={anyBusy}
+            onClick={() => onAsk(first)}
+            size="xs"
+            startIcon={<MessageSquareText className="size-3.5" />}
+            variant="secondary"
+          >
+            <span className="hidden @md:inline">Ask to change…</span>
+          </Button>
+          <Button
+            appearance="ghost"
+            aria-label={`Reject: ${first.summary}`}
+            className="@max-md:gap-0"
+            data-testid="space-suggestion-reject"
+            disabled={anyBusy}
+            onClick={() => onReview("reject", [first.id])}
+            size="xs"
+            startIcon={<X className="size-3.5" />}
+            variant="secondary"
+          >
+            <span className="hidden @md:inline">Reject</span>
+          </Button>
+          <Button
+            aria-label={`Accept: ${first.summary}`}
+            className="@max-md:gap-0"
+            data-testid="space-suggestion-accept"
+            disabled={anyBusy}
+            onClick={() => onReview("accept", [first.id])}
+            size="xs"
+            startIcon={<Check className="size-3.5" />}
+          >
+            <span className="hidden @md:inline">Accept</span>
+          </Button>
+          {many ? (
+            <>
+              <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+              <Button
+                appearance="ghost"
+                data-testid="space-suggestion-reject-all"
+                disabled={anyBusy}
+                onClick={() => onReview("reject", all)}
+                size="xs"
+                variant="secondary"
+              >
+                Reject all
+              </Button>
+              <Button
+                appearance="outline"
+                data-testid="space-suggestion-accept-all"
+                disabled={anyBusy}
+                onClick={() => onReview("accept", all)}
+                size="xs"
+                variant="secondary"
+              >
+                Accept all
+              </Button>
+            </>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

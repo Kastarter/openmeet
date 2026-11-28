@@ -146,3 +146,22 @@
     min-width: 36px;
   }
 }
+
+/* In a narrow card "Ask to change…" is an icon, so the bar stays on one line. */
+.space-doc.space-doc-card {
+  container: space-doc / inline-size;
+}
+
+.space-doc .space-suggest-ask-icon {
+  display: none;
+}
+
+@container space-doc (max-width: 360px) {
+  .space-doc .space-suggest-ask-label {
+    display: none;
+  }
+
+  .space-doc .space-suggest-ask-icon {
+    display: inline;
+  }
+}

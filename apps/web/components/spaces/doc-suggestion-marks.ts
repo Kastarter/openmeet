@@ -29,6 +29,8 @@ export const suggestionMarksKey = new PluginKey("space-ai-suggestions");
 
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const ASK =
+  '<svg class="space-suggest-ask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg><span class="space-suggest-ask-label">Ask to change…</span>';
 const SPARK =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3 9.5 8.5 4 10l5.5 1.5L11 17l1.5-5.5L18 10l-5.5-1.5Z"/><path d="M19 15v4"/><path d="M17 17h4"/></svg>';
 
@@ -66,7 +68,7 @@ function bar(suggestion: DocSuggestion, canReview: boolean, busy: boolean, inlin
       button("accept", suggestion.id, `Accept: ${suggestion.summary}`, CHECK, busy),
       button("reject", suggestion.id, `Reject: ${suggestion.summary}`, CROSS, busy),
     );
-    const ask = button("ask", suggestion.id, "Ask to change…", "Ask to change…", busy);
+    const ask = button("ask", suggestion.id, "Ask to change…", ASK, busy);
     ask.setAttribute("aria-label", `Ask OpenMeet AI to change: ${suggestion.summary}`);
     element.append(ask);
   }
