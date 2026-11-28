@@ -869,7 +869,7 @@ export function MeetingPrejoin({
 
       <section
         aria-label="Join meeting"
-        className="mx-auto grid w-full max-w-6xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl lg:grid-cols-[minmax(0,1.07fr)_minmax(360px,0.93fr)]"
+        className="mx-auto grid w-full max-w-6xl overflow-clip rounded-3xl border border-border bg-card shadow-2xl lg:grid-cols-[minmax(0,1.07fr)_minmax(360px,0.93fr)]"
       >
         <div className="border-b border-border p-4 sm:p-6 lg:border-b-0 lg:border-r lg:p-8">
           <div className="relative isolate aspect-video overflow-hidden rounded-2xl bg-neutral-900 sm:min-h-[270px] shadow-inner">
@@ -1047,7 +1047,9 @@ export function MeetingPrejoin({
             </Button>
           </div>
 
-          <div className="mt-7 grid gap-2">
+          {/* On phones the device settings push Join below the fold; keep the
+              actions pinned to the bottom of the screen instead. */}
+          <div className="mt-7 grid gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:-mb-5 max-sm:border-t max-sm:border-border max-sm:px-5 max-sm:pt-3 max-sm:pb-[max(12px,env(safe-area-inset-bottom))] max-sm:[background:linear-gradient(var(--card),var(--card)),var(--background)]">
             <Button
               appearance="solid"
               className="w-full"
