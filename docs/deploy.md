@@ -107,10 +107,11 @@ openmeet` produces a logical dump.
 
 | Service | Image | Notes |
 | --- | --- | --- |
-| caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/` and LiveKit on `/livekit`. |
+| caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/`, LiveKit on `/livekit` and the collab server on `/collab/`. |
 | web | `ghcr.io/kastarter/openmeet-web` | Next.js standalone server, health at `/api/health`. Includes headless LibreOffice (Meeting AI docx/pdf files, Office previews in chat). |
 | worker | `ghcr.io/kastarter/openmeet-worker` | `scripts/worker.mjs`: AI jobs, email outbox, reminders. |
 | migrate | worker image | `prisma migrate deploy`, then exits. web and worker wait for it. |
+| collab | worker image | Spaces co-editing server (Yjs over WebSocket), served by Caddy on `/collab/`. Saves documents to Postgres. |
 | meeting-agent | worker image | Live captions, transcript and spoken translation. Only with `COMPOSE_PROFILES=captions`. |
 | postgres | `postgres:17` | Internal only. |
 | rocketchat, mongo, mongo-init | Rocket.Chat 8.5, MongoDB 8.2 | Single-node replica set. Internal only; the web app is the only client. |

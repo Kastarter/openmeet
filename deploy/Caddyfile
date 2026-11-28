@@ -2,6 +2,7 @@
 #
 #   https://<domain>/          OpenMeet web app
 #   https://<domain>/livekit/  LiveKit signalling (browsers connect to wss://<domain>/livekit)
+#   https://<domain>/collab/   Spaces co-editing WebSocket (collab server)
 #
 # OPENMEET_SITE_ADDRESS is the domain from .env. Caddy gets and renews a
 # Let's Encrypt certificate for it once DNS points at this host and ports 80
@@ -30,6 +31,14 @@
 
 	handle_path /livekit/* {
 		reverse_proxy livekit:7880
+	}
+
+	# The collab server's internal API is for the web app on the Docker network.
+	@collabInternal path /collab/internal/*
+	respond @collabInternal 404
+
+	handle_path /collab/* {
+		reverse_proxy collab:8794
 	}
 
 	handle {

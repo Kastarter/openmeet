@@ -15,6 +15,8 @@ PID_FILE="${PORTAL_DIR}/.next/openmeet-dev.pid"
 LOG_FILE="${PORTAL_DIR}/.next/openmeet-dev.log"
 AGENT_PID_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.pid"
 AGENT_LOG_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.log"
+COLLAB_PID_FILE="${PORTAL_DIR}/.next/openmeet-collab-server.pid"
+COLLAB_LOG_FILE="${PORTAL_DIR}/.next/openmeet-collab-server.log"
 WORKER_PID_FILE="${PORTAL_DIR}/.next/openmeet-worker.pid"
 WORKER_LOG_FILE="${PORTAL_DIR}/.next/openmeet-worker.log"
 CAPTIONS_FINALIZE_SECRET_FILE="${CAPTIONS_FINALIZE_SECRET_FILE:-${PORTAL_DIR}/.next/cache/captions-finalize-secret}"
@@ -22,6 +24,7 @@ PORTAL_PORT="${PORTAL_PORT:-3000}"
 LAN_IP="${OPENMEET_LAN_IP:-}"
 PORTAL_ORIGIN="${OPENMEET_PORTAL_URL:-${NEXT_PUBLIC_PORTAL_URL:-http://localhost:3000}}"
 MEETING_AGENT_PORT="${MEETING_AGENT_PORT:-8791}"
+COLLAB_PORT="${COLLAB_PORT:-8794}"
 PORTAL_DEV_SCHEME="http"
 PORTAL_CERT_DIR="${PORTAL_DIR}/.next/certificates"
 PORTAL_HTTPS_KEY="${PORTAL_CERT_DIR}/openmeet-lan-key.pem"
@@ -313,6 +316,30 @@ start_meeting_agent() {
   )
 }
 
+start_collab_server() {
+  mkdir -p "${PORTAL_DIR}/.next"
+
+  if [[ -f "${COLLAB_PID_FILE}" ]] && kill -0 "$(cat "${COLLAB_PID_FILE}")" >/dev/null 2>&1; then
+    printf 'Collab server already running: %s\n' "$(cat "${COLLAB_PID_FILE}")"
+    return 0
+  fi
+
+  rm -f "${COLLAB_PID_FILE}"
+  stop_portal_listener_on_port "${COLLAB_PORT}" "Collab server"
+
+  # Spaces co-editing. Reads DATABASE_URL, S3_* and BETTER_AUTH_SECRET (or
+  # COLLAB_TOKEN_SECRET) from apps/web/.env.local.
+  printf 'Starting collab server: %s\n' "${COLLAB_LOG_FILE}"
+  (
+    cd "${PORTAL_DIR}"
+    env \
+      "DATABASE_URL=${DATABASE_URL:-postgresql://openmeet:openmeet@127.0.0.1:5433/openmeet?schema=public}" \
+      "COLLAB_PORT=${COLLAB_PORT}" \
+      node scripts/collab-server.mjs >"${COLLAB_LOG_FILE}" 2>&1 &
+    printf '%s\n' "$!" >"${COLLAB_PID_FILE}"
+  )
+}
+
 start_notes_worker() {
   mkdir -p "${PORTAL_DIR}/.next" "${ROOT_DIR}/infra/recordings"
 
@@ -431,6 +458,7 @@ wait_for_postgres
 
 start_portal_dev
 start_meeting_agent
+start_collab_server
 start_notes_worker
 
 # The demo seed signs in through the running portal, so it runs after it is up.
@@ -453,9 +481,11 @@ wait_for_url "MinIO console" "http://localhost:9001"
 printf '\nOpenMeet demo stack is ready.\n'
 printf 'Portal: %s\n' "${PORTAL_ORIGIN}"
 printf 'Meeting agent: http://127.0.0.1:%s/health\n' "${MEETING_AGENT_PORT}"
+printf 'Collab server: http://127.0.0.1:%s/health\n' "${COLLAB_PORT}"
 printf 'LiveKit: %s\n' "${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}"
 printf 'Mailpit: http://localhost:8025\n'
 printf 'MinIO console: http://localhost:9001\n'
 printf 'Portal dev log: %s\n' "${LOG_FILE}"
 printf 'Meeting agent log: %s\n' "${AGENT_LOG_FILE}"
+printf 'Collab server log: %s\n' "${COLLAB_LOG_FILE}"
 printf 'Notes worker log: %s\n' "${WORKER_LOG_FILE}"

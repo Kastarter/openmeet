@@ -64,6 +64,11 @@ model User {
   aiDrafts                AiDraft[]
   aiProposals             AiProposal[]
   aiChatAttachments       AiChatAttachment[]
+  spaceItemsCreated       SpaceItem[]             @relation("SpaceItemCreator")
+  spaceCommentThreads     SpaceCommentThread[]    @relation("SpaceCommentThreadCreator")
+  spaceCommentThreadsResolved SpaceCommentThread[] @relation("SpaceCommentThreadResolver")
+  spaceComments           SpaceComment[]
+  spaceFileVersions       SpaceFileVersion[]
 }
 
 model Session {
@@ -611,6 +616,7 @@ model Meeting {
   admissionRequests       MeetingAdmissionRequest[]
   webinarRegistrations    WebinarRegistration[]
   webinarQuestions        WebinarQuestion[]
+  space                   Space?
 
   @@index([organizerId])
   @@index([scheduledAt])
@@ -676,6 +682,7 @@ model MeetingAttachment {
 
   meeting    Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  spaceItems SpaceItem[]
 
   @@index([meetingId])
   @@index([uploadedById])
@@ -1406,4 +1413,140 @@ model AgentWebhookRetry {
 
   @@index([nextAttemptAt])
   @@index([agentId])
+}
+
+// ---------------------------------------------------------------------------
+// Spaces: a shared canvas of files with live co-editing (lib/spaces).
+// ---------------------------------------------------------------------------
+
+/// A shared canvas. Owned by one meeting today (a recurring series shares its
+/// meeting row, so it shares the Space); channelId is reserved so a chat
+/// channel can own one later. Exactly one owner column is set.
+model Space {
+  id        String   @id @default(cuid())
+  meetingId String?  @unique
+  /// Rocket.Chat room id of an owning channel (not used yet).
+  channelId String?  @unique @db.VarChar(200)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  meeting  Meeting?             @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  items    SpaceItem[]
+  threads  SpaceCommentThread[]
+  versions SpaceFileVersion[]
+  documents CollabDocument[]
+}
+
+enum SpaceItemKind {
+  /// A file shown read-only with pinned comments (PDF, image, slides, other).
+  file
+  /// A co-edited rich-text document (new, or imported from Markdown or Word).
+  doc
+  /// A co-edited spreadsheet (new, or imported from XLSX or CSV).
+  sheet
+}
+
+/// A card on the canvas. File cards point at an ordinary MeetingAttachment so
+/// file permissions never fork. Doc and sheet cards keep their live content in
+/// a Yjs document (CollabDocument "item:<id>"); attachmentId is then the file
+/// it was imported from, if any. Layout is mirrored here from the canvas Yjs
+/// document by the collab server.
+model SpaceItem {
+  id           String        @id @default(cuid())
+  spaceId      String
+  kind         SpaceItemKind
+  title        String        @db.VarChar(255)
+  attachmentId String?
+  createdById  String?
+  x            Float         @default(0)
+  y            Float         @default(0)
+  w            Float         @default(320)
+  h            Float         @default(240)
+  z            Int           @default(0)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @default(now()) @updatedAt @db.Timestamptz(3)
+
+  space      Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  attachment MeetingAttachment? @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+  createdBy  User?              @relation("SpaceItemCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  threads    SpaceCommentThread[]
+  versions   SpaceFileVersion[]
+
+  @@index([spaceId])
+  @@index([attachmentId])
+}
+
+/// A comment thread pinned to a spot on a card. anchor is one of
+/// {kind:"point", page, x, y} (PDF/image, 0..1 of the page),
+/// {kind:"text", from, to, quote} (doc, base64 Yjs relative positions) or
+/// {kind:"cell", sheetId, row, col} (sheet). See lib/spaces/anchors.ts.
+model SpaceCommentThread {
+  id           String    @id @default(cuid())
+  spaceId      String
+  itemId       String
+  anchor       Json
+  createdById  String
+  resolvedAt   DateTime? @db.Timestamptz(3)
+  resolvedById String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
+  space      Space          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  item       SpaceItem      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdBy  User           @relation("SpaceCommentThreadCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  resolvedBy User?          @relation("SpaceCommentThreadResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  comments   SpaceComment[]
+
+  @@index([spaceId, itemId])
+}
+
+model SpaceComment {
+  id        String    @id @default(cuid())
+  threadId  String
+  authorId  String
+  body      String    @db.Text
+  /// User ids mentioned in body; they get a notification.
+  mentions  Json?
+  editedAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  thread SpaceCommentThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+/// An exported snapshot of a doc or sheet (docx, pdf, md, xlsx, csv) kept in
+/// object storage. Every export writes one.
+model SpaceFileVersion {
+  id          String   @id @default(cuid())
+  spaceId     String
+  itemId      String
+  format      String   @db.VarChar(16)
+  filename    String   @db.VarChar(255)
+  contentType String   @db.VarChar(255)
+  sizeBytes   BigInt
+  storageKey  String   @unique @db.VarChar(512)
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  space     Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  item      SpaceItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([itemId, createdAt(sort: Desc)])
+}
+
+/// Persisted Yjs state for one collaborative document, written by the collab
+/// server (scripts/collab-server.mjs). name is "space:<spaceId>" for the
+/// canvas or "item:<itemId>" for a doc or sheet.
+model CollabDocument {
+  name      String   @id @db.VarChar(200)
+  spaceId   String
+  state     Bytes
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId])
 }

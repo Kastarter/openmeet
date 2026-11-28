@@ -8,6 +8,8 @@
 #     (log: livekit-ip-watch.log in the run dir).
 #   - Meeting agent (apps/web/scripts/meeting-agent.mjs, control on 127.0.0.1:8791):
 #     live captions and translation. Idles unless SPEECH_PROVIDER is set.
+#   - Collab server (apps/web/scripts/collab-server.mjs, ws://127.0.0.1:8794):
+#     Spaces real-time co-editing (Yjs/Hocuspocus).
 #   - Dev speech server (apps/web/scripts/dev-speech-server.py, :8792), only when
 #     SPEECH_OPENAI_BASE_URL points at 127.0.0.1:8792 and `uv` is installed
 #     (Apple Silicon: mlx-whisper and macOS voices).
@@ -38,6 +40,8 @@ LIVEKIT_WATCH_PID_FILE="${RUN_DIR}/livekit-ip-watch.pid"
 LIVEKIT_WATCH_LOG_FILE="${RUN_DIR}/livekit-ip-watch.log"
 AGENT_PID_FILE="${RUN_DIR}/meeting-agent.pid"
 AGENT_LOG_FILE="${RUN_DIR}/meeting-agent.log"
+COLLAB_PID_FILE="${RUN_DIR}/collab-server.pid"
+COLLAB_LOG_FILE="${RUN_DIR}/collab-server.log"
 SPEECH_PID_FILE="${RUN_DIR}/dev-speech.pid"
 SPEECH_LOG_FILE="${RUN_DIR}/dev-speech.log"
 
@@ -260,6 +264,16 @@ start_meeting_agent() {
   printf 'Meeting agent started (log: %s)\n' "${AGENT_LOG_FILE}"
 }
 
+start_collab_server() {
+  if pid_alive "${COLLAB_PID_FILE}" || curl -fsS --max-time 2 http://127.0.0.1:8794/health >/dev/null 2>&1; then
+    printf 'Collab server already running\n'
+    return 0
+  fi
+  (cd "${PORTAL_DIR}" && nohup node scripts/collab-server.mjs >"${COLLAB_LOG_FILE}" 2>&1 &
+    printf '%s\n' "$!" >"${COLLAB_PID_FILE}")
+  printf 'Collab server started (log: %s)\n' "${COLLAB_LOG_FILE}"
+}
+
 stop_pid_file() {
   if pid_alive "$1"; then
     kill "$(tr -d '\r\n' <"$1")" || true
@@ -294,6 +308,7 @@ status() {
     printf '  %-12s LiveKit advertises %s but this machine is on %s; run %s start\n' "" ${ips} "$0"
   fi
   probe "Agent" "http://127.0.0.1:8791/health"
+  probe "Collab" "http://127.0.0.1:8794/health"
   if wants_searxng; then probe "SearXNG" "http://127.0.0.1:8888/healthz"; fi
   probe "Web" "http://localhost:3001/login"
 }
@@ -325,11 +340,13 @@ case "${1:-}" in
     start_searxng
     start_dev_speech
     start_meeting_agent
+    start_collab_server
     status
     ;;
   stop)
     stop_pid_file "${LIVEKIT_WATCH_PID_FILE}"
     stop_pid_file "${AGENT_PID_FILE}"
+    stop_pid_file "${COLLAB_PID_FILE}"
     stop_pid_file "${SPEECH_PID_FILE}"
     stop_livekit
     stop_searxng

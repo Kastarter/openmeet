@@ -31,6 +31,8 @@ x-app-env: &app-env
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-openmeet}
   CAPTIONS_PORTAL_INTERNAL_URL: http://web:3000
   MEETING_AGENT_URL: http://meeting-agent:8791
+  COLLAB_INTERNAL_URL: http://collab:8794
+  COLLAB_PUBLIC_URL: ${OPENMEET_COLLAB_PUBLIC_URL:-wss://${OPENMEET_DOMAIN}/collab/}
   WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-searxng}
   SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
 
@@ -224,6 +226,33 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 10
+
+  # Spaces: real-time co-editing of docs, sheets and the canvas (Yjs over
+  # WebSocket, apps/web/scripts/collab-server.mjs). Caddy serves it on
+  # /collab/; its /internal/* API is for the web app only.
+  collab:
+    image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-main}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      COLLAB_HOST: 0.0.0.0
+      COLLAB_PORT: "8794"
+    command: ["node", "scripts/collab-server.mjs"]
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8794/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
 
   worker:
     image: ${OPENMEET_WORKER_IMAGE:-ghcr.io/kastarter/openmeet-worker}:${OPENMEET_VERSION:-main}

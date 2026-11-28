@@ -10,6 +10,8 @@ AGENT_PID_FILE="${PORTAL_DIR}/.next/openmeet-meeting-agent.pid"
 WORKER_PID_FILE="${PORTAL_DIR}/.next/openmeet-worker.pid"
 PORTAL_PORT="${PORTAL_PORT:-3000}"
 MEETING_AGENT_PORT="${MEETING_AGENT_PORT:-8791}"
+COLLAB_PID_FILE="${PORTAL_DIR}/.next/openmeet-collab-server.pid"
+COLLAB_PORT="${COLLAB_PORT:-8794}"
 
 process_cwd() {
   local pid="$1"
@@ -117,6 +119,15 @@ stop_meeting_agent() {
   stop_portal_listener_on_port "${MEETING_AGENT_PORT}" "Meeting agent"
 }
 
+stop_collab_server() {
+  if [[ -f "${COLLAB_PID_FILE}" ]]; then
+    stop_pid "$(cat "${COLLAB_PID_FILE}")" "collab server"
+    rm -f "${COLLAB_PID_FILE}"
+  fi
+
+  stop_portal_listener_on_port "${COLLAB_PORT}" "Collab server"
+}
+
 stop_notes_worker() {
   if [[ -f "${WORKER_PID_FILE}" ]]; then
     local pid
@@ -134,6 +145,7 @@ stop_notes_worker() {
 
 # Stop the meeting agent first so it can save its last captions while the portal API is still reachable.
 stop_meeting_agent
+stop_collab_server
 stop_notes_worker
 stop_portal_dev
 

@@ -192,6 +192,7 @@ flowchart LR
 - **Web app** (`apps/web`): Next.js 16 with React 19. It serves the UI and every API route, talks to Rocket.Chat with per-user credentials, mints LiveKit tokens after its own access checks, and exposes MCP and REST for agents.
 - **Worker** (`apps/web/scripts/worker.mjs`): generates notes, sends the email outbox and processes uploaded recordings.
 - **Meeting agent** (`apps/web/scripts/meeting-agent.mjs`): joins calls that have captions on, transcribes each speaker, translates and speaks the translation on per-language audio tracks.
+- **Collab server** (`apps/web/scripts/collab-server.mjs`): Spaces co-editing. Yjs documents over WebSocket (Hocuspocus), authorized with short-lived tokens from the web app and saved to Postgres.
 - **UI library** (`packages/ui`): `@openmeet/ui`, shipped as TypeScript source and shared by every screen.
 - **Desktop** (`apps/desktop`): Tauri v2 shell around the web app.
 
@@ -208,7 +209,7 @@ git clone https://github.com/Kastarter/openmeet.git
 cd openmeet
 npm install
 cp apps/web/.env.production.example apps/web/.env.local   # then set the values below
-scripts/dev-services.sh start                              # Postgres, Rocket.Chat, LiveKit, meeting agent
+scripts/dev-services.sh start                              # Postgres, Rocket.Chat, LiveKit, meeting agent, collab server
 cd apps/web
 npx prisma migrate deploy
 npx next dev -p 3001

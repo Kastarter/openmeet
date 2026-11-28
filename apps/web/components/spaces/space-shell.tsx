@@ -1,0 +1,858 @@
+"use client";
+
+import { Badge, Button, DropdownMenu, EmptyState, FileTypeIcon, Tooltip, cn, toast } from "@openmeet/ui";
+import {
+  ArrowLeft,
+  FilePlus2,
+  FileSpreadsheet,
+  FileText,
+  Maximize,
+  Minus,
+  Plus,
+  Upload,
+  WifiOff,
+} from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type * as Y from "yjs";
+
+import { BrandSymbol } from "@/components/brand-logo";
+import { useConfirmDialog } from "@/components/confirm-dialog";
+import { useActiveCall } from "@/components/call-session-provider";
+import { parseSpaceSignal, sanitizeRect, type SpaceRole } from "@/lib/spaces/shared";
+import type { AttachableFileDto, SpaceBootstrapDto, SpaceItemDto } from "@/lib/spaces/types";
+
+import { spaceApiUrl, spaceFetch, spaceFileUrl, type SpaceApiTarget } from "./api";
+import {
+  type CanvasPresence,
+  type PresenceUser,
+  SpaceCollabClient,
+  SpaceCollabContext,
+  useAwarenessStates,
+  useConnectionStatus,
+  useYjsVersion,
+} from "./collab";
+import { PresenceBar } from "./presence";
+import { type CanvasHandle, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
+import type { CardMenuAction } from "./space-card";
+import { SpaceFocus } from "./space-focus";
+
+interface SpaceShellProps {
+  initialItemId: string | null;
+  initialThreadId: string | null;
+  meetingId: string;
+  meetingTitle: string;
+  slug: string;
+}
+
+export function SpaceShell(props: SpaceShellProps) {
+  const target = useMemo(() => ({ meetingId: props.meetingId, slug: props.slug }), [props.meetingId, props.slug]);
+  const [bootstrap, setBootstrap] = useState<SpaceBootstrapDto | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    spaceFetch<SpaceBootstrapDto>(target, "")
+      .then((body) => {
+        if (!cancelled) setBootstrap(body);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setFailed(error instanceof Error ? error.message : "The Space could not be opened.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+
+  if (failed) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-background p-6">
+        <EmptyState
+          description={failed}
+          primaryAction={{ label: "Back to meeting", onClick: () => window.location.assign(`/m/${props.slug}`) }}
+          title="Space unavailable"
+        />
+      </div>
+    );
+  }
+  if (!bootstrap) {
+    return (
+      <div className="flex h-dvh flex-col bg-background">
+        <SpaceTopBarSkeleton title={props.meetingTitle} />
+        <div className="flex-1 bg-surface-1 dark:bg-background" />
+      </div>
+    );
+  }
+  return <SpaceWorkspace {...props} bootstrap={bootstrap} target={target} />;
+}
+
+function SpaceTopBarSkeleton({ title }: { title: string }) {
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-dialog px-3 sm:px-4">
+      <BrandSymbol className="size-6 shrink-0" />
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-foreground">{title}</p>
+        <p className="text-xs text-muted-foreground">Opening Space…</p>
+      </div>
+    </header>
+  );
+}
+
+function useCollabClient(bootstrap: SpaceBootstrapDto, target: SpaceApiTarget, onRoleChange: (role: SpaceRole) => void) {
+  const [client, setClient] = useState<SpaceCollabClient | null>(null);
+  const roleRef = useRef(onRoleChange);
+  useEffect(() => {
+    roleRef.current = onRoleChange;
+  });
+  useEffect(() => {
+    const next = new SpaceCollabClient({
+      canvasDocName: bootstrap.collab.docName,
+      initialToken: bootstrap.collab.token,
+      onRoleChange: (role) => roleRef.current(role),
+      tokenUrl: spaceApiUrl(target, "/token"),
+      url: bootstrap.collab.url,
+    });
+    setClient(next);
+    if (process.env.NODE_ENV !== "production") {
+      (window as unknown as { __openMeetSpace?: SpaceCollabClient }).__openMeetSpace = next;
+    }
+    return () => {
+      next.destroy();
+      setClient(null);
+    };
+  }, [bootstrap.collab.docName, bootstrap.collab.token, bootstrap.collab.url, target]);
+  return client;
+}
+
+function SpaceWorkspace(props: SpaceShellProps & { bootstrap: SpaceBootstrapDto; target: SpaceApiTarget }) {
+  const [role, setRole] = useState<SpaceRole>(props.bootstrap.role);
+  const client = useCollabClient(props.bootstrap, props.target, setRole);
+  if (!client) {
+    return (
+      <div className="flex h-dvh flex-col bg-background">
+        <SpaceTopBarSkeleton title={props.meetingTitle} />
+        <div className="flex-1 bg-surface-1 dark:bg-background" />
+      </div>
+    );
+  }
+  return (
+    <SpaceCollabContext.Provider value={client}>
+      <SpaceWorkspaceInner {...props} client={client} role={role} />
+    </SpaceCollabContext.Provider>
+  );
+}
+
+function readLayouts(map: Y.Map<unknown>, items: SpaceItemDto[]) {
+  const layouts = new Map<string, CardLayout>();
+  for (const item of items) {
+    const stored = sanitizeRect(map.get(item.id));
+    layouts.set(item.id, stored ?? { h: item.h, w: item.w, x: item.x, y: item.y, z: item.z });
+  }
+  return layouts;
+}
+
+function presenceUsers(states: Map<number, CanvasPresence>, selfId: string) {
+  const byUser = new Map<string, { clientId: number; state: CanvasPresence; user: PresenceUser }>();
+  states.forEach((state, clientId) => {
+    const user = state.user;
+    if (!user || user.id === selfId) return;
+    const existing = byUser.get(user.id);
+    // Prefer the tab that has something open or a cursor on the canvas.
+    if (!existing || (!existing.state.cursor && state.cursor) || (!existing.state.openItemId && state.openItemId)) {
+      byUser.set(user.id, { clientId, state, user });
+    }
+  });
+  return byUser;
+}
+
+function SpaceWorkspaceInner({
+  bootstrap,
+  client,
+  initialItemId,
+  initialThreadId,
+  meetingTitle,
+  role,
+  slug,
+  target,
+}: SpaceShellProps & { bootstrap: SpaceBootstrapDto; client: SpaceCollabClient; role: SpaceRole; target: SpaceApiTarget }) {
+  const canEdit = role === "edit";
+  const me: PresenceUser = useMemo(
+    () => ({ color: bootstrap.me.color, id: bootstrap.me.id, name: bootstrap.me.name, role }),
+    [bootstrap.me, role],
+  );
+  const [items, setItems] = useState<SpaceItemDto[]>(bootstrap.items);
+  const [attachable, setAttachable] = useState<AttachableFileDto[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openItemId, setOpenItemId] = useState<string | null>(initialItemId);
+  const [focusThreadId, setFocusThreadId] = useState<string | null>(initialThreadId);
+  const [renameRequest, setRenameRequest] = useState(0);
+  const [followingId, setFollowingId] = useState<string | null>(null);
+  const [commentsVersion, setCommentsVersion] = useState(0);
+  const [uploading, setUploading] = useState(0);
+  const canvasRef = useRef<CanvasHandle>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirm, confirmElement] = useConfirmDialog();
+  const status = useConnectionStatus(client);
+  const activeCall = useActiveCall();
+
+  const layoutMap = useMemo(() => client.canvasDoc.getMap<unknown>("layout"), [client]);
+  const layoutVersion = useYjsVersion(layoutMap);
+  const layouts = useMemo(
+    () => readLayouts(layoutMap, items),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [layoutMap, items, layoutVersion],
+  );
+  const layoutsRef = useRef(layouts);
+  useEffect(() => {
+    layoutsRef.current = layouts;
+  });
+
+  const refreshItems = useCallback(async () => {
+    try {
+      const body = await spaceFetch<{ attachable: AttachableFileDto[]; items: SpaceItemDto[] }>(target, "/items");
+      setItems(body.items);
+      setAttachable(body.attachable);
+    } catch {
+      // Keep what we have; the next signal or focus retries.
+    }
+  }, [target]);
+
+  // Changes stored in Postgres (cards, comments) arrive as stateless signals.
+  useEffect(() => {
+    const handle = ({ payload }: { payload: string }) => {
+      const signal = parseSpaceSignal(payload);
+      if (!signal) return;
+      if (signal.t === "items") void refreshItems();
+      if (signal.t === "comments") setCommentsVersion((value) => value + 1);
+      if (signal.t === "summon" && signal.by !== bootstrap.me.id) {
+        toast(`${signal.name || "Someone"} wants everyone to follow along`, {
+          action: { label: "Follow", onClick: () => setFollowingId(signal.by) },
+          duration: 12_000,
+          id: `space-summon-${signal.by}`,
+        });
+      }
+    };
+    client.canvas.on("stateless", handle);
+    return () => {
+      client.canvas.off("stateless", handle);
+    };
+  }, [bootstrap.me.id, client, refreshItems]);
+
+  useEffect(() => {
+    void refreshItems();
+    const onFocus = () => void refreshItems();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshItems]);
+
+  useEffect(() => {
+    if (status === "connected") void refreshItems();
+  }, [refreshItems, status]);
+
+  // ---- Presence ----------------------------------------------------------
+  const awarenessStates = useAwarenessStates<CanvasPresence>(client.canvas);
+  const others = useMemo(() => presenceUsers(awarenessStates, bootstrap.me.id), [awarenessStates, bootstrap.me.id]);
+  const otherUsers = useMemo(() => [...others.values()].map((entry) => entry.user), [others]);
+  const remoteCursors = useMemo(
+    () =>
+      [...awarenessStates.entries()]
+        .filter(([, state]) => state.user && state.user.id !== bootstrap.me.id && state.cursor && !state.openItemId)
+        .map(([clientId, state]) => ({
+          clientId,
+          color: state.user!.color,
+          name: state.user!.name,
+          x: state.cursor!.x,
+          y: state.cursor!.y,
+        })),
+    [awarenessStates, bootstrap.me.id],
+  );
+  const openers = useMemo(() => {
+    const map = new Map<string, PresenceUser[]>();
+    for (const entry of others.values()) {
+      const id = entry.state.openItemId;
+      if (!id) continue;
+      map.set(id, [...(map.get(id) ?? []), entry.user]);
+    }
+    return map;
+  }, [others]);
+
+  useEffect(() => {
+    client.canvas.setAwarenessField("openItemId", openItemId);
+  }, [client, openItemId]);
+
+  const setCursor = useCallback(
+    (point: { x: number; y: number } | null) => {
+      client.canvas.setAwarenessField("cursor", point ? { x: Math.round(point.x), y: Math.round(point.y) } : null);
+    },
+    [client],
+  );
+
+  const viewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleViewChange = useCallback(
+    (view: CanvasView, size: { h: number; w: number }) => {
+      if (viewTimerRef.current) return;
+      viewTimerRef.current = setTimeout(() => {
+        viewTimerRef.current = null;
+        const current = canvasRef.current?.getView() ?? view;
+        const box = canvasRef.current?.getSize() ?? size;
+        client.canvas.setAwarenessField("viewport", {
+          h: Math.round(box.h / current.zoom),
+          w: Math.round(box.w / current.zoom),
+          x: Math.round(-current.x / current.zoom),
+          y: Math.round(-current.y / current.zoom),
+          zoom: Number(current.zoom.toFixed(3)),
+        });
+      }, 120);
+    },
+    [client],
+  );
+
+  // ---- Follow ------------------------------------------------------------
+  const followed = followingId ? others.get(followingId) : undefined;
+  useEffect(() => {
+    if (followingId && !followed) {
+      toast("They left the Space", { id: "space-follow-ended" });
+      setFollowingId(null);
+    }
+  }, [followed, followingId]);
+  const followedViewport = followed?.state.viewport ?? null;
+  const followedItem = followed?.state.openItemId ?? null;
+  useEffect(() => {
+    if (!followingId || !followedViewport) return;
+    const size = canvasRef.current?.getSize();
+    if (!size || !size.w) return;
+    const zoom = Math.min(size.w / followedViewport.w, size.h / followedViewport.h);
+    canvasRef.current?.setView(
+      {
+        x: size.w / 2 - (followedViewport.x + followedViewport.w / 2) * zoom,
+        y: size.h / 2 - (followedViewport.y + followedViewport.h / 2) * zoom,
+        zoom,
+      },
+      { animate: true },
+    );
+  }, [followingId, followedViewport]);
+  useEffect(() => {
+    if (followingId) setOpenItemId(followedItem);
+  }, [followedItem, followingId]);
+
+  const stopFollowing = useCallback(() => {
+    setFollowingId((current) => (current ? null : current));
+  }, []);
+
+  const summon = useCallback(() => {
+    client.canvas.sendStateless(JSON.stringify({ itemId: openItemId, t: "summon" }));
+    toast.success("Asked everyone to follow you");
+  }, [client, openItemId]);
+
+  // Arriving from the call's "Space" button with ?summon=1 asks everyone along.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("summon") !== "1" || status !== "connected") return;
+    params.delete("summon");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    client.canvas.sendStateless(JSON.stringify({ itemId: openItemId, t: "summon" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  // ---- URL: ?item= keeps an open file linkable ----------------------------
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (openItemId) url.searchParams.set("item", openItemId);
+    else url.searchParams.delete("item");
+    if (!focusThreadId) url.searchParams.delete("thread");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }, [focusThreadId, openItemId]);
+
+  // ---- Layout writes -----------------------------------------------------
+  const writeLayout = useCallback(
+    (id: string, layout: CardLayout) => {
+      if (!canEdit) return;
+      layoutMap.set(id, { h: layout.h, w: layout.w, x: layout.x, y: layout.y, z: layout.z });
+    },
+    [canEdit, layoutMap],
+  );
+  const bringToFront = useCallback(
+    (id: string) => {
+      if (!canEdit) return;
+      const current = layoutsRef.current.get(id);
+      if (!current) return;
+      const maxZ = Math.max(0, ...[...layoutsRef.current.values()].map((layout) => layout.z));
+      if (current.z === maxZ && [...layoutsRef.current.values()].filter((layout) => layout.z === maxZ).length === 1) return;
+      writeLayout(id, { ...current, z: maxZ + 1 });
+    },
+    [canEdit, writeLayout],
+  );
+
+  // First paint: frame every card.
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    if (fittedRef.current) return;
+    if (client.canvas.isSynced || status === "connected") {
+      fittedRef.current = true;
+      requestAnimationFrame(() => canvasRef.current?.fitAll());
+    }
+  }, [client, status, layouts]);
+
+  // ---- Actions -------------------------------------------------------------
+  const openItem = useCallback(
+    (id: string | null) => {
+      stopFollowing();
+      setOpenItemId(id);
+      setFocusThreadId(null);
+      if (id) setSelectedId(id);
+    },
+    [stopFollowing],
+  );
+
+  const createNative = useCallback(
+    async (kind: "doc" | "sheet") => {
+      try {
+        const center = canvasRef.current?.viewCenterWorld();
+        const body = await spaceFetch<{ item: SpaceItemDto }>(target, "/items", {
+          json: { at: center ? { x: Math.round(center.x - 160), y: Math.round(center.y - 160) } : undefined, kind },
+          method: "POST",
+        });
+        setItems((current) => [...current.filter((item) => item.id !== body.item.id), body.item]);
+        openItem(body.item.id);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not create it.");
+      }
+    },
+    [openItem, target],
+  );
+
+  const addAttachment = useCallback(
+    async (attachmentId: string) => {
+      try {
+        const center = canvasRef.current?.viewCenterWorld();
+        const body = await spaceFetch<{ item: SpaceItemDto }>(target, "/items", {
+          json: { at: center ? { x: Math.round(center.x - 150), y: Math.round(center.y - 200) } : undefined, attachmentId },
+          method: "POST",
+        });
+        setItems((current) => [...current.filter((item) => item.id !== body.item.id), body.item]);
+        setAttachable((current) => current.filter((file) => file.id !== attachmentId));
+        setSelectedId(body.item.id);
+        const layout = layoutsRef.current.get(body.item.id) ?? body.item;
+        canvasRef.current?.centerOn(layout, { animate: true, maxZoom: 1 });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not add the file.");
+      }
+    },
+    [target],
+  );
+
+  const uploadFiles = useCallback(
+    async (files: File[], at?: { x: number; y: number }) => {
+      // Dropped files land where they were dropped; picked files take the next free grid slots.
+      for (const file of files.slice(0, 10)) {
+        setUploading((value) => value + 1);
+        try {
+          const form = new FormData();
+          form.set("file", file);
+          if (at) {
+            form.set("x", String(Math.round(at.x - 150)));
+            form.set("y", String(Math.round(at.y - 200)));
+          }
+          const response = await fetch(spaceApiUrl(target, "/files"), { body: form, credentials: "same-origin", method: "POST" });
+          const body = (await response.json().catch(() => ({}))) as { error?: string; item?: SpaceItemDto };
+          if (!response.ok || !body.item) throw new Error(body.error ?? "Upload failed.");
+          const item = body.item;
+          setItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+          setSelectedId(item.id);
+          window.dispatchEvent(new CustomEvent("openmeet:meeting-attachment-added"));
+        } catch (error) {
+          toast.error(`${file.name}: ${error instanceof Error ? error.message : "Upload failed."}`);
+        } finally {
+          setUploading((value) => value - 1);
+        }
+      }
+    },
+    [target],
+  );
+
+  const removeItem = useCallback(
+    async (id: string) => {
+      const item = items.find((entry) => entry.id === id);
+      if (!item) return;
+      const confirmed = await confirm({
+        confirmLabel: "Remove",
+        description:
+          item.kind === "file"
+            ? "The file stays in the meeting's Files."
+            : item.attachment
+              ? "Edits made here and comments are removed. The original file stays in the meeting's Files."
+              : "This deletes the content and its comments for everyone.",
+        destructive: true,
+        title: `Remove “${item.title}” from the Space?`,
+      });
+      if (!confirmed) return;
+      try {
+        await spaceFetch(target, `/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+        setItems((current) => current.filter((entry) => entry.id !== id));
+        layoutMap.delete(id);
+        if (openItemId === id) setOpenItemId(null);
+        if (selectedId === id) setSelectedId(null);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not remove it.");
+      }
+    },
+    [confirm, items, layoutMap, openItemId, selectedId, target],
+  );
+
+  const renameItem = useCallback(
+    async (id: string, title: string) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      setItems((current) => current.map((item) => (item.id === id ? { ...item, title: trimmed } : item)));
+      try {
+        await spaceFetch(target, `/items/${encodeURIComponent(id)}`, { json: { title: trimmed }, method: "PATCH" });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not rename it.");
+        void refreshItems();
+      }
+    },
+    [refreshItems, target],
+  );
+
+  const handleCardMenu = useCallback(
+    (id: string, action: CardMenuAction) => {
+      if (action === "open") openItem(id);
+      if (action === "rename") {
+        openItem(id);
+        setRenameRequest((value) => value + 1);
+      }
+      if (action === "download") window.location.assign(spaceFileUrl(target, id, { download: "1" }));
+      if (action === "remove") void removeItem(id);
+    },
+    [openItem, removeItem, target],
+  );
+
+  // ---- Keyboard ------------------------------------------------------------
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const element = event.target as HTMLElement | null;
+      if (element && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName))) return;
+      if (document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (openItemId) return;
+      if (mod && (event.key === "=" || event.key === "+")) {
+        event.preventDefault();
+        canvasRef.current?.zoomBy(1.25);
+      } else if (mod && event.key === "-") {
+        event.preventDefault();
+        canvasRef.current?.zoomBy(0.8);
+      } else if (mod && event.key === "0") {
+        event.preventDefault();
+        const view = canvasRef.current?.getView();
+        if (view) canvasRef.current?.zoomBy(1 / view.zoom);
+      } else if (event.shiftKey && (event.key === "!" || event.key === "1")) {
+        event.preventDefault();
+        canvasRef.current?.fitAll({ animate: true });
+      } else if (event.key === "Escape") {
+        if (followingId) setFollowingId(null);
+        else setSelectedId(null);
+      } else if (event.key === "Enter" && selectedId) {
+        openItem(selectedId);
+      } else if ((event.key === "Delete" || event.key === "Backspace") && selectedId && canEdit) {
+        event.preventDefault();
+        void removeItem(selectedId);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [canEdit, followingId, openItem, openItemId, removeItem, selectedId]);
+
+  const openItemDto = openItemId ? (items.find((item) => item.id === openItemId) ?? null) : null;
+  useEffect(() => {
+    // A card someone removed while it was open.
+    if (openItemId && !openItemDto && items.length && !items.some((item) => item.id === openItemId)) {
+      const timer = setTimeout(() => setOpenItemId(null), 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [items, openItemDto, openItemId]);
+
+  const [zoomLabel, setZoomLabel] = useState(100);
+  const onViewChange = useCallback(
+    (view: CanvasView, size: { h: number; w: number }) => {
+      setZoomLabel(Math.round(view.zoom * 100));
+      handleViewChange(view, size);
+    },
+    [handleViewChange],
+  );
+
+  const backHref = activeCall?.meetingId === bootstrap.meeting.id ? activeCall.meetingPath : `/m/${slug}`;
+  const followedUser = followed?.user ?? null;
+
+  const addMenu = canEdit ? (
+    <DropdownMenu.Simple
+      onOpenChange={(open) => {
+        if (open) void refreshItems();
+      }}
+      trigger={
+        <Button
+          appearance="solid"
+          className="shrink-0"
+          data-testid="space-add"
+          loading={uploading > 0}
+          size="sm"
+          startIcon={<Plus className="size-4" />}
+          variant="primary"
+        >
+          <span className="hidden sm:inline">Add</span>
+        </Button>
+      }
+    >
+      <DropdownMenu.Popup align="end" className="w-64 bg-dialog">
+        <DropdownMenu.Items>
+          <DropdownMenu.Item icon={<FileText className="size-4" />} onClick={() => void createNative("doc")}>
+            New doc
+          </DropdownMenu.Item>
+          <DropdownMenu.Item icon={<FileSpreadsheet className="size-4" />} onClick={() => void createNative("sheet")}>
+            New sheet
+          </DropdownMenu.Item>
+          <DropdownMenu.Item icon={<Upload className="size-4" />} onClick={() => fileInputRef.current?.click()}>
+            Upload files
+          </DropdownMenu.Item>
+        </DropdownMenu.Items>
+        {attachable.length ? (
+          <>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Group>
+              <DropdownMenu.Label>Meeting files</DropdownMenu.Label>
+              {attachable.slice(0, 8).map((file) => (
+                <DropdownMenu.Item
+                  icon={<FileTypeIcon extension={file.filename.split(".").pop() ?? ""} size="xs" variant="accent" />}
+                  key={file.id}
+                  onClick={() => void addAttachment(file.id)}
+                >
+                  <span className="truncate">{file.filename}</span>
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Group>
+          </>
+        ) : null}
+      </DropdownMenu.Popup>
+    </DropdownMenu.Simple>
+  ) : null;
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background" data-testid="space-shell">
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-dialog px-2 sm:gap-3 sm:px-4">
+        <Tooltip
+          content={activeCall?.meetingId === bootstrap.meeting.id ? "Back to call" : "Back to meeting"}
+          position="bottom"
+          trigger={
+            <Button
+              appearance="ghost"
+              aria-label={activeCall?.meetingId === bootstrap.meeting.id ? "Back to call" : "Back to meeting"}
+              className="size-11 shrink-0 sm:size-9"
+              iconOnly
+              render={<Link href={backHref} />}
+              nativeButton={false}
+              size="icon-sm"
+              variant="secondary"
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+          }
+        />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-sm font-semibold text-foreground">{meetingTitle}</h1>
+          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            <span>Space</span>
+            {!canEdit ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>You can view and comment</span>
+              </>
+            ) : null}
+          </p>
+        </div>
+        {status !== "connected" ? (
+          <Badge className="hidden shrink-0 gap-1 sm:inline-flex" color="warning" data-testid="space-connection" size="sm">
+            <WifiOff className="size-3" />
+            {status === "connecting" ? "Connecting" : "Offline, changes will sync"}
+          </Badge>
+        ) : null}
+        <PresenceBar
+          followingId={followingId}
+          me={me}
+          onFollow={(userId) => {
+            setFollowingId(userId);
+            if (userId) toast(`Following ${others.get(userId)?.user.name ?? "them"}`, { id: "space-follow" });
+          }}
+          onSummon={summon}
+          others={otherUsers}
+        />
+        {addMenu}
+        <input
+          className="hidden"
+          multiple
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = "";
+            if (files.length) void uploadFiles(files);
+          }}
+          ref={fileInputRef}
+          type="file"
+        />
+      </header>
+
+      <main className="relative min-h-0 flex-1">
+        <SpaceCanvas
+          canEdit={canEdit}
+          followColor={followedUser?.color ?? null}
+          items={items}
+          layouts={layouts}
+          onBringToFront={bringToFront}
+          onCardMenu={handleCardMenu}
+          onCursor={setCursor}
+          onDropFiles={(files, at) => void uploadFiles(files, at)}
+          onLayoutChange={writeLayout}
+          onOpen={openItem}
+          onSelect={setSelectedId}
+          onUserGesture={stopFollowing}
+          onViewChange={onViewChange}
+          openers={openers}
+          ref={canvasRef}
+          remoteCursors={remoteCursors}
+          selectedId={selectedId}
+          target={target}
+        />
+
+        {items.length === 0 ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <div className="pointer-events-auto max-w-sm rounded-2xl border border-border bg-dialog p-6 text-center shadow-lg">
+              <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-soft-primary text-primary">
+                <FilePlus2 className="size-5" />
+              </div>
+              <h2 className="text-base font-semibold text-foreground">Nothing here yet</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {canEdit
+                  ? "Start a doc or sheet everyone can edit together, or drop files here."
+                  : "Files the team adds show up here."}
+              </p>
+              {canEdit ? (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Button onClick={() => void createNative("doc")} size="sm" startIcon={<FileText className="size-4" />}>
+                    New doc
+                  </Button>
+                  <Button
+                    appearance="outline"
+                    onClick={() => void createNative("sheet")}
+                    size="sm"
+                    startIcon={<FileSpreadsheet className="size-4" />}
+                    variant="secondary"
+                  >
+                    New sheet
+                  </Button>
+                  <Button
+                    appearance="outline"
+                    onClick={() => fileInputRef.current?.click()}
+                    size="sm"
+                    startIcon={<Upload className="size-4" />}
+                    variant="secondary"
+                  >
+                    Upload
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {followedUser ? (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
+            <div
+              className="pointer-events-auto flex items-center gap-2 rounded-full py-1 pe-1 ps-3 text-sm font-medium text-white shadow-lg"
+              data-testid="space-following"
+              style={{ backgroundColor: followedUser.color }}
+            >
+              Following {followedUser.name}
+              <button
+                className="rounded-full bg-white/20 px-2.5 py-1 text-xs font-semibold hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white"
+                onClick={() => setFollowingId(null)}
+                type="button"
+              >
+                Stop
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="absolute bottom-4 right-4 z-20 flex items-center gap-0.5 rounded-full border border-border bg-dialog p-1 shadow-md">
+          <Button
+            appearance="ghost"
+            aria-label="Zoom out"
+            className="size-9"
+            iconOnly
+            onClick={() => canvasRef.current?.zoomBy(0.8)}
+            size="icon-sm"
+            variant="secondary"
+          >
+            <Minus className="size-4" />
+          </Button>
+          <button
+            aria-label="Reset zoom to 100%"
+            className="min-w-12 rounded-full px-1 py-1.5 text-xs font-medium tabular-nums text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => {
+              const view = canvasRef.current?.getView();
+              if (view) canvasRef.current?.zoomBy(1 / view.zoom);
+            }}
+            type="button"
+          >
+            {zoomLabel}%
+          </button>
+          <Button
+            appearance="ghost"
+            aria-label="Zoom in"
+            className="size-9"
+            iconOnly
+            onClick={() => canvasRef.current?.zoomBy(1.25)}
+            size="icon-sm"
+            variant="secondary"
+          >
+            <Plus className="size-4" />
+          </Button>
+          <Tooltip
+            content="Fit everything (Shift+1)"
+            position="top"
+            trigger={
+              <Button
+                appearance="ghost"
+                aria-label="Fit everything"
+                className="size-9"
+                iconOnly
+                onClick={() => canvasRef.current?.fitAll({ animate: true })}
+                size="icon-sm"
+                variant="secondary"
+              >
+                <Maximize className="size-4" />
+              </Button>
+            }
+          />
+        </div>
+
+        {openItemDto ? (
+          <SpaceFocus
+            canEdit={canEdit}
+            commentsVersion={commentsVersion}
+            focusThreadId={focusThreadId}
+            item={openItemDto}
+            key={openItemDto.id}
+            me={me}
+            meetingOrganizerId={bootstrap.meeting.organizerId}
+            onClose={() => openItem(null)}
+            onFocusThread={setFocusThreadId}
+            onRename={(title) => void renameItem(openItemDto.id, title)}
+            others={openers.get(openItemDto.id) ?? []}
+            renameRequest={renameRequest}
+            target={target}
+          />
+        ) : null}
+      </main>
+      {confirmElement}
+    </div>
+  );
+}

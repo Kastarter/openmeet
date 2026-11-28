@@ -32,6 +32,9 @@ export function scopedPageAllowed(pathname: string, search: string, meetingScope
   if (!meetingScope) return false;
   const room = /^\/m\/([^/]+)\/?$/.exec(pathname);
   if (room) return safeDecode(room[1]) === meetingScope;
+  // The meeting's Space: guests view and comment there (lib/spaces/policy.ts).
+  const space = /^\/m\/([^/]+)\/space\/?$/.exec(pathname);
+  if (space) return safeDecode(space[1]) === meetingScope;
   if (pathname === "/webinar/live") {
     return new URLSearchParams(search).get("slug") === meetingScope;
   }
@@ -76,6 +79,9 @@ export function scopedApiAllowed(pathname: string, { guest }: { guest: boolean }
     // Admission decisions (host) and the meeting's own files.
     if (/^admission\/[^/]+$/.test(rest)) return true;
     if (/^attachments\/[^/]+(\/download(\/preview)?)?$/.test(rest)) return true;
+    // The meeting's Space. Handlers resolve the Space role from id + slug and
+    // refuse edits from guests (403); the collab server enforces read-only.
+    if (/^space(\/[A-Za-z0-9_-]{1,64}){0,4}$/.test(rest)) return true;
     return false;
   }
   // Webinar attendees ask questions and register; the handlers check access.
