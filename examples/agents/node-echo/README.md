@@ -47,4 +47,4 @@ Press **Send test event** on the agent page; you should see `HTTP 200`. Then **P
 3. Skips event ids it has already handled (failed deliveries are retried with the same id).
 4. Streams the reply: posts a `_Thinking…_` placeholder with `post_agent_message` (using the event's `roomId` and `threadId`), then calls `edit_agent_message` word by word until the full echo is shown.
 
-Swap the reply in `handle()` for a call to your LLM or service. See the [developer guide](../../../docs/agents.md).
+Swap the reply in `handle()` for a call to your LLM or service. See the [developer guide](https://openmeet.io/docs/agents/create-your-first-agent/).

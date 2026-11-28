@@ -1,19 +1,62 @@
 # OpenMeet site
 
-The public landing page. Plain HTML, CSS and a few lines of JavaScript, with no framework and no build dependencies.
+The public site at https://openmeet.io: the landing page and the docs. The output is plain HTML, CSS and a little JavaScript with no runtime dependencies. The build uses two packages, `marked` and `highlight.js`, to turn the docs' Markdown into pages.
 
 ```sh
+npm ci --prefix apps/site                # build-time packages only
 npm run site:build                       # writes apps/site/dist
 python3 -m http.server -d apps/site/dist 4173
 ```
 
-- `src/` holds `index.html`, `site.css` and `site.js`. Edit these.
-- Screenshots come from `docs/images`. `build.mjs` copies the ones the page references into `dist/images`, so the README and the site share one set.
-- The "How it works" pictures are HTML mockups of the app, not screenshots. Each step in `index.html` holds one (`.mock`, drawn on a 560 x 440 canvas and scaled to its box); `site.js` copies it into the sticky stage on wide screens. They use the app's tokens from `packages/ui/src/styles.css` and only the seeded demo data.
-- Colors follow `docs/BRAND.md`. The page follows the system theme, and the toggle in the header overrides it for that browser.
-- Check changes at 1440px and 390px wide, in light and dark, with no horizontal scroll.
-- Every link and asset path is relative (no leading `/`), because GitHub Pages serves the site under `/openmeet/`.
-- The page loads Inter Tight (400, 500 and 400 italic) from Google Fonts and falls back to the system font. There are no other outside requests apart from the GitHub star count, which shows only once the API answers.
-- Claims on the page come from the root README and `docs/`. Update the comparison table and the spec rows when the product changes.
+Open http://localhost:4173/ and http://localhost:4173/docs/.
 
-`.github/workflows/site.yml` builds `dist/` and publishes it to GitHub Pages at https://openmeet.io (custom domain set in the repository's Pages settings; DNS for openmeet.io is on Cloudflare, DNS only, not proxied) on pushes to `main` that touch `apps/site/**` or `docs/images/**`. Pages must be set to "GitHub Actions" as its source. Any other static host can serve `dist/` too.
+## Layout
+
+- `src/` holds the landing page (`index.html`, `site.css`, `site.js`) and the docs assets (`docs/docs.css`, `docs/docs.js`).
+- `docs/` holds the docs as Markdown. The folder is the sidebar section and the URL: `docs/agents/create-your-first-agent.md` becomes `/docs/agents/create-your-first-agent/`, and `index.md` in a folder is that folder's page. Sections and their order are `SECTIONS` in `build.mjs`.
+- `build.mjs` writes `dist/`: the landing page with the shared header, one `index.html` per docs page, each page's Markdown next to it (`/docs/agents/create-your-first-agent.md`, for "Copy Markdown" and "View Markdown"), `docs/search.json` for search, and the screenshots the pages use, copied from `docs/images`.
+
+## Docs pages
+
+Each page starts with front matter:
+
+```yaml
+---
+title: Create your first agent
+description: The gray lead sentence under the title, also the meta description.
+order: 3              # position in its section
+navTitle: Overview    # optional, shorter sidebar label
+group: Reference      # optional, puts the page in a collapsible sidebar group
+steps: true           # optional, numbers the h2s up to <!-- steps-end -->
+prompt: true          # optional, shows "Copy prompt for a coding agent" (on by default under agents/)
+---
+```
+
+- Link other pages root-relative (`/docs/agents/scopes/#scopes-for-external-agents`). The build fails on a link to a page or heading that does not exist.
+- `<!-- cards -->` before a list of `[Title](/docs/...): text` items renders it as link cards.
+- `> [!NOTE]`, `> [!TIP]` and `> [!WARNING]` render as callouts.
+- A code fence can take a title: ```` ```js title="server.mjs" ````.
+- Write plain, direct sentences in sentence case, with no em dashes. Every command, variable, route, scope and event name must exist in the code.
+
+`docs/agents/tools.md` contains `<!-- tool-reference -->`, which the build replaces with a reference generated from `docs/agents/openapi.json`, a snapshot of the app's `/api/agent/v1/openapi.json`. The build compares it with `AGENT_TOOL_DEFINITIONS` in `apps/web/lib/agent-gateway/tools.ts` and fails when they differ. Refresh it from a running app:
+
+```sh
+curl -s http://localhost:3001/api/agent/v1/openapi.json \
+  | node -e 'const d=JSON.parse(require("fs").readFileSync(0));d.servers=[{url:"https://openmeet.example.com"}];console.log(JSON.stringify(d,null,2))' \
+  > apps/site/docs/agents/openapi.json
+```
+
+## Landing page
+
+- The "How it works" pictures are HTML mockups of the app, not screenshots. Each step in `index.html` holds one (`.mock`, drawn on a 560 x 440 canvas and scaled to its box); `site.js` copies it into the sticky stage on wide screens. They use the app's tokens from `packages/ui/src/styles.css` and only the seeded demo data.
+- The header (progressive blur and floating nav) is shared with the docs: `renderHeader()` in `build.mjs` writes it where `index.html` has `<!-- @header -->`.
+- Claims on the page come from the root README and the docs. Update the comparison table and the spec rows when the product changes.
+
+## Both
+
+- Colors follow `docs/BRAND.md`. Pages follow the system theme, and the toggle in the header overrides it for that browser (one setting for the landing page and the docs).
+- Check changes at 1440px and 390px wide, in light and dark, with no horizontal scroll.
+- The site is served at the domain root, so docs use root-relative paths (`/docs/...`, `/images/...`). The landing page keeps relative paths.
+- Pages load Inter Tight (400, 500 and 400 italic) from Google Fonts and fall back to the system font. The only other outside request is the GitHub star count on the landing page, which shows once the API answers.
+
+`.github/workflows/site.yml` installs the build packages, builds `dist/` and publishes it to GitHub Pages at https://openmeet.io (custom domain set in the repository's Pages settings; DNS for openmeet.io is on Cloudflare, DNS only, not proxied) on pushes to `main` that touch `apps/site/**`, `docs/images/**` or the agent gateway's tool list. Pages must be set to "GitHub Actions" as its source. Any other static host can serve `dist/` too.

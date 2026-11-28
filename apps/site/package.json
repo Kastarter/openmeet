@@ -1,0 +1,14 @@
+{
+  "name": "@openmeet/site",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "The openmeet.io website and docs. The output is static; these packages are used only at build time.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "highlight.js": "11.11.1",
+    "marked": "16.4.2"
+  }
+}

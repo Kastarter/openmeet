@@ -22,8 +22,9 @@
   <a href="#known-limits">Known limits</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#local-development">Development</a> ·
-  <a href="docs/deploy.md">Deploy guide</a> ·
-  <a href="docs/agents.md">Build an agent</a> ·
+  <a href="https://openmeet.io/docs/">Docs</a> ·
+  <a href="https://openmeet.io/docs/self-hosting/install/">Deploy guide</a> ·
+  <a href="https://openmeet.io/docs/agents/create-your-first-agent/">Build an agent</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -60,7 +61,7 @@ Run the installer again with `--upgrade` to update. If the container images cann
 
 ### Self-hosting
 
-The [deploy guide](docs/deploy.md) covers ports, sizing, backups, upgrades, live captions, server-side recording, hosted LiveKit and a [local test of the full stack](docs/deploy.md#local-test-of-the-full-stack). Other ways to run it:
+The [self-hosting docs](https://openmeet.io/docs/self-hosting/install/) covers ports, sizing, backups, upgrades, live captions, server-side recording, hosted LiveKit and a [local test of the full stack](https://openmeet.io/docs/self-hosting/local-test/). Other ways to run it:
 
 | Where | How |
 | --- | --- |
@@ -141,7 +142,7 @@ Ask from Home and the answer opens as a thread in Chat. OpenMeet AI searches you
 
 ### Agents
 
-- **Your own agents.** Connect an agent you run: pick the events it gets and its scopes, copy curl, Node or Python snippets, send a signed test event, and read the delivery log. Failed deliveries are retried. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
+- **Your own agents.** Connect an agent you run: pick the events it gets and its scopes, copy curl, Node or Python snippets, send a signed test event, and read the delivery log. Failed deliveries are retried. Start from [`examples/agents`](examples/agents) and the [developer guide](https://openmeet.io/docs/agents/).
 - **No-code agents.** Write instructions, pick OpenMeet tools, connect MCP servers, upload knowledge files, and test in a chat before you publish.
 - **MCP and REST.** OpenMeet is an MCP server at `/api/mcp` and a REST API at `/api/agent/v1`, with OAuth, scopes and an audit log for every call.
 
@@ -183,7 +184,7 @@ Every screen works in light and dark themes and down to 390px wide.
 - Not built yet on LiveKit: breakout rooms, co-hosts, background blur and virtual backgrounds.
 - Link guests (people without an account in your organization) get no Meeting AI and cannot ask `@agent`.
 - Removing someone from a call does not ban them; they can rejoin with the link.
-- Server-side recording and live captions join calls from inside Docker and reach LiveKit on the public address, so they need hairpin NAT on the host; test one call on the real server. See [Known gaps](docs/deploy.md#known-gaps).
+- Server-side recording and live captions join calls from inside Docker and reach LiveKit on the public address, so they need hairpin NAT on the host; test one call on the real server. See [Known limits](https://openmeet.io/docs/project/known-limits/).
 - Most of the call screen is English only, even when the Language setting is Arabic.
 - Desktop builds are unsigned unless you add signing keys to the release workflow, and there is no auto-update by default.
 

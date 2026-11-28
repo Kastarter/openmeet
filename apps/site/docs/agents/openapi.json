@@ -1,0 +1,2637 @@
+{
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "Opaque OAuth 2.1 access token",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Versioned REST parity for the same delegated, audited tools exposed over MCP.",
+    "title": "OpenMeet Agent Gateway",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/agent/v1/add_channel_members": {
+      "post": {
+        "description": "Add organization-validated colleagues to a channel currently joined by the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "add_channel_members",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "roomId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "targetUserIds": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "roomId",
+                  "targetUserIds"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "add_channel_members"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Add channel members",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/book_meeting": {
+      "post": {
+        "description": "Book a calendar event as the delegated employee, optionally creating an OpenMeet room and invitations. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "book_meeting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "attendeeEmails": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "location": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "makeMeeting": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "optionalAttendeeEmails": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "scheduledTimeZone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "visibility": {
+                    "default": "private",
+                    "type": "string",
+                    "enum": [
+                      "org_busy",
+                      "org_details",
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "attendeeEmails",
+                  "endsAt",
+                  "makeMeeting",
+                  "optionalAttendeeEmails",
+                  "scheduledTimeZone",
+                  "startsAt",
+                  "title",
+                  "visibility"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "book_meeting"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Book meeting",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/create_action_item": {
+      "post": {
+        "description": "Create or normalize a manual action item on a meeting visible to the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "create_action_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "due": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "meetingId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "owner": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "meetingId",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "create_action_item"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create action item",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/create_calendar_event": {
+      "post": {
+        "description": "Create a timed or all-day calendar event as the delegated employee, with optional recurrence, attendees, sharing, and OpenMeet linkage. A recurring event may link a meeting; the whole series then shares one join link. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "create_calendar_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "allDay": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "attendeeEmails": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "location": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "makeMeeting": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "optionalAttendeeEmails": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 320,
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    }
+                  },
+                  "recurrenceByWeekday": {
+                    "anyOf": [
+                      {
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceCount": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceFreq": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "daily",
+                          "weekly",
+                          "monthly"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceInterval": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "recurrenceRule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scheduledTimeZone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shares": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "permission": {
+                          "type": "string",
+                          "enum": [
+                            "view",
+                            "edit"
+                          ]
+                        },
+                        "userId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "permission",
+                        "userId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "visibility": {
+                    "default": "private",
+                    "type": "string",
+                    "enum": [
+                      "org_busy",
+                      "org_details",
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "allDay",
+                  "attendeeEmails",
+                  "endsAt",
+                  "makeMeeting",
+                  "optionalAttendeeEmails",
+                  "recurrenceInterval",
+                  "shares",
+                  "startsAt",
+                  "title",
+                  "visibility"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "create_calendar_event"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create calendar event",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/create_channel": {
+      "post": {
+        "description": "Create a portal-native Rocket.Chat channel as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "create_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "create_channel"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create channel",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/delete_calendar_event": {
+      "post": {
+        "description": "Delete a whole editable calendar series or cancel one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "delete_calendar_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "recurrenceInstanceDate": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "default": "series",
+                    "type": "string",
+                    "enum": [
+                      "occurrence",
+                      "series"
+                    ]
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "eventId",
+                  "scope"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "delete_calendar_event"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete calendar event",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/edit_agent_message": {
+      "post": {
+        "description": "For a registered OpenMeet agent: replace the text of a message the agent itself posted. To stream a reply, post a placeholder with post_agent_message, then edit it as text arrives; edits are applied at most twice a second per message and the latest text always lands.",
+        "operationId": "edit_agent_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "roomId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "messageId",
+                  "roomId",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "edit_agent_message"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Edit agent message",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/get_availability": {
+      "post": {
+        "description": "Get redacted free/busy blocks for the delegated employee or named colleagues. Never returns event titles or private details.",
+        "operationId": "get_availability",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "end": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "people": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "start": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "end",
+                  "start"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "get_availability"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get availability",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/get_meeting_notes": {
+      "post": {
+        "description": "Get the full participant-visible notes bundle for one meeting, including shared AI notes, transcript, action items, and only the delegated employee's rough note.",
+        "operationId": "get_meeting_notes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "meetingId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "meetingId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "get_meeting_notes"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get meeting notes",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/list_action_items": {
+      "post": {
+        "description": "List action items assigned to the delegated employee from meetings they can see, with optional status and meeting filters.",
+        "operationId": "list_action_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "meetingId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "status": {
+                    "default": "open",
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "completed",
+                      "open"
+                    ]
+                  }
+                },
+                "required": [
+                  "limit",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "list_action_items"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List action items",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/list_agent_conversations": {
+      "post": {
+        "description": "For a registered OpenMeet agent: list the channels and direct messages the agent has been added to.",
+        "operationId": "list_agent_conversations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "list_agent_conversations"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List agent conversations",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/list_meetings": {
+      "post": {
+        "description": "List upcoming, past, or all meetings where the delegated employee is organizer or invitee.",
+        "operationId": "list_meetings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "limit": {
+                    "default": 25,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "range": {
+                    "default": "upcoming",
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "past",
+                      "upcoming"
+                    ]
+                  },
+                  "to": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "limit",
+                  "range"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "list_meetings"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List meetings",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/list_notifications": {
+      "post": {
+        "description": "List only the delegated employee's OpenMeet notifications, newest first, with bounded cursor pagination.",
+        "operationId": "list_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "limit": {
+                    "default": 20,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "limit"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "list_notifications"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List notifications",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/list_org_directory": {
+      "post": {
+        "description": "List minimally identified colleagues from the delegated employee's authorized organization only.",
+        "operationId": "list_org_directory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "default": 50,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "query": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "limit",
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "list_org_directory"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List organization directory",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/post_agent_message": {
+      "post": {
+        "description": "For a registered OpenMeet agent: post a message as the agent in a conversation it has been added to, optionally as a thread reply. Use this to answer an event delivered to your webhook.",
+        "operationId": "post_agent_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "roomId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  },
+                  "threadId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "roomId",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "post_agent_message"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Post as agent",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/read_agent_conversation": {
+      "post": {
+        "description": "For a registered OpenMeet agent: read recent messages, or one thread, in a conversation the agent has been added to.",
+        "operationId": "read_agent_conversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "default": 20,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "roomId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "threadId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "limit",
+                  "roomId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "read_agent_conversation"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read agent conversation",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/rsvp_calendar_event": {
+      "post": {
+        "description": "Accept, decline, or tentatively accept the delegated employee's own calendar invitation. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "rsvp_calendar_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "rsvpStatus": {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "declined",
+                      "tentative"
+                    ]
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "eventId",
+                  "rsvpStatus"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "rsvp_calendar_event"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "RSVP to calendar event",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/search_messages": {
+      "post": {
+        "description": "Search Rocket.Chat messages only across channels and direct messages currently joined by the delegated employee.",
+        "operationId": "search_messages",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "default": 20,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "limit",
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "search_messages"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Search messages",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/search_meeting_notes": {
+      "post": {
+        "description": "Search notes and transcripts only across meetings visible to the delegated employee.",
+        "operationId": "search_meeting_notes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "limit",
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "search_meeting_notes"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Search meeting notes",
+        "tags": [
+          "reads"
+        ]
+      }
+    },
+    "/api/agent/v1/send_message": {
+      "post": {
+        "description": "Post to a joined Rocket.Chat channel or direct message as the delegated employee. Opening a new direct message requires explicit dmConsent. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "send_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "channelOrUser": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "dmConsent": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "channelOrUser",
+                  "dmConsent",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "send_message"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Send message",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/update_calendar_event": {
+      "post": {
+        "description": "Update an editable calendar series or one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "update_calendar_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "allDay": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "location": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceByWeekday": {
+                    "anyOf": [
+                      {
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceCount": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceFreq": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "daily",
+                          "weekly",
+                          "monthly"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceInstanceDate": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceInterval": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "recurrenceRule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recurrenceUntil": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scope": {
+                    "default": "series",
+                    "type": "string",
+                    "enum": [
+                      "occurrence",
+                      "series"
+                    ]
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "visibility": {
+                    "type": "string",
+                    "enum": [
+                      "org_busy",
+                      "org_details",
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "eventId",
+                  "scope"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "update_calendar_event"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update calendar event",
+        "tags": [
+          "writes"
+        ]
+      }
+    },
+    "/api/agent/v1/update_action_item": {
+      "post": {
+        "description": "Mark an action item assigned to the delegated employee complete or incomplete. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+        "operationId": "update_action_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmationToken": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "dryRun": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "actionItemId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "done": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm",
+                  "dryRun",
+                  "actionItemId",
+                  "done"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "tool": {
+                      "const": "update_action_item"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "ok",
+                    "tool"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permissioned tool result."
+          },
+          "400": {
+            "description": "Invalid tool arguments or confirmation."
+          },
+          "401": {
+            "description": "Missing, expired, or revoked access token."
+          },
+          "403": {
+            "description": "Insufficient delegated scope or source access."
+          },
+          "404": {
+            "description": "Tool or delegated resource not found."
+          },
+          "409": {
+            "description": "Ambiguous, conflicting, or unsafe replay."
+          },
+          "429": {
+            "description": "Per-agent quota exceeded."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update action item",
+        "tags": [
+          "writes"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "https://openmeet.example.com"
+    }
+  ]
+}

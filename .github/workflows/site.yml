@@ -1,7 +1,7 @@
 name: Site
 
-# Builds the landing page in apps/site and publishes it to GitHub Pages
-# (https://openmeet.io). Enable Pages with "GitHub Actions"
+# Builds the landing page and the docs in apps/site and publishes them to
+# GitHub Pages (https://openmeet.io). Enable Pages with "GitHub Actions"
 # as the source in the repository settings first.
 
 on:
@@ -10,6 +10,8 @@ on:
     paths:
       - apps/site/**
       - docs/images/**
+      # The tool reference is checked against the gateway's tool list.
+      - apps/web/lib/agent-gateway/tools.ts
       - .github/workflows/site.yml
   workflow_dispatch:
 
@@ -35,6 +37,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: apps/site/package-lock.json
+
+      # Only the site's own build-time packages (marked, highlight.js), not
+      # the app workspaces.
+      - name: Install build dependencies
+        run: npm ci --prefix apps/site --ignore-scripts --no-audit --no-fund
 
       - name: Build the site
         run: node apps/site/build.mjs

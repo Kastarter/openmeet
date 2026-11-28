@@ -15,7 +15,7 @@ import { createHmac } from "node:crypto";
  * "call-moved" message, and the first token minted for the new generation
  * carries the agent.
  *
- * State lives in this process's memory (one web process; see docs/deploy.md).
+ * State lives in this process's memory (one web process; see apps/site/docs/self-hosting/hosted-livekit.md).
  */
 
 export const HUMAIN_VOICE_AGENT_NAME = "hv-agent-flex";

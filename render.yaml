@@ -5,7 +5,7 @@
 # when Render asks. Rocket.Chat needs MongoDB with a replica set, which Render
 # does not offer; use a MongoDB Atlas cluster and paste its URI.
 #
-# See docs/deploy.md for the full list of trade-offs. For one host with every
+# See https://openmeet.io/docs/self-hosting/render/ for the full list of trade-offs. For one host with every
 # service included, use scripts/install.sh instead.
 
 envVarGroups:

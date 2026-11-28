@@ -1,7 +1,7 @@
 import type { CodeSample } from "@openmeet/ui";
 
 /** The developer guide in the repository. */
-export const AGENTS_DOCS_URL = "https://github.com/Kastarter/openmeet/blob/main/docs/agents.md";
+export const AGENTS_DOCS_URL = "https://openmeet.io/docs/agents/";
 export const AGENTS_EXAMPLES_URL = "https://github.com/Kastarter/openmeet/tree/main/examples/agents";
 
 /**

@@ -18,7 +18,7 @@ Thanks for helping. This guide covers local setup, the repository layout, the ch
 | `apps/web/scripts` | Worker, meeting agent, demo seed and `*.test.mjs` contract tests |
 | `apps/web/e2e` | Playwright end-to-end specs |
 | `apps/desktop` | Tauri v2 desktop shell that loads the web app |
-| `apps/site` | Static landing page (`npm run site:build`) |
+| `apps/site` | The openmeet.io landing page and docs. Docs are Markdown in `apps/site/docs` (`npm run site:build`) |
 | `packages/ui` | `@openmeet/ui`, the component library, shipped as TypeScript source |
 | `docker/messaging` | Rocket.Chat and MongoDB for local development |
 | `docker/livekit` | Local LiveKit server |
