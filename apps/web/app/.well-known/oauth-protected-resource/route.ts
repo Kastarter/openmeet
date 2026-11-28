@@ -1,4 +1,4 @@
-import { AGENT_SCOPES } from "@/lib/agent-gateway/scopes";
+import { DELEGATED_AGENT_SCOPES } from "@/lib/agent-gateway/scopes";
 import {
   agentCorsOptions,
   agentJson,
@@ -16,8 +16,11 @@ export function GET(request: Request) {
       authorization_servers: [urls.issuer],
       bearer_methods_supported: ["header"],
       resource: urls.resource,
-      resource_name: "OpenMeet Agent Gateway",
-      scopes_supported: AGENT_SCOPES,
+      resource_documentation: new URL("/settings#agent-connections", urls.issuer).toString(),
+      resource_name: "OpenMeet",
+      // MCP clients ask for every listed scope when the 401 names none; the
+      // registered-agent conversation scopes are useless to them.
+      scopes_supported: DELEGATED_AGENT_SCOPES,
     },
     { headers: AGENT_METADATA_CORS_HEADERS },
   );

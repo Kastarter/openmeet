@@ -17,6 +17,27 @@ export const AGENT_SCOPES = [
 
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
+/**
+ * Scopes that only work for a registered (webhook) agent's own client. A
+ * personal MCP or REST client can never use them, so they are not offered in
+ * protected-resource metadata and are dropped from authorization requests.
+ */
+export const AGENT_CONVERSATION_SCOPES = [
+  "agent-conversations:read",
+  "agent-conversations:write",
+] as const satisfies readonly AgentScope[];
+
+const AGENT_CONVERSATION_SCOPE_SET = new Set<string>(AGENT_CONVERSATION_SCOPES);
+
+export function isAgentConversationScope(scope: string) {
+  return AGENT_CONVERSATION_SCOPE_SET.has(scope);
+}
+
+/** Scopes a person can delegate to an MCP client, CLI or personal token. */
+export const DELEGATED_AGENT_SCOPES: AgentScope[] = AGENT_SCOPES.filter(
+  (scope) => !isAgentConversationScope(scope),
+);
+
 export const DEFAULT_AGENT_SCOPES: AgentScope[] = [
   "availability:read",
   "meetings:read",

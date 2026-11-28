@@ -85,12 +85,11 @@ export function normalizeAgentRedirectUri(value: string) {
     throw new AgentGatewayError("Each redirect URI must be an absolute URL.");
   }
 
-  const loopbackHttp =
-    url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  const loopbackHttp = url.protocol === "http:" && isLoopbackHost(url.hostname);
 
-  if (url.protocol !== "https:" && !loopbackHttp) {
+  if (url.protocol !== "https:" && !loopbackHttp && !isNativeAppScheme(url.protocol)) {
     throw new AgentGatewayError(
-      "Redirect URIs must use HTTPS, except for localhost and loopback clients.",
+      "Redirect URIs must use HTTPS, http on localhost or a loopback address, or a native app's private-use scheme such as cursor:// or com.example.app:/ (RFC 8252).",
     );
   }
 
@@ -101,6 +100,89 @@ export function normalizeAgentRedirectUri(value: string) {
   }
 
   return url.toString();
+}
+
+function isLoopbackHost(hostname: string) {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase().replace(/^\[|\]$/g, ""));
+}
+
+/** Private-use schemes of editors and desktop apps that ship MCP clients. */
+const KNOWN_NATIVE_APP_SCHEMES = new Set([
+  "claude:",
+  "cursor:",
+  "vscode:",
+  "vscode-insiders:",
+  "vscodium:",
+  "windsurf:",
+]);
+
+/**
+ * Schemes a browser or OS treats specially. They can never be a native app's
+ * redirect, and some would run code or read local data.
+ */
+const BLOCKED_REDIRECT_SCHEMES = new Set([
+  "about:",
+  "blob:",
+  "chrome:",
+  "data:",
+  "file:",
+  "filesystem:",
+  "ftp:",
+  "intent:",
+  "javascript:",
+  "mailto:",
+  "sms:",
+  "tel:",
+  "vbscript:",
+  "view-source:",
+  "ws:",
+  "wss:",
+]);
+
+/**
+ * RFC 8252 section 7.1: native apps may receive the code on a private-use
+ * scheme, ideally reverse domain name based (com.example.app:/callback). We
+ * accept reverse-DNS schemes and the known editor schemes. PKCE is mandatory,
+ * so an app that intercepts the redirect cannot redeem the code, and the
+ * consent screen shows where the code goes.
+ */
+export function isNativeAppScheme(protocol: string) {
+  const scheme = protocol.toLowerCase();
+  if (!/^[a-z][a-z0-9+.-]*:$/.test(scheme)) return false;
+  if (scheme === "http:" || scheme === "https:" || BLOCKED_REDIRECT_SCHEMES.has(scheme)) return false;
+  return KNOWN_NATIVE_APP_SCHEMES.has(scheme) || scheme.slice(0, -1).includes(".");
+}
+
+/**
+ * Whether a redirect_uri from an authorization or token request matches one
+ * the client registered. URIs are compared after normalization (a registered
+ * "http://127.0.0.1:33418" is stored with a trailing slash), and a loopback
+ * redirect may use any port (RFC 8252 section 7.3).
+ */
+export function agentRedirectUriMatches(registered: readonly string[], requested: string) {
+  if (registered.includes(requested)) return true;
+  let normalized: string;
+  try {
+    normalized = normalizeAgentRedirectUri(requested);
+  } catch {
+    return false;
+  }
+  if (registered.includes(normalized)) return true;
+  const url = new URL(normalized);
+  if (url.protocol !== "http:" || !isLoopbackHost(url.hostname)) return false;
+  return registered.some((entry) => {
+    try {
+      const candidate = new URL(entry);
+      return (
+        candidate.protocol === "http:" &&
+        candidate.hostname === url.hostname &&
+        candidate.pathname === url.pathname &&
+        candidate.search === url.search
+      );
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function normalizeAgentRedirectUris(value: unknown) {

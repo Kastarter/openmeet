@@ -205,6 +205,7 @@ env_default CAPTIONS_FINALIZE_SECRET "$(random_hex 32)"
 env_default RECORDINGS_INGEST_SECRET "$(random_hex 32)"
 env_default SEARXNG_SECRET "$(random_hex 32)"
 env_default OPENMEET_MESSAGING_PILOT 1
+env_default OPENMEET_AGENTS_ACCESS_CODE 1
 env_default OPENMEET_DEV_LOGIN 0
 
 # Local test installs: Caddy's internal CA, and LiveKit advertises loopback.

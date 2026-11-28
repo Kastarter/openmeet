@@ -13,27 +13,55 @@ import { prisma } from "@/lib/prisma";
  * from an ordinary delegated OAuth client is refused: it has no agent.
  */
 
+const roomIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe("conversation.roomId from the webhook event, or a roomId from list_agent_conversations.");
+// Events carry `threadId: null` outside threads, so null is accepted and means
+// "not in a thread"; agents can pass the event value straight back.
+const threadIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .nullable()
+  .optional()
+  .describe("conversation.threadId from the event to answer inside that thread. Omit or null for the main timeline.");
+const agentTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(5_000)
+  .describe("Message text, GitHub-flavored Markdown, up to 5,000 characters.");
+
 export const postAgentMessageInputSchema = z
   .object({
-    roomId: z.string().trim().min(1).max(200),
-    text: z.string().trim().min(1).max(5_000),
-    threadId: z.string().trim().min(1).max(200).optional(),
+    roomId: roomIdSchema,
+    text: agentTextSchema,
+    threadId: threadIdSchema,
   })
   .strict();
 
 export const editAgentMessageInputSchema = z
   .object({
-    messageId: z.string().trim().min(1).max(200),
-    roomId: z.string().trim().min(1).max(200),
-    text: z.string().trim().min(1).max(5_000),
+    messageId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe("messageId returned by post_agent_message. Only the agent's own messages can be edited."),
+    roomId: roomIdSchema,
+    text: agentTextSchema.describe("The full new text (not a diff), up to 5,000 characters."),
   })
   .strict();
 
 export const readAgentConversationInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(50).optional().default(20),
-    roomId: z.string().trim().min(1).max(200),
-    threadId: z.string().trim().min(1).max(200).optional(),
+    limit: z.number().int().min(1).max(50).optional().default(20).describe("Messages to return (1-50)."),
+    roomId: roomIdSchema,
+    threadId: threadIdSchema,
   })
   .strict();
 
@@ -101,7 +129,7 @@ export async function runPostAgentMessage(rawInput: unknown, principal: AgentPri
   const agent = await requirePrincipalAgent(principal);
   requireInstall(agent, input.roomId);
   const message = await runAsAgentBot(agent, ({ client, credentials }) =>
-    client.sendMessage(credentials, input.roomId, input.text, { threadId: input.threadId }),
+    client.sendMessage(credentials, input.roomId, input.text, { threadId: input.threadId ?? undefined }),
   );
   return { messageId: message.id, roomId: message.roomId, sentAt: message.sentAt, threadId: message.threadId };
 }

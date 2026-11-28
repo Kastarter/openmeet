@@ -19,7 +19,7 @@
     "test:ai-enhancement": "NODE_OPTIONS=--conditions=react-server playwright test e2e/ai-enhancement-resilience.spec.ts",
     "test:ai-generation-retry": "node --test scripts/ai-generation-retry.test.mjs",
     "test:agent-url-safety": "node --conditions=react-server --experimental-strip-types --test scripts/agent-url-safety.test.mjs",
-    "test:agent-gateway": "node --conditions=react-server --experimental-strip-types --test scripts/agent-gateway-integrity.test.mjs scripts/agent-messaging-contract.test.mjs",
+    "test:agent-gateway": "node --conditions=react-server --experimental-strip-types --test scripts/agent-gateway-integrity.test.mjs scripts/agent-messaging-contract.test.mjs scripts/agent-tool-surface-contract.test.mjs scripts/agent-mcp-connect.test.mjs scripts/agent-builder-contract.test.mjs",
     "test:org-admin": "node --conditions=react-server --experimental-strip-types --test scripts/org-admin-contract.test.mjs",
     "test:messaging": "node --conditions=react-server --test scripts/rocketchat-contract.test.mjs scripts/messaging-bridge-contract.test.mjs",
     "test:notifications": "node --conditions=react-server --test scripts/notifications-contract.test.mjs",

@@ -57,17 +57,17 @@ export async function POST(request: Request) {
     const responseTypes = body.response_types
       ? stringArray(body.response_types, "response_types")
       : ["code"];
-    const authMethod = body.token_endpoint_auth_method ?? "none";
-
+    // Registered clients are always public PKCE clients. A client that asks
+    // for a secret-based method is registered as "none" (RFC 7591 section
+    // 3.2.1 lets the server replace metadata) and reads that from the reply.
     if (
       !grantTypes.includes("authorization_code") ||
       !responseTypes.includes("code") ||
       grantTypes.some((value) => !["authorization_code", "refresh_token"].includes(value)) ||
-      responseTypes.some((value) => value !== "code") ||
-      authMethod !== "none"
+      responseTypes.some((value) => value !== "code")
     ) {
       throw new AgentGatewayError(
-        "Clients must use authorization_code with S256 PKCE and token_endpoint_auth_method=none.",
+        "Clients must use the authorization_code grant (optionally refresh_token) with response_type code and S256 PKCE.",
         400,
         "invalid_client_metadata",
       );

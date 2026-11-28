@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { Button, Card, CodeBlock, CopyField, Disclosure, toast } from "@openmeet/ui";
+import { Badge, Button, Card, CopyField, Disclosure, toast } from "@openmeet/ui";
 import { BookOpen, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { revokeAuthorizedAppAction } from "@/app/(portal)/settings/agents/actions";
-import { AGENTS_DOCS_URL, mcpClientSamples } from "@/components/agents/agent-snippets";
+import { AGENTS_DOCS_URL } from "@/components/agents/agent-snippets";
+import { McpClientConnect, PersonalTokenForm } from "@/components/settings/mcp-connect";
 import { AGENT_SCOPE_DETAILS, type AgentScope } from "@/lib/agent-gateway/scopes";
 
 export interface AgentToolRow {
@@ -21,6 +22,8 @@ export interface AuthorizedAppRow {
   scopes: string[];
   grantedLabel: string;
   lastUsedLabel: string;
+  /** Set for personal access tokens (no OAuth client behind them). */
+  personalToken?: { expired: boolean; expiresLabel: string } | null;
 }
 
 /**
@@ -134,10 +137,20 @@ function AuthorizedApps({ apps }: { apps: AuthorizedAppRow[] }) {
       {apps.map((app) => (
         <li className="flex flex-wrap items-center gap-3 px-3 py-2.5" key={app.grantId}>
           <div className="min-w-0 flex-1 basis-60">
-            <p className="truncate text-sm font-medium text-foreground">{app.name}</p>
+            <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+              <span className="truncate">{app.name}</span>
+              {app.personalToken ? (
+                <Badge color={app.personalToken.expired ? "gray" : "info"} size="sm" variant="soft">
+                  {app.personalToken.expired ? "Expired token" : "Personal token"}
+                </Badge>
+              ) : null}
+            </p>
             <p className="truncate text-xs text-muted-foreground" title={app.scopes.map(scopeLabel).join(", ")}>
-              {app.scopes.length} {app.scopes.length === 1 ? "scope" : "scopes"} · Approved {app.grantedLabel} · Last used{" "}
-              {app.lastUsedLabel}
+              {app.scopes.length} {app.scopes.length === 1 ? "scope" : "scopes"} ·{" "}
+              {app.personalToken
+                ? `${app.personalToken.expired ? "Expired" : "Expires"} ${app.personalToken.expiresLabel}`
+                : `Approved ${app.grantedLabel}`}{" "}
+              · Last used {app.lastUsedLabel}
             </p>
           </div>
           <Button
@@ -176,7 +189,7 @@ export function AgentConnectionsPanel({
   return (
     <>
       <AgentSectionCard
-        description="Use OpenMeet from Claude Desktop, Cursor or any MCP client. Clients sign in with OAuth and get only the scopes you approve."
+        description="Use OpenMeet from Claude Code, Cursor, VS Code, Codex or Claude Desktop. Clients get only the permissions you approve."
         title="Connect an MCP client"
         trailing={
           <Button
@@ -195,24 +208,28 @@ export function AgentConnectionsPanel({
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-3" dir="ltr">
             <CopyField label="MCP server URL" value={resourceUrl} />
-            <CopyField label="REST base URL" value={restBaseUrl} />
-            <CopyField
-              actions={
-                <a
-                  aria-label="Open the OpenAPI document"
-                  className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-secondary-foreground hover:bg-surface-2 hover:text-foreground"
-                  href={openApiUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  <ExternalLink aria-hidden="true" className="size-4" />
-                </a>
-              }
-              label="OpenAPI document"
-              value={openApiUrl}
-            />
           </div>
-          <CodeBlock samples={mcpClientSamples(resourceUrl)} />
+          <McpClientConnect canCreateTokens={Boolean(authorizedApps)} resourceUrl={resourceUrl} />
+          <Disclosure summary="REST base URL and OpenAPI" title="REST API">
+            <div className="flex flex-col gap-3 pt-2" dir="ltr">
+              <CopyField label="REST base URL" value={restBaseUrl} />
+              <CopyField
+                actions={
+                  <a
+                    aria-label="Open the OpenAPI document"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-secondary-foreground hover:bg-surface-2 hover:text-foreground"
+                    href={openApiUrl}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    <ExternalLink aria-hidden="true" className="size-4" />
+                  </a>
+                }
+                label="OpenAPI document"
+                value={openApiUrl}
+              />
+            </div>
+          </Disclosure>
           <p className="text-sm text-secondary-foreground">
             Writes need a dry run and a confirmation, and every call is in your audit log. Building a bot for chat
             instead?{" "}
@@ -230,9 +247,24 @@ export function AgentConnectionsPanel({
       </AgentSectionCard>
 
       {authorizedApps ? (
-        <AgentSectionCard description="Apps you approved. Revoking signs them out right away." title="Authorized apps">
-          <AuthorizedApps apps={authorizedApps} />
+        <AgentSectionCard
+          description="For CI, scripts and clients that cannot open a browser. A token acts as you with only the permissions you pick, is shown once and can be revoked below."
+          title="Personal access tokens"
+        >
+          <PersonalTokenForm />
         </AgentSectionCard>
+      ) : null}
+
+      {authorizedApps ? (
+        // The OAuth consent screen links here (/settings#connected-apps).
+        <div className="scroll-mt-4" id="connected-apps">
+          <AgentSectionCard
+            description="Apps and tokens that can use your account. Removing one signs it out right away."
+            title="Connected apps"
+          >
+            <AuthorizedApps apps={authorizedApps} />
+          </AgentSectionCard>
+        </div>
       ) : null}
     </>
   );

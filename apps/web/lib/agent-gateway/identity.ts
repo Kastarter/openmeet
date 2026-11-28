@@ -2,7 +2,7 @@ import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
-import { isDevLoginEnabled } from "@/lib/identity-config";
+import { agentIdentityRequiredMessage, isAgentEligibleIdentity } from "@/lib/agent-gateway/eligibility";
 import { prisma } from "@/lib/prisma";
 
 export async function requireAgentEligibleIdentity(
@@ -16,13 +16,10 @@ export async function requireAgentEligibleIdentity(
     );
   }
 
-  const allowedProviders = isDevLoginEnabled()
-    ? ["microsoft", "dev"]
-    : ["microsoft"];
-  const [identity, membership] = await Promise.all([
-    prisma.externalIdentity.findFirst({
-      select: { id: true, provider: true },
-      where: { provider: { in: allowedProviders }, userId: user.id },
+  const [identities, membership] = await Promise.all([
+    prisma.externalIdentity.findMany({
+      select: { id: true, provider: true, tid: true },
+      where: { userId: user.id },
     }),
     prisma.membership.findFirst({
       orderBy: { createdAt: "asc" },
@@ -35,12 +32,9 @@ export async function requireAgentEligibleIdentity(
     }),
   ]);
 
+  const identity = identities.find((row) => isAgentEligibleIdentity([row]));
   if (!identity) {
-    throw new AgentGatewayError(
-      "Connect a verified OpenMeet Microsoft account before delegating an agent.",
-      403,
-      "identity_required",
-    );
+    throw new AgentGatewayError(agentIdentityRequiredMessage(), 403, "identity_required");
   }
 
   if (!membership) {

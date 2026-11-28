@@ -2,6 +2,7 @@ import "server-only";
 
 import type { AgentConnectionsPanelProps } from "@/components/settings/agent-connections-panel";
 import type { CurrentUser } from "@/lib/auth";
+import { isPersonalTokenClient } from "@/lib/agent-gateway/personal-tokens";
 import { getAgentToolCatalog } from "@/lib/agent-gateway/tools";
 import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale";
@@ -22,8 +23,14 @@ export async function getAgentDeveloperSettings(user: CurrentUser): Promise<Agen
   const [grants, profile] = await Promise.all([
     prisma.agentGrant.findMany({
       include: {
-        accessTokens: { orderBy: { createdAt: "desc" }, select: { lastUsedAt: true }, take: 1 },
-        agentClient: { select: { name: true } },
+        accessTokens: {
+          orderBy: { createdAt: "desc" },
+          select: { expiresAt: true, lastUsedAt: true },
+          take: 1,
+        },
+        agentClient: {
+          select: { agent: { select: { id: true } }, createdById: true, name: true, redirectUris: true },
+        },
       },
       orderBy: { grantedAt: "desc" },
       where: {
@@ -35,14 +42,25 @@ export async function getAgentDeveloperSettings(user: CurrentUser): Promise<Agen
     prisma.user.findUnique({ select: { timeZone: true }, where: { id: user.id } }),
   ]);
   const timeZone = resolveDisplayTimeZone(profile?.timeZone);
+  const now = Date.now();
   return {
-    authorizedApps: grants.map((grant) => ({
-      grantId: grant.id,
-      grantedLabel: formatDate(grant.grantedAt, timeZone),
-      lastUsedLabel: formatDate(grant.accessTokens[0]?.lastUsedAt, timeZone),
-      name: grant.agentClient.name,
-      scopes: grant.scopes,
-    })),
+    authorizedApps: grants.map((grant) => {
+      const latest = grant.accessTokens[0];
+      const personal = isPersonalTokenClient(grant.agentClient);
+      return {
+        grantId: grant.id,
+        grantedLabel: formatDate(grant.grantedAt, timeZone),
+        lastUsedLabel: formatDate(latest?.lastUsedAt, timeZone),
+        name: grant.agentClient.name,
+        personalToken: personal
+          ? {
+              expired: !latest || latest.expiresAt.getTime() <= now,
+              expiresLabel: formatDate(latest?.expiresAt, timeZone),
+            }
+          : null,
+        scopes: grant.scopes,
+      };
+    }),
     openApiUrl: new URL("/api/agent/v1/openapi.json", origin).toString(),
     resourceUrl: getAgentGatewayUrls(origin).resource,
     restBaseUrl: new URL("/api/agent/v1", origin).toString(),

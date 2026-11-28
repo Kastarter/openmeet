@@ -11,16 +11,7 @@ import {
   Separator,
   Textarea,
 } from "@openmeet/ui";
-import {
-  Bot,
-  ChevronLeft,
-  CircleCheck,
-  Plus,
-  ScrollText,
-  ShieldCheck,
-  TriangleAlert,
-  Unplug,
-} from "lucide-react";
+import { ChevronLeft, CircleCheck, TriangleAlert, Unplug } from "lucide-react";
 import {
   createAgentClientAction,
   revokeAgentClientAction,
@@ -175,20 +166,15 @@ export function AgentsShell({
         header={
           <div>
             <h1 className="text-display-xs font-semibold tracking-tight text-foreground">
-              Connect trusted AI agents
+              Agent settings
             </h1>
             <p className="mt-1 text-sm text-secondary-foreground">
-              Delegate only the scopes an agent needs. Source permissions are
-              rechecked on every call, writes require a two-step confirmation, and
-              all calls are attributed in the audit log.
+              Register OAuth clients by hand, see what connected apps did, and remove their access.
             </p>
           </div>
         }
         headerActions={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge color="secondary" size="sm" translate="no" variant="soft">
-              OAuth 2.1 · MCP · REST
-            </Badge>
             <Button
               appearance="ghost"
               nativeButton={false}
@@ -241,20 +227,18 @@ export function AgentsShell({
           description={
             eligibilityError ?? "Agent connections are unavailable for this account."
           }
-          icon={<ShieldCheck aria-hidden="true" className="size-5" />}
-          title="Delegation requires a verified work identity"
+          title="You can't connect agents yet"
         >
           <p className="text-sm text-muted-foreground">
-            Local development identities are accepted in development. Production
-            grants require sign-in through your organization&apos;s identity provider.
+            Sign in with Microsoft, or with the team access code when your admin allows it
+            (OPENMEET_AGENTS_ACCESS_CODE=1). Developer sign-in works in development.
           </p>
         </SectionCard>
       ) : (
         <>
           <SectionCard
-            description="Most MCP clients register themselves. Use this form for clients that need a pre-issued client ID. PKCE is always required."
-            icon={<Plus aria-hidden="true" className="size-5" />}
-            title="Register a public OAuth client"
+            description="Most MCP clients register themselves. Use this only for a client that needs a client ID ahead of time."
+            title="Register an OAuth client"
           >
             <form action={createAgentClientAction} className="flex flex-col gap-4">
               {errorCode === "invalid-client" ? (
@@ -330,7 +314,6 @@ export function AgentsShell({
 
           <SectionCard
             description="Clients you registered manually. Revoking one invalidates all of its grants and tokens."
-            icon={<Bot aria-hidden="true" className="size-5" />}
             title="Registered clients"
           >
             {clients.length === 0 ? (
@@ -386,9 +369,8 @@ export function AgentsShell({
           </SectionCard>
 
           <SectionCard
-            description="Every grant belongs to you and can be revoked independently."
-            icon={<ShieldCheck aria-hidden="true" className="size-5" />}
-            title="Your delegated grants"
+            description="Each app or agent you allowed. Revoke one without touching the others."
+            title="Access you have granted"
           >
             {grants.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -445,9 +427,8 @@ export function AgentsShell({
           </SectionCard>
 
           <SectionCard
-            description="MCP and REST call the same permissioned implementation."
-            icon={<ScrollText aria-hidden="true" className="size-5" />}
-            title="Tool surface"
+            description="The same tools work over MCP and REST."
+            title="Tools"
           >
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {tools.map((tool) => (
@@ -485,9 +466,8 @@ export function AgentsShell({
           </SectionCard>
 
           <SectionCard
-            description="Arguments are represented by hashes; plaintext notes and tokens are never copied into the log."
-            icon={<ScrollText aria-hidden="true" className="size-5" />}
-            title="Recent audit activity"
+            description="The last 50 calls apps made as you. Arguments are stored as hashes, never as text."
+            title="Recent activity"
           >
             {audits.length === 0 ? (
               <p className="text-sm text-muted-foreground">

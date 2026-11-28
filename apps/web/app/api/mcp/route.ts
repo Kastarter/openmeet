@@ -1,15 +1,13 @@
-import { InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { createMcpHandler, withMcpAuth } from "mcp-handler";
-import {
-  loadAgentPrincipal,
-  verifyAgentAccessToken,
-} from "@/lib/agent-gateway/auth";
+import { createMcpHandler } from "mcp-handler";
+import { loadAgentPrincipal } from "@/lib/agent-gateway/auth";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
+import { currentMcpAuth, withAgentMcpAuth } from "@/lib/agent-gateway/mcp-http";
 import {
   AGENT_TOOL_DEFINITIONS,
   AGENT_TOOL_NAMES,
   executeAgentTool,
+  MCP_SERVER_INSTRUCTIONS,
 } from "@/lib/agent-gateway/tools";
 
 export const runtime = "nodejs";
@@ -17,8 +15,13 @@ export const maxDuration = 60;
 
 const mcpHandler = createMcpHandler(
   (server) => {
+    // A server is built per request inside the verified token's context, so
+    // tools/list shows only the tools this grant can call. A client that was
+    // allowed read scopes never sees write tools it would fail on.
+    const granted = new Set(currentMcpAuth()?.scopes ?? []);
     for (const name of AGENT_TOOL_NAMES) {
       const definition = AGENT_TOOL_DEFINITIONS[name];
+      if (!granted.has(definition.scope)) continue;
       server.registerTool(
         name,
         {
@@ -83,7 +86,8 @@ const mcpHandler = createMcpHandler(
   },
   {
     capabilities: { logging: {} },
-    serverInfo: { name: "openmeet-agent-gateway", version: "1.0.0" },
+    instructions: MCP_SERVER_INSTRUCTIONS,
+    serverInfo: { name: "openmeet", version: "1.1.0" },
   },
   {
     basePath: "/api",
@@ -93,23 +97,6 @@ const mcpHandler = createMcpHandler(
   },
 );
 
-const handler = withMcpAuth(
-  mcpHandler,
-  async (request, bearerToken) => {
-    try {
-      return await verifyAgentAccessToken(request, bearerToken);
-    } catch (error) {
-      if (!(error instanceof AgentGatewayError)) {
-        console.error("MCP access-token verification failed", error);
-      }
-      throw new InvalidTokenError(
-        error instanceof AgentGatewayError
-          ? error.message
-          : "The access token could not be verified.",
-      );
-    }
-  },
-  { required: true },
-);
+const handler = withAgentMcpAuth(mcpHandler);
 
-export { handler as DELETE, handler as GET, handler as POST };
+export { handler as DELETE, handler as GET, handler as OPTIONS, handler as POST };

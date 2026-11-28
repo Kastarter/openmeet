@@ -108,6 +108,7 @@ const SETTINGS_SECTIONS: Array<{ label: string; value: SettingsTab }> = [
 const HASH_TAB_MAP: Record<string, SettingsTab> = {
   "agent-connections": "agent-connections",
   agents: "agent-connections",
+  "connected-apps": "agent-connections",
   "ai-notes": "meeting-defaults",
   appearance: "appearance",
   "audio-video": "audio-video",

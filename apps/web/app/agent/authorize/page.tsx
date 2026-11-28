@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Badge, Card, Separator } from "@openmeet/ui";
-import { AuthLinkButton } from "@/components/connect/auth-link-button";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { Avatar, Disclosure } from "@openmeet/ui";
+import { TriangleAlert } from "lucide-react";
 import {
   approveAgentAuthorizationAction,
   denyAgentAuthorizationAction,
+  switchAgentAccountAction,
 } from "@/app/agent/authorize/actions";
-import { ConsentActions } from "@/app/agent/authorize/consent-actions";
+import { ConsentForm } from "@/app/agent/authorize/consent-actions";
+import { AuthLinkButton } from "@/components/connect/auth-link-button";
+import { ConnectLogo } from "@/components/connect/connect-logo";
 import { getCurrentUser } from "@/lib/auth";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
@@ -15,16 +18,18 @@ import {
   resolveAgentAuthorizationRequest,
   type AgentAuthorizationQuery,
 } from "@/lib/agent-gateway/oauth";
-import { AGENT_SCOPE_DETAILS } from "@/lib/agent-gateway/scopes";
 import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 
 export const metadata: Metadata = {
-  title: "Authorize agent",
+  title: "Connect an app",
 };
 
 interface AgentAuthorizePageProps {
   searchParams: Promise<AgentAuthorizationQuery>;
 }
+
+/** Where people revoke access; the consent footer points here. */
+const CONNECTED_APPS_HREF = "/settings#connected-apps";
 
 const SKIP_LINK_CLASS =
   "sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg";
@@ -32,6 +37,7 @@ const SKIP_LINK_CLASS =
 function serializeNextPath(query: AgentAuthorizationQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
+    if (key === "notice") continue;
     if (Array.isArray(value)) {
       value.forEach((entry) => params.append(key, entry));
     } else if (value) {
@@ -42,47 +48,69 @@ function serializeNextPath(query: AgentAuthorizationQuery) {
   return suffix ? `/agent/authorize?${suffix}` : "/agent/authorize";
 }
 
-function AuthorizationError({ error }: { error: AgentGatewayError }) {
+function ConsentShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <a className={SKIP_LINK_CLASS} href="#agent-consent-content">
-        Skip to Authorization
+        Skip to authorization
       </a>
       <main
-        className="flex min-h-dvh items-center justify-center bg-surface-1 px-4 py-10"
+        className="flex min-h-dvh justify-center bg-background px-4 py-8 sm:items-center sm:py-12"
         id="agent-consent-content"
         tabIndex={-1}
       >
-        <Card className="w-full max-w-xl" role="alert">
-          <Card.Content className="flex flex-col gap-4">
-            <span className="flex size-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
-              <TriangleAlert aria-hidden="true" className="size-6" />
-            </span>
-            <div>
-              <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                Connection Blocked
-              </p>
-              <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
-                This Agent Request Cannot Be Authorized
-              </h1>
-              <p className="mt-2 text-sm text-secondary-foreground">{error.message}</p>
-            </div>
-            <div>
-              <AuthLinkButton
-                appearance="outline"
-                className="min-h-11"
-                href="/settings/agents"
-                shape="rounded"
-                size="md"
-                variant="secondary"
-              >
-                Open Agent Settings
-              </AuthLinkButton>
-            </div>
-          </Card.Content>
-        </Card>
+        <div className="w-full max-w-[440px]">{children}</div>
       </main>
     </>
+  );
+}
+
+/**
+ * The client's mark, a dotted connector and the OpenMeet logo. A registered
+ * client's name and logo are self-asserted, so the client is shown by its
+ * initial in a neutral square rather than by a remote image it could pick to
+ * look like a brand it is not.
+ */
+function ConnectionMarks({ clientName }: { clientName: string }) {
+  const initial = Array.from(clientName.trim())[0]?.toLocaleUpperCase("en") ?? "?";
+  return (
+    <div aria-hidden="true" className="flex items-center justify-center gap-3">
+      <span className="flex size-12 items-center justify-center rounded-xl border border-border bg-surface-2 text-lg font-semibold text-foreground">
+        {initial}
+      </span>
+      <span className="flex items-center gap-1">
+        {[0, 1, 2, 3].map((dot) => (
+          <span className="size-1 rounded-full bg-muted-foreground/50" key={dot} />
+        ))}
+      </span>
+      <span className="flex size-12 items-center justify-center rounded-xl border border-border bg-dialog">
+        <ConnectLogo className="size-9" />
+      </span>
+    </div>
+  );
+}
+
+function AuthorizationError({ error }: { error: AgentGatewayError }) {
+  return (
+    <ConsentShell>
+      <div className="rounded-2xl border border-border bg-dialog p-6 shadow-xs" role="alert">
+        <TriangleAlert aria-hidden="true" className="size-5 text-destructive" />
+        <h1 className="mt-3 text-lg font-semibold text-foreground">This app can&apos;t connect</h1>
+        <p className="mt-1 text-sm text-secondary-foreground">{error.message}</p>
+        <div className="mt-5">
+          <AuthLinkButton
+            appearance="outline"
+            className="min-h-11"
+            href={CONNECTED_APPS_HREF}
+            shape="rounded"
+            size="md"
+            variant="secondary"
+          >
+            Open connected apps
+          </AuthLinkButton>
+        </div>
+      </div>
+    </ConsentShell>
   );
 }
 
@@ -117,7 +145,7 @@ export default async function AgentAuthorizePage({
     );
   }
 
-  const formValues = {
+  const hiddenFields = {
     client_id: request.client.clientId,
     code_challenge: request.codeChallenge,
     code_challenge_method: "S256",
@@ -127,155 +155,106 @@ export default async function AgentAuthorizePage({
     scope: request.scopes.join(" "),
     ...(request.state ? { state: request.state } : {}),
   };
-  const hasWriteScope = request.scopes.some(
-    (scope) => AGENT_SCOPE_DETAILS[scope].write,
-  );
-  const authorizationFailed = query.notice === "authorization-failed";
+  const notice =
+    query.notice === "authorization-failed"
+      ? "This request changed or expired. Go back to the app and connect again."
+      : query.notice === "no-scopes"
+        ? "Turn on at least one permission, or cancel."
+        : null;
 
   return (
-    <>
-      <a className={SKIP_LINK_CLASS} href="#agent-consent-content">
-        Skip to Authorization
-      </a>
-      <main
-        className="flex min-h-dvh items-center justify-center bg-surface-1 px-4 py-10"
-        id="agent-consent-content"
-        tabIndex={-1}
-      >
-        <Card className="w-full max-w-xl">
-          <Card.Content className="flex flex-col gap-5">
-            <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <ShieldCheck aria-hidden="true" className="size-6" />
-            </span>
+    <ConsentShell>
+      <div className="rounded-2xl border border-border bg-dialog px-5 pt-6 shadow-xs sm:px-6">
+        <ConnectionMarks clientName={request.client.name} />
+        <h1 className="mt-5 text-balance text-center text-xl font-semibold tracking-tight text-foreground">
+          {request.client.name} wants to access your OpenMeet account
+        </h1>
 
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
+          <Avatar fallback={user.name} size="xs" src={user.image ?? undefined} />
+          <span className="min-w-0 truncate text-foreground">
+            {user.name} <span className="text-muted-foreground">· {user.email}</span>
+          </span>
+          <form action={switchAgentAccountAction}>
+            <input name="next" type="hidden" value={serializeNextPath(query)} />
+            <button
+              className="min-h-11 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:min-h-0"
+              type="submit"
+            >
+              Not you? Switch account
+            </button>
+          </form>
+        </div>
+
+        <p className="mt-2 text-center text-sm text-secondary-foreground">
+          It can only see what you can see in {eligibility.membership.organization.name}. Every action is logged.
+        </p>
+
+        {notice ? (
+          <p
+            className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            role="alert"
+          >
+            {notice}
+          </p>
+        ) : null}
+
+        <div className="mt-5 border-t border-border-subtle pt-4">
+          <ConsentForm
+            approveAction={approveAgentAuthorizationAction}
+            denyAction={denyAgentAuthorizationAction}
+            footerNote={
+              <>
+                You can remove access any time in{" "}
+                <Link className="text-secondary-foreground underline underline-offset-4 hover:text-foreground" href={CONNECTED_APPS_HREF}>
+                  Settings → Connected apps
+                </Link>
+                .
+              </>
+            }
+            hiddenFields={hiddenFields}
+            scopes={request.scopes}
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 px-1">
+        <Disclosure title="Show technical details">
+          <dl className="flex flex-col gap-3 pt-2 text-sm" dir="ltr">
             <div>
-              <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                OpenMeet Delegation
-              </p>
-              <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">
-                Allow {request.client.name} to Act for You?
-              </h1>
-              <p className="mt-2 text-sm text-secondary-foreground">
-                Signed in as <strong>{user.name}</strong> ({user.email}) in{" "}
-                <strong>{eligibility.membership.organization.name}</strong>. The agent
-                can only see what you can see, and every tool call is audited.
-              </p>
+              <dt className="text-xs text-muted-foreground">Client ID</dt>
+              <dd>
+                <code className="break-all font-mono text-[12.5px] text-foreground" translate="no">
+                  {request.client.clientId}
+                </code>
+              </dd>
             </div>
-
-            <dl className="flex flex-col gap-3 rounded-xl border border-border bg-surface-2 px-4 py-3">
-              <div className="flex flex-col gap-1">
-                <dt className="text-sm font-medium text-secondary-foreground">
-                  Public Client ID
-                </dt>
-                <dd>
-                  <code
-                    className="break-all font-mono text-sm text-foreground"
-                    dir="ltr"
-                    translate="no"
-                  >
-                    {request.client.clientId}
-                  </code>
-                </dd>
-              </div>
-              <Separator />
-              <div className="flex flex-col gap-1">
-                <dt className="text-sm font-medium text-secondary-foreground">
-                  Returns To
-                </dt>
-                <dd>
-                  <code
-                    className="break-all font-mono text-sm text-foreground"
-                    dir="ltr"
-                    translate="no"
-                  >
-                    {request.redirectUri}
-                  </code>
-                </dd>
-              </div>
-            </dl>
-
-            {authorizationFailed ? (
-              <p
-                className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-                role="alert"
-              >
-                This connection changed or expired. Return to the agent and start a new
-                connection request.
-              </p>
-            ) : null}
-
-            <div className="flex flex-col gap-2">
-              {request.scopes.map((scope) => {
-                const detail = AGENT_SCOPE_DETAILS[scope];
-                return (
-                  <div
-                    className="flex items-start gap-3 rounded-xl border border-border bg-surface-1 px-4 py-3"
-                    key={scope}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={
-                        detail.write
-                          ? "flex size-6 shrink-0 items-center justify-center rounded-full bg-warning/15 text-sm font-semibold text-warning"
-                          : "flex size-6 shrink-0 items-center justify-center rounded-full bg-success/10 text-sm font-semibold text-success"
-                      }
-                    >
-                      {detail.write ? "!" : "✓"}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <strong className="text-sm font-semibold text-foreground">
-                          {detail.label}
-                        </strong>
-                        {detail.write ? (
-                          <Badge color="warning" size="sm" variant="soft">
-                            Write
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <p className="mt-1 text-sm text-secondary-foreground">
-                        {detail.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div>
+              <dt className="text-xs text-muted-foreground">Sends you back to</dt>
+              <dd>
+                <code className="break-all font-mono text-[12.5px] text-foreground" translate="no">
+                  {request.redirectUri}
+                </code>
+              </dd>
             </div>
-
-            {hasWriteScope ? (
-              <p className="rounded-xl border border-warning/30 bg-warning/15 px-4 py-3 text-sm text-foreground">
-                Write tools cannot make a change in one step. The agent must first show
-                a dry-run preview, then submit the matching one-time confirmation and an
-                idempotency key.
-              </p>
-            ) : null}
-
-            <form action={approveAgentAuthorizationAction} className="flex flex-col gap-4">
-              {Object.entries(formValues).map(([name, value]) => (
-                <input key={name} name={name} type="hidden" value={value} />
-              ))}
-              {/* Native checkbox on purpose: the server action requires the exact
-                  `acknowledge=yes` field and this consent gate is audited. */}
-              <label className="flex items-start gap-3 text-sm text-foreground">
-                <input
-                  className="mt-0.5 size-4 shrink-0 rounded border-border"
-                  name="acknowledge"
-                  required
-                  type="checkbox"
-                  value="yes"
-                />
-                <span>I reviewed these permissions and want to connect this agent.</span>
-              </label>
-              <ConsentActions denyAction={denyAgentAuthorizationAction} />
-            </form>
-
-            <p className="text-sm text-muted-foreground">
-              Tokens expire after one hour. You can revoke this grant at any time from
-              Agent connections in Settings.
-            </p>
-          </Card.Content>
-        </Card>
-      </main>
-    </>
+            <div>
+              <dt className="text-xs text-muted-foreground">Scopes</dt>
+              <dd>
+                <code className="break-words font-mono text-[12.5px] text-foreground" translate="no">
+                  {request.scopes.join(" ")}
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Changes</dt>
+              <dd className="text-secondary-foreground">
+                Tools that make changes first return a preview. The app must confirm it with a one-time token before
+                anything changes. Access tokens last an hour.
+              </dd>
+            </div>
+          </dl>
+        </Disclosure>
+      </div>
+    </ConsentShell>
   );
 }

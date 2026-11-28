@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/better-auth";
+import { recordAccessCodeIdentity } from "@/lib/agent-gateway/eligibility";
 import { ensureDefaultMembership } from "@/lib/identity";
 import { BETTER_AUTH_COOKIE_PREFIX } from "@/lib/identity-config";
 import { invitedMeetingAccessForNext } from "@/lib/invite-access";
@@ -501,6 +502,11 @@ export async function loginWithFormData(
 
   if (authMethod === ACCESS_CODE_SESSION_METHOD) {
     await ensureDefaultMembership(normalizedUser.id);
+  }
+  if (authMethod === ACCESS_CODE_SESSION_METHOD && codeSatisfied && !isGuestIdentityEmail(normalizedUser.email)) {
+    // Binds the account to the code it was proven with. It only matters for
+    // agent delegation, and only with OPENMEET_AGENTS_ACCESS_CODE=1.
+    await recordAccessCodeIdentity(normalizedUser.id);
   }
 
   await setSessionCookie(

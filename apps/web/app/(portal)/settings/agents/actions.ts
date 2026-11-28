@@ -9,6 +9,35 @@ import {
   revokeManagedAgentOAuthClient,
 } from "@/lib/agent-gateway/clients";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
+import { createPersonalAccessToken } from "@/lib/agent-gateway/personal-tokens";
+import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
+
+export type CreatePersonalTokenResult =
+  | { expiresAt: string; name: string; ok: true; scopes: string[]; token: string }
+  | { message: string; ok: false };
+
+/**
+ * Mint a personal access token for a CLI or script. The raw token is returned
+ * once and never stored; only its hash is kept.
+ */
+export async function createPersonalTokenAction(input: {
+  days: number;
+  name: string;
+  scopes: string[];
+}): Promise<CreatePersonalTokenResult> {
+  const user = await requireCurrentUser();
+  try {
+    const resource = getAgentGatewayUrls(await getRequestAgentOrigin()).resource;
+    const created = await createPersonalAccessToken(user, input, resource);
+    revalidatePath("/settings");
+    revalidatePath("/settings/agents");
+    return { ...created, ok: true };
+  } catch (error) {
+    if (error instanceof AgentGatewayError) return { message: error.message, ok: false };
+    console.error("Personal token creation failed", error);
+    return { message: "The token could not be created. Try again.", ok: false };
+  }
+}
 
 export async function createAgentClientAction(formData: FormData) {
   const user = await requireCurrentUser();

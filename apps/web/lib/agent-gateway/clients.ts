@@ -134,7 +134,12 @@ export async function getAgentManagementData(user: CurrentUser) {
         redirectUris: true,
         revokedAt: true,
       },
-      where: { createdById: user.id },
+      // A personal access token's client has no redirect URIs and no agent;
+      // it is listed (and revoked) as an authorized app, not as a client.
+      where: {
+        createdById: user.id,
+        NOT: { agent: { is: null }, redirectUris: { isEmpty: true } },
+      },
     }),
     prisma.agentGrant.findMany({
       include: {

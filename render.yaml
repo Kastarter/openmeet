@@ -27,6 +27,8 @@ envVarGroups:
         generateValue: true
       - key: OPENMEET_MESSAGING_PILOT
         value: "1"
+      - key: OPENMEET_AGENTS_ACCESS_CODE
+        value: "1"
       # https://<your-service>.onrender.com or your custom domain.
       - key: OPENMEET_PORTAL_URL
         sync: false

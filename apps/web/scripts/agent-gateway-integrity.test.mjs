@@ -227,7 +227,8 @@ test("MCP and REST expose one audited, permissioned tool executor", async () => 
   assert.match(messaging, /requiresDmConsent/);
   assert.match(messaging, /externalIdentity/);
 
-  assert.match(mcpRoute, /withMcpAuth/);
+  assert.match(mcpRoute, /withAgentMcpAuth/);
+  assert.match(mcpRoute, /currentMcpAuth\(\)\?\.scopes/);
   assert.match(mcpRoute, /disableSse: true/);
   assert.match(mcpRoute, /executeAgentTool/);
   assert.match(mcpRoute, /transport: "mcp"/);
@@ -261,10 +262,12 @@ test("OAuth discovery and consent advertise PKCE, revocation, and employee appro
   assert.match(metadata, /registration_endpoint/);
   assert.match(registration, /token_endpoint_auth_method/);
   assert.match(registration, /"none"/);
-  assert.match(authorization, /to Act for You\?/);
-  assert.match(authorization, /Write tools cannot make a change in one step/);
-  assert.match(authorization, /I reviewed these permissions/);
+  assert.match(authorization, /wants to access your OpenMeet account/);
+  assert.match(authorization, /Every action is logged/);
+  assert.match(authorization, /Show technical details/);
+  assert.match(authorization, /settings#connected-apps/);
   assert.match(consentActions, /requireCurrentUser/);
+  assert.match(consentActions, /getAll\("approved_scope"\)/);
   assert.match(consentActions, /approveAgentAuthorization/);
   assert.match(consentActions, /denyAgentAuthorization/);
 });

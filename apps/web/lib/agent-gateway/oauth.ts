@@ -11,12 +11,15 @@ import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 import { AGENT_WEBHOOK_BASE_SCOPES, AGENT_WEBHOOK_OPTIONAL_SCOPES } from "@/lib/agents/catalog";
 import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
 import {
+  isAgentConversationScope,
+  isAgentScope,
   normalizeAgentScopes,
   serializeAgentScopes,
   type AgentScope,
 } from "@/lib/agent-gateway/scopes";
 import type { ReturnTypeOfAgentGatewayUrls } from "@/lib/agent-gateway/types";
-import { isDevLoginEnabled } from "@/lib/identity-config";
+import { isAgentEligibleIdentity } from "@/lib/agent-gateway/eligibility";
+import { agentRedirectUriMatches } from "@/lib/agent-gateway/urls";
 import { prisma } from "@/lib/prisma";
 
 const AUTHORIZATION_CODE_TTL_MS = 5 * 60_000;
@@ -75,23 +78,55 @@ function oauthInvalidGrant(message = "The authorization grant is invalid or expi
   return new AgentGatewayError(message, 400, "invalid_grant");
 }
 
-function hasEligibleIdentity(identities: Array<{ provider: string }>) {
-  return identities.some(
-    ({ provider }) =>
-      provider === "microsoft" || (provider === "dev" && isDevLoginEnabled()),
-  );
-}
+const hasEligibleIdentity = isAgentEligibleIdentity;
 
-function scopesFromRequest(rawScope: string | undefined) {
+function scopesFromRequest(rawScope: string | undefined, agentLinked: boolean) {
+  let scopes: AgentScope[];
   try {
-    return normalizeAgentScopes(rawScope);
+    scopes = normalizeAgentScopes(rawScope);
   } catch {
+    const unknown = (rawScope ?? "").split(/\s+/).filter((scope) => scope && !isAgentScope(scope));
     throw new AgentGatewayError(
-      "One or more requested scopes are not supported.",
+      unknown.length
+        ? `Unsupported scope: ${unknown.slice(0, 5).join(", ")}. The supported scopes are listed in /.well-known/oauth-protected-resource.`
+        : "One or more requested scopes are not supported.",
       400,
       "invalid_scope",
     );
   }
+  if (agentLinked) return scopes;
+  // The agent conversation scopes only work for a registered agent's own
+  // client. Drop them so a client that asks for every scope still connects.
+  const delegated = scopes.filter((scope) => !isAgentConversationScope(scope));
+  if (delegated.length === 0) {
+    throw new AgentGatewayError(
+      "The agent-conversations scopes are only for registered agents, which use client credentials. Ask for delegated scopes such as meetings:read instead.",
+      400,
+      "invalid_scope",
+    );
+  }
+  return delegated;
+}
+
+/**
+ * The scopes the person left ticked on the consent screen. They can only
+ * narrow the request, never widen it, and at least one must remain.
+ */
+export function selectApprovedScopes(
+  requested: readonly AgentScope[],
+  approved: readonly string[] | null | undefined,
+): AgentScope[] {
+  if (approved == null) return [...requested];
+  const chosen = new Set(approved);
+  const scopes = requested.filter((scope) => chosen.has(scope));
+  if (scopes.length === 0) {
+    throw new AgentGatewayError(
+      "Choose at least one permission to allow, or deny the request.",
+      400,
+      "invalid_scope",
+    );
+  }
+  return scopes;
 }
 
 export async function resolveAgentAuthorizationRequest(
@@ -118,6 +153,7 @@ export async function resolveAgentAuthorizationRequest(
 
   const client = await prisma.agentOAuthClient.findUnique({
     select: {
+      agent: { select: { id: true } },
       clientId: true,
       id: true,
       name: true,
@@ -131,7 +167,7 @@ export async function resolveAgentAuthorizationRequest(
     throw new AgentGatewayError("OAuth client is not active.", 400, "invalid_client");
   }
 
-  if (!client.redirectUris.includes(redirectUri)) {
+  if (!agentRedirectUriMatches(client.redirectUris, redirectUri)) {
     throw new AgentGatewayError(
       "redirect_uri is not registered for this client.",
       400,
@@ -180,24 +216,28 @@ export async function resolveAgentAuthorizationRequest(
     codeChallenge,
     redirectUri,
     resource,
-    scopes: scopesFromRequest(queryValue(query, "scope")),
+    scopes: scopesFromRequest(queryValue(query, "scope"), Boolean(client.agent)),
     state,
   };
 }
 
 export async function approveAgentAuthorization({
+  approvedScopes,
   query,
   urls,
   user,
 }: {
+  /** Scopes left ticked on the consent screen; omitted means all requested. */
+  approvedScopes?: readonly string[] | null;
   query: AgentAuthorizationQuery;
   urls: ReturnTypeOfAgentGatewayUrls;
   user: CurrentUser;
 }) {
-  const [request, eligibility] = await Promise.all([
+  const [resolved, eligibility] = await Promise.all([
     resolveAgentAuthorizationRequest(query, urls),
     requireAgentEligibleIdentity(user),
   ]);
+  const request = { ...resolved, scopes: selectApprovedScopes(resolved.scopes, approvedScopes) };
   const rawCode = issueAgentSecret("code");
   const now = new Date();
 
@@ -315,7 +355,7 @@ async function exchangeAuthorizationCode(
           delegatedUser: {
             select: {
               deactivatedAt: true,
-              externalIdentities: { select: { provider: true } },
+              externalIdentities: { select: { provider: true, tid: true } },
               memberships: { select: { organizationId: true } },
             },
           },
@@ -411,7 +451,7 @@ async function exchangeRefreshToken(
           delegatedUser: {
             select: {
               deactivatedAt: true,
-              externalIdentities: { select: { provider: true } },
+              externalIdentities: { select: { provider: true, tid: true } },
               memberships: { select: { organizationId: true } },
             },
           },

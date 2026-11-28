@@ -9,19 +9,12 @@ import {
 } from "@/lib/agent-gateway/errors";
 import { getRequestAgentGatewayUrls } from "@/lib/agent-gateway/urls";
 import type { AgentPrincipal } from "@/lib/agent-gateway/types";
-import { isDevLoginEnabled } from "@/lib/identity-config";
+import { isAgentEligibleIdentity as hasEligibleIdentity } from "@/lib/agent-gateway/eligibility";
 import { prisma } from "@/lib/prisma";
 
 // "hm_" is the legacy prefix; tokens issued before the rename still validate.
 const ACCESS_TOKEN_PATTERN = /^(?:om|hm)_ac_[A-Za-z0-9_-]{40,80}$/;
 const LAST_USED_WRITE_INTERVAL_MS = 5 * 60_000;
-
-function hasEligibleIdentity(identities: Array<{ provider: string }>) {
-  return identities.some(
-    ({ provider }) =>
-      provider === "microsoft" || (provider === "dev" && isDevLoginEnabled()),
-  );
-}
 
 export async function verifyAgentAccessToken(
   request: Request,
@@ -40,7 +33,7 @@ export async function verifyAgentAccessToken(
           delegatedUser: {
             select: {
               deactivatedAt: true,
-              externalIdentities: { select: { provider: true } },
+              externalIdentities: { select: { provider: true, tid: true } },
               memberships: { select: { organizationId: true } },
             },
           },
@@ -116,7 +109,7 @@ export async function loadAgentPrincipal(authInfo: AuthInfo): Promise<AgentPrinc
           defaultNotesTemplate: true,
           deactivatedAt: true,
           email: true,
-          externalIdentities: { select: { provider: true } },
+          externalIdentities: { select: { provider: true, tid: true } },
           id: true,
           memberships: { select: { organizationId: true } },
           name: true,

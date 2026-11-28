@@ -86,28 +86,70 @@ const instantSchema = z
   .refine(
     (value) => EXPLICIT_INSTANT_PATTERN.test(value) && Number.isFinite(new Date(value).getTime()),
     "Use an ISO-8601 instant with an explicit UTC offset or Z.",
-  );
+  )
+  .describe("ISO-8601 instant with an offset or Z, e.g. 2026-12-01T15:00:00Z or 2026-12-01T18:00:00+03:00.");
+const instant = (description: string) => instantSchema.describe(`${description} ISO-8601 with an offset or Z, e.g. 2026-12-01T15:00:00Z.`);
+const meetingIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe("Meeting id from list_meetings or search_meeting_notes (the `id` field).");
+const timeZoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .describe("IANA time zone the person thinks in, e.g. Asia/Riyadh or America/New_York.");
+const visibilitySchema = z
+  .enum(["org_busy", "org_details", "private"])
+  .describe("Who sees the event: private (only invitees), org_busy (others see busy), org_details (others see details).");
+const emailListSchema = (description: string) =>
+  z.array(z.string().trim().email().max(320)).max(100).optional().default([]).describe(description);
 const writeSafetySchema = {
-  confirm: z.boolean().optional().default(false),
-  confirmationToken: z.string().max(200).optional(),
-  dryRun: z.boolean().optional().default(true),
-  idempotencyKey: z.string().max(200).optional(),
+  confirm: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe("Set true to execute after the person approved the dry-run preview. Requires confirmationToken and idempotencyKey."),
+  confirmationToken: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("confirmationToken from the dry run of exactly these arguments. Single use, valid 10 minutes."),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe("Preview only, change nothing. Defaults to true, or to false when confirm is true."),
+  idempotencyKey: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("New unique key for this write, 8-200 visible ASCII characters, e.g. a UUID. Retrying with the same key never repeats the write."),
 };
 
 export const getAvailabilityInputSchema = z
   .object({
-    end: instantSchema,
-    people: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
-    start: instantSchema,
+    end: instant("End of the window to check."),
+    people: z
+      .array(z.string().trim().min(1).max(200))
+      .max(20)
+      .optional()
+      .describe("Colleagues by email or userId (from list_org_directory). Omit for the signed-in person only."),
+    start: instant("Start of the window to check."),
   })
   .strict();
 
 export const listMeetingsInputSchema = z
   .object({
-    from: instantSchema.optional(),
-    limit: z.number().int().min(1).max(100).optional().default(25),
-    range: z.enum(["all", "past", "upcoming"]).optional().default("upcoming"),
-    to: instantSchema.optional(),
+    from: instant("Only meetings starting at or after this instant.").optional(),
+    limit: z.number().int().min(1).max(100).optional().default(25).describe("Maximum meetings to return (1-100)."),
+    range: z
+      .enum(["all", "past", "upcoming"])
+      .optional()
+      .default("upcoming")
+      .describe("upcoming (default), past, or all."),
+    to: instant("Only meetings starting before this instant.").optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -126,254 +168,340 @@ export const listMeetingsInputSchema = z
 
 export const getMeetingNotesInputSchema = z
   .object({
-    meetingId: z.string().trim().min(1).max(200),
+    meetingId: meetingIdSchema,
   })
   .strict();
 
 export const searchMeetingNotesInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(20).optional().default(10),
-    query: z.string().trim().min(1).max(120),
+    limit: z.number().int().min(1).max(20).optional().default(10).describe("Maximum meetings to return (1-20)."),
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Words to find in meeting titles, AI notes and transcripts, e.g. \"launch checklist\"."),
   })
   .strict();
 
 export const listActionItemsInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(100).optional().default(50),
-    meetingId: z.string().trim().min(1).max(200).optional(),
-    status: z.enum(["all", "completed", "open"]).optional().default("open"),
+    limit: z.number().int().min(1).max(100).optional().default(50).describe("Maximum items to return (1-100)."),
+    meetingId: meetingIdSchema.optional().describe("Only items from this meeting (id from list_meetings)."),
+    status: z
+      .enum(["all", "completed", "open"])
+      .optional()
+      .default("open")
+      .describe("open (default), completed, or all."),
   })
   .strict();
 
 export const listOrgDirectoryInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(100).optional().default(50),
-    query: z.string().trim().max(80).optional().default(""),
+    limit: z.number().int().min(1).max(100).optional().default(50).describe("Maximum people to return (1-100)."),
+    query: z
+      .string()
+      .trim()
+      .max(80)
+      .optional()
+      .default("")
+      .describe("Part of a name or email, e.g. \"maya\". Empty lists everyone."),
   })
   .strict();
 
 export const listNotificationsInputSchema = z
   .object({
-    cursor: z.string().trim().min(1).max(512).optional(),
-    limit: z.number().int().min(1).max(50).optional().default(20),
+    cursor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(512)
+      .optional()
+      .describe("nextCursor from the previous page. Omit for the newest."),
+    limit: z.number().int().min(1).max(50).optional().default(20).describe("Maximum notifications to return (1-50)."),
   })
   .strict();
 
 export const searchMessagesInputSchema = z
   .object({
-    limit: z.number().int().min(1).max(50).optional().default(20),
-    query: z.string().trim().min(1).max(120),
+    limit: z.number().int().min(1).max(50).optional().default(20).describe("Maximum messages to return (1-50)."),
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .describe("Words to find in chat messages, e.g. \"release date\"."),
   })
   .strict();
 
 export const sendMessageInputSchema = z
   .object({
     ...writeSafetySchema,
-    channelOrUser: z.string().trim().min(1).max(200),
-    dmConsent: z.boolean().optional().default(false),
-    text: z.string().trim().min(1).max(5_000),
+    channelOrUser: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe("A joined channel as #name (e.g. #general) or a room id, or a person as @username or @email for a direct message."),
+    dmConsent: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe("Must be true to open a new direct message with someone the person has never messaged. Ask them first."),
+    text: z
+      .string()
+      .trim()
+      .min(1)
+      .max(5_000)
+      .describe("Message text, GitHub-flavored Markdown, up to 5,000 characters."),
   })
   .strict();
 
 export const createChannelInputSchema = z
   .object({
     ...writeSafetySchema,
-    name: z.string().trim().min(1).max(80),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .describe("Channel name, e.g. launch-war-room. It is normalized to lowercase with dashes."),
   })
   .strict();
 
 export const addChannelMembersInputSchema = z
   .object({
     ...writeSafetySchema,
-    roomId: z.string().trim().min(1).max(200),
+    roomId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe("Id of a channel the person has joined (create_channel returns it)."),
     targetUserIds: z
       .array(z.string().trim().min(1).max(200))
       .min(1)
-      .max(20),
+      .max(20)
+      .describe("userId values from list_org_directory, 1 to 20."),
   })
   .strict();
 
 const calendarRecurrenceFrequencySchema = z
   .enum(["daily", "weekly", "monthly"])
-  .nullable();
+  .nullable()
+  .describe("Repeat daily, weekly or monthly. Omit or null for a one-off event.");
 const calendarShareSchema = z
   .object({
     permission: z.enum(["view", "edit"]),
-    userId: z.string().trim().min(1).max(200),
+    userId: z.string().trim().min(1).max(200).describe("userId from list_org_directory."),
   })
   .strict();
+const recurrenceFields = {
+  recurrenceByWeekday: z
+    .array(z.number().int().min(0).max(6))
+    .max(7)
+    .nullable()
+    .optional()
+    .describe("For weekly repeats: weekdays, 0 = Sunday ... 6 = Saturday, e.g. [1, 3] for Monday and Wednesday."),
+  recurrenceCount: z.number().int().min(1).nullable().optional().describe("Stop after this many occurrences."),
+  recurrenceFreq: calendarRecurrenceFrequencySchema.optional(),
+  recurrenceRule: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .optional()
+    .describe("Advanced: an RRULE string such as RRULE:FREQ=WEEKLY;BYDAY=MO. Prefer the recurrence* fields."),
+  recurrenceUntil: instantSchema
+    .nullable()
+    .optional()
+    .describe("Last day a repeat may start. ISO-8601 with an offset or Z."),
+};
+const eventIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .describe("Calendar event id: result.id from an executed create_calendar_event or book_meeting.");
 
 export const createCalendarEventInputSchema = z
   .object({
     ...writeSafetySchema,
-    allDay: z.boolean().optional().default(false),
-    attendeeEmails: z
-      .array(z.string().trim().email().max(320))
-      .max(100)
+    ...recurrenceFields,
+    allDay: z.boolean().optional().default(false).describe("All-day event. startsAt and endsAt still need instants."),
+    attendeeEmails: emailListSchema("Required attendees by email."),
+    description: z.string().max(10_000).nullable().optional().describe("Agenda or notes, plain text."),
+    endsAt: instant("When the event ends."),
+    location: z.string().max(500).nullable().optional().describe("Room or address. Leave empty for an online meeting."),
+    makeMeeting: z
+      .boolean()
       .optional()
-      .default([]),
-    description: z.string().max(10_000).nullable().optional(),
-    endsAt: instantSchema,
-    location: z.string().max(500).nullable().optional(),
-    makeMeeting: z.boolean().optional().default(false),
-    optionalAttendeeEmails: z
-      .array(z.string().trim().email().max(320))
-      .max(100)
-      .optional()
-      .default([]),
-    recurrenceByWeekday: z
-      .array(z.number().int().min(0).max(6))
-      .max(7)
+      .default(false)
+      .describe("Also create an OpenMeet video room with a join link."),
+    optionalAttendeeEmails: emailListSchema("Optional attendees by email."),
+    recurrenceInterval: z.number().int().min(1).optional().default(1).describe("Repeat every N days, weeks or months."),
+    scheduledTimeZone: timeZoneSchema
       .nullable()
-      .optional(),
-    recurrenceCount: z.number().int().min(1).nullable().optional(),
-    recurrenceFreq: calendarRecurrenceFrequencySchema.optional(),
-    recurrenceInterval: z.number().int().min(1).optional().default(1),
-    recurrenceRule: z.string().trim().max(500).nullable().optional(),
-    recurrenceUntil: instantSchema.nullable().optional(),
-    scheduledTimeZone: z.string().trim().min(1).max(100).nullable().optional(),
-    shares: z.array(calendarShareSchema).max(100).optional().default([]),
-    startsAt: instantSchema,
-    title: z.string().trim().min(1).max(200),
-    visibility: z
-      .enum(["org_busy", "org_details", "private"])
       .optional()
-      .default("private"),
+      .describe("IANA time zone the person thinks in, e.g. Asia/Riyadh. Used for all-day and repeating events."),
+    shares: z
+      .array(calendarShareSchema)
+      .max(100)
+      .optional()
+      .default([])
+      .describe("Give colleagues view or edit access to the event."),
+    startsAt: instant("When the event starts."),
+    title: z.string().trim().min(1).max(200).describe("Event title, e.g. \"Launch review\"."),
+    visibility: visibilitySchema.optional().default("private"),
   })
   .strict();
 
 export const updateCalendarEventInputSchema = z
   .object({
     ...writeSafetySchema,
-    allDay: z.boolean().optional(),
-    description: z.string().max(10_000).nullable().optional(),
-    endsAt: instantSchema.optional(),
-    eventId: z.string().trim().min(1).max(200),
-    location: z.string().max(500).nullable().optional(),
-    recurrenceByWeekday: z
-      .array(z.number().int().min(0).max(6))
-      .max(7)
+    ...recurrenceFields,
+    allDay: z.boolean().optional().describe("All-day event."),
+    description: z.string().max(10_000).nullable().optional().describe("New agenda or notes; null clears it."),
+    endsAt: instant("New end.").optional(),
+    eventId: eventIdSchema,
+    location: z.string().max(500).nullable().optional().describe("New location; null clears it."),
+    recurrenceInstanceDate: instantSchema
       .nullable()
-      .optional(),
-    recurrenceCount: z.number().int().min(1).nullable().optional(),
-    recurrenceFreq: calendarRecurrenceFrequencySchema.optional(),
-    recurrenceInstanceDate: instantSchema.nullable().optional(),
-    recurrenceInterval: z.number().int().min(1).optional(),
-    recurrenceRule: z.string().trim().max(500).nullable().optional(),
-    recurrenceUntil: instantSchema.nullable().optional(),
-    scope: z.enum(["occurrence", "series"]).optional().default("series"),
-    startsAt: instantSchema.optional(),
-    title: z.string().trim().min(1).max(200).optional(),
-    visibility: z.enum(["org_busy", "org_details", "private"]).optional(),
+      .optional()
+      .describe("With scope occurrence: the original start of the occurrence to change, ISO-8601."),
+    recurrenceInterval: z.number().int().min(1).optional().describe("Repeat every N days, weeks or months."),
+    scope: z
+      .enum(["occurrence", "series"])
+      .optional()
+      .default("series")
+      .describe("series (default) changes every occurrence; occurrence changes one, given recurrenceInstanceDate."),
+    startsAt: instant("New start.").optional(),
+    title: z.string().trim().min(1).max(200).optional().describe("New title."),
+    visibility: visibilitySchema.optional(),
   })
   .strict();
 
 export const deleteCalendarEventInputSchema = z
   .object({
     ...writeSafetySchema,
-    eventId: z.string().trim().min(1).max(200),
-    recurrenceInstanceDate: instantSchema.nullable().optional(),
-    scope: z.enum(["occurrence", "series"]).optional().default("series"),
+    eventId: eventIdSchema,
+    recurrenceInstanceDate: instantSchema
+      .nullable()
+      .optional()
+      .describe("With scope occurrence: the original start of the occurrence to cancel, ISO-8601."),
+    scope: z
+      .enum(["occurrence", "series"])
+      .optional()
+      .default("series")
+      .describe("series (default) deletes the whole event; occurrence cancels one, given recurrenceInstanceDate."),
   })
   .strict();
 
 export const rsvpCalendarEventInputSchema = z
   .object({
     ...writeSafetySchema,
-    eventId: z.string().trim().min(1).max(200),
-    rsvpStatus: z.enum(["accepted", "declined", "tentative"]),
+    eventId: eventIdSchema,
+    rsvpStatus: z.enum(["accepted", "declined", "tentative"]).describe("The person's answer."),
   })
   .strict();
 
 export const createActionItemInputSchema = z
   .object({
     ...writeSafetySchema,
-    due: z.string().max(120).nullable().optional(),
-    meetingId: z.string().trim().min(1).max(200),
-    owner: z.string().max(120).nullable().optional(),
-    text: z.string().trim().min(1).max(500),
+    due: z.string().max(120).nullable().optional().describe("Due date as written, e.g. \"Friday\" or \"2026-12-05\"."),
+    meetingId: meetingIdSchema,
+    owner: z.string().max(120).nullable().optional().describe("Who owns it, by name. Omit for unassigned."),
+    text: z.string().trim().min(1).max(500).describe("What needs to be done, e.g. \"Send the launch checklist to legal\"."),
   })
   .strict();
 
 export const bookMeetingInputSchema = z
   .object({
     ...writeSafetySchema,
-    attendeeEmails: z
-      .array(z.string().trim().email().max(320))
-      .max(100)
+    attendeeEmails: emailListSchema("Required attendees by email. Check get_availability first."),
+    description: z.string().max(10_000).nullable().optional().describe("Agenda, plain text."),
+    endsAt: instant("When the meeting ends."),
+    location: z.string().max(500).nullable().optional().describe("Room or address, if not only online."),
+    makeMeeting: z
+      .boolean()
       .optional()
-      .default([]),
-    description: z.string().max(10_000).nullable().optional(),
-    endsAt: instantSchema,
-    location: z.string().max(500).nullable().optional(),
-    makeMeeting: z.boolean().optional().default(true),
-    optionalAttendeeEmails: z
-      .array(z.string().trim().email().max(320))
-      .max(100)
-      .optional()
-      .default([]),
-    scheduledTimeZone: z.string().trim().min(1).max(100),
-    startsAt: instantSchema,
-    title: z.string().trim().min(1).max(200),
-    visibility: z
-      .enum(["org_busy", "org_details", "private"])
-      .optional()
-      .default("private"),
+      .default(true)
+      .describe("Create an OpenMeet video room with a join link (default true)."),
+    optionalAttendeeEmails: emailListSchema("Optional attendees by email."),
+    scheduledTimeZone: timeZoneSchema,
+    startsAt: instant("When the meeting starts."),
+    title: z.string().trim().min(1).max(200).describe("Meeting title, e.g. \"Dispatch 2.0 launch review\"."),
+    visibility: visibilitySchema.optional().default("private"),
   })
   .strict();
 
 export const updateActionItemInputSchema = z
   .object({
     ...writeSafetySchema,
-    actionItemId: z.string().trim().min(1).max(200),
-    done: z.boolean(),
+    actionItemId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe("Action item id from list_action_items (the `id` field)."),
+    done: z.boolean().describe("true marks it complete, false reopens it."),
   })
   .strict();
 
+/** Appended to every write tool's description. */
+const WRITE_FLOW =
+  "Two steps: the first call changes nothing and returns a preview plus a confirmationToken. Show the preview to the person; only after they agree, call again with the same arguments plus confirm: true, that confirmationToken and a new idempotencyKey (e.g. a UUID).";
+
+/**
+ * Sent in the MCP initialize result. Clients put it in the model's context,
+ * so it says what OpenMeet is and how the write flow works.
+ */
+export const MCP_SERVER_INSTRUCTIONS = [
+  "OpenMeet is the person's workspace for meetings, calendar, AI meeting notes, action items and team chat.",
+  "Every tool acts as the signed-in person and sees only what they can see. Tools that are not listed were not granted; the person can reconnect this client and allow more on the consent screen.",
+  "Times are ISO-8601 instants with an offset or Z (2026-12-01T15:00:00Z). Pass the person's IANA time zone where a tool asks for one.",
+  `Writes (booking, calendar changes, messages, action items): ${WRITE_FLOW} A confirmation token is valid for 10 minutes and only for those exact arguments.`,
+  "Ids come from other tools: meeting ids from list_meetings or search_meeting_notes, user ids from list_org_directory, action item ids from list_action_items.",
+].join("\n");
+
 export const AGENT_TOOL_DEFINITIONS = {
   add_channel_members: {
-    description:
-      "Add organization-validated colleagues to a channel currently joined by the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Add colleagues to a chat channel the person has joined. Use after create_channel, or when asked to invite people to a channel. Look up userIds with list_org_directory first. ${WRITE_FLOW}`,
     inputSchema: addChannelMembersInputSchema,
     scope: "messages:write",
     title: "Add channel members",
     write: true,
   },
   book_meeting: {
-    description:
-      "Book a calendar event as the delegated employee, optionally creating an OpenMeet room and invitations. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Book a meeting on the person's calendar and, by default, create an OpenMeet video room and invite attendees. Use for "set up a meeting with ...". Check get_availability first; the preview lists attendee conflicts. Example: {"title": "Launch review", "startsAt": "2026-12-01T15:00:00Z", "endsAt": "2026-12-01T15:30:00Z", "scheduledTimeZone": "Asia/Riyadh", "attendeeEmails": ["alex@example.com"]}. ${WRITE_FLOW}`,
     inputSchema: bookMeetingInputSchema,
     scope: "meetings:write",
     title: "Book meeting",
     write: true,
   },
   create_action_item: {
-    description:
-      "Create or normalize a manual action item on a meeting visible to the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Add an action item to a meeting the person can see. Use when they ask to record a follow-up from a meeting. Find the meetingId with list_meetings or search_meeting_notes. ${WRITE_FLOW}`,
     inputSchema: createActionItemInputSchema,
     scope: "action-items:write",
     title: "Create action item",
     write: true,
   },
   create_calendar_event: {
-    description:
-      "Create a timed or all-day calendar event as the delegated employee, with optional recurrence, attendees, sharing, and OpenMeet linkage. A recurring event may link a meeting; the whole series then shares one join link. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Create a calendar event (timed or all-day, optionally repeating, with attendees and sharing) as the person. Use book_meeting instead for a simple meeting with a video link. Set makeMeeting: true to attach an OpenMeet room; a repeating event then shares one join link. ${WRITE_FLOW}`,
     inputSchema: createCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Create calendar event",
     write: true,
   },
   create_channel: {
-    description:
-      "Create a portal-native Rocket.Chat channel as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Create a chat channel owned by the person. Returns the channel's roomId for add_channel_members and send_message. ${WRITE_FLOW}`,
     inputSchema: createChannelInputSchema,
     scope: "messages:write",
     title: "Create channel",
     write: true,
   },
   delete_calendar_event: {
-    description:
-      "Delete a whole editable calendar series or cancel one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Delete a calendar event the person can edit, or cancel a single occurrence of a repeating one (scope: "occurrence" with recurrenceInstanceDate). ${WRITE_FLOW}`,
     inputSchema: deleteCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Delete calendar event",
@@ -381,7 +509,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   edit_agent_message: {
     description:
-      "For a registered OpenMeet agent: replace the text of a message the agent itself posted. To stream a reply, post a placeholder with post_agent_message, then edit it as text arrives; edits are applied at most twice a second per message and the latest text always lands.",
+      "Registered agents only (client-credentials token). Replace the whole text of a message this agent posted. To stream a reply: post a placeholder with post_agent_message, then call this with the full text so far as it grows. Edits land at most twice a second per message; a call that comes sooner returns applied: false and is replaced by the next, and the latest text always lands.",
     inputSchema: editAgentMessageInputSchema,
     scope: "agent-conversations:write",
     title: "Edit agent message",
@@ -389,7 +517,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   get_availability: {
     description:
-      "Get redacted free/busy blocks for the delegated employee or named colleagues. Never returns event titles or private details.",
+      "Get busy blocks for the person or for colleagues in a time window, to find a free slot before booking. Returns only busy start/end times, never titles or details. Example: {\"start\": \"2026-12-01T06:00:00Z\", \"end\": \"2026-12-01T16:00:00Z\", \"people\": [\"alex@example.com\"]}.",
     inputSchema: getAvailabilityInputSchema,
     scope: "availability:read",
     title: "Get availability",
@@ -397,7 +525,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   get_meeting_notes: {
     description:
-      "Get the full participant-visible notes bundle for one meeting, including shared AI notes, transcript, action items, and only the delegated employee's rough note.",
+      "Get everything the person may see about one meeting: AI notes (summary, decisions), the transcript, action items and their own private rough note. Use after list_meetings or search_meeting_notes gave you a meetingId.",
     inputSchema: getMeetingNotesInputSchema,
     scope: "notes:read",
     title: "Get meeting notes",
@@ -405,7 +533,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   list_action_items: {
     description:
-      "List action items assigned to the delegated employee from meetings they can see, with optional status and meeting filters.",
+      "List action items assigned to the person, open by default, optionally for one meeting. Use for \"what do I owe\" or \"my follow-ups\". Each item has an id for update_action_item.",
     inputSchema: listActionItemsInputSchema,
     scope: "action-items:read",
     title: "List action items",
@@ -413,7 +541,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   list_agent_conversations: {
     description:
-      "For a registered OpenMeet agent: list the channels and direct messages the agent has been added to.",
+      "Registered agents only (client-credentials token). List the channels and direct messages the agent has been added to, with their roomIds.",
     inputSchema: listAgentConversationsInputSchema,
     scope: "agent-conversations:read",
     title: "List agent conversations",
@@ -421,7 +549,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   list_meetings: {
     description:
-      "List upcoming, past, or all meetings where the delegated employee is organizer or invitee.",
+      "List the person's meetings (organizer or invitee): upcoming by default, or past or all, optionally within from/to. Returns ids, titles, times and whether AI notes are ready. Use get_meeting_notes for the content.",
     inputSchema: listMeetingsInputSchema,
     scope: "meetings:read",
     title: "List meetings",
@@ -429,7 +557,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   list_notifications: {
     description:
-      "List only the delegated employee's OpenMeet notifications, newest first, with bounded cursor pagination.",
+      "List the person's OpenMeet notifications (mentions, invites, notes ready), newest first. Pass nextCursor back as cursor for the next page.",
     inputSchema: listNotificationsInputSchema,
     scope: "notifications:read",
     title: "List notifications",
@@ -437,7 +565,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   list_org_directory: {
     description:
-      "List minimally identified colleagues from the delegated employee's authorized organization only.",
+      "Find colleagues in the person's organization by name or email. Returns name, email and userId; use it to resolve people before get_availability, book_meeting, add_channel_members or send_message.",
     inputSchema: listOrgDirectoryInputSchema,
     scope: "people:read",
     title: "List organization directory",
@@ -445,7 +573,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   post_agent_message: {
     description:
-      "For a registered OpenMeet agent: post a message as the agent in a conversation it has been added to, optionally as a thread reply. Use this to answer an event delivered to your webhook.",
+      "Registered agents only (client-credentials token). Post as the agent in a conversation it was added to, optionally in a thread. Use it to answer an event delivered to the agent's webhook: pass conversation.roomId and, for a thread, conversation.threadId. Returns messageId for edit_agent_message.",
     inputSchema: postAgentMessageInputSchema,
     scope: "agent-conversations:write",
     title: "Post as agent",
@@ -453,15 +581,14 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   read_agent_conversation: {
     description:
-      "For a registered OpenMeet agent: read recent messages, or one thread, in a conversation the agent has been added to.",
+      "Registered agents only (client-credentials token). Read recent messages, or one thread, in a conversation the agent was added to.",
     inputSchema: readAgentConversationInputSchema,
     scope: "agent-conversations:read",
     title: "Read agent conversation",
     write: false,
   },
   rsvp_calendar_event: {
-    description:
-      "Accept, decline, or tentatively accept the delegated employee's own calendar invitation. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Accept, decline or tentatively accept a calendar invitation the person received. ${WRITE_FLOW}`,
     inputSchema: rsvpCalendarEventInputSchema,
     scope: "calendar:write",
     title: "RSVP to calendar event",
@@ -469,7 +596,7 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   search_messages: {
     description:
-      "Search Rocket.Chat messages only across channels and direct messages currently joined by the delegated employee.",
+      "Search chat messages in channels and direct messages the person has joined. Use for \"what did Alex say about ...\". Returns text, sender, room and time.",
     inputSchema: searchMessagesInputSchema,
     scope: "messages:read",
     title: "Search messages",
@@ -477,31 +604,28 @@ export const AGENT_TOOL_DEFINITIONS = {
   },
   search_meeting_notes: {
     description:
-      "Search notes and transcripts only across meetings visible to the delegated employee.",
+      "Search the titles, AI notes and transcripts of meetings the person can see. Returns matching meetings with a highlighted snippet and the meeting id for get_meeting_notes.",
     inputSchema: searchMeetingNotesInputSchema,
     scope: "notes:read",
     title: "Search meeting notes",
     write: false,
   },
   send_message: {
-    description:
-      "Post to a joined Rocket.Chat channel or direct message as the delegated employee. Opening a new direct message requires explicit dmConsent. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Post a chat message as the person to a channel they joined (#name) or to a colleague (@username or @email). Opening a new direct message also needs dmConsent: true. ${WRITE_FLOW}`,
     inputSchema: sendMessageInputSchema,
     scope: "messages:write",
     title: "Send message",
     write: true,
   },
   update_calendar_event: {
-    description:
-      "Update an editable calendar series or one occurrence as the delegated employee. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Change a calendar event the person can edit: the whole series (default) or one occurrence (scope: "occurrence" with recurrenceInstanceDate). Send only the fields that change. ${WRITE_FLOW}`,
     inputSchema: updateCalendarEventInputSchema,
     scope: "calendar:write",
     title: "Update calendar event",
     write: true,
   },
   update_action_item: {
-    description:
-      "Mark an action item assigned to the delegated employee complete or incomplete. Always dry-runs first; execution requires the returned confirmation token and an idempotency key.",
+    description: `Mark one of the person's action items done or not done. Get the id from list_action_items. ${WRITE_FLOW}`,
     inputSchema: updateActionItemInputSchema,
     scope: "action-items:write",
     title: "Update action item",
@@ -860,9 +984,21 @@ async function runSearchMessages(
 type AgentWriteSafetyInput = {
   confirm: boolean;
   confirmationToken?: string;
-  dryRun: boolean;
+  dryRun?: boolean;
   idempotencyKey?: string;
 };
+
+/**
+ * A write previews unless the caller asks to execute. `confirm: true` alone
+ * means execute, so a model that forgets `dryRun: false` does not loop on
+ * previews; execution still needs the dry run's one-time token.
+ */
+function isDryRun(input: Pick<AgentWriteSafetyInput, "confirm" | "dryRun">) {
+  return input.dryRun ?? !input.confirm;
+}
+
+const CONFIRM_NEXT_STEP =
+  "Nothing has changed yet. Show this preview to the person. Only if they agree, call the same tool again with exactly the same arguments plus confirm: true, confirmationToken from this response, and a new idempotencyKey (for example a UUID).";
 
 async function runConfirmedAgentWrite<T>({
   argsHash,
@@ -881,7 +1017,7 @@ async function runConfirmedAgentWrite<T>({
   principal: AgentPrincipal;
   tool: AgentToolName;
 }) {
-  if (input.dryRun) {
+  if (isDryRun(input)) {
     const confirmation = await dependencies.issueAgentWriteConfirmation({
       argsHash,
       principal,
@@ -891,6 +1027,7 @@ async function runConfirmedAgentWrite<T>({
       confirmationExpiresAt: confirmation.expiresAt,
       confirmationToken: confirmation.token,
       dryRun: true as const,
+      nextStep: CONFIRM_NEXT_STEP,
       preview,
       requiresConfirmation: true as const,
     };
@@ -1370,7 +1507,7 @@ async function runSendMessage(
     text: input.text,
   };
 
-  if (input.dryRun) {
+  if (isDryRun(input)) {
     const confirmation = await dependencies.issueAgentWriteConfirmation({
       argsHash,
       principal,
@@ -1380,6 +1517,7 @@ async function runSendMessage(
       confirmationExpiresAt: confirmation.expiresAt,
       confirmationToken: confirmation.token,
       dryRun: true,
+      nextStep: CONFIRM_NEXT_STEP,
       preview,
       requiresConfirmation: true,
     };
@@ -1536,7 +1674,7 @@ async function runBookMeeting(rawInput: unknown, principal: AgentPrincipal) {
     conflictCheck,
   };
 
-  if (input.dryRun) {
+  if (isDryRun(input)) {
     const confirmation = await issueAgentWriteConfirmation({
       argsHash,
       principal,
@@ -1546,6 +1684,7 @@ async function runBookMeeting(rawInput: unknown, principal: AgentPrincipal) {
       confirmationExpiresAt: confirmation.expiresAt,
       confirmationToken: confirmation.token,
       dryRun: true,
+      nextStep: CONFIRM_NEXT_STEP,
       preview,
       requiresConfirmation: true,
     };
@@ -1608,7 +1747,7 @@ async function runUpdateActionItem(
     toDone: input.done,
   };
 
-  if (input.dryRun) {
+  if (isDryRun(input)) {
     const confirmation = await issueAgentWriteConfirmation({
       argsHash,
       principal,
@@ -1618,6 +1757,7 @@ async function runUpdateActionItem(
       confirmationExpiresAt: confirmation.expiresAt,
       confirmationToken: confirmation.token,
       dryRun: true,
+      nextStep: CONFIRM_NEXT_STEP,
       preview,
       requiresConfirmation: true,
     };
