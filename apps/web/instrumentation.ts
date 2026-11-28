@@ -8,6 +8,9 @@ export async function register() {
   // Link guests' meeting chat accounts expire after 24 hours.
   const { ensureGuestChatExpiryLoop } = await import("@/lib/messaging/meeting-room");
   ensureGuestChatExpiryLoop();
+  // Files written by Meeting AI or the meeting-chat agent go onto the meeting's Space.
+  const { ensureSpaceAiFileSubscription } = await import("@/lib/spaces/ai-files");
+  ensureSpaceAiFileSubscription();
   // Link guests are never organization members (lib/guest-cleanup.ts).
   const { removeGuestMemberships } = await import("@/lib/guest-cleanup");
   void removeGuestMemberships().catch((error: unknown) => {
