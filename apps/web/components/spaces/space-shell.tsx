@@ -65,6 +65,33 @@ interface SpaceShellProps {
   slug: string;
 }
 
+
+/**
+ * Scrolls a card's own scroller so a suggestion is in view. Only the card's
+ * scroller moves: scrollIntoView could shift the clipped canvas around it.
+ * Live card bodies mount a frame or two after centring, so it retries briefly.
+ */
+function revealSuggestion(itemId: string, suggestionId: string, attempt = 0) {
+  const card = document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
+  const target = card?.querySelector<HTMLElement>(`[data-suggestion-id="${CSS.escape(suggestionId)}"]`);
+  if (!card || !target) {
+    if (attempt < 20) window.setTimeout(() => revealSuggestion(itemId, suggestionId, attempt + 1), 100);
+    return;
+  }
+  let scroller: HTMLElement | null = target.parentElement;
+  while (scroller && scroller !== card) {
+    const overflow = getComputedStyle(scroller).overflowY;
+    if ((overflow === "auto" || overflow === "scroll") && scroller.scrollHeight > scroller.clientHeight) break;
+    scroller = scroller.parentElement;
+  }
+  if (!scroller || scroller === card) return;
+  const offset =
+    target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  // Card content is scaled with the canvas; convert screen pixels to the card's own.
+  const scale = scroller.getBoundingClientRect().height / scroller.offsetHeight || 1;
+  scroller.scrollTo({ behavior: "smooth", top: scroller.scrollTop + offset / scale - scroller.clientHeight / 3 });
+}
+
 export function SpaceShell(props: SpaceShellProps) {
   const target = useMemo(() => ({ meetingId: props.meetingId, slug: props.slug }), [props.meetingId, props.slug]);
   const [bootstrap, setBootstrap] = useState<SpaceBootstrapDto | null>(null);
@@ -1235,11 +1262,12 @@ function SpaceWorkspaceInner({
                   setFlashId(item.id);
                   requestAnimationFrame(() => canvasRef.current?.centerOn(item, { animate: true, maxZoom: 1 }));
                 }}
-                onShowItem={(itemId) => {
+                onShowItem={(itemId, suggestionId) => {
                   const layout = layoutsRef.current.get(itemId);
                   if (layout) canvasRef.current?.centerOn(layout, { animate: true, maxZoom: 1 });
                   setSelectedIds(new Set([itemId]));
                   setFlashId(itemId);
+                  if (suggestionId) revealSuggestion(itemId, suggestionId);
                 }}
                 ref={aiRef}
                 target={target}

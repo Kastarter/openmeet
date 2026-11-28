@@ -24,7 +24,7 @@ export interface SpaceAiContext {
 type Entry =
   | { kind: "answer"; steps: MeetingAiStep[]; text: string }
   | { kind: "item"; item: SpaceItemDto }
-  | { itemId: string; kind: "suggestion"; revised: boolean; summary: string };
+  | { itemId: string; kind: "suggestion"; revised: boolean; suggestionId: string; summary: string };
 
 interface Turn {
   entries: Entry[];
@@ -53,7 +53,8 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
   /** The request went out; a one-off attachment (the suggestion being revised) is used up. */
   onContextUsed?: () => void;
   onItemCreated: (item: SpaceItemDto) => void;
-  onShowItem: (itemId: string) => void;
+  /** Centres a card; with a suggestion id it also scrolls the card to that suggestion. */
+  onShowItem: (itemId: string, suggestionId?: string) => void;
   target: SpaceApiTarget;
 }>(function SpaceAiBox({ at, context, onClearContext, onContextUsed, onItemCreated, onShowItem, target }, ref) {
   const [draft, setDraft] = useState("");
@@ -159,7 +160,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
             } else if (event.type === "suggestion") {
               update((turn) => ({
                 ...turn,
-                entries: [...turn.entries, { itemId: event.itemId, kind: "suggestion", revised: event.revised, summary: event.summary }],
+                entries: [...turn.entries, { itemId: event.itemId, kind: "suggestion", revised: event.revised, suggestionId: event.suggestionId, summary: event.summary }],
               }));
             } else if (event.type === "done") {
               update((turn) => ({ ...turn, status: event.status === "complete" ? "done" : "failed" }));
@@ -286,7 +287,11 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
                       className="flex w-full items-center gap-2 rounded-xl border border-dashed border-primary/50 bg-soft-primary/40 px-3 py-2 text-start text-sm hover:bg-soft-primary focus-visible:outline-2 focus-visible:outline-ring"
                       data-testid="space-ai-suggested"
                       key={entryIndex}
-                      onClick={() => onShowItem(entry.itemId)}
+                      onClick={() => {
+                        // The answers panel covered the card being reviewed.
+                        setOpen(false);
+                        onShowItem(entry.itemId, entry.suggestionId);
+                      }}
                       type="button"
                     >
                       <Sparkles className="size-4 shrink-0 text-primary" />

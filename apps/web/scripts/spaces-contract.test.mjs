@@ -257,3 +257,13 @@ test("guests may open only their own meeting's Space", () => {
   assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/threads/t1/comments", { guest: true }), true);
   assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/../../messaging", { guest: true }), false);
 });
+
+test("reviewing an AI suggestion closes the answers and scrolls the card to it", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const box = await readFile(new URL("../components/spaces/space-ai.tsx", import.meta.url), "utf8");
+  assert.match(box, /setOpen\(false\);\s*onShowItem\(entry\.itemId, entry\.suggestionId\);/u);
+  const shell = await readFile(new URL("../components/spaces/space-shell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /if \(suggestionId\) revealSuggestion\(itemId, suggestionId\);/u);
+  // Only the card's own scroller moves; scrollIntoView could shift the clipped canvas.
+  assert.doesNotMatch(shell.slice(shell.indexOf("function revealSuggestion"), shell.indexOf("function revealSuggestion") + 1500), /scrollIntoView/u);
+});
