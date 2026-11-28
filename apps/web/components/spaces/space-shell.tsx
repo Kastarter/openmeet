@@ -16,7 +16,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 
 import { BrandSymbol } from "@/components/brand-logo";
@@ -707,7 +707,10 @@ function SpaceWorkspaceInner({
   );
 
   // ---- Clipboard: canvas elements copy as JSON, plain text pastes as a text box.
-  useEffect(() => {
+  // Layout effects (here and for the keyboard) so the listeners see the state
+  // of the last commit: a key pressed right after Escape ends editing must not
+  // reach a handler that still thinks a sticky is being edited.
+  useLayoutEffect(() => {
     const editable = (element: EventTarget | null) =>
       element instanceof HTMLElement && (element.isContentEditable || ["INPUT", "TEXTAREA"].includes(element.tagName) || Boolean(element.closest("[data-card-body]")));
     const copySelection = (event: ClipboardEvent) => {
@@ -809,7 +812,7 @@ function SpaceWorkspaceInner({
   );
 
   // ---- Keyboard ------------------------------------------------------------
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const element = event.target as HTMLElement | null;
       if (element && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName))) return;
