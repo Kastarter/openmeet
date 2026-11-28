@@ -285,7 +285,8 @@ Verified against the current tree. Remove an entry when you fix it.
 - The voice session rate limit is a fixed window (10 per 10 minutes), so up to about 20 can start across a window boundary.
 - `npx tsc --noEmit` reports one error in `apps/web/lib/better-auth.ts` from Better Auth version drift.
 - `npm run lint` passes, but `eslint.config.mjs` downgrades `react-hooks/set-state-in-effect`, `react-hooks/immutability` and `react-hooks/refs` to warnings. About 28 existing sites need refactoring before those rules go back to errors.
-- `scripts/global-search-contract.test.mjs` and `scripts/notifications-contract.test.mjs` (not wired to npm scripts) still read the removed `components/portal-sidebar.tsx` and fail. jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
+- jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
+- `e2e/calendar.spec.ts` targets the previous calendar UI (view tabs, `data-date` day cells, drag to create) and fails after sign-in; it needs a rewrite for the current calendar.
 - `test:rate-limit` and `test:ai-proposals` need a real Postgres database. `test:ai-proposals` skips unless `AI_PROPOSAL_TEST_DATABASE_URL` is set.
 - Agents: MCP servers support no auth, bearer tokens and OAuth client credentials, not the interactive OAuth authorization-code flow. Knowledge retrieval is keyword based, with no embeddings. Streaming-edit coalescing is per process, so behind several web processes an agent can see up to two writes a second per process.
 - When you touch AI notes or action items, check for lost updates. Edits, regeneration, and live versus recording transcripts write the same rows, so use version or compare-and-swap checks.

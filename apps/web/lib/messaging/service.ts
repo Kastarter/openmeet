@@ -3407,6 +3407,52 @@ export async function openMessagingDirectMessage(
   });
 }
 
+/** In an AI thread every message not from the person is the assistant's. */
+function aiSenderId(message: MessagingMessageDto, viewerRcUserId: string) {
+  return message.sender.id === viewerRcUserId ? "" : message.sender.id;
+}
+
+/**
+ * Search hits carry Rocket.Chat's internal room names (AI thread rooms,
+ * meeting rooms, generated usernames for DMs). Resolve the names the sidebar
+ * shows: AI thread titles, meeting titles and people's names.
+ */
+async function searchResultRoomLabels(actor: MessagingActor, rooms: RocketChatRoom[]) {
+  const labels = new Map<string, { ai: boolean; displayName: string; hidden?: boolean }>();
+  if (!rooms.length) return labels;
+  const named = await withPortalDirectMessageNames(rooms);
+  for (const room of named) labels.set(room.id, { ai: false, displayName: room.displayName });
+  const privateRooms = rooms.filter((room) => room.kind === "private");
+  if (!privateRooms.length) return labels;
+  const meetings = await prisma.meeting.findMany({
+    select: { messagingRoomId: true, title: true },
+    where: { messagingRoomId: { in: privateRooms.map((room) => room.id) } },
+  });
+  for (const meeting of meetings) {
+    if (meeting.messagingRoomId && meeting.title.trim()) {
+      labels.set(meeting.messagingRoomId, { ai: false, displayName: meeting.title.trim() });
+    }
+  }
+  await Promise.all(
+    privateRooms
+      .filter((room) => room.name.startsWith(MESSAGING_AI_ROOM_NAME_PREFIX))
+      .map(async (room) => {
+        const conversation = await aiConversationForRoom(actor, room);
+        // An AI room with no active conversation is archived, or not this
+        // person's thread. The sidebar hides it, so search does too.
+        if (!conversation) {
+          labels.set(room.id, { ai: false, displayName: room.displayName, hidden: true });
+          return;
+        }
+        labels.set(room.id, {
+          ai: true,
+          displayName: conversation.title?.trim() || MESSAGING_AI_ASSISTANT.name,
+        });
+      }),
+  );
+  return labels;
+}
+
 export async function searchMessagingMessages(
   actor: MessagingActor,
   query: string,
@@ -3429,12 +3475,24 @@ export async function searchMessagingMessages(
       normalized,
       limit,
     );
+    const labels = await searchResultRoomLabels(
+      actor,
+      [...new Map(matches.map(({ room }) => [room.id, room])).values()],
+    );
     return {
       query: normalized,
-      results: matches.map(({ message, room }) => ({
-        message,
-        room: { displayName: room.displayName, id: room.id, kind: room.kind },
-      })),
+      results: matches.filter(({ room }) => !labels.get(room.id)?.hidden).map(({ message, room }) => {
+        const label = labels.get(room.id);
+        return {
+          // OpenMeet AI replies are posted by the service account; show the assistant.
+          message: label?.ai ? mapMessagingAiMessage(message, aiSenderId(message, context.identity.rcUserId)) : message,
+          room: {
+            displayName: label?.displayName ?? room.displayName,
+            id: room.id,
+            kind: label?.ai ? ("ai" as const) : room.kind,
+          },
+        };
+      }),
     };
   });
 }

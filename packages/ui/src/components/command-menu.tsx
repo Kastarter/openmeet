@@ -285,9 +285,10 @@ function CommandMenuItem({
         </span>
       ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-sm leading-5">
-        <span className="min-w-0 truncate font-normal text-foreground">{option.label}</span>
+        {/* The label wins the space; a long subtitle used to squeeze it to "op…". */}
+        <span className="min-w-0 max-w-[65%] shrink-0 truncate font-normal text-foreground">{option.label}</span>
         {option.subtitle ? (
-          <span className="min-w-0 truncate font-normal text-muted-foreground">{option.subtitle}</span>
+          <span className="min-w-0 flex-1 truncate font-normal text-muted-foreground">{option.subtitle}</span>
         ) : null}
       </div>
       {option.shortcut ? (

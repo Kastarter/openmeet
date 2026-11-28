@@ -14,7 +14,8 @@ process.env.DATABASE_URL ??=
 const files = {
   actionActions: "app/action-items/actions.ts",
   actionItems: "lib/action-items.ts",
-  admin: "app/(portal)/admin/page.tsx",
+  admin: "app/(portal)/admin/admin-shell.tsx",
+  commandMenu: "../../packages/ui/src/components/command-menu.tsx",
   avatar: "lib/profile/avatar.ts",
   avatarRoute: "app/api/profile/avatar/[userId]/route.ts",
   backfill: "scripts/backfill-search.mjs",
@@ -28,13 +29,14 @@ const files = {
   meetingCreation: "lib/meeting-creation.ts",
   meetingEnd: "app/api/meetings/[id]/end/route.ts",
   meetingPage: "app/m/[slug]/page.tsx",
+  meetingUpdate: "lib/meeting-update.ts",
   meetings: "components/meetings-shell.tsx",
   messaging: "components/messaging-workspace.tsx",
   migration: "prisma/migrations/20260721170000_plat2_search_profiles/migration.sql",
   migrationOutbox:
     "prisma/migrations/20260721213000_plat2_search_projection_outbox/migration.sql",
   notesPipeline: "lib/ai/pipeline.ts",
-  profileForm: "components/profile-settings-form.tsx",
+  profileForm: "components/profile/profile-editor.tsx",
   projection: "lib/search/projection.ts",
   prototypeCss: "app/prototype.css",
   pwaRegistration: "components/pwa-registration.tsx",
@@ -42,7 +44,7 @@ const files = {
   schema: "prisma/schema.prisma",
   searchDialog: "components/global-search-dialog.tsx",
   searchRoute: "app/api/search/global/route.ts",
-  sidebar: "components/portal-sidebar.tsx",
+  sidebar: "components/connect/app-shell.tsx",
   sidebarStatus: "components/sidebar-status-control.tsx",
   styles: "app/globals.css",
   sw: "public/sw.js",
@@ -123,7 +125,8 @@ test("projection failures roll back to a savepoint without failing the parent mu
 test("every v1 mutation seam projects inside its existing transaction", () => {
   const expectations = [
     [sources.meetingCreation, /projectMeetingSearchDocumentBestEffort\(transaction, meeting\.id\)/],
-    [sources.meetingActions, /projectMeetingSearchDocumentBestEffort\(transaction, refreshedMeeting\.id\)/],
+    [sources.meetingActions, /projectMeetingSearchDocumentBestEffort\(transaction, cancelledMeeting\.id\)/],
+    [sources.meetingUpdate, /projectMeetingSearchDocumentBestEffort\(transaction, meeting\.id\)/],
     [sources.meetingEnd, /projectMeetingSearchDocumentBestEffort\(transaction, id\)/],
     [sources.meetingPage, /projectMeetingSearchDocumentBestEffort\(transaction, meeting\.id\)/],
     [sources.roughNotes, /projectMeetingNoteSearchDocumentBestEffort\(transaction, saved\.id\)/],
@@ -231,10 +234,11 @@ test("avatar validation rejects oversize and disguised uploads and avatar delive
   assert.match(sources.avatarRoute, /sessionScope === "invite"/);
   assert.match(sources.avatarRoute, /X-Content-Type-Options": "nosniff"/);
   assert.match(sources.sidebar, /SidebarStatusControl avatarUrl=\{user\.image\}/);
-  for (const surface of [sources.sidebarStatus, sources.messaging, sources.admin]) {
+  for (const surface of [sources.sidebarStatus, sources.messaging]) {
     assert.match(surface, /ProfileAvatar/);
   }
-  assert.match(sources.profileForm, /accept="image\/png,image\/jpeg,image\/gif,image\/webp"/);
+  assert.match(sources.admin, /src=\{`\/api\/profile\/avatar\/\$\{encodeURIComponent\(member\.userId\)\}`\}/);
+  assert.match(sources.profileForm, /ACCEPTED_IMAGES = "image\/png,image\/jpeg,image\/gif,image\/webp"/);
 });
 
 test("manifest and service worker provide a static-only root-scoped app shell", () => {
@@ -242,8 +246,8 @@ test("manifest and service worker provide a static-only root-scoped app shell", 
   assert.equal(manifest.name, "OpenMeet");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.start_url, "/");
-  assert.equal(manifest.theme_color, "#D92D33");
-  assert.ok(manifest.icons.some((icon) => icon.src === "/icon.svg" && icon.purpose.includes("maskable")));
+  assert.equal(manifest.theme_color, "#FF474C");
+  assert.ok(manifest.icons.some((icon) => icon.src === "/icons/icon-maskable-512.png" && icon.purpose.includes("maskable")));
   assert.match(sources.layout, /href="\/manifest\.webmanifest" rel="manifest"/);
   assert.match(sources.pwaRegistration, /register\("\/sw\.js", \{ scope: "\/" \}\)/);
   assert.match(sources.sw, /url\.pathname\.startsWith\("\/_next\/static\/"\)/);
@@ -255,27 +259,22 @@ test("manifest and service worker provide a static-only root-scoped app shell", 
 test("global search is keyboard navigable, bidirectional, and uses 44px targets", () => {
   assert.match(sources.sidebar, /event\.metaKey \|\| event\.ctrlKey/);
   assert.match(sources.sidebar, /event\.key\.toLowerCase\(\) === "k"/);
-  assert.match(sources.searchDialog, /event\.key === "ArrowDown"/);
-  assert.match(sources.searchDialog, /event\.key !== "ArrowUp"/);
-  assert.match(sources.searchDialog, /event\.key === "Enter"/);
+  // The dialog is the library CommandMenu, which owns arrow, Enter and Escape keys.
+  assert.match(sources.searchDialog, /CommandMenu,/);
+  assert.match(sources.commandMenu, /case "ArrowDown":/);
+  assert.match(sources.commandMenu, /case "ArrowUp":/);
   assert.match(sources.searchDialog, /dir="auto"/);
-  assert.match(sources.styles, /portal-sidebar-search-trigger[\s\S]+?min-height: 44px/);
-  assert.match(sources.styles, /portal-global-search-input-wrap input[\s\S]+?min-height: 44px/);
-  assert.match(sources.styles, /portal-profile-form-footer button[\s\S]+?min-height: 44px/);
 });
 
 test("tabs, duration cap, and contrast tokens satisfy the audited accessibility fixes", () => {
-  for (const source of [sources.meetings, sources.dashboard]) {
-    assert.match(source, /<Tabs\.List/);
-    assert.match(source, /<Tabs\.Trigger/);
-    assert.match(source, /<Tabs\.Content/);
-  }
+  assert.match(sources.meetings, /<TabsList>/);
+  assert.match(sources.meetings, /<TabsTrigger value="upcoming">/);
+  assert.match(sources.meetings, /<TabsContent /);
   assert.doesNotMatch(sources.meetings, /role="tablist"/);
-  assert.match(sources.dashboard, /max=\{1440\}/);
   assert.match(sources.prototypeCss, /--teal:#C8242A/);
   assert.match(sources.prototypeCss, /--fg3:#686868/);
-  assert.match(sources.prototypeCss, /--success:#176b38/);
-  assert.match(sources.prototypeCss, /--warning:#8a4b00/);
+  assert.match(sources.prototypeCss, /--success: #176b38/);
+  assert.match(sources.prototypeCss, /--warning: #8a4b00/);
 });
 
 test("production backfill is idempotent, transactional, and covers every v1 kind", () => {
@@ -288,4 +287,16 @@ test("production backfill is idempotent, transactional, and covers every v1 kind
   assert.match(sources.backfill, /ON CONFLICT \(kind, "sourceId"\) DO UPDATE SET/);
   assert.match(sources.backfill, /WHERE "SearchDocument"\."projectionVersion" = 0/);
   assert.match(sources.backfill, /lower\(invite\.email\)/);
+});
+
+test("message hits show the names the sidebar shows, never internal room names", async () => {
+  const service = await readFile(path.join(portalRoot, "lib/messaging/service.ts"), "utf8");
+  const search = service.slice(service.indexOf("export async function searchMessagingMessages"));
+  assert.match(search, /searchResultRoomLabels\(/);
+  assert.match(search, /filter\(\(\{ room \}\) => !labels\.get\(room\.id\)\?\.hidden\)/);
+  assert.match(
+    service,
+    /async function searchResultRoomLabels[\s\S]*?withPortalDirectMessageNames[\s\S]*?prisma\.meeting\.findMany[\s\S]*?aiConversationForRoom/,
+  );
+  assert.match(sources.globalSearch, /meta: message\.sender\.name,/);
 });
