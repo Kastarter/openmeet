@@ -178,8 +178,7 @@ test.describe("live captions and translation", () => {
     await joinMeeting(alexPage, meeting.slug);
     await joinMeeting(jordanPage, meeting.slug);
 
-    // AI notes are on by default, so the agent joins on its own. Shown as a chip, not a tile.
-    await expect(alexPage.getByTestId("meeting-agent-chip")).toBeVisible({ timeout: 30_000 });
+    // AI notes are on by default, so the agent joins on its own. It never gets a tile.
     await expect(alexPage.getByTestId("call-tile")).toHaveCount(2);
 
     await openTranscript(alexPage);

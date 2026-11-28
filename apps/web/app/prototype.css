@@ -1365,7 +1365,8 @@
 
 .portal-post-meeting-feedback-backdrop {
   align-items: center;
-  background: color-mix(in srgb, var(--fg) 42%, transparent);
+  /* Black dims both themes; --fg is near-white in dark mode and washed the page grey. */
+  background: rgb(0 0 0 / 55%);
   display: flex;
   inset: 0;
   justify-content: center;
@@ -1375,7 +1376,8 @@
 }
 
 .portal-post-meeting-feedback-card {
-  background: var(--card);
+  /* Opaque: dark --card is 3% white, which let the notes page show through. */
+  background: var(--popover);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   box-shadow: var(--sh-lift);

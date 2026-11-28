@@ -1,6 +1,6 @@
 "use client";
 
-import { AgentChip, CaptionOverlay } from "@openmeet/ui";
+import { CaptionOverlay } from "@openmeet/ui";
 
 import type { LiveCaptionsController } from "@/components/live-captions-card";
 
@@ -67,16 +67,6 @@ export function StageCaptionsBar({
           ) : undefined
         }
       />
-    </div>
-  );
-}
-
-/** Small "OpenMeet AI" chip shown on the stage while the meeting agent is in the call. */
-export function StageAgentChip({ captions }: { captions: LiveCaptionsController }) {
-  if (!captions.agentPresent) return null;
-  return (
-    <div className="pointer-events-none absolute start-3 top-3" data-testid="meeting-agent-chip">
-      <AgentChip active label="OpenMeet AI" title="OpenMeet AI is transcribing this meeting" />
     </div>
   );
 }

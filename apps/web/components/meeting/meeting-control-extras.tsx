@@ -21,7 +21,7 @@ import {
 } from "@/components/meeting/meeting-dialogs";
 import { MeetingDockButton } from "@/components/meeting/meeting-dock";
 import { ReactionOverlay } from "@/components/meeting/reaction-overlay";
-import { StageAgentChip, StageCaptionsBar } from "@/components/meeting/stage-captions-bar";
+import { StageCaptionsBar } from "@/components/meeting/stage-captions-bar";
 import {
   QUICK_REACTIONS,
   type MeetingControlSurface,
@@ -174,7 +174,6 @@ export function MeetingStageLayer({
       data-testid="meeting-stage-layer-room"
     >
       <ReactionOverlay reactions={controlSurface.reactions} />
-      <StageAgentChip captions={captions} />
       {showCaptions ? <StageCaptionsBar captions={captions} /> : null}
       {showFallbackWhiteboard ? (
         <WhiteboardPanel onClose={() => controlSurface.setWhiteboardOpen(false)} />

@@ -26,7 +26,6 @@ import {
   Pencil,
   Play,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
@@ -1527,17 +1526,6 @@ export function MeetingNotesPageShell({
                     </div>
                   </div>
                 </Card>
-
-                <section className="flex gap-2.5 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-3">
-                  <ShieldCheck
-                    aria-hidden="true"
-                    className="mt-px size-4 shrink-0 text-primary"
-                  />
-                  <p className="text-[11.5px] leading-relaxed text-secondary-foreground">
-                    Generated from the transcript with a no-invention prompt contract.
-                    Visible only to invited participants.
-                  </p>
-                </section>
 
                 <Card
                   aria-labelledby="meeting-artifacts-heading"
