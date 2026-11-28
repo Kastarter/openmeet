@@ -33,6 +33,7 @@ import { LIVE_TRANSCRIPT_PROVIDER, materializeLiveTranscript } from "@/lib/speec
 import { sharedMeetingContextAccess, type MeetingAudienceRecord } from "./access";
 import type { MeetingAgentAskResult } from "./contracts";
 import { ensureMeetingAgentBot, runAsMeetingAgentBot } from "./bot";
+import { renderMeetingAgentReply as renderReply } from "./reply";
 import { MEETING_AGENT_DISPLAY_NAME, parseMeetingAgentTrigger, type MeetingAgentTrigger } from "./trigger";
 
 /**
@@ -44,7 +45,8 @@ import { MEETING_AGENT_DISPLAY_NAME, parseMeetingAgentTrigger, type MeetingAgent
  * only what every member of the chat can see (`./access.ts`).
  */
 
-const STREAM_UPDATE_MS = 1_000;
+// About twice a second, like the Chat assistant, so the answer reads as it is written.
+const STREAM_UPDATE_MS = 500;
 const CHAT_CONTEXT_MESSAGES = 40;
 const CHAT_CONTEXT_CHARS = 12_000;
 const EARLIER_MEETINGS = 3;
@@ -166,29 +168,6 @@ export async function startMeetingAgentRun({
     }).catch((error) => console.error("Meeting agent run failed", { error, runId: run.id }));
   });
   return { meetingId: meeting.id, replyMessageId: reply.id, runId: run.id, status: "running" };
-}
-
-function renderReply({
-  askedBy,
-  body = "",
-  files = [],
-  status,
-  stopped = false,
-}: {
-  askedBy: string;
-  body?: string;
-  files?: MeetingAiFile[];
-  status?: string;
-  stopped?: boolean;
-}) {
-  const parts: string[] = [];
-  if (body.trim()) parts.push(body.trim());
-  if (status) parts.push(`_${status}…_`);
-  if (files.length) {
-    parts.push(files.map((file) => `Added to the meeting's files: [${file.filename}](${file.url})`).join("\n"));
-  }
-  parts.push(`_Asked by ${askedBy.trim() || "someone"}${stopped ? " · stopped" : ""}_`);
-  return parts.join("\n\n");
 }
 
 /** Shared chat answers name speaker and time instead of `[S<n>]` markers; drop any that slip through. */
@@ -436,7 +415,14 @@ async function answerMeetingAgentRun({
   const files: MeetingAiFile[] = [];
 
   const write = (force = false) => {
-    const text = renderReply({ askedBy: askedBy.name, body: stripTranscriptMarkers(body), files, status, stopped });
+    const text = renderReply({
+      askedBy: askedBy.name,
+      body: stripTranscriptMarkers(body),
+      files,
+      meetingSlug: meeting.slug,
+      status,
+      stopped,
+    });
     const now = Date.now();
     if (text === lastText || (!force && now - lastWrite < STREAM_UPDATE_MS)) return writing;
     lastWrite = now;

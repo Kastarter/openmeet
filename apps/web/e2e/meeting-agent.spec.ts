@@ -60,12 +60,13 @@ async function openCallChat(page: Page) {
   return input;
 }
 
+/** Chat rows in the call's chat panel (the same rows as Chat). */
 function bubbles(page: Page) {
-  return page.locator(".portal-meeting-chat-bubble");
+  return page.getByTestId("meeting-chat-messages").locator("[data-message-id]");
 }
 
 function agentReply(scope: Page | Locator, askedBy: string) {
-  return scope.locator(".portal-meeting-chat-bubble, [data-message-id]").filter({ hasText: `Asked by ${askedBy}` });
+  return scope.locator("[data-message-id]").filter({ hasText: `Asked by ${askedBy}` });
 }
 
 async function shot(page: Page, name: string) {
@@ -123,7 +124,7 @@ test.describe("Shared meeting agent", () => {
     await alexInput.pressSequentially("@ag");
     await expect(alexPage.getByTestId("meeting-agent-suggestion")).toBeVisible();
     await alexInput.press("Enter");
-    await expect(alexInput).toHaveValue("@agent ");
+    await expect(alexInput).toHaveText("@agent");
     await alexInput.pressSequentially("what is on the agenda?");
     await alexInput.press("Enter");
 
@@ -183,6 +184,25 @@ test.describe("Shared meeting agent", () => {
     await chatPage.close();
   });
 
+  test("OpenMeet AI shows it is working at once, then the answer streams in for everyone", async () => {
+    const input = alexPage.getByRole("textbox", { name: "Send a message" });
+    await input.fill("@agent tell me slowly about the plan");
+    await input.press("Enter");
+    // Before the model sends anything (the stub waits), the asker sees the working row.
+    await expect(alexPage.getByTestId("meeting-chat-messages").getByTestId("meeting-agent-status").last()).toBeVisible({
+      timeout: 2_000,
+    });
+    await shot(alexPage, "06-agent-working");
+    // Everyone sees the words arrive a few at a time, not all at once.
+    const jordanReply = agentReply(jordanPage, alex.name).last();
+    await expect(jordanReply).toContainText("word3", { timeout: 15_000 });
+    const early = await jordanReply.innerText();
+    expect(early).not.toContain("word40");
+    await shot(jordanPage, "07-agent-streaming");
+    await expect(jordanReply).toContainText("word40", { timeout: 30_000 });
+    await expect(jordanReply.getByTestId("meeting-agent-status")).toHaveCount(0);
+  });
+
   test("the asker can stop an answer while it streams", async () => {
     const input = alexPage.getByRole("textbox", { name: "Send a message" });
     await input.fill("@agent answer slowly please");
@@ -198,17 +218,30 @@ test.describe("Shared meeting agent", () => {
     expect(stopped).not.toContain("word40");
   });
 
-  test("a document the agent writes lands in the meeting's files with a link in the answer", async () => {
+  test("a document the agent writes lands in the meeting's files as a file card", async () => {
     const input = jordanPage.getByRole("textbox", { name: "Send a message" });
     await input.fill("@agent write up the action items");
     await input.press("Enter");
     const reply = agentReply(alexPage, jordan.name).filter({ hasText: "I wrote the action items file." });
     await expect(reply).toBeVisible({ timeout: 30_000 });
-    const link = reply.getByRole("link", { name: /Agent action items\.md/ });
-    await expect(link).toBeVisible();
-    const download = await alexPage.request.get((await link.getAttribute("href"))!);
-    expect(download.ok()).toBe(true);
-    expect(await download.text()).toContain("Ship the agent");
+    // A card (icon, name, size), not a Markdown link in the text.
+    const card = reply.getByTestId("agent-files");
+    await expect(card).toContainText("Agent action items.md");
+    await expect(card).toContainText(/MD · \d/);
+    await expect(reply.getByText("Added to the meeting's files")).toHaveCount(0);
+    await shot(alexPage, "08-agent-file-card");
+    const download = reply.getByRole("link", { name: /Agent action items\.md/ });
+    const response = await alexPage.request.get((await download.getAttribute("href"))!);
+    expect(response.ok()).toBe(true);
+    expect(await response.text()).toContain("Ship the agent");
+
+    // "Open in Space" leaves the room for the Space, focused on that file; the call keeps running.
+    await reply.getByTestId("agent-file-open-in-space").click();
+    await alexPage.waitForURL(/\/m\/[^/]+\/space\?item=/, { timeout: 30_000 });
+    expect(await alexPage.evaluate(() => window.__openMeetLiveKitRoom?.state)).toBe("connected");
+    await alexPage.goBack();
+    await expect(alexPage.getByRole("button", { name: "Meeting chat" }).first()).toBeVisible({ timeout: 30_000 });
+    if (!(await alexPage.getByRole("textbox", { name: "Send a message" }).isVisible())) await openCallChat(alexPage);
   });
 
   test("a link guest cannot ask the agent and sees why", async () => {
@@ -223,7 +256,7 @@ test.describe("Shared meeting agent", () => {
     await input.fill("@agent tell me the budget");
     await input.press("Enter");
     await expect(guestPage.getByText("Guests can't ask OpenMeet AI.", { exact: false })).toBeVisible();
-    await expect(input).toHaveValue("@agent tell me the budget");
+    await expect(input).toHaveText("@agent tell me the budget");
     await shot(guestPage, "04-guest-blocked");
     expect(stub.requests.length).toBe(before);
 
@@ -245,7 +278,7 @@ test.describe("Shared meeting agent", () => {
     for (let attempt = 0; attempt <= rateLimit; attempt += 1) {
       await input.fill(`@agent quick question ${attempt}`);
       await input.press("Enter");
-      await expect(input).toHaveValue("");
+      await expect(input).toHaveText("");
       if (await note.isVisible()) break;
     }
     await expect(note).toBeVisible();

@@ -2200,7 +2200,9 @@
   box-shadow: var(--portal-card-shadow-lift);
 }
 
-.portal-connect-ended-topbar {
+/* Scoped to the screen so it outranks the base .portal-screen-topbar, whose
+   light translucent white is declared later in globals.css. */
+.portal-connect-ended-screen .portal-connect-ended-topbar {
   min-height: 4rem;
   border-bottom-color: color-mix(in srgb, var(--line) 86%, transparent);
   background: color-mix(in srgb, var(--card) 92%, transparent);

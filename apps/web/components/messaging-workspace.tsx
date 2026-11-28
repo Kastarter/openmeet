@@ -7,9 +7,7 @@ import {
   Avatar,
   BrandIcon,
   Button,
-  ChatComposer,
   ChatDivider,
-  ChatSendButton,
   ChatMessageRow,
   ChatNavAvatar,
   AppShellMenuButton,
@@ -32,23 +30,14 @@ import {
   ArrowLeft,
   LayoutGrid,
   AtSign,
-  Bold,
   ChevronDown,
-  Code,
   History,
-  Italic,
-  Link2,
   Lock,
-  Mic,
-  Paperclip,
-  Type,
   MessageSquareText,
   MoreVertical,
   PanelRight,
-  Smile,
   SmilePlus,
   SquarePen,
-  Strikethrough,
   Bell,
   BellOff,
   Bookmark,
@@ -89,6 +78,7 @@ import {
   aiThreadActivity,
 } from "@/components/messaging/chat-sidebar";
 import { EMOJI_PICKER_EMOJIS, EmojiPicker } from "@/components/messaging/emoji-picker";
+import { insertComposerDictation, MessageComposer } from "@/components/messaging/message-composer";
 import {
   FilePreviewProvider,
   type FilePreviewSource,
@@ -116,7 +106,6 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
 import {
   ChatAiActions,
@@ -142,7 +131,6 @@ import {
   VoiceMessagePlayer,
   VoiceRecorder,
 } from "@/components/messaging/voice-message";
-import { DictationButton } from "@/components/voice/dictation-button";
 import { VoiceModeButton } from "@/components/voice/voice-mode-button";
 import { VoiceSessionPanel } from "@/components/voice/voice-session-panel";
 import {
@@ -207,7 +195,9 @@ import {
 import {
   MeetingAgentStopButton,
   MeetingAgentSuggestionMenu,
+  MeetingAgentWorkingRow,
   meetingAgentNotice,
+  OpenMeetAiAvatar,
   useMeetingAgentRuns,
 } from "@/components/meeting-agent/meeting-agent-ui";
 import type { MeetingAgentAskResult } from "@/lib/meeting-agent/contracts";
@@ -215,6 +205,7 @@ import {
   MEETING_AGENT_DISPLAY_NAME,
   MEETING_AGENT_USERNAME,
   meetingAgentSuggestionAt,
+  parseMeetingAgentTrigger,
 } from "@/lib/meeting-agent/trigger";
 import { messagePermalinkPath, messagingPath } from "@/lib/messaging/permalink";
 import { displayLocale } from "@/lib/display-locale";
@@ -250,8 +241,6 @@ const QUICK_REACTIONS = [
 const MAX_PENDING_UPLOADS = 10;
 // Some systems report no type for text files, so the picker also filters by extension.
 const MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS = `${MESSAGING_UPLOAD_ACCEPT},.md,.markdown,.json,.csv,.txt,.log,.wav`;
-
-type ComposerFormat = "bold" | "code" | "italic" | "link" | "list" | "strike";
 
 interface PendingUpload {
   error?: string;
@@ -1612,7 +1601,6 @@ export function MessagingWorkspace({
   } | null>(null);
   const viewerThreadRef = useRef<typeof viewerThread>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
-  const [formattingOpen, setFormattingOpen] = useState(false);
   // Your own name opens the same quick profile as Account menu > Profile.
   const [ownProfileOpen, setOwnProfileOpen] = useState(false);
   const [profileAction, setProfileAction] = useState<"call" | "message" | null>(null);
@@ -3697,6 +3685,15 @@ export function MessagingWorkspace({
         }
         return;
       }
+      // In a meeting's chat, show OpenMeet AI working at once; the server decides for real.
+      if (
+        selectedRoom?.kind === "private" &&
+        selectedRoom.name.startsWith("meeting-") &&
+        parseMeetingAgentTrigger(text)
+      ) {
+        shouldScrollRef.current = true;
+        meetingAgentRuns.begin();
+      }
       const payload = await apiJson<{ agent?: MeetingAgentAskResult; message: MessagingMessageDto }>(
         `/api/messaging/rooms/${encodeURIComponent(roomId)}/messages`,
         {
@@ -3725,6 +3722,7 @@ export function MessagingWorkspace({
         ),
       );
     } catch (caught) {
+      meetingAgentRuns.cancel();
       if (optimisticMessageId && selectedRoomIdRef.current === roomId) {
         setMessages((current) =>
           current.filter((message) => message.id !== optimisticMessageId),
@@ -5097,26 +5095,6 @@ export function MessagingWorkspace({
     return false;
   }
 
-  /** Slack's shortcuts: Cmd/Ctrl+B, I, Shift+X (strike), Shift+C (code). */
-  function formatShortcut(event: KeyboardEvent<HTMLElement>, surface: UploadState["surface"]) {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey) return false;
-    const key = event.key.toLowerCase();
-    const kind: ComposerFormat | null =
-      !event.shiftKey && key === "b"
-        ? "bold"
-        : !event.shiftKey && key === "i"
-          ? "italic"
-          : event.shiftKey && key === "x"
-            ? "strike"
-            : event.shiftKey && key === "c"
-              ? "code"
-              : null;
-    if (!kind) return false;
-    event.preventDefault();
-    applyFormat(surface, kind);
-    return true;
-  }
-
   function composerKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (handleMentionKeyDown(event, "timeline")) return;
     if (agentCommandSuggestion && !event.shiftKey && (event.key === "Enter" || event.key === "Tab")) {
@@ -5129,11 +5107,7 @@ export function MessagingWorkspace({
       setAgentCommandDismissedFor(composerText);
       return;
     }
-    if (formatShortcut(event, "timeline")) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void sendMessage();
-    }
+    // Formatting shortcuts and Enter-to-send live in MessageComposer.
   }
 
   function chooseAgentCommand() {
@@ -5148,12 +5122,7 @@ export function MessagingWorkspace({
   }
 
   function threadComposerKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (handleMentionKeyDown(event, "thread")) return;
-    if (formatShortcut(event, "thread")) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void sendThreadMessage();
-    }
+    handleMentionKeyDown(event, "thread");
   }
 
   function chooseSearchResult(result: MessagingSearchResultDto) {
@@ -5199,15 +5168,6 @@ export function MessagingWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSendReady]);
 
-  // Composers grow with their text up to their max height.
-  useLayoutEffect(() => {
-    for (const element of [composerRef.current, threadComposerRef.current]) {
-      if (!element) continue;
-      element.style.height = "auto";
-      element.style.height = `${element.scrollHeight}px`;
-    }
-  }, [composerText, threadComposerText, activeThreadId, selectedRoomId]);
-
   const pendingUploadsRef = useRef(pendingUploads);
   useEffect(() => {
     pendingUploadsRef.current = pendingUploads;
@@ -5248,120 +5208,15 @@ export function MessagingWorkspace({
     }).format(date);
   }
 
-  /** Writes into a composer through the native setter so onChange (mentions, typing) still runs. */
-  function writeComposer(
-    surface: UploadState["surface"],
-    transform: (value: string, start: number, end: number) => { cursorEnd: number; cursorStart: number; value: string },
-  ) {
-    const element = surface === "thread" ? threadComposerRef.current : composerRef.current;
-    if (!element || element.disabled) return;
-    const result = transform(element.value, element.selectionStart, element.selectionEnd);
-    element.value = result.value;
-    element.setSelectionRange(result.cursorStart, result.cursorEnd);
-    element.dispatchEvent(new Event("input", { bubbles: true }));
-    element.focus();
-  }
-
-  function applyFormat(surface: UploadState["surface"], kind: ComposerFormat) {
-    writeComposer(surface, (value, start, end) => {
-      const selected = value.slice(start, end);
-      if (kind === "list") {
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        const block = value.slice(lineStart, end);
-        const listed = block
-          .split("\n")
-          .map((line) => (line.startsWith("- ") ? line : `- ${line}`))
-          .join("\n");
-        const next = value.slice(0, lineStart) + listed + value.slice(end);
-        const cursor = lineStart + listed.length;
-        return { cursorEnd: cursor, cursorStart: cursor, value: next };
-      }
-      if (kind === "link") {
-        const label = selected || ui.linkText;
-        const inserted = `[${label}](https://)`;
-        const next = value.slice(0, start) + inserted + value.slice(end);
-        const urlStart = start + label.length + 3;
-        return { cursorEnd: urlStart + 8, cursorStart: urlStart, value: next };
-      }
-      const marker =
-        kind === "bold" ? "**" : kind === "italic" ? "_" : kind === "strike" ? "~~" : selected.includes("\n") ? "```" : "`";
-      // Pressing the same button again at the end of the token steps out of it
-      // (like turning Bold off), instead of nesting an empty pair.
-      if (start === end && marker !== "```" && value.startsWith(marker, start)) {
-        const cursor = start + marker.length;
-        return { cursorEnd: cursor, cursorStart: cursor, value };
-      }
-      const open = marker === "```" ? "```\n" : marker;
-      const close = marker === "```" ? "\n```" : marker;
-      const next = value.slice(0, start) + open + selected + close + value.slice(end);
-      return {
-        cursorEnd: start + open.length + selected.length,
-        cursorStart: start + open.length,
-        value: next,
-      };
-    });
-  }
-
-  function insertText(surface: UploadState["surface"], text: string) {
-    writeComposer(surface, (value, start, end) => {
-      const next = value.slice(0, start) + text + value.slice(end);
-      const cursor = start + text.length;
-      return { cursorEnd: cursor, cursorStart: cursor, value: next };
-    });
-  }
-
-  /** Dictated text goes in at the cursor for editing; it is never sent on its own. */
+  /** Dictated or voice-panel text goes in at the cursor for editing; it is never sent on its own. */
   function insertDictation(text: string, surface: UploadState["surface"]) {
-    writeComposer(surface, (value, start, end) => {
-      const before = start > 0 && !/\s/u.test(value[start - 1] ?? "") ? " " : "";
-      const after = end < value.length && !/\s/u.test(value[end] ?? "") ? " " : "";
-      const inserted = `${before}${text}${after}`;
-      const next = value.slice(0, start) + inserted + value.slice(end);
-      const cursor = start + inserted.length;
-      return { cursorEnd: cursor, cursorStart: cursor, value: next };
-    });
+    insertComposerDictation(surface === "thread" ? threadComposerRef.current : composerRef.current, text);
   }
 
   function openVoicePanel() {
     closeThread(false);
     setProfilePerson(null);
     setVoicePanelOpen(true);
-  }
-
-  function insertEmoji(shortname: string, surface: UploadState["surface"]) {
-    const character = EMOJI_PICKER_EMOJIS.find((entry) => entry.shortname === shortname)?.character;
-    insertText(surface, character ?? `:${shortname}:`);
-  }
-
-  function insertMentionTrigger(surface: UploadState["surface"]) {
-    writeComposer(surface, (value, start, end) => {
-      const needsSpace = start > 0 && !/\s/u.test(value[start - 1] ?? "");
-      const text = `${needsSpace ? " " : ""}@`;
-      const next = value.slice(0, start) + text + value.slice(end);
-      const cursor = start + text.length;
-      return { cursorEnd: cursor, cursorStart: cursor, value: next };
-    });
-  }
-
-  function renderFormatButtons(surface: UploadState["surface"]) {
-    const buttons: Array<{ icon: ReactNode; kind: ComposerFormat; label: string }> = [
-      { icon: <Bold aria-hidden="true" />, kind: "bold", label: ui.bold },
-      { icon: <Italic aria-hidden="true" />, kind: "italic", label: ui.italic },
-      { icon: <Strikethrough aria-hidden="true" />, kind: "strike", label: ui.strike },
-      { icon: <Code aria-hidden="true" />, kind: "code", label: ui.code },
-      { icon: <Link2 aria-hidden="true" />, kind: "link", label: ui.link },
-      { icon: <List aria-hidden="true" />, kind: "list", label: ui.list },
-    ];
-    return buttons.map((button) => (
-      <ChatToolbarButton
-        key={button.kind}
-        label={button.label}
-        onClick={() => applyFormat(surface, button.kind)}
-        onMouseDown={(event) => event.preventDefault()}
-      >
-        {button.icon}
-      </ChatToolbarButton>
-    ));
   }
 
   function renderUploadChip(pending: PendingUpload) {
@@ -5648,13 +5503,7 @@ export function MessagingWorkspace({
       message.sender.username === "openmeet" ||
       message.sender.username === MEETING_AGENT_USERNAME ||
       (selectedRoom?.kind === "ai" && message.sender.id !== self?.rcUserId);
-    if (assistant) {
-      return (
-        <span className="flex size-9 items-center justify-center rounded-lg bg-soft-primary">
-          <BrandIcon className="text-primary" icon="mark" size="md" />
-        </span>
-      );
-    }
+    if (assistant) return <OpenMeetAiAvatar />;
     return (
       <Avatar
         alt={senderDisplayName(message)}
@@ -5907,72 +5756,61 @@ export function MessagingWorkspace({
               state={composerMention?.surface === "thread" ? composerMention : null}
             />
           </div>
-          <ChatComposer
+          <MessageComposer
+            attachDisabled={threadLoading || !threadParent || Boolean(uploadState)}
+            busy={threadSending || uploadState?.surface === "thread"}
+            canSend={
+              !uploadState && Boolean(threadParent) && Boolean(threadComposerText.trim() || threadUploads.length)
+            }
+            disabled={threadSending || threadLoading || !threadParent}
             dragging={dragSurface === "thread"}
             dropLabel={copy.dropFile}
+            formatting={false}
             header={threadUploads.length ? threadUploads.map((pending) => renderUploadChip(pending)) : undefined}
+            inputAria={{
+              "aria-activedescendant":
+                composerMention?.surface === "thread" && composerMention.suggestions.length
+                  ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
+                  : undefined,
+              "aria-autocomplete": "list",
+              "aria-controls": composerMention?.surface === "thread" ? "portal-messaging-thread-mentions" : undefined,
+              "aria-expanded": composerMention?.surface === "thread",
+              "aria-haspopup": "listbox",
+              role: "combobox",
+            }}
+            inputLabel={copy.writeReply}
+            inputRef={threadComposerRef}
+            isArabic={isArabic}
+            maxHeightClassName="max-h-48"
+            name="threadReply"
+            onAttach={() => threadUploadInputRef.current?.click()}
+            onChange={(event) => changeComposer(event, "thread")}
             onDragEnter={(event) => dragUpload(event, "thread")}
             onDragLeave={leaveUpload}
             onDragOver={(event) => dragUpload(event, "thread")}
             onDrop={(event) => dropUpload(event, "thread")}
-            toolbar={
-              <>
-                <ChatToolbarButton
+            onKeyDown={threadComposerKeyDown}
+            onPaste={(event) => pasteUpload(event, "thread")}
+            onSend={() => void sendThreadMessage()}
+            placeholder={copy.writeReply}
+            sendLabel={copy.sendReply}
+            sendTitle={copy.sendReply}
+            tools={
+              <label className="ms-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 truncate text-[12px] text-secondary-foreground">
+                <input
+                  checked={threadBroadcast}
+                  className="size-3.5 accent-[var(--primary)]"
                   disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
-                  label={copy.attachFile}
-                  onClick={() => threadUploadInputRef.current?.click()}
-                >
-                  <Plus aria-hidden="true" />
-                </ChatToolbarButton>
-                <span className="portal-chat-emoji-trigger">
-                  <EmojiPicker
-                    disabled={threadSending}
-                    onSelect={(shortname) => insertEmoji(shortname, "thread")}
-                    triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    triggerIcon={<Smile aria-hidden="true" className="size-4" />}
-                    triggerLabel={ui.emoji}
-                  />
+                  onChange={(event) => setThreadBroadcast(event.target.checked)}
+                  type="checkbox"
+                />
+                <span className="truncate">
+                  {selectedRoom?.kind === "direct" ? copy.alsoSendToConversation : copy.alsoSendToChannel}
                 </span>
-                <ChatToolbarButton
-                  disabled={threadSending}
-                  label={ui.mention}
-                  onClick={() => insertMentionTrigger("thread")}
-                >
-                  <AtSign aria-hidden="true" />
-                </ChatToolbarButton>
-                <label className="ms-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 truncate text-[12px] text-secondary-foreground">
-                  <input
-                    checked={threadBroadcast}
-                    className="size-3.5 accent-[var(--primary)]"
-                    disabled={threadSending || threadLoading || !threadParent || Boolean(uploadState)}
-                    onChange={(event) => setThreadBroadcast(event.target.checked)}
-                    type="checkbox"
-                  />
-                  <span className="truncate">
-                    {selectedRoom?.kind === "direct" ? copy.alsoSendToConversation : copy.alsoSendToChannel}
-                  </span>
-                </label>
-                <span className="flex-1" />
-                <DictationButton
-                  appearance="composer"
-                  disabled={threadSending || threadLoading || !threadParent}
-                  isArabic={isArabic}
-                  onTranscript={(text) => insertDictation(text, "thread")}
-                />
-                <ChatSendButton
-                  busy={threadSending || uploadState?.surface === "thread"}
-                  disabled={
-                    threadSending ||
-                    Boolean(uploadState) ||
-                    !threadParent ||
-                    (!threadComposerText.trim() && !threadUploads.length)
-                  }
-                  label={copy.sendReply}
-                  onClick={() => void sendThreadMessage()}
-                  title={copy.sendReply}
-                />
-              </>
+              </label>
             }
+            toolsDisabled={threadSending}
+            value={threadComposerText}
           >
             <input
               accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
@@ -5983,31 +5821,7 @@ export function MessagingWorkspace({
               tabIndex={-1}
               type="file"
             />
-            <MarkdownComposerInput
-              aria-activedescendant={
-                composerMention?.surface === "thread" && composerMention.suggestions.length
-                  ? `portal-messaging-thread-mentions-${composerMention.activeIndex}`
-                  : undefined
-              }
-              aria-autocomplete="list"
-              aria-controls={composerMention?.surface === "thread" ? "portal-messaging-thread-mentions" : undefined}
-              aria-expanded={composerMention?.surface === "thread"}
-              aria-haspopup="listbox"
-              aria-label={copy.writeReply}
-              className="portal-chat-textarea block max-h-48 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
-              dir="auto"
-              disabled={threadSending || threadLoading || !threadParent}
-              maxLength={5_000}
-              name="threadReply"
-              onChange={(event) => changeComposer(event, "thread")}
-              onKeyDown={threadComposerKeyDown}
-              onPaste={(event) => pasteUpload(event, "thread")}
-              placeholder={copy.writeReply}
-              ref={threadComposerRef}
-              role="combobox"
-              value={threadComposerText}
-            />
-          </ChatComposer>
+          </MessageComposer>
         </div>
       </>
     );
@@ -6650,6 +6464,11 @@ export function MessagingWorkspace({
                     />
                   </div>
                 ) : null}
+                {selectedRoom.kind === "private" &&
+                selectedRoom.name.startsWith("meeting-") &&
+                meetingAgentRuns.awaitingReply(new Set(messages.map((message) => message.id))) ? (
+                  <MeetingAgentWorkingRow />
+                ) : null}
                 <div ref={messageEndRef} />
               </div>
             </div>
@@ -6713,9 +6532,18 @@ export function MessagingWorkspace({
                   />
                     </div>
                   ) : null}
-                  <ChatComposer
+                  <MessageComposer
+                    attachDisabled={Boolean(uploadState)}
+                    busy={sending || uploadState?.surface === "timeline"}
+                    canSend={!uploadState && Boolean(composerText.trim() || timelineUploads.length)}
+                    disabled={sending}
                     dragging={dragSurface === "timeline"}
                     dropLabel={copy.dropFile}
+                    endTools={
+                      selectedRoom.kind === "ai" ? (
+                        <VoiceModeButton appearance="composer" isArabic={isArabic} onOpen={openVoicePanel} />
+                      ) : null
+                    }
                     header={
                       composerQuote || timelineUploads.length ? (
                         <>
@@ -6736,96 +6564,42 @@ export function MessagingWorkspace({
                         </>
                       ) : undefined
                     }
+                    inputAria={{
+                      "aria-activedescendant":
+                        composerMention?.surface === "timeline" && composerMention.suggestions.length
+                          ? `portal-messaging-timeline-mentions-${composerMention.activeIndex}`
+                          : undefined,
+                      "aria-autocomplete": "list",
+                      "aria-controls": composerMention?.surface === "timeline" ? "portal-messaging-timeline-mentions" : undefined,
+                      "aria-expanded": composerMention?.surface === "timeline",
+                      "aria-haspopup": "listbox",
+                      role: "combobox",
+                    }}
+                    inputLabel={copy.typeMessage}
+                    inputRef={composerRef}
+                    isArabic={isArabic}
+                    mention={selectedRoom.kind !== "ai"}
+                    name="message"
+                    onAttach={selectedRoom.kind !== "ai" ? () => uploadInputRef.current?.click() : undefined}
+                    onChange={(event) => changeComposer(event, "timeline")}
                     onDragEnter={(event) => dragUpload(event, "timeline")}
                     onDragLeave={leaveUpload}
                     onDragOver={(event) => dragUpload(event, "timeline")}
                     onDrop={(event) => dropUpload(event, "timeline")}
-                    toolbar={
-                      <>
-                        {selectedRoom.kind !== "ai" ? (
-                          <DropdownMenu.Simple
-                            trigger={
-                              <ChatToolbarButton
-                                disabled={sending || Boolean(uploadState)}
-                                label={isArabic ? "إضافة" : "Add"}
-                              >
-                                <Plus aria-hidden="true" />
-                              </ChatToolbarButton>
-                            }
-                          >
-                            <DropdownMenu.Popup align="start" dir={isArabic ? "rtl" : "ltr"} side="top" width="md">
-                              <DropdownMenu.Items>
-                                <DropdownMenu.Item
-                                  icon={<Paperclip className="size-4" />}
-                                  onClick={() => uploadInputRef.current?.click()}
-                                >
-                                  {copy.attachFile}
-                                </DropdownMenu.Item>
-                                <DropdownMenu.Item icon={<Mic className="size-4" />} onClick={() => setRecordingVoice(true)}>
-                                  {isArabic ? "تسجيل رسالة صوتية" : "Record a voice message"}
-                                </DropdownMenu.Item>
-                              </DropdownMenu.Items>
-                            </DropdownMenu.Popup>
-                          </DropdownMenu.Simple>
-                        ) : null}
-                        <ChatToolbarButton
-                          active={formattingOpen}
-                          aria-expanded={formattingOpen}
-                          label={isArabic ? "أدوات التنسيق" : "Formatting"}
-                          onClick={() => setFormattingOpen((current) => !current)}
-                        >
-                          <Type aria-hidden="true" />
-                        </ChatToolbarButton>
-                        {formattingOpen ? (
-                          <span className="flex items-center gap-0.5 max-sm:order-first max-sm:basis-full" data-slot="composer-formatting">
-                            {renderFormatButtons("timeline")}
-                          </span>
-                        ) : null}
-                        <span className="portal-chat-emoji-trigger">
-                          <EmojiPicker
-                            disabled={sending}
-                            onSelect={(shortname) => insertEmoji(shortname, "timeline")}
-                            triggerClassName="inline-flex size-8 items-center justify-center rounded-full text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                            triggerIcon={<Smile aria-hidden="true" className="size-4" />}
-                            triggerLabel={ui.emoji}
-                          />
-                        </span>
-                        {selectedRoom.kind !== "ai" ? (
-                          <ChatToolbarButton
-                            disabled={sending}
-                            label={ui.mention}
-                            onClick={() => insertMentionTrigger("timeline")}
-                          >
-                            <AtSign aria-hidden="true" />
-                          </ChatToolbarButton>
-                        ) : null}
-                        <span className="flex-1" />
-                        <DictationButton
-                          appearance="composer"
-                          disabled={sending}
-                          isArabic={isArabic}
-                          onTranscript={(text) => insertDictation(text, "timeline")}
-                        />
-                        {selectedRoom.kind === "ai" ? (
-                          <VoiceModeButton
-                            appearance="composer"
-                            isArabic={isArabic}
-                            onOpen={openVoicePanel}
-                          />
-                        ) : null}
-                        <ChatSendButton
-                          busy={sending || uploadState?.surface === "timeline"}
-                          disabled={
-                            sending ||
-                            Boolean(uploadState) ||
-                            (!composerText.trim() && !timelineUploads.length)
-                          }
-                          label={copy.send}
-                          onClick={() => void sendMessage()}
-                          title={`${copy.send} (Enter)`}
-                        />
-                      </>
+                    onKeyDown={composerKeyDown}
+                    onPaste={(event) => pasteUpload(event, "timeline")}
+                    onRecordVoice={() => setRecordingVoice(true)}
+                    onSend={() => void sendMessage()}
+                    placeholder={
+                      selectedRoom.kind === "ai"
+                        ? ui.askAi
+                        : isArabic
+                          ? `رسالة إلى ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
+                          : `Message ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
                     }
+                    sendLabel={copy.send}
+                    toolsDisabled={sending}
+                    value={composerText}
                   >
                     <input
                       accept={MESSAGING_UPLOAD_ACCEPT_WITH_EXTENSIONS}
@@ -6837,37 +6611,7 @@ export function MessagingWorkspace({
                       tabIndex={-1}
                       type="file"
                     />
-                    <MarkdownComposerInput
-                      aria-activedescendant={
-                        composerMention?.surface === "timeline" && composerMention.suggestions.length
-                          ? `portal-messaging-timeline-mentions-${composerMention.activeIndex}`
-                          : undefined
-                      }
-                      aria-autocomplete="list"
-                      aria-controls={composerMention?.surface === "timeline" ? "portal-messaging-timeline-mentions" : undefined}
-                      aria-expanded={composerMention?.surface === "timeline"}
-                      aria-haspopup="listbox"
-                      aria-label={copy.typeMessage}
-                      className="portal-chat-textarea block max-h-60 min-h-[44px] w-full overflow-y-auto bg-transparent px-4 pb-1 pt-3 text-[15px] leading-[1.45] text-foreground outline-none max-sm:text-[16px]"
-                      dir="auto"
-                      disabled={sending}
-                      maxLength={5_000}
-                      name="message"
-                      onChange={(event) => changeComposer(event, "timeline")}
-                      onKeyDown={composerKeyDown}
-                      onPaste={(event) => pasteUpload(event, "timeline")}
-                      placeholder={
-                        selectedRoom.kind === "ai"
-                          ? ui.askAi
-                          : isArabic
-                            ? `رسالة إلى ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
-                            : `Message ${selectedRoom.kind === "channel" ? "#" : ""}${selectedRoom.displayName}`
-                      }
-                      ref={composerRef}
-                      role="combobox"
-                      value={composerText}
-                    />
-                  </ChatComposer>
+                  </MessageComposer>
                   <div className="flex h-5 items-center gap-2 px-1 pt-1 text-[12px] text-muted-foreground" aria-live="polite" role="status">
                     {typingStatus ? (
                       <span className="truncate" dir="auto">

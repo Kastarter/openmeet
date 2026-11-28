@@ -60,7 +60,7 @@ export function meetingAiTools(context: MeetingAiToolContext): ToolHandler[] {
       const format = formats.includes(record.format as MeetingAiFileFormat) ? (record.format as MeetingAiFileFormat) : "markdown";
       const content = typeof record.content === "string" ? record.content : "";
       const extension = format === "markdown" ? "md" : format;
-      const step = { id: toolUseId, kind: "file" as const, label: `Creating ${title}.${extension}` };
+      const step = { id: toolUseId, kind: "file" as const, label: `Writing ${title}.${extension}` };
       context.report({ ...step, status: "running" });
 
       try {
