@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, DropdownMenu, EmptyState, FileTypeIcon, Tooltip, cn, toast } from "@openmeet/ui";
+import { Badge, Button, DropdownMenu, EmptyState, FileTypeIcon, Tooltip, toast } from "@openmeet/ui";
 import {
   ArrowLeft,
   FilePlus2,
@@ -9,16 +9,26 @@ import {
   Maximize,
   Minus,
   Plus,
+  Redo2,
+  Undo2,
   Upload,
   WifiOff,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import { BrandSymbol } from "@/components/brand-logo";
 import { useConfirmDialog } from "@/components/confirm-dialog";
 import { useActiveCall } from "@/components/call-session-provider";
+import {
+  CANVAS_CLIPBOARD_PREFIX,
+  type CanvasElement,
+  duplicateElements,
+  type ElementColor,
+  newElementId,
+  sanitizeElement,
+} from "@/lib/spaces/canvas-elements";
 import { parseSpaceSignal, sanitizeRect, type SpaceRole } from "@/lib/spaces/shared";
 import type { AttachableFileDto, SpaceBootstrapDto, SpaceItemDto } from "@/lib/spaces/types";
 
@@ -32,9 +42,12 @@ import {
   useConnectionStatus,
   useYjsVersion,
 } from "./collab";
+import { CanvasToolbar, TOOL_KEYS, type ToolState } from "./canvas-toolbar";
 import { SpacePeopleProvider } from "./comments";
+import { downloadExport, saveVersion } from "./export-menu";
+import { SelectionToolbar } from "./selection-toolbar";
 import { PresenceBar } from "./presence";
-import { type CanvasHandle, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
+import { type CanvasHandle, type CanvasOps, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
 import type { CardMenuAction } from "./space-card";
 import { SpaceFocus } from "./space-focus";
 
@@ -154,6 +167,15 @@ function readLayouts(map: Y.Map<unknown>, items: SpaceItemDto[]) {
   return layouts;
 }
 
+function readElements(map: Y.Map<unknown>) {
+  const elements: CanvasElement[] = [];
+  map.forEach((value, id) => {
+    const element = sanitizeElement(id, value);
+    if (element) elements.push(element);
+  });
+  return elements.sort((left, right) => left.z - right.z);
+}
+
 function presenceUsers(states: Map<number, CanvasPresence>, selfId: string) {
   const byUser = new Map<string, { clientId: number; state: CanvasPresence; user: PresenceUser }>();
   states.forEach((state, clientId) => {
@@ -185,7 +207,12 @@ function SpaceWorkspaceInner({
   );
   const [items, setItems] = useState<SpaceItemDto[]>(bootstrap.items);
   const [attachable, setAttachable] = useState<AttachableFileDto[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const selectedId = selectedIds.size === 1 ? [...selectedIds][0] : null;
+  const setSelectedId = useCallback((id: string | null) => setSelectedIds(id ? new Set([id]) : new Set()), []);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [tool, setToolState] = useState<ToolState>({ color: "blue", connector: "arrow", shape: "rect", stickyColor: "yellow", tool: "select" });
+  const setTool = useCallback((next: Partial<ToolState>) => setToolState((current) => ({ ...current, ...next })), []);
   const [openItemId, setOpenItemId] = useState<string | null>(initialItemId);
   const [focusThreadId, setFocusThreadId] = useState<string | null>(initialThreadId);
   const [renameRequest, setRenameRequest] = useState(0);
@@ -210,6 +237,48 @@ function SpaceWorkspaceInner({
   useEffect(() => {
     layoutsRef.current = layouts;
   });
+
+  const elementsMap = useMemo(() => client.canvasDoc.getMap<unknown>("elements"), [client]);
+  const elementsVersion = useYjsVersion(elementsMap);
+  const elements = useMemo(
+    () => readElements(elementsMap),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [elementsMap, elementsVersion],
+  );
+  const elementsRef = useRef(elements);
+  useEffect(() => {
+    elementsRef.current = elements;
+  });
+
+  // Undo and redo are per person: only this tab's own changes are tracked.
+  // Created in an effect (not a memo): a destroyed manager stops tracking, and
+  // React may run effect cleanups more than once in development.
+  const [undoManager, setUndoManager] = useState<Y.UndoManager | null>(null);
+  useEffect(() => {
+    const manager = new Y.UndoManager([layoutMap, elementsMap], { captureTimeout: 400 });
+    setUndoManager(manager);
+    if (process.env.NODE_ENV !== "production") {
+      (window as unknown as { __openMeetSpaceUndo?: Y.UndoManager }).__openMeetSpaceUndo = manager;
+    }
+    return () => manager.destroy();
+  }, [elementsMap, layoutMap]);
+  const undoManagerRef = useRef<Y.UndoManager | null>(null);
+  useEffect(() => {
+    undoManagerRef.current = undoManager;
+  }, [undoManager]);
+  const [undoState, setUndoState] = useState({ redo: false, undo: false });
+  useEffect(() => {
+    if (!undoManager) return;
+    const update = () => setUndoState({ redo: undoManager.canRedo(), undo: undoManager.canUndo() });
+    undoManager.on("stack-item-added", update);
+    undoManager.on("stack-item-popped", update);
+    undoManager.on("stack-cleared", update);
+    return () => {
+      undoManager.off("stack-item-added", update);
+      undoManager.off("stack-item-popped", update);
+      undoManager.off("stack-cleared", update);
+    };
+  }, [undoManager]);
 
   const refreshItems = useCallback(async () => {
     try {
@@ -388,17 +457,32 @@ function SpaceWorkspaceInner({
     },
     [canEdit, layoutMap],
   );
-  const bringToFront = useCallback(
-    (id: string) => {
-      if (!canEdit) return;
-      const current = layoutsRef.current.get(id);
-      if (!current) return;
-      const maxZ = Math.max(0, ...[...layoutsRef.current.values()].map((layout) => layout.z));
-      if (current.z === maxZ && [...layoutsRef.current.values()].filter((layout) => layout.z === maxZ).length === 1) return;
-      writeLayout(id, { ...current, z: maxZ + 1 });
-    },
-    [canEdit, writeLayout],
+  const ops: CanvasOps = useMemo(
+    () => ({
+      deleteElements: (ids) => {
+        if (!canEdit) return;
+        client.canvasDoc.transact(() => ids.forEach((id) => elementsMap.delete(id)));
+      },
+      setElement: (element) => {
+        if (!canEdit) return;
+        const { id, ...rest } = element;
+        elementsMap.set(id, rest);
+      },
+      checkpoint: () => undoManagerRef.current?.stopCapturing(),
+      setLayout: writeLayout,
+      transact: (fn) => client.canvasDoc.transact(fn),
+    }),
+    [canEdit, client, elementsMap, writeLayout],
   );
+
+  const topZ = useCallback(() => {
+    let value = 0;
+    layoutsRef.current.forEach((layout) => {
+      value = Math.max(value, layout.z);
+    });
+    for (const element of elementsRef.current) value = Math.max(value, element.z);
+    return value;
+  }, []);
 
   // First paint: frame every card.
   const fittedRef = useRef(false);
@@ -516,6 +600,107 @@ function SpaceWorkspaceInner({
     [confirm, items, layoutMap, openItemId, selectedId, target],
   );
 
+  /** Deletes the selection: canvas elements at once, files after one confirm. */
+  const removeSelection = useCallback(
+    async (ids: Set<string>) => {
+      if (!canEdit) return;
+      const elementIds = elementsRef.current.filter((element) => ids.has(element.id)).map((element) => element.id);
+      const cards = items.filter((item) => ids.has(item.id));
+      if (elementIds.length) ops.deleteElements(elementIds);
+      setSelectedIds(new Set());
+      if (cards.length === 1) {
+        await removeItem(cards[0].id);
+      } else if (cards.length > 1) {
+        const confirmed = await confirm({
+          confirmLabel: "Remove",
+          description: "Files stay in the meeting's Files. Docs and sheets made here are deleted for everyone.",
+          destructive: true,
+          title: `Remove ${cards.length} files from the Space?`,
+        });
+        if (!confirmed) return;
+        for (const card of cards) {
+          try {
+            await spaceFetch(target, `/items/${encodeURIComponent(card.id)}`, { method: "DELETE" });
+            layoutMap.delete(card.id);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not remove it.");
+          }
+        }
+        setItems((current) => current.filter((entry) => !cards.some((card) => card.id === entry.id)));
+      }
+    },
+    [canEdit, confirm, items, layoutMap, ops, removeItem, target],
+  );
+
+  // ---- Clipboard: canvas elements copy as JSON, plain text pastes as a text box.
+  useEffect(() => {
+    const editable = (element: EventTarget | null) =>
+      element instanceof HTMLElement && (element.isContentEditable || ["INPUT", "TEXTAREA"].includes(element.tagName) || Boolean(element.closest("[data-card-body]")));
+    const copySelection = (event: ClipboardEvent) => {
+      const chosen = elementsRef.current.filter((element) => selectedIds.has(element.id));
+      if (!chosen.length) return false;
+      event.clipboardData?.setData("text/plain", CANVAS_CLIPBOARD_PREFIX + JSON.stringify(chosen));
+      event.preventDefault();
+      return true;
+    };
+    const onCopy = (event: ClipboardEvent) => {
+      if (editable(event.target) || editingId) return;
+      copySelection(event);
+    };
+    const onCut = (event: ClipboardEvent) => {
+      if (editable(event.target) || editingId || !canEdit) return;
+      if (copySelection(event)) ops.deleteElements([...selectedIds]);
+    };
+    let pasteCount = 0;
+    const onPaste = (event: ClipboardEvent) => {
+      if (editable(event.target) || editingId || !canEdit) return;
+      const text = event.clipboardData?.getData("text/plain") ?? "";
+      if (!text) return;
+      event.preventDefault();
+      if (text.startsWith(CANVAS_CLIPBOARD_PREFIX)) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(text.slice(CANVAS_CLIPBOARD_PREFIX.length));
+        } catch {
+          return;
+        }
+        if (!Array.isArray(parsed)) return;
+        const source = parsed
+          .slice(0, 500)
+          .map((value) => (value && typeof value === "object" ? sanitizeElement(String((value as { id?: unknown }).id ?? ""), value) : null))
+          .filter((value): value is CanvasElement => value !== null);
+        pasteCount += 1;
+        const offset = 24 * pasteCount;
+        const copies = duplicateElements(source, { x: offset, y: offset }, topZ());
+        ops.transact(() => copies.forEach((element) => ops.setElement(element)));
+        setSelectedIds(new Set(copies.map((element) => element.id)));
+        return;
+      }
+      const center = canvasRef.current?.viewCenterWorld() ?? { x: 0, y: 0 };
+      const id = newElementId();
+      ops.setElement({ color: "gray", createdBy: bootstrap.me.id, fontSize: 20, h: 30, id, text: text.slice(0, 4000), type: "text", w: 320, x: Math.round(center.x - 160), y: Math.round(center.y), z: topZ() + 1 });
+      setSelectedIds(new Set([id]));
+    };
+    window.addEventListener("copy", onCopy);
+    window.addEventListener("cut", onCut);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("copy", onCopy);
+      window.removeEventListener("cut", onCut);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [bootstrap.me.id, canEdit, editingId, ops, selectedIds, topZ]);
+
+  const recolorSelection = useCallback(
+    (color: ElementColor) => {
+      const chosen = elementsRef.current.filter((element) => selectedIds.has(element.id));
+      ops.transact(() => chosen.forEach((element) => ops.setElement({ ...element, color })));
+      if (chosen.some((element) => element.type === "sticky")) setTool({ stickyColor: color });
+      if (chosen.some((element) => element.type !== "sticky")) setTool({ color });
+    },
+    [ops, selectedIds, setTool],
+  );
+
   const renameItem = useCallback(
     async (id: string, title: string) => {
       const trimmed = title.trim();
@@ -540,8 +725,15 @@ function SpaceWorkspaceInner({
       }
       if (action === "download") window.location.assign(spaceFileUrl(target, id, { download: "1" }));
       if (action === "remove") void removeItem(id);
+      if (action.startsWith("export:")) {
+        void downloadExport(target, id, action.slice("export:".length) as Parameters<typeof downloadExport>[2]);
+      }
+      if (action === "version") {
+        const item = items.find((entry) => entry.id === id);
+        if (item) void saveVersion(target, id, item.kind === "sheet" ? "xlsx" : "docx");
+      }
     },
-    [openItem, removeItem, target],
+    [items, openItem, removeItem, target],
   );
 
   // ---- Keyboard ------------------------------------------------------------
@@ -552,6 +744,41 @@ function SpaceWorkspaceInner({
       if (document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
       const mod = event.metaKey || event.ctrlKey;
       if (openItemId) return;
+      if (element?.closest("[data-card-body]")) return;
+      const key = event.key.toLowerCase();
+      if (mod && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) undoManager?.redo();
+        else undoManager?.undo();
+        return;
+      }
+      if (mod && key === "y") {
+        event.preventDefault();
+        undoManager?.redo();
+        return;
+      }
+      if (mod && key === "a") {
+        event.preventDefault();
+        setSelectedIds(new Set([...items.map((item) => item.id), ...elementsRef.current.map((entry) => entry.id)]));
+        return;
+      }
+      if (mod && key === "d" && canEdit) {
+        event.preventDefault();
+        const chosen = elementsRef.current.filter((entry) => selectedIds.has(entry.id));
+        if (!chosen.length) return;
+        const copies = duplicateElements(chosen, { x: 24, y: 24 }, topZ());
+        ops.transact(() => copies.forEach((copy) => ops.setElement(copy)));
+        setSelectedIds(new Set(copies.map((copy) => copy.id)));
+        return;
+      }
+      if (!mod && !event.altKey && !editingId && TOOL_KEYS[key] && !event.repeat) {
+        const next = TOOL_KEYS[key];
+        if (canEdit || next.tool === "select" || next.tool === "hand" || next.tool === "comment") {
+          event.preventDefault();
+          setTool(next);
+        }
+        return;
+      }
       if (mod && (event.key === "=" || event.key === "+")) {
         event.preventDefault();
         canvasRef.current?.zoomBy(1.25);
@@ -567,17 +794,23 @@ function SpaceWorkspaceInner({
         canvasRef.current?.fitAll({ animate: true });
       } else if (event.key === "Escape") {
         if (followingId) setFollowingId(null);
-        else setSelectedId(null);
+        else if (tool.tool !== "select") setTool({ tool: "select" });
+        else setSelectedIds(new Set());
       } else if (event.key === "Enter" && selectedId) {
-        openItem(selectedId);
-      } else if ((event.key === "Delete" || event.key === "Backspace") && selectedId && canEdit) {
         event.preventDefault();
-        void removeItem(selectedId);
+        if (elementsRef.current.some((entry) => entry.id === selectedId && entry.type !== "connector" && entry.type !== "path")) {
+          if (canEdit) setEditingId(selectedId);
+        } else if (items.some((item) => item.id === selectedId)) {
+          openItem(selectedId);
+        }
+      } else if ((event.key === "Delete" || event.key === "Backspace") && selectedIds.size && canEdit) {
+        event.preventDefault();
+        void removeSelection(selectedIds);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [canEdit, followingId, openItem, openItemId, removeItem, selectedId]);
+  }, [canEdit, editingId, followingId, items, openItem, openItemId, ops, removeSelection, selectedId, selectedIds, setTool, tool.tool, topZ, undoManager]);
 
   const openItemDto = openItemId ? (items.find((item) => item.id === openItemId) ?? null) : null;
   useEffect(() => {
@@ -607,19 +840,20 @@ function SpaceWorkspaceInner({
       }}
       trigger={
         <Button
-          appearance="solid"
-          className="shrink-0"
+          appearance="soft"
+          aria-label="Add a file"
+          className="h-10 shrink-0 gap-1.5 rounded-[10px] px-3"
           data-testid="space-add"
           loading={uploading > 0}
           size="sm"
           startIcon={<Plus className="size-4" />}
-          variant="primary"
+          variant="secondary"
         >
-          <span className="hidden sm:inline">Add</span>
+          <span className="hidden sm:inline">Add file</span>
         </Button>
       }
     >
-      <DropdownMenu.Popup align="end" className="w-64 bg-dialog">
+      <DropdownMenu.Popup align="end" className="w-64 bg-dialog" side="top" sideOffset={10}>
         <DropdownMenu.Items>
           <DropdownMenu.Item icon={<FileText className="size-4" />} onClick={() => void createNative("doc")}>
             New doc
@@ -701,7 +935,6 @@ function SpaceWorkspaceInner({
           onSummon={summon}
           others={otherUsers}
         />
-        {addMenu}
         <input
           className="hidden"
           multiple
@@ -719,26 +952,57 @@ function SpaceWorkspaceInner({
         <SpaceCanvas
           canEdit={canEdit}
           commentCounts={commentCounts}
+          editingId={editingId}
+          elements={elements}
           followColor={followedUser?.color ?? null}
           items={items}
           layouts={layouts}
-          onBringToFront={bringToFront}
+          meId={bootstrap.me.id}
           onCardMenu={handleCardMenu}
+          onCommentAt={(itemId) => {
+            if (!itemId) {
+              toast("Click a file to comment on it", { id: "space-comment-hint" });
+              return;
+            }
+            setTool({ tool: "select" });
+            openItem(itemId);
+          }}
           onCursor={setCursor}
           onDropFiles={(files, at) => void uploadFiles(files, at)}
-          onLayoutChange={writeLayout}
-          onOpen={openItem}
-          onSelect={setSelectedId}
+          onEditingChange={setEditingId}
+          onEnter={(id) => {
+            if (id) openItem(id);
+          }}
+          onSelectionChange={setSelectedIds}
+          onToolChange={setTool}
           onUserGesture={stopFollowing}
           onViewChange={onViewChange}
           openers={openers}
+          ops={ops}
           ref={canvasRef}
           remoteCursors={remoteCursors}
-          selectedId={selectedId}
+          selectedIds={selectedIds}
+          selectionToolbar={
+            canEdit && elements.some((element) => selectedIds.has(element.id))
+              ? (rect) => (
+                  <SelectionToolbar
+                    onColor={recolorSelection}
+                    onDelete={() => void removeSelection(selectedIds)}
+                    rect={rect}
+                    value={elements.find((element) => selectedIds.has(element.id))?.color ?? "blue"}
+                  />
+                )
+              : undefined
+          }
           target={target}
+          tool={tool}
         />
 
-        {items.length === 0 ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
+          <CanvasToolbar addSlot={addMenu} canEdit={canEdit} onChange={setTool} state={tool} />
+        </div>
+
+        {items.length === 0 && elements.length === 0 && tool.tool === "select" ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
             <div className="pointer-events-auto max-w-sm rounded-2xl border border-border bg-dialog p-6 text-center shadow-lg">
               <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-soft-primary text-primary">
@@ -799,7 +1063,38 @@ function SpaceWorkspaceInner({
         ) : null}
 
         {/* Bottom right, or bottom left while the minimized call sits in that corner. */}
-        <div className="absolute bottom-4 right-4 z-20 flex items-center gap-0.5 rounded-full border border-border bg-dialog p-1 shadow-md [[data-mini-call]_&]:left-4 [[data-mini-call]_&]:right-auto">
+        <div className="absolute bottom-4 right-4 z-20 hidden items-center gap-0.5 rounded-full border border-border bg-dialog p-1 shadow-md lg:flex">
+          {canEdit ? (
+            <>
+              <Button
+                appearance="ghost"
+                aria-label="Undo"
+                className="size-9"
+                data-testid="space-undo"
+                disabled={!undoState.undo}
+                iconOnly
+                onClick={() => undoManager?.undo()}
+                size="icon-sm"
+                variant="secondary"
+              >
+                <Undo2 className="size-4" />
+              </Button>
+              <Button
+                appearance="ghost"
+                aria-label="Redo"
+                className="size-9"
+                data-testid="space-redo"
+                disabled={!undoState.redo}
+                iconOnly
+                onClick={() => undoManager?.redo()}
+                size="icon-sm"
+                variant="secondary"
+              >
+                <Redo2 className="size-4" />
+              </Button>
+              <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+            </>
+          ) : null}
           <Button
             appearance="ghost"
             aria-label="Zoom out"

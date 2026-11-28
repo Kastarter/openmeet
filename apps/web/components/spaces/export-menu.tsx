@@ -45,6 +45,24 @@ export async function downloadExport(
   }
 }
 
+/** Keeps a snapshot of the doc or sheet as it is now, without downloading it. */
+export async function saveVersion(target: SpaceApiTarget, itemId: string, format: ExportFormat) {
+  const id = toast.loading("Saving a version");
+  try {
+    const response = await fetch(spaceApiUrl(target, `/items/${encodeURIComponent(itemId)}/export`), {
+      body: JSON.stringify({ format, saveOnly: true }),
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    if (!response.ok) throw new Error(body.error ?? "Could not save a version.");
+    toast.success("Version saved", { id });
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Could not save a version.", { id });
+  }
+}
+
 export function ExportMenu({
   formats,
   onExport,

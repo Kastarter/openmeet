@@ -1,0 +1,49 @@
+/* Space canvas elements. Each colour sets a fill, a stroke and an ink (text) value per theme. */
+
+.space-el {
+  --el-fill: #f1f3f5;
+  --el-stroke: #6b7280;
+  --el-ink: #111827;
+  --el-sticky: #f3f4f6;
+}
+
+.space-el[data-color="gray"] { --el-fill: #f1f3f5; --el-stroke: #4b5563; --el-ink: #1f2937; --el-sticky: #eceef1; }
+.space-el[data-color="red"] { --el-fill: #fde8e8; --el-stroke: #d92d33; --el-ink: #7f1d1d; --el-sticky: #ffd7d5; }
+.space-el[data-color="orange"] { --el-fill: #ffedd5; --el-stroke: #ea6a0f; --el-ink: #7c2d12; --el-sticky: #ffdcb5; }
+.space-el[data-color="yellow"] { --el-fill: #fef9c3; --el-stroke: #ca8a04; --el-ink: #713f12; --el-sticky: #fff1a8; }
+.space-el[data-color="green"] { --el-fill: #dcfce7; --el-stroke: #23935c; --el-ink: #14532d; --el-sticky: #c8f2d4; }
+.space-el[data-color="blue"] { --el-fill: #dbeafe; --el-stroke: #2f6fe4; --el-ink: #1e3a8a; --el-sticky: #cfe3ff; }
+.space-el[data-color="purple"] { --el-fill: #ede9fe; --el-stroke: #7e4ec6; --el-ink: #4c1d95; --el-sticky: #e2d9ff; }
+.space-el[data-color="pink"] { --el-fill: #fce7f3; --el-stroke: #d6409f; --el-ink: #831843; --el-sticky: #ffd6ec; }
+
+.dark .space-el[data-color="gray"] { --el-fill: #2a2d31; --el-stroke: #9ca3af; --el-ink: #e5e7eb; --el-sticky: #3a3d42; }
+.dark .space-el[data-color="red"] { --el-fill: #3b1517; --el-stroke: #ff6b6f; --el-ink: #ffd5d5; --el-sticky: #5a2427; }
+.dark .space-el[data-color="orange"] { --el-fill: #3a2210; --el-stroke: #ff9a4d; --el-ink: #ffe2c7; --el-sticky: #5a3517; }
+.dark .space-el[data-color="yellow"] { --el-fill: #37300f; --el-stroke: #f5c542; --el-ink: #fff3c4; --el-sticky: #5b4d13; }
+.dark .space-el[data-color="green"] { --el-fill: #12301f; --el-stroke: #4cc38a; --el-ink: #d2f7e1; --el-sticky: #1d4a31; }
+.dark .space-el[data-color="blue"] { --el-fill: #142540; --el-stroke: #6ea2ff; --el-ink: #dbe8ff; --el-sticky: #1f3a63; }
+.dark .space-el[data-color="purple"] { --el-fill: #261a40; --el-stroke: #a88bff; --el-ink: #ebe2ff; --el-sticky: #3b2a62; }
+.dark .space-el[data-color="pink"] { --el-fill: #3a1430; --el-stroke: #f075c0; --el-ink: #ffd9ee; --el-sticky: #5a2049; }
+
+/* Swatch dots in the colour picker. */
+.space-el-swatch {
+  background: var(--el-sticky);
+  border: 2px solid var(--el-stroke);
+}
+
+/* Briefly highlights a card or element opened from a link. */
+@keyframes space-flash {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  20%, 60% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--primary) 45%, transparent); }
+}
+
+.space-flash {
+  animation: space-flash 1.6s ease-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-flash {
+    animation: none;
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+}

@@ -20,6 +20,8 @@ interface RouteContext {
 
 const exportBody = z.object({
   format: z.enum(["docx", "pdf", "md", "xlsx", "csv"]),
+  /** Keep a version without downloading it ("Save a version"). Editors only. */
+  saveOnly: z.boolean().optional(),
   sheetId: z.string().max(64).optional(),
 });
 
@@ -81,6 +83,18 @@ export async function POST(request: Request, { params }: RouteContext) {
         : await exportSheet(doc, body.format as "csv" | "xlsx", body.sheetId);
     doc.destroy();
     const filename = exportFilename(item.title, body.format);
+    if (body.saveOnly) {
+      if (context.role !== "edit") return spaceError("Only editors can save versions.", 403);
+      const version = await saveFileVersion({
+        bytes,
+        createdById: context.user.id,
+        filename,
+        format: body.format,
+        itemId: item.id,
+        spaceId: context.spaceId,
+      });
+      return spaceJson({ version: { createdAt: version.createdAt.toISOString(), filename, id: version.id } }, { status: 201 });
+    }
     await saveFileVersion({
       bytes,
       createdById: context.user.id,
