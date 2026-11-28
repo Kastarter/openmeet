@@ -1106,20 +1106,28 @@ function SpaceWorkspaceInner({
         />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold text-foreground">{meetingTitle}</h1>
-          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-            <span>Space</span>
+          {/* Inline, not flex, so a narrow screen ends it with an ellipsis. */}
+          <p className="truncate text-xs text-muted-foreground">
+            Space
             {!canEdit ? (
               <>
-                <span aria-hidden="true">·</span>
-                <span>You can view and comment</span>
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                You can view and comment
               </>
             ) : null}
           </p>
         </div>
         {status !== "connected" ? (
-          <Badge className="hidden shrink-0 gap-1 sm:inline-flex" color="warning" data-testid="space-connection" size="sm">
+          <Badge
+            aria-label={status === "connecting" ? "Connecting" : "Offline, changes will sync"}
+            className="inline-flex shrink-0 gap-1"
+            color="warning"
+            data-testid="space-connection"
+            size="sm"
+          >
             <WifiOff className="size-3" />
-            {status === "connecting" ? "Connecting" : "Offline, changes will sync"}
+            {/* On a phone the icon alone; the label is for wider screens. */}
+            <span className="hidden sm:inline">{status === "connecting" ? "Connecting" : "Offline, changes will sync"}</span>
           </Badge>
         ) : null}
         <PresenceBar
