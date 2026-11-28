@@ -30,20 +30,31 @@ export const cellAnchorSchema = z.object({
   sheetId: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
 });
 
-export const anchorSchema = z.discriminatedUnion("kind", [pointAnchorSchema, textAnchorSchema, cellAnchorSchema]);
+const fraction = z.number().min(0).max(1);
+
+/** Highlighted text on a PDF page: the selection's line boxes as page fractions, plus the words. */
+export const regionAnchorSchema = z.object({
+  kind: z.literal("region"),
+  page: z.number().int().min(1).max(10_000),
+  quote: z.string().max(300),
+  rects: z.array(z.object({ h: fraction, w: fraction, x: fraction, y: fraction })).min(1).max(40),
+});
+
+export const anchorSchema = z.discriminatedUnion("kind", [pointAnchorSchema, textAnchorSchema, cellAnchorSchema, regionAnchorSchema]);
 
 export type SpaceAnchor = z.infer<typeof anchorSchema>;
 export type PointAnchor = z.infer<typeof pointAnchorSchema>;
 export type TextAnchor = z.infer<typeof textAnchorSchema>;
 export type CellAnchor = z.infer<typeof cellAnchorSchema>;
+export type RegionAnchor = z.infer<typeof regionAnchorSchema>;
 
-/** Which anchor a card takes: files get pins, docs text ranges, sheets cells. */
-export function anchorKindFor(kind: SpaceItemKindName): SpaceAnchor["kind"] {
-  if (kind === "doc") return "text";
-  if (kind === "sheet") return "cell";
-  return "point";
+/** Which anchors a card takes: files get pins and text highlights, docs text ranges, sheets cells. */
+export function anchorKindsFor(kind: SpaceItemKindName): Array<SpaceAnchor["kind"]> {
+  if (kind === "doc") return ["text"];
+  if (kind === "sheet") return ["cell"];
+  return ["point", "region"];
 }
 
 export function anchorMatchesItem(anchor: SpaceAnchor, kind: SpaceItemKindName) {
-  return anchor.kind === anchorKindFor(kind);
+  return anchorKindsFor(kind).includes(anchor.kind);
 }

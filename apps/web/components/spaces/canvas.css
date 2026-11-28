@@ -31,6 +31,77 @@
   border: 2px solid var(--el-stroke);
 }
 
+/* pdf.js text layer (selectable, invisible text over the page), after web/pdf_viewer.css. */
+.space-pdf-text {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+}
+
+.space-pdf-text :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.space-pdf-text > :not(.markedContent),
+.space-pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.space-pdf-text .markedContent {
+  display: contents;
+}
+
+.space-pdf-text ::selection {
+  background: color-mix(in srgb, #3e63dd 30%, transparent);
+  color: transparent;
+}
+
+.space-pdf-text br::selection {
+  background: transparent;
+}
+
+.space-pdf-text .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+/* Text highlighted for a comment on a PDF page. */
+.space-pdf-highlight {
+  background: color-mix(in srgb, #f5b400 38%, transparent);
+  mix-blend-mode: multiply;
+  border-radius: 2px;
+}
+
+.space-pdf-highlight[data-active] {
+  background: color-mix(in srgb, #f5b400 60%, transparent);
+  outline: 1.5px solid #e09b00;
+}
+
 /* Briefly highlights a card or element opened from a link. */
 @keyframes space-flash {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }

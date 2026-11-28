@@ -114,6 +114,12 @@ test("comment anchors are validated per card kind", () => {
   assert.equal(anchors.anchorSchema.safeParse({ from: "<script>", kind: "text", quote: "", to: "AQ==" }).success, false);
   assert.equal(anchors.anchorMatchesItem({ kind: "point", page: 1, x: 0, y: 0 }, "file"), true);
   assert.equal(anchors.anchorMatchesItem({ kind: "point", page: 1, x: 0, y: 0 }, "doc"), false);
+  const region = { kind: "region", page: 2, quote: "net revenue", rects: [{ h: 0.02, w: 0.3, x: 0.1, y: 0.4 }] };
+  assert.equal(anchors.anchorSchema.safeParse(region).success, true);
+  assert.equal(anchors.anchorSchema.safeParse({ ...region, rects: [] }).success, false);
+  assert.equal(anchors.anchorSchema.safeParse({ ...region, rects: [{ h: 2, w: 0.1, x: 0, y: 0 }] }).success, false);
+  assert.equal(anchors.anchorMatchesItem(region, "file"), true);
+  assert.equal(anchors.anchorMatchesItem(region, "sheet"), false);
 });
 
 test("column names and cell addresses round trip", () => {

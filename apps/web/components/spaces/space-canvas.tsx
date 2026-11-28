@@ -135,7 +135,10 @@ interface SpaceCanvasProps {
   commentCounts?: Record<string, number>;
   className?: string;
   /** Rendered inside each card's body (live content); null keeps the preview. */
-  renderCardBody?: (item: SpaceItemDto, layout: CardLayout, entered: boolean) => ReactNode;
+  renderCardBody?: (item: SpaceItemDto, layout: CardLayout, entered: boolean, renderScale: number) => ReactNode;
+  /** Card whose title is being renamed in place. */
+  renamingId?: string | null;
+  onRename?: (id: string, title: string | null) => void;
   editingId: string | null;
   elements: CanvasElement[];
   /** The card someone double-clicked into (edit or scroll inside it). */
@@ -214,7 +217,9 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
     layouts,
     onCardMenu,
     onDropFiles,
+    onRename,
     openers,
+    renamingId,
     remoteCursors,
     renderCardBody,
     selectedIds,
@@ -855,6 +860,8 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
     minX: -view.x / zoom - margin,
     minY: -view.y / zoom - margin,
   };
+  // PDFs re-render sharper only at a few zoom steps, not on every frame.
+  const renderScale = zoom > 2.5 ? 3 : zoom > 1.4 ? 2 : 1;
   let gridSize = 24 * zoom;
   while (gridSize < 14) gridSize *= 2;
 
@@ -954,7 +961,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
             layout.x < visibleRect.maxX && layout.x + layout.w > visibleRect.minX && layout.y < visibleRect.maxY && layout.y + layout.h > visibleRect.minY;
           return (
             <SpaceCard
-              body={renderCardBody && visible && zoom >= 0.3 ? renderCardBody(item, layout, enteredId === item.id) : null}
+              body={renderCardBody && visible && zoom >= 0.3 ? renderCardBody(item, layout, enteredId === item.id, renderScale) : null}
               canEdit={canEdit}
               commentCount={commentCounts?.[item.id] ?? 0}
               entered={enteredId === item.id}
@@ -963,6 +970,8 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
               key={item.id}
               layout={layout}
               onMenu={onCardMenu}
+              onRename={onRename}
+              renaming={renamingId === item.id}
               openers={openers.get(item.id)}
               selected={selectedIds.has(item.id)}
               target={target}

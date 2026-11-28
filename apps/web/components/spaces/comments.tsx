@@ -188,7 +188,7 @@ export function useItemComments({
 /* Composer with @mentions                                                    */
 /* -------------------------------------------------------------------------- */
 
-function CommentComposer({
+export function CommentComposer({
   autoFocus,
   onCancel,
   onSubmit,
@@ -581,6 +581,7 @@ export function CommentPin({
   number,
   onClick,
   resolved,
+  threadId,
 }: {
   active?: boolean;
   color?: string;
@@ -588,17 +589,20 @@ export function CommentPin({
   number?: number;
   onClick?: () => void;
   resolved?: boolean;
+  threadId?: string;
 }) {
   return (
     <button
       aria-label={draft ? "New comment" : `Comment ${number}`}
       className={cn(
-        "flex size-7 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold text-white shadow-md transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring",
+        "relative z-[3] flex size-7 -translate-y-full items-center justify-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold text-white shadow-md transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring",
         active && "scale-110 ring-2 ring-primary/40",
         resolved && "opacity-60",
         draft && "motion-safe:animate-pulse",
       )}
+      data-draft-anchor={draft ? "" : undefined}
       data-testid={draft ? "space-draft-pin" : "space-pin"}
+      data-thread-id={threadId}
       onClick={(event) => {
         event.stopPropagation();
         onClick?.();

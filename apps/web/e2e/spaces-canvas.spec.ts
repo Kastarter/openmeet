@@ -1,5 +1,7 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
 
+import { samplePdf } from "./support/sample-pdf";
+
 /**
  * The Space canvas in real browsers: the toolbar (shapes, stickies, arrows,
  * pen), multi-select, undo, copy and paste, live files inside cards, comment
@@ -147,6 +149,156 @@ test("box select, copy, paste and delete", async () => {
   await alexPage.keyboard.press("Delete");
   await expect(jordanPage.getByTestId("space-shape")).toHaveCount(2);
   await expect(jordanPage.getByTestId("space-connector")).toHaveCount(1);
+});
+
+async function createItem(kind: "doc" | "sheet", title: string, at: { x: number; y: number }) {
+  const result = await api<{ item: { id: string } }>(alexPage, spaceApi("/items"), { body: { at, kind, title }, method: "POST" });
+  expect(result.status).toBe(201);
+  return result.body.item.id;
+}
+
+async function uploadPdf(page: Page, name: string, at: { x: number; y: number }) {
+  const base64 = samplePdf().toString("base64");
+  const result = await page.evaluate(
+    async ({ at, base64, name, path }) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+      const form = new FormData();
+      form.set("file", new File([bytes], name, { type: "application/pdf" }));
+      form.set("x", String(at.x));
+      form.set("y", String(at.y));
+      const response = await fetch(path, { body: form, method: "POST" });
+      return { body: (await response.json()) as { item?: { id: string } }, status: response.status };
+    },
+    { at, base64, name, path: spaceApi("/files") },
+  );
+  expect(result.status).toBe(201);
+  return result.body.item!.id;
+}
+
+function card(page: Page, itemId: string) {
+  return page.locator(`[data-item-id="${itemId}"]`);
+}
+
+/** Double-click a card's body to work inside it. */
+async function enter(page: Page, itemId: string) {
+  const box = await card(page, itemId).boundingBox();
+  if (!box) throw new Error("card not on screen");
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(card(page, itemId)).toHaveAttribute("data-entered", "");
+}
+
+let sheetId: string;
+let docId: string;
+let pdfId: string;
+
+test("files are live on the canvas: two people edit a sheet and a doc inside their cards", async () => {
+  // Clear the drawing from the first tests out of the way.
+  sheetId = await createItem("sheet", "Budget", { x: 1400, y: 0 });
+  docId = await createItem("doc", "Notes", { x: 1400, y: 420 });
+  pdfId = await uploadPdf(alexPage, "Review.pdf", { x: 1900, y: 0 });
+  for (const page of [alexPage, jordanPage]) {
+    await openSpace(page, `?item=${sheetId}`);
+    await expect(card(page, sheetId)).toBeVisible();
+  }
+  // The modal is gone: the sheet grid renders right in the card.
+  await expect(card(alexPage, sheetId).getByTestId("space-sheet-grid")).toBeVisible();
+  await expect(alexPage.getByTestId("space-focus")).toHaveCount(0);
+
+  await enter(alexPage, sheetId);
+  await card(alexPage, sheetId).locator('[data-cell="A1"]').click();
+  await alexPage.keyboard.type("120");
+  await alexPage.keyboard.press("Enter");
+  await enter(jordanPage, sheetId);
+  await card(jordanPage, sheetId).locator('[data-cell="B1"]').click();
+  await jordanPage.keyboard.type("=A1*3");
+  await jordanPage.keyboard.press("Enter");
+  await expect(card(alexPage, sheetId).locator('[data-cell="B1"]')).toHaveText("360");
+  await expect(card(jordanPage, sheetId).locator('[data-cell="A1"]')).toHaveText("120");
+  // Jordan's selection shows on Alex's card.
+  await expect(card(alexPage, sheetId).getByTestId("space-sheet-remote-selection")).toContainText(jordan.name);
+  await alexPage.screenshot({ path: "test-results/spaces-canvas-sheet-alex.png" });
+  await jordanPage.screenshot({ path: "test-results/spaces-canvas-sheet-jordan.png" });
+
+  // Escape goes back to the canvas.
+  await alexPage.keyboard.press("Escape");
+  await alexPage.keyboard.press("Escape");
+  await expect(card(alexPage, sheetId)).not.toHaveAttribute("data-entered", "");
+  await jordanPage.keyboard.press("Escape");
+  await jordanPage.keyboard.press("Escape");
+
+  // A doc, edited in its card, with the other person's caret visible.
+  await openSpace(alexPage, `?item=${docId}`);
+  await openSpace(jordanPage, `?item=${docId}`);
+  await enter(alexPage, docId);
+  await card(alexPage, docId).getByTestId("space-doc-editor").click();
+  await alexPage.keyboard.type("Agenda for Monday");
+  await enter(jordanPage, docId);
+  await expect(card(jordanPage, docId).getByTestId("space-doc-editor")).toContainText("Agenda for Monday");
+  await card(jordanPage, docId).getByTestId("space-doc-editor").locator("p").first().click();
+  await jordanPage.keyboard.press("End");
+  await jordanPage.keyboard.type(" and Tuesday");
+  await expect(card(alexPage, docId).getByTestId("space-doc-editor")).toContainText("Agenda for Monday and Tuesday");
+  await expect(card(alexPage, docId).locator(".collaboration-carets__caret")).toContainText(jordan.name);
+  await alexPage.screenshot({ path: "test-results/spaces-canvas-doc-alex.png" });
+});
+
+test("a comment pin on a PDF syncs and opens as a popover next to its pin", async () => {
+  await alexPage.keyboard.press("Escape");
+  await openSpace(alexPage, `?item=${pdfId}`);
+  await openSpace(jordanPage, `?item=${pdfId}`);
+  const page1 = card(alexPage, pdfId).locator('[data-pdf-page="1"]');
+  await expect(page1).toBeVisible();
+  const box = (await page1.boundingBox())!;
+  await alexPage.keyboard.press("c");
+  await alexPage.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.25);
+  await expect(alexPage.getByTestId("space-comment-popover")).toBeVisible();
+  await alexPage.getByTestId("space-new-comment-input").fill("Is twelve percent right?");
+  await alexPage.keyboard.press("Enter");
+
+  const pin = card(jordanPage, pdfId).getByTestId("space-pin");
+  await expect(pin).toHaveCount(1);
+  await pin.click();
+  const popover = jordanPage.getByTestId("space-comment-popover");
+  await expect(popover).toContainText("Is twelve percent right?");
+  // The popover sits next to the pin, not in a sidebar.
+  const pinBox = (await pin.boundingBox())!;
+  await expect
+    .poll(async () => {
+      const popoverBox = (await popover.boundingBox())!;
+      return Math.abs(popoverBox.x - (pinBox.x + pinBox.width)) < 40 || Math.abs(popoverBox.x + popoverBox.width - pinBox.x) < 40;
+    })
+    .toBe(true);
+  await jordanPage.screenshot({ path: "test-results/spaces-canvas-pdf-comment.png" });
+  await jordanPage.getByTestId("space-reply-input").fill("Yes, checked");
+  await jordanPage.keyboard.press("Enter");
+  await expect(popover.getByTestId("space-comment-body")).toHaveCount(2);
+  await expect(card(alexPage, pdfId).getByTestId("space-card-comments")).toContainText("1");
+  await jordanPage.screenshot({ path: "test-results/spaces-canvas-pdf-comment.png" });
+  await jordanPage.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+
+  // Select text on the PDF and comment on it: the words stay highlighted.
+  await enter(alexPage, pdfId);
+  const line = card(alexPage, pdfId).locator('[data-pdf-page="1"] [data-pdf-text] span', { hasText: "Hiring stays flat" });
+  await line.first().selectText();
+  await alexPage.mouse.up();
+  await card(alexPage, pdfId).getByTestId("space-pdf-comment-bubble").click();
+  await alexPage.getByTestId("space-new-comment-input").fill("Who decided this?");
+  await alexPage.keyboard.press("Enter");
+  await expect(card(jordanPage, pdfId).getByTestId("space-pdf-highlight").first()).toBeVisible();
+  await alexPage.screenshot({ path: "test-results/spaces-canvas-pdf-highlight.png" });
+});
+
+test("a link to a card centres it and flashes it", async () => {
+  await alexPage.goto(`/m/${meeting.slug}/space?item=${pdfId}`);
+  await expect(card(alexPage, pdfId)).toHaveClass(/space-flash/);
+  await expect(alexPage).not.toHaveURL(/item=/);
+  await expect
+    .poll(async () => {
+      const box = (await card(alexPage, pdfId).boundingBox())!;
+      return Math.abs(box.x + box.width / 2 - 720);
+    })
+    .toBeLessThan(40);
 });
 
 test("a guest can't draw, and the server drops a guest's canvas writes", async () => {

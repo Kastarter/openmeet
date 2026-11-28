@@ -11,6 +11,13 @@
   overflow-wrap: break-word;
 }
 
+/* A doc living inside a card on the canvas: no page-sized blank space. */
+.space-doc.space-doc-card {
+  font-size: 14px;
+  min-height: 100%;
+  padding-bottom: 2rem;
+}
+
 .space-doc > * + * {
   margin-top: 0.75em;
 }

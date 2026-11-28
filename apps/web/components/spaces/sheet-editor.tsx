@@ -57,7 +57,7 @@ import {
 
 import { useAwarenessStates, useItemDoc, useYjsVersion, type PresenceUser } from "./collab";
 import { downloadExport, ExportMenu } from "./export-menu";
-import type { BodyProps } from "./space-focus";
+import type { BodyProps } from "./card-body";
 import { useSheetEngine } from "./thumbnails";
 
 /**
@@ -142,11 +142,13 @@ function SheetEditorInner({
   canEdit,
   comments,
   doc,
+  entered,
   headerSlot,
   item,
   provider,
   setThreadLabeler,
   target,
+  variant,
 }: BodyProps & { doc: Y.Doc; provider: HocuspocusProvider }) {
   const engine = useSheetEngine(doc);
   const orderVersion = useYjsVersion(doc.getArray("sheetOrder"));
@@ -203,9 +205,11 @@ function SheetEditorInner({
       {exportMenu}
       <SheetGrid
         canEdit={canEdit}
+        chrome={variant === "full" || entered}
         comments={comments}
         doc={doc}
         engine={engine}
+        itemId={item.id}
         key={sheet.id}
         provider={provider}
         sheet={sheet}
@@ -429,14 +433,19 @@ function FormatButton({
 
 function SheetGrid({
   canEdit,
+  chrome,
   comments,
   doc,
   engine,
+  itemId,
   provider,
   sheet,
 }: {
   canEdit: boolean;
+  /** Formatting and formula bars: in full screen, or once you are inside the card. */
+  chrome: boolean;
   comments: BodyProps["comments"];
+  itemId: string;
   doc: Y.Doc;
   engine: ReturnType<typeof useSheetEngine>;
   provider: HocuspocusProvider;
@@ -581,9 +590,9 @@ function SheetGrid({
     });
   };
 
-  const startComment = () => {
-    const anchor: CellAnchor = { col: selection.active.col, kind: "cell", row: selection.active.row, sheetId: sheet.id };
-    const existing = commentCells.get(activeKey);
+  const startComment = (at: CellPoint = selection.active) => {
+    const anchor: CellAnchor = { col: at.col, kind: "cell", row: at.row, sheetId: sheet.id };
+    const existing = commentCells.get(cellKey(at.row, at.col));
     if (existing) {
       comments.setActiveThreadId(existing.id);
       return;
@@ -739,8 +748,10 @@ function SheetGrid({
     const element = scrollRef.current;
     if (!element) return null;
     const box = element.getBoundingClientRect();
-    const x = event.clientX - box.left - ROW_HEADER_WIDTH + element.scrollLeft;
-    const localY = event.clientY - box.top;
+    // On the canvas the grid is scaled with the zoom; work in its own pixels.
+    const scale = element.offsetWidth ? box.width / element.offsetWidth : 1;
+    const x = (event.clientX - box.left) / scale - ROW_HEADER_WIDTH + element.scrollLeft;
+    const localY = (event.clientY - box.top) / scale;
     if (x < 0 || localY < HEADER_HEIGHT) return null;
     const row = frozen && localY < bodyTop ? 0 : Math.floor((localY - bodyTop + element.scrollTop + frozenHeight) / ROW_HEIGHT);
     return { col: clampInt(findCol(layout.offsets, x), 0, cols - 1), row: clampInt(row, 0, rows - 1) };
@@ -769,6 +780,25 @@ function SheetGrid({
     draggingRef.current = false;
   };
 
+  // The canvas comment tool clicked a cell of this card.
+  const commentAtRef = useRef<(clientX: number, clientY: number) => void>(() => undefined);
+  useEffect(() => {
+    commentAtRef.current = (clientX, clientY) => {
+      const point = pointFromEvent({ clientX, clientY });
+      if (!point) return;
+      setSelection({ active: point, anchor: point });
+      startComment(point);
+    };
+  });
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ clientX: number; clientY: number; itemId: string }>).detail;
+      if (detail.itemId === itemId) commentAtRef.current(detail.clientX, detail.clientY);
+    };
+    window.addEventListener("space:comment-at", handler);
+    return () => window.removeEventListener("space:comment-at", handler);
+  }, [itemId]);
+
   // Column resize.
   const startResize = (col: number, event: ReactPointerEvent) => {
     if (!canEdit) return;
@@ -776,8 +806,10 @@ function SheetGrid({
     event.stopPropagation();
     const startX = event.clientX;
     const startWidth = layout.widths[col];
+    const grid = scrollRef.current;
+    const scale = grid?.offsetWidth ? grid.getBoundingClientRect().width / grid.offsetWidth : 1;
     const move = (moveEvent: PointerEvent) => {
-      const width = clampInt(startWidth + moveEvent.clientX - startX, MIN_COL_WIDTH, MAX_COL_WIDTH);
+      const width = clampInt(startWidth + (moveEvent.clientX - startX) / scale, MIN_COL_WIDTH, MAX_COL_WIDTH);
       sheet.widths.set(String(col), width);
     };
     const up = () => {
@@ -849,6 +881,7 @@ function SheetGrid({
               comment.resolved ? "border-t-muted-foreground/50" : "border-t-[#f5b400]",
             )}
             data-testid="space-sheet-comment-marker"
+            data-thread-id={comment.id}
           />
         ) : null}
       </div>
@@ -887,7 +920,7 @@ function SheetGrid({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Toolbar */}
-      {canEdit ? (
+      {!chrome ? null : canEdit ? (
         <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-dialog px-2 py-1 [scrollbar-width:none]" role="toolbar">
           <FormatButton active={activeStyle.bold} label="Bold" onClick={() => toggleStyle("bold")}>
             <Bold className="size-4" />
@@ -936,21 +969,21 @@ function SheetGrid({
             <Pin className="size-4" />
           </FormatButton>
           <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-          <FormatButton label="Comment on cell" onClick={startComment}>
+          <FormatButton label="Comment on cell" onClick={() => startComment()}>
             <MessageSquarePlus className="size-4" />
           </FormatButton>
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-2 border-b border-border bg-dialog px-3 py-1.5 text-xs text-muted-foreground">
           <span className="flex-1">View only. Select a cell to comment on it.</span>
-          <Button onClick={startComment} size="xs" startIcon={<MessageSquarePlus className="size-3.5" />} variant="secondary" appearance="outline">
+          <Button onClick={() => startComment()} size="xs" startIcon={<MessageSquarePlus className="size-3.5" />} variant="secondary" appearance="outline">
             Comment
           </Button>
         </div>
       )}
 
       {/* Formula bar */}
-      <div className="flex h-9 shrink-0 items-center border-b border-border bg-dialog text-sm">
+      <div className={cn("h-9 shrink-0 items-center border-b border-border bg-dialog text-sm", chrome ? "flex" : "hidden")}>
         <span className="w-16 shrink-0 border-r border-border px-2 text-center font-mono text-xs text-muted-foreground" data-testid="space-sheet-address">
           {cellAddress(selection.active.row, selection.active.col)}
         </span>

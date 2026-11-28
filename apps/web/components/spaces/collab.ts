@@ -25,8 +25,10 @@ export interface PresenceUser {
 export interface CanvasPresence {
   /** Pointer position in canvas coordinates, or null when off the canvas. */
   cursor: { x: number; y: number } | null;
-  /** The card they have open in focus mode. */
+  /** The card they are working in (entered on the canvas, or full screen). */
   openItemId: string | null;
+  /** True while that card is full screen (their canvas cursor is hidden). */
+  fullscreen?: boolean;
   /** Their camera: canvas point at the top-left of their view and zoom. */
   viewport: { h: number; w: number; x: number; y: number; zoom: number } | null;
   user?: PresenceUser;

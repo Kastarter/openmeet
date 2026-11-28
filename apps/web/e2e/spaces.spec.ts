@@ -65,9 +65,20 @@ async function createItem(kind: "doc" | "sheet", title: string) {
   return result.body.item.id;
 }
 
+/** Opens a card full screen from its title bar menu (the link centres it first). */
 async function openItem(page: Page, itemId: string) {
   await page.goto(`/m/${meeting.slug}/space?item=${itemId}`);
+  const card = page.locator(`[data-item-id="${itemId}"]`);
+  await expect(card).toBeVisible();
+  await card.hover();
+  await card.getByTestId("space-card-menu").click();
+  await page.getByTestId("space-card-fullscreen").click();
   await expect(page.getByTestId("space-focus")).toBeVisible();
+}
+
+/** The full-screen file. */
+function focus(page: Page) {
+  return page.getByTestId("space-focus");
 }
 
 /** Editor text without collaborators' caret labels. */
@@ -80,7 +91,7 @@ async function docText(editor: Locator) {
 }
 
 async function cell(page: Page, address: string) {
-  return page.locator(`[data-cell="${address}"]`);
+  return focus(page).locator(`[data-cell="${address}"]`);
 }
 
 test.beforeAll(async ({ playwright }) => {
@@ -126,8 +137,8 @@ test("two people type in the same paragraph and end with the same text", async (
   const itemId = await createItem("doc", "Shared notes");
   await openItem(alexPage, itemId);
   await openItem(jordanPage, itemId);
-  const alexEditor = alexPage.getByTestId("space-doc-editor");
-  const jordanEditor = jordanPage.getByTestId("space-doc-editor");
+  const alexEditor = focus(alexPage).getByTestId("space-doc-editor");
+  const jordanEditor = focus(jordanPage).getByTestId("space-doc-editor");
   await alexEditor.click();
   await alexPage.keyboard.type("The plan is ready.");
   await expect.poll(() => docText(jordanEditor)).toContain("The plan is ready.");
@@ -147,8 +158,8 @@ test("two people type in the same paragraph and end with the same text", async (
 });
 
 test("someone who drops off keeps editing and catches up on reconnect", async () => {
-  const jordanEditor = jordanPage.getByTestId("space-doc-editor");
-  const alexEditor = alexPage.getByTestId("space-doc-editor");
+  const jordanEditor = focus(jordanPage).getByTestId("space-doc-editor");
+  const alexEditor = focus(alexPage).getByTestId("space-doc-editor");
   await jordanPage.evaluate(() => (window as unknown as { __openMeetSpace: { socket: { disconnect: () => void } } }).__openMeetSpace.socket.disconnect());
   await expect(jordanPage.getByTestId("space-connection")).toBeVisible();
   await jordanEditor.locator("p").first().click();
@@ -187,7 +198,7 @@ test("two people edit the same cell and the sheet computes the same values", asy
 
   // Jordan's selection shows on Alex's grid in Jordan's colour.
   await (await cell(jordanPage, "D5")).click();
-  await expect(alexPage.getByTestId("space-sheet-remote-selection")).toContainText(jordan.name);
+  await expect(focus(alexPage).getByTestId("space-sheet-remote-selection")).toContainText(jordan.name);
 
   const exported = await alexPage.evaluate(
     async ({ path }) => {
@@ -204,7 +215,7 @@ test("comments sync, take replies and resolve", async () => {
   const itemId = await createItem("doc", "Review");
   await openItem(alexPage, itemId);
   await openItem(jordanPage, itemId);
-  const alexEditor = alexPage.getByTestId("space-doc-editor");
+  const alexEditor = focus(alexPage).getByTestId("space-doc-editor");
   await alexEditor.click();
   await alexPage.keyboard.type("Launch on Monday");
   await alexEditor.locator("p").first().dblclick();
@@ -212,27 +223,33 @@ test("comments sync, take replies and resolve", async () => {
   await alexPage.getByTestId("space-new-comment-input").fill("Is Monday realistic?");
   await alexPage.keyboard.press("Enter");
 
+  await focus(jordanPage).getByTestId("space-doc-editor").locator(".space-comment-mark").first().click();
   await expect(jordanPage.getByTestId("space-comment-body").first()).toHaveText("Is Monday realistic?");
-  await expect(jordanPage.getByTestId("space-doc-editor").locator(".space-comment-mark")).toHaveCount(1);
-  await jordanPage.getByTestId("space-thread").first().click();
+  await jordanPage.keyboard.press("Escape");
+  await expect(focus(jordanPage).getByTestId("space-doc-editor").locator(".space-comment-mark")).toHaveCount(1);
+  // Threads open as a popover next to the highlighted words.
+  await focus(jordanPage).getByTestId("space-doc-editor").locator(".space-comment-mark").first().click();
+  await expect(jordanPage.getByTestId("space-comment-popover")).toBeVisible();
   await jordanPage.getByTestId("space-reply-input").fill("Tuesday is safer");
   await jordanPage.keyboard.press("Enter");
+  await expect(jordanPage.getByTestId("space-comment-body")).toHaveCount(2);
+  await jordanPage.keyboard.press("Escape");
+  await focus(alexPage).getByTestId("space-doc-editor").locator(".space-comment-mark").first().click();
   await expect(alexPage.getByTestId("space-comment-body")).toHaveCount(2);
   await alexPage.getByTestId("space-thread-resolve").first().click();
-  await expect(jordanPage.getByTestId("space-thread")).toHaveCount(0);
+  await expect(focus(jordanPage).getByTestId("space-doc-editor").locator(".space-comment-mark")).toHaveCount(0);
 });
 
 test("a guest can comment but cannot edit, and the server refuses guest edits", async () => {
   const itemId = await createItem("doc", "Guest check");
   await openItem(alexPage, itemId);
-  const alexEditor = alexPage.getByTestId("space-doc-editor");
+  const alexEditor = focus(alexPage).getByTestId("space-doc-editor");
   await alexEditor.click();
   await alexPage.keyboard.type("Only members edit this");
 
-  await guestPage.goto(`/m/${meeting.slug}/space?item=${itemId}`);
-  await expect(guestPage.getByTestId("space-focus")).toBeVisible();
+  await openItem(guestPage, itemId);
   await expect(guestPage.getByText("You can view and comment")).toBeVisible();
-  const guestEditor = guestPage.getByTestId("space-doc-editor");
+  const guestEditor = focus(guestPage).getByTestId("space-doc-editor");
   await expect.poll(() => docText(guestEditor)).toContain("Only members edit this");
 
   // Typing does nothing locally.
@@ -262,6 +279,7 @@ test("a guest can comment but cannot edit, and the server refuses guest edits", 
   await guestPage.getByTestId("space-doc-comment-bubble").click();
   await guestPage.getByTestId("space-new-comment-input").fill("Question from a guest");
   await guestPage.keyboard.press("Enter");
+  await focus(alexPage).getByTestId("space-doc-editor").locator(".space-comment-mark").first().click();
   await expect(alexPage.getByTestId("space-comment-body").filter({ hasText: "Question from a guest" })).toBeVisible();
   expect(await docText(alexEditor)).toBe("Only members edit this");
 });

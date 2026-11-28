@@ -49,6 +49,7 @@ import { SelectionToolbar } from "./selection-toolbar";
 import { PresenceBar } from "./presence";
 import { type CanvasHandle, type CanvasOps, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
 import type { CardMenuAction } from "./space-card";
+import { CardBody } from "./card-body";
 import { SpaceFocus } from "./space-focus";
 
 interface SpaceShellProps {
@@ -213,9 +214,16 @@ function SpaceWorkspaceInner({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [tool, setToolState] = useState<ToolState>({ color: "blue", connector: "arrow", shape: "rect", stickyColor: "yellow", tool: "select" });
   const setTool = useCallback((next: Partial<ToolState>) => setToolState((current) => ({ ...current, ...next })), []);
-  const [openItemId, setOpenItemId] = useState<string | null>(initialItemId);
-  const [focusThreadId, setFocusThreadId] = useState<string | null>(initialThreadId);
-  const [renameRequest, setRenameRequest] = useState(0);
+  /** The card shown full screen ("Open full screen" in its menu). */
+  const [openItemId, setOpenItemId] = useState<string | null>(null);
+  /** The card someone double-clicked into: its content takes the pointer. */
+  const [enteredId, setEnteredId] = useState<string | null>(null);
+  /** Card (and comment) opened from a link, centred and flashed once. */
+  const [linkFocus, setLinkFocus] = useState<{ itemId: string; threadId: string | null } | null>(
+    initialItemId ? { itemId: initialItemId, threadId: initialThreadId } : null,
+  );
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const [commentsVersion, setCommentsVersion] = useState(0);
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
@@ -341,7 +349,7 @@ function SpaceWorkspaceInner({
   const remoteCursors = useMemo(
     () =>
       [...awarenessStates.entries()]
-        .filter(([, state]) => state.user && state.user.id !== bootstrap.me.id && state.cursor && !state.openItemId)
+        .filter(([, state]) => state.user && state.user.id !== bootstrap.me.id && state.cursor && !state.fullscreen)
         .map(([clientId, state]) => ({
           clientId,
           color: state.user!.color,
@@ -362,8 +370,9 @@ function SpaceWorkspaceInner({
   }, [others]);
 
   useEffect(() => {
-    client.canvas.setAwarenessField("openItemId", openItemId);
-  }, [client, openItemId]);
+    client.canvas.setAwarenessField("openItemId", openItemId ?? enteredId);
+    client.canvas.setAwarenessField("fullscreen", Boolean(openItemId));
+  }, [client, enteredId, openItemId]);
 
   const setCursor = useCallback(
     (point: { x: number; y: number } | null) => {
@@ -401,7 +410,6 @@ function SpaceWorkspaceInner({
     }
   }, [followed, followingId]);
   const followedViewport = followed?.state.viewport ?? null;
-  const followedItem = followed?.state.openItemId ?? null;
   useEffect(() => {
     if (!followingId || !followedViewport) return;
     const size = canvasRef.current?.getSize();
@@ -416,9 +424,6 @@ function SpaceWorkspaceInner({
       { animate: true },
     );
   }, [followingId, followedViewport]);
-  useEffect(() => {
-    if (followingId) setOpenItemId(followedItem);
-  }, [followedItem, followingId]);
 
   const stopFollowing = useCallback(() => {
     setFollowingId((current) => (current ? null : current));
@@ -440,14 +445,39 @@ function SpaceWorkspaceInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
-  // ---- URL: ?item= keeps an open file linkable ----------------------------
+  // ---- URL: ?item=<id> (and &thread=) centres that card and flashes it ----
   useEffect(() => {
-    const url = new URL(window.location.href);
-    if (openItemId) url.searchParams.set("item", openItemId);
-    else url.searchParams.delete("item");
-    if (!focusThreadId) url.searchParams.delete("thread");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-  }, [focusThreadId, openItemId]);
+    if (!linkFocus) return;
+    const layout = layouts.get(linkFocus.itemId);
+    if (!layout) {
+      // The card may arrive with the next item refresh; give up after a while.
+      const timer = setTimeout(() => setLinkFocus(null), 8000);
+      return () => clearTimeout(timer);
+    }
+    if (!client.canvas.isSynced && status !== "connected") return;
+    const frame = requestAnimationFrame(() => {
+      canvasRef.current?.centerOn(layout, { animate: true, maxZoom: 1 });
+      setSelectedIds(new Set([linkFocus.itemId]));
+      setFlashId(linkFocus.itemId);
+      if (linkFocus.threadId) {
+        // The card's comments open that thread once they load.
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("space:open-thread", { detail: { itemId: linkFocus.itemId, threadId: linkFocus.threadId } }));
+        }, 500);
+      }
+      setLinkFocus(null);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("item");
+      url.searchParams.delete("thread");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [client, layouts, linkFocus, status]);
+  useEffect(() => {
+    if (!flashId) return;
+    const timer = setTimeout(() => setFlashId(null), 3400);
+    return () => clearTimeout(timer);
+  }, [flashId]);
 
   // ---- Layout writes -----------------------------------------------------
   const writeLayout = useCallback(
@@ -488,21 +518,32 @@ function SpaceWorkspaceInner({
   const fittedRef = useRef(false);
   useEffect(() => {
     if (fittedRef.current) return;
+    if (linkFocus) {
+      fittedRef.current = true;
+      return;
+    }
     if (client.canvas.isSynced || status === "connected") {
       fittedRef.current = true;
       requestAnimationFrame(() => canvasRef.current?.fitAll());
     }
-  }, [client, status, layouts]);
+  }, [client, linkFocus, status, layouts]);
 
   // ---- Actions -------------------------------------------------------------
+  /** Full screen. */
   const openItem = useCallback(
     (id: string | null) => {
       stopFollowing();
       setOpenItemId(id);
-      setFocusThreadId(null);
       if (id) setSelectedId(id);
     },
-    [stopFollowing],
+    [setSelectedId, stopFollowing],
+  );
+  const enterItem = useCallback(
+    (id: string | null) => {
+      setEnteredId(id);
+      if (id) setSelectedId(id);
+    },
+    [setSelectedId],
   );
 
   const createNative = useCallback(
@@ -592,12 +633,13 @@ function SpaceWorkspaceInner({
         setItems((current) => current.filter((entry) => entry.id !== id));
         layoutMap.delete(id);
         if (openItemId === id) setOpenItemId(null);
+        if (enteredId === id) setEnteredId(null);
         if (selectedId === id) setSelectedId(null);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Could not remove it.");
       }
     },
-    [confirm, items, layoutMap, openItemId, selectedId, target],
+    [confirm, enteredId, items, layoutMap, openItemId, selectedId, setSelectedId, target],
   );
 
   /** Deletes the selection: canvas elements at once, files after one confirm. */
@@ -719,10 +761,7 @@ function SpaceWorkspaceInner({
   const handleCardMenu = useCallback(
     (id: string, action: CardMenuAction) => {
       if (action === "open") openItem(id);
-      if (action === "rename") {
-        openItem(id);
-        setRenameRequest((value) => value + 1);
-      }
+      if (action === "rename") setRenamingId(id);
       if (action === "download") window.location.assign(spaceFileUrl(target, id, { download: "1" }));
       if (action === "remove") void removeItem(id);
       if (action.startsWith("export:")) {
@@ -744,6 +783,11 @@ function SpaceWorkspaceInner({
       if (document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu']")) return;
       const mod = event.metaKey || event.ctrlKey;
       if (openItemId) return;
+      if (event.key === "Escape" && enteredId) {
+        if (document.querySelector("[data-testid='space-comment-popover']")) return;
+        setEnteredId(null);
+        return;
+      }
       if (element?.closest("[data-card-body]")) return;
       const key = event.key.toLowerCase();
       if (mod && key === "z") {
@@ -810,7 +854,7 @@ function SpaceWorkspaceInner({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [canEdit, editingId, followingId, items, openItem, openItemId, ops, removeSelection, selectedId, selectedIds, setTool, tool.tool, topZ, undoManager]);
+  }, [canEdit, editingId, enteredId, followingId, items, openItem, openItemId, ops, removeSelection, selectedId, selectedIds, setTool, tool.tool, topZ, undoManager]);
 
   const openItemDto = openItemId ? (items.find((item) => item.id === openItemId) ?? null) : null;
   useEffect(() => {
@@ -828,6 +872,27 @@ function SpaceWorkspaceInner({
       handleViewChange(view, size);
     },
     [handleViewChange],
+  );
+
+  // Live card content. Stable per card, so panning never re-renders editors.
+  const exitCard = useCallback(() => setEnteredId(null), []);
+  const renderCardBody = useCallback(
+    (item: SpaceItemDto, _layout: CardLayout, entered: boolean, renderScale: number) =>
+      // Full screen shows the live file; the card keeps its preview meanwhile.
+      openItemId === item.id ? null : (
+      <CardBody
+        canEdit={canEdit}
+        commentsVersion={commentsVersion}
+        entered={entered}
+        item={item}
+        me={me}
+        onExit={exitCard}
+        renderScale={renderScale}
+        target={target}
+        variant="card"
+      />
+    ),
+    [canEdit, commentsVersion, exitCard, me, openItemId, target],
   );
 
   const backHref = activeCall?.meetingId === bootstrap.meeting.id ? activeCall.meetingPath : `/m/${slug}`;
@@ -959,20 +1024,32 @@ function SpaceWorkspaceInner({
           layouts={layouts}
           meId={bootstrap.me.id}
           onCardMenu={handleCardMenu}
-          onCommentAt={(itemId) => {
+          onCommentAt={(itemId, clientX, clientY) => {
             if (!itemId) {
               toast("Click a file to comment on it", { id: "space-comment-hint" });
               return;
             }
             setTool({ tool: "select" });
-            openItem(itemId);
+            const item = items.find((entry) => entry.id === itemId);
+            if (item?.kind === "doc") {
+              enterItem(itemId);
+              toast("Select some text, then choose Comment", { id: "space-comment-hint" });
+              return;
+            }
+            window.dispatchEvent(new CustomEvent("space:comment-at", { detail: { clientX, clientY, itemId } }));
           }}
           onCursor={setCursor}
           onDropFiles={(files, at) => void uploadFiles(files, at)}
           onEditingChange={setEditingId}
-          onEnter={(id) => {
-            if (id) openItem(id);
+          enteredId={enteredId}
+          flashId={flashId}
+          onEnter={enterItem}
+          onRename={(id, title) => {
+            setRenamingId(null);
+            if (title !== null) void renameItem(id, title);
           }}
+          renamingId={renamingId}
+          renderCardBody={renderCardBody}
           onSelectionChange={setSelectedIds}
           onToolChange={setTool}
           onUserGesture={stopFollowing}
@@ -1151,17 +1228,12 @@ function SpaceWorkspaceInner({
           <SpaceFocus
             canEdit={canEdit}
             commentsVersion={commentsVersion}
-            focusThreadId={focusThreadId}
+            focusThreadId={null}
             item={openItemDto}
             key={openItemDto.id}
             me={me}
-            meetingOrganizerId={bootstrap.meeting.organizerId}
             onClose={() => openItem(null)}
-            onFocusThread={setFocusThreadId}
-            onThreadsChanged={() => setCommentsVersion((value) => value + 1)}
-            onRename={(title) => void renameItem(openItemDto.id, title)}
             others={openers.get(openItemDto.id) ?? []}
-            renameRequest={renameRequest}
             target={target}
           />
         ) : null}

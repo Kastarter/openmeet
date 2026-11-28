@@ -113,7 +113,7 @@ export const CommentHighlights = Extension.create<CommentHighlightOptions>({
             const draft = options.getDraft();
             const draftRange = draft ? resolveTextAnchor(state, draft) : null;
             if (draftRange) {
-              decorations.push(Decoration.inline(draftRange.from, draftRange.to, { class: "space-comment-mark space-comment-mark-active" }));
+              decorations.push(Decoration.inline(draftRange.from, draftRange.to, { class: "space-comment-mark space-comment-mark-active", "data-draft-anchor": "" }));
             }
             return DecorationSet.create(state.doc, decorations);
           },
@@ -121,6 +121,12 @@ export const CommentHighlights = Extension.create<CommentHighlightOptions>({
             const hit = ranges(view.state).find(({ range }) => pos >= range.from && pos <= range.to);
             if (!hit) return false;
             options.onActivate(hit.thread.id);
+            return false;
+          },
+          // A quick second click on a highlight still opens its thread.
+          handleDoubleClick(view, pos) {
+            const hit = ranges(view.state).find(({ range }) => pos >= range.from && pos <= range.to);
+            if (hit) options.onActivate(hit.thread.id);
             return false;
           },
         },

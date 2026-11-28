@@ -63,7 +63,9 @@ export const SpaceCard = memo(function SpaceCard({
   item,
   layout,
   onMenu,
+  onRename,
   openers,
+  renaming,
   selected,
   target,
   visible,
@@ -77,7 +79,9 @@ export const SpaceCard = memo(function SpaceCard({
   item: SpaceItemDto;
   layout: CardLayout;
   onMenu: (id: string, action: CardMenuAction) => void;
+  onRename?: (id: string, title: string | null) => void;
   openers?: PresenceUser[];
+  renaming?: boolean;
   selected: boolean;
   target: SpaceApiTarget;
   visible: boolean;
@@ -124,9 +128,33 @@ export const SpaceCard = memo(function SpaceCard({
         style={{ height: CARD_HEADER_HEIGHT }}
       >
         <FileTypeIcon extension={itemExtension(item)} size="xs" variant="accent" />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" data-testid="space-card-title" title={item.title}>
-          {item.title}
-        </span>
+        {renaming ? (
+          <input
+            aria-label="Name"
+            autoFocus
+            className="min-w-0 flex-1 rounded-md border border-input bg-background px-1.5 py-0.5 text-[13px] font-medium text-foreground outline-none focus:border-ring"
+            data-canvas-editing=""
+            defaultValue={item.title}
+            maxLength={255}
+            onBlur={(event) => {
+              const value = event.currentTarget.value.trim();
+              onRename?.(item.id, value && value !== item.title ? value : null);
+            }}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") {
+                event.currentTarget.value = item.title;
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground" data-testid="space-card-title" title={item.title}>
+            {item.title}
+          </span>
+        )}
         {commentCount ? (
           <span
             aria-label={`${commentCount} open ${commentCount === 1 ? "comment" : "comments"}`}
@@ -222,7 +250,16 @@ export const SpaceCard = memo(function SpaceCard({
           </div>
         )}
         {/* Until you enter the card, the canvas owns the pointer over it. */}
-        {!entered && body ? <div aria-hidden="true" className="absolute inset-0" data-card-shield="" /> : null}
+        {!entered && body ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            data-card-shield=""
+            onClick={(event) =>
+              window.dispatchEvent(new CustomEvent("space:activate-at", { detail: { clientX: event.clientX, clientY: event.clientY, itemId: item.id } }))
+            }
+          />
+        ) : null}
       </div>
     </div>
   );

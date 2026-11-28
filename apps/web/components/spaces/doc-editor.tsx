@@ -41,7 +41,7 @@ import { SPACE_DOC_FIELD, spaceDocExtensions } from "@/lib/spaces/doc-schema";
 import { downloadExport, ExportMenu } from "./export-menu";
 import { useItemDoc } from "./collab";
 import { CommentHighlights, commentHighlightKey, selectionTextAnchor } from "./doc-comments";
-import type { BodyProps } from "./space-focus";
+import type { BodyProps } from "./card-body";
 
 /** Drops every local document change; remote Yjs updates still apply. */
 const ReadOnlyContent = Extension.create({
@@ -226,12 +226,14 @@ function DocEditorInner({
   canEdit,
   comments,
   doc,
+  entered,
   headerSlot,
   item,
   me,
   provider,
   setThreadLabeler,
   target,
+  variant,
 }: BodyProps & { doc: Y.Doc; provider: HocuspocusProvider }) {
   const threadsRef = useRef(comments.visibleThreads);
   const activeRef = useRef(comments.activeThreadId);
@@ -249,7 +251,7 @@ function DocEditorInner({
       editorProps: {
         attributes: {
           "aria-label": item.title,
-          class: "space-doc",
+          class: variant === "card" ? "space-doc space-doc-card" : "space-doc",
           "data-testid": "space-doc-editor",
           spellcheck: "true",
         },
@@ -270,8 +272,13 @@ function DocEditorInner({
       immediatelyRender: false,
       shouldRerenderOnTransaction: false,
     },
-    [doc, provider, canEdit],
+    [doc, provider, canEdit, variant],
   );
+
+  // Leaving the card hands the keyboard back to the canvas.
+  useEffect(() => {
+    if (!entered && variant === "card" && editor && !editor.isDestroyed && editor.isFocused) editor.commands.blur();
+  }, [editor, entered, variant]);
 
   // Keep highlight inputs current and redraw them when comments change.
   useEffect(() => {
@@ -307,9 +314,12 @@ function DocEditorInner({
       const start = editor.view.coordsAtPos(from);
       const end = editor.view.coordsAtPos(to);
       const box = scroller.getBoundingClientRect();
+      // On the canvas the card is scaled with the zoom; place in its own pixels.
+      const scale = scroller.offsetWidth ? box.width / scroller.offsetWidth : 1;
+      const width = scroller.offsetWidth;
       setBubble({
-        left: Math.min(box.width - 120, Math.max(8, (start.left + end.left) / 2 - box.left - 50)),
-        top: Math.min(start.top, end.top) - box.top + scroller.scrollTop - 44,
+        left: Math.min(width - 120, Math.max(8, ((start.left + end.left) / 2 - box.left) / scale - 50)),
+        top: (Math.min(start.top, end.top) - box.top) / scale + scroller.scrollTop - 44,
       });
     };
     editor.on("selectionUpdate", update);
@@ -366,9 +376,9 @@ function DocEditorInner({
   return (
     <div className="flex size-full min-w-0 flex-col">
       {exportMenu}
-      {canEdit ? <Toolbar editor={editor} onComment={startComment} /> : null}
+      {canEdit && (variant === "full" || entered) ? <Toolbar editor={editor} onComment={startComment} /> : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto" data-canvas-scroll="" ref={scrollRef}>
-        <div className="mx-auto w-full max-w-[46rem] px-5 py-8 sm:px-10 sm:py-12">
+        <div className={variant === "card" ? "w-full px-5 py-4" : "mx-auto w-full max-w-[46rem] px-5 py-8 sm:px-10 sm:py-12"}>
           <EditorContent editor={editor} />
         </div>
         {bubble ? (

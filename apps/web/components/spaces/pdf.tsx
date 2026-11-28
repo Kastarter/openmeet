@@ -58,33 +58,43 @@ export function usePdfDocument(url: string | null) {
   return state.url === url ? state : { document: null, failed: false, url };
 }
 
-/** Renders one PDF page at the given CSS width. `children` overlay the page (comment pins). */
+/**
+ * Renders one PDF page at the given CSS width. `children` overlay the page
+ * (comment pins). `textLayer` adds pdf.js's selectable text over the canvas;
+ * `renderScale` sharpens the bitmap when the canvas is zoomed in.
+ */
 export function PdfPageCanvas({
   children,
   className,
   document,
   pageNumber,
+  renderScale = 1,
+  textLayer = false,
   width,
 }: {
   children?: ReactNode;
   className?: string;
   document: PdfDocument;
   pageNumber: number;
+  renderScale?: number;
+  textLayer?: boolean;
   width: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(1.414);
 
   useEffect(() => {
     let cancelled = false;
     let task: { cancel: () => void; promise: Promise<unknown> } | null = null;
-    void document.getPage(pageNumber).then((page) => {
+    let text: { cancel: () => void } | null = null;
+    void Promise.all([document.getPage(pageNumber), textLayer ? loadPdfJs() : null]).then(([page, pdfjs]) => {
       if (cancelled) return;
       const base = page.getViewport({ scale: 1 });
       setAspect(base.height / base.width);
       const canvas = canvasRef.current;
       if (!canvas || width <= 0) return;
-      const ratio = Math.min(2.5, window.devicePixelRatio || 1);
+      const ratio = Math.min(4, (window.devicePixelRatio || 1) * Math.max(1, renderScale));
       const viewport = page.getViewport({ scale: width / base.width });
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
@@ -97,12 +107,21 @@ export function PdfPageCanvas({
         viewport,
       });
       task.promise.catch(() => undefined);
+      const container = textRef.current;
+      if (pdfjs && container) {
+        container.replaceChildren();
+        container.style.setProperty("--total-scale-factor", String(viewport.scale));
+        const layer = new pdfjs.TextLayer({ container, textContentSource: page.streamTextContent(), viewport });
+        text = layer;
+        layer.render().catch(() => undefined);
+      }
     });
     return () => {
       cancelled = true;
       task?.cancel();
+      text?.cancel();
     };
-  }, [document, pageNumber, width]);
+  }, [document, pageNumber, renderScale, textLayer, width]);
 
   return (
     <div
@@ -112,6 +131,7 @@ export function PdfPageCanvas({
       style={{ height: width * aspect, width }}
     >
       <canvas aria-label={`Page ${pageNumber}`} className="block size-full" ref={canvasRef} />
+      {textLayer ? <div className="space-pdf-text" data-pdf-text="" ref={textRef} /> : null}
       {children}
     </div>
   );
