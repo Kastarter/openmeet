@@ -268,9 +268,13 @@ section. No button is provided until a maintained template exists.
 
 ## Known gaps
 
-- Recording is not on LiveKit yet. The worker still scans `JIBRI_RECORDINGS_DIR`
-  (an empty volume in the stack) and would call `docker` for ffmpeg, which is not
-  available inside the worker container. Recording will move to LiveKit Egress.
+- Call recording uses the bundled `egress` service (LiveKit Egress, with
+  `redis`). Like the meeting agent it joins calls from inside the Docker network
+  but reaches LiveKit media on the advertised public address, so it needs
+  hairpin NAT too; check one short recording on the real server. Each recording
+  in progress needs about 2-4 CPU cores. `RECORDING_MODE=off` in `.env` hides
+  recording (then `docker compose stop egress`). The old file-drop worker
+  (`JIBRI_RECORDINGS_DIR`) is unused by in-call recording.
 - The meeting agent (captions) joins calls from inside the Docker network but
   reaches LiveKit media on the advertised public address. Cloud hosts that do
   not route a VM's own public IP back to it (no hairpin NAT, for example AWS

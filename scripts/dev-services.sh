@@ -13,6 +13,10 @@
 #     (Apple Silicon: mlx-whisper and macOS voices).
 #   - SearXNG      (docker/searxng/compose.yml, :8888), only when SEARXNG_URL
 #     in apps/web/.env.local points at :8888. Web research for OpenMeet AI.
+#   - Call recording (docker/livekit/egress.compose.yml: Redis :6380 + LiveKit
+#     Egress), only with OPENMEET_EGRESS=1. LiveKit then starts with Redis.
+#     Without it, set RECORDING_MODE=browser in .env.local to record in the
+#     host's browser instead.
 #
 # Usage: scripts/dev-services.sh start|stop|status
 #
@@ -189,8 +193,13 @@ start_livekit() {
       node_ip="127.0.0.1"
       printf 'No LAN address found; LiveKit media will only work in headless browsers.\n' >&2
     fi
+    local redis_args=()
+    if egress_enabled; then
+      start_egress
+      redis_args=(--redis-host 127.0.0.1:6380)
+    fi
     LIVEKIT_KEYS="${keys}" nohup livekit-server --config "${LIVEKIT_DIR}/livekit.yaml" \
-      "${bind_args[@]}" --node-ip "${node_ip}" \
+      "${bind_args[@]}" --node-ip "${node_ip}" "${redis_args[@]+"${redis_args[@]}"}" \
       >"${LIVEKIT_LOG_FILE}" 2>&1 &
     printf '%s\n' "$!" >"${LIVEKIT_PID_FILE}"
     printf '%s\n' "${node_ip}" >"${LIVEKIT_NODE_IP_FILE}"
@@ -208,6 +217,28 @@ start_livekit() {
 
   printf 'LiveKit did not answer on :7880 (log: %s)\n' "${LIVEKIT_LOG_FILE}" >&2
   return 1
+}
+
+# --- Call recording (LiveKit Egress, opt-in) ----------------------------------
+
+egress_enabled() {
+  [[ "${OPENMEET_EGRESS:-0}" == "1" ]]
+}
+
+egress_compose() {
+  LIVEKIT_KEY="$(env_value "${PORTAL_ENV}" LIVEKIT_API_KEY)" \
+    LIVEKIT_SECRET="$(env_value "${PORTAL_ENV}" LIVEKIT_API_SECRET)" \
+    docker compose -f "${LIVEKIT_DIR}/egress.compose.yml" "$@"
+}
+
+start_egress() {
+  egress_compose up -d >/dev/null
+  printf 'Egress and Redis started (recordings: RECORDING_MODE=auto or egress)\n'
+}
+
+stop_egress() {
+  LIVEKIT_KEY=unused LIVEKIT_SECRET=unused \
+    docker compose -f "${LIVEKIT_DIR}/egress.compose.yml" down >/dev/null 2>&1 || true
 }
 
 stop_livekit() {
@@ -332,6 +363,7 @@ case "${1:-}" in
     stop_pid_file "${AGENT_PID_FILE}"
     stop_pid_file "${SPEECH_PID_FILE}"
     stop_livekit
+    stop_egress
     stop_searxng
     stop_rocketchat
     stop_postgres
