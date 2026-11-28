@@ -226,3 +226,25 @@ export function parseSpaceSignal(payload: string): SpaceSignal | null {
   }
   return null;
 }
+
+const TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "log"]);
+/**
+ * Office files whose words LibreOffice can read. Word and Excel files are left
+ * out of filePreviewMode on purpose (they become co-edited doc and sheet
+ * cards), so reading them must not go through the preview rule: it made
+ * read_meeting_file report a .docx as having no readable text.
+ */
+const OFFICE_TEXT_EXTENSIONS = new Set(["doc", "docx", "odp", "ods", "odt", "ppt", "pptx", "rtf", "xls", "xlsx"]);
+const OFFICE_TEXT_TYPES = /wordprocessingml|spreadsheetml|presentationml|opendocument|msword|ms-excel|ms-powerpoint|application\/rtf/u;
+
+/** Whether OpenMeet AI can read this file's words at all. */
+export function attachmentTextKind(attachment: { contentType: string; filename: string }) {
+  const mode = filePreviewMode(attachment.contentType, attachment.filename);
+  if (mode === "pdf") return "pdf" as const;
+  const extension = fileExtension(attachment.filename);
+  if (mode === "office" || OFFICE_TEXT_EXTENSIONS.has(extension) || OFFICE_TEXT_TYPES.test(attachment.contentType)) {
+    return "office" as const;
+  }
+  if (TEXT_EXTENSIONS.has(extension) || attachment.contentType.startsWith("text/")) return "text" as const;
+  return null;
+}

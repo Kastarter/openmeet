@@ -267,3 +267,22 @@ test("reviewing an AI suggestion closes the answers and scrolls the card to it",
   // Only the card's own scroller moves; scrollIntoView could shift the clipped canvas.
   assert.doesNotMatch(shell.slice(shell.indexOf("function revealSuggestion"), shell.indexOf("function revealSuggestion") + 1500), /scrollIntoView/u);
 });
+
+test("Word and Excel files are readable by OpenMeet AI but still open as co-edited cards", async () => {
+  const { attachmentTextKind } = shared;
+  const docx = {
+    contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    filename: "Launch Review Agenda.docx",
+  };
+  const xlsx = {
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    filename: "Regions.xlsx",
+  };
+  // read_meeting_file used to say a .docx had "no readable text".
+  assert.equal(attachmentTextKind(docx), "office");
+  assert.equal(attachmentTextKind(xlsx), "office");
+  assert.equal(attachmentTextKind({ contentType: "application/octet-stream", filename: "notes.docx" }), "office");
+  assert.equal(attachmentTextKind({ contentType: "image/png", filename: "shot.png" }), null);
+  // Display is unchanged: they still become doc and sheet cards.
+  assert.equal(shared.filePreviewMode(docx.contentType, docx.filename), "none");
+});

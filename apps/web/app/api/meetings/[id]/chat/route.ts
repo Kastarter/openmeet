@@ -846,11 +846,18 @@ export async function POST(request: Request, context: ChatRouteContext) {
       transcript,
     });
     const canExportOffice = await canExportOfficeFiles().catch(() => false);
-    const system = buildMeetingAiSystemPrompt({
-      canExportOffice,
-      hasMeetingRecord,
-      webSearch: isWebSearchConfigured(),
-    });
+    const askerTimeZone = (
+      await prisma.user.findUnique({ select: { timeZone: true }, where: { id: user.id } })
+    )?.timeZone;
+    const system = [
+      buildMeetingAiSystemPrompt({
+        canExportOffice,
+        hasMeetingRecord,
+        webSearch: isWebSearchConfigured(),
+      }),
+      // Chat lines carry UTC times; without this answers quoted "21:38 UTC".
+      `Times in MEETING CHAT are UTC. State times in the person's time zone, ${askerTimeZone || "UTC"}, converted from UTC.`,
+    ].join("\n");
 
     return meetingAiStreamResponse({
       assistantMessageId: turnState.assistantMessage.id,

@@ -202,3 +202,9 @@ test("private Meeting AI sees the meeting's files and chat", async () => {
   const meetingRoom = await readFile(`${portalRoot}/lib/messaging/meeting-room.ts`, "utf8");
   assert.match(meetingRoom, /export async function listMeetingChatMessages\(meetingId: string, count: number\)/u);
 });
+
+test("private Meeting AI converts UTC chat times to the asker's time zone", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const route = await readFile(`${portalRoot}/app/api/meetings/[id]/chat/route.ts`, "utf8");
+  assert.match(route, /Times in MEETING CHAT are UTC\. State times in the person's time zone/u);
+});
