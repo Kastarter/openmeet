@@ -25,7 +25,8 @@ const [
   migrationSource,
   cssSource,
 ] = await Promise.all([
-    readFile(routePath, "utf8"),
+    // The prompt and context builders moved to lib/meeting-ai/context.ts (shared with the meeting agent).
+    Promise.all([readFile(routePath, "utf8"), readFile(path.join(portalRoot, "lib/meeting-ai/context.ts"), "utf8")]).then((parts) => parts.join("\n")),
     readFile(clientPath, "utf8"),
     readFile(shellPath, "utf8"),
     readFile(notesPagePath, "utf8"),
@@ -275,7 +276,7 @@ test("without a meeting record the assistant still runs, told there is nothing t
     "export async function GET",
   );
 
-  assert.match(post, /buildSystemPrompt\(\{[\s\S]+?hasMeetingRecord,/);
+  assert.match(post, /buildMeetingAiSystemPrompt\(\{[\s\S]+?hasMeetingRecord,/);
   assert.match(routeSource, /There is no transcript or notes for this meeting yet/);
   assert.doesNotMatch(routeSource, /NO_MEETING_RECORD_RESPONSE/);
 });
