@@ -626,6 +626,8 @@ function previewText(
   // A file sent without text previews as the file name, not an empty line.
   if (!message.msg?.trim()) {
     const fileName = previewFileName(message);
+    // Voice messages are named "voice-message-<timestamp>.<ext>" by the recorder.
+    if (fileName && /^voice-message-\d+\.[a-z0-9]+$/iu.test(fileName)) return "Voice message";
     if (fileName) return `Shared ${fileName}`;
   }
   if (typeof message.msg !== "string") return null;
