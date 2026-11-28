@@ -476,8 +476,13 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
     // Pointer capture waits for real movement, so double clicks still reach the target.
   };
 
+  // React events bubble through portals: a click in a card's menu or popover
+  // (rendered in <body>) must not count as a click on the canvas.
+  const fromPortal = (event: { target: EventTarget | null }) =>
+    !(event.target instanceof Node && containerRef.current?.contains(event.target));
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (gestureRef.current.kind === "pinch") return;
+    if (gestureRef.current.kind === "pinch" || fromPortal(event)) return;
     const element = event.target as HTMLElement;
     if (element.closest("[data-canvas-editing], [data-canvas-overlay]")) return;
     const { props: current, selectedIds: selection } = latest.current;
@@ -607,6 +612,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
 
   const lastCursorRef = useRef(0);
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (gestureRef.current.kind === "none" && fromPortal(event)) return;
     const current = latest.current.props;
     if (event.pointerType !== "touch") {
       const now = performance.now();
@@ -828,6 +834,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
   };
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (fromPortal(event)) return;
     const element = event.target as HTMLElement;
     if (element.closest("button, [role='menuitem'], [data-canvas-editing], [data-canvas-overlay]")) return;
     const current = latest.current.props;
