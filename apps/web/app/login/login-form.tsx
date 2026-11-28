@@ -109,7 +109,8 @@ export function LoginForm({
         type="submit"
         variant="secondary"
       >
-        Join a meeting as guest
+        {/* With the team code this is how members (and the first admin) sign in. */}
+        {requireAccessCode ? "Sign in" : "Join a meeting as guest"}
       </Button>
     </form>
   );
