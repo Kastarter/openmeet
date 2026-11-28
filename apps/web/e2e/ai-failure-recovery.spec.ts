@@ -261,7 +261,9 @@ async function readAiJob(client: Client, jobId: string) {
              status::text,
              attempts,
              error,
-             "runAfter",
+             -- A timestamp without time zone holding UTC; node-postgres would
+             -- read it in the machine's zone and the wait below would never end.
+             "runAfter" AT TIME ZONE 'UTC' AS "runAfter",
              "startedAt",
              "finishedAt",
              "leaseOwner",
@@ -515,7 +517,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
     );
 
     await page.reload();
-    await expect(page.getByText("AI notes ready", { exact: true })).toBeVisible();
+    await expect(page.getByText("Summary ready", { exact: true })).toBeVisible();
     await expect(page.getByText(`bedrock:${environment.BEDROCK_MODEL_ID}`)).toBeVisible();
     await expect(
       summarySection.getByRole("button", { exact: true, name: "Regenerate" }),
