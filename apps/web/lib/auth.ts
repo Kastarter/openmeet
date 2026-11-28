@@ -56,6 +56,8 @@ export interface LoginFormState {
     name?: string;
   };
   message?: string;
+  /** What was typed, so a failed attempt does not clear the form. */
+  values?: { email: string; name: string };
 }
 
 export const DEACTIVATED_ACCOUNT_MESSAGE =
@@ -424,6 +426,24 @@ export async function loginWithFormData(
     }
   }
 
+  // Outside production the check above is skipped, so with a code configured
+  // a wrong code still signed in. Check it whenever a code is set and the
+  // person is signing in to the workspace (with an email).
+  if (
+    process.env.NODE_ENV !== "production" &&
+    requiredAccessCode &&
+    email &&
+    !invitePreauthorized &&
+    !errors.accessCode
+  ) {
+    const providedCode = readString(formData, "accessCode").trim();
+    if (!providedCode) {
+      errors.accessCode = "Enter the team access code.";
+    } else if (providedCode !== requiredAccessCode) {
+      errors.accessCode = "That access code is not valid.";
+    }
+  }
+
   if (name.length < 2) {
     errors.name = "Enter at least 2 characters.";
   }
@@ -433,7 +453,7 @@ export async function loginWithFormData(
   }
 
   if (Object.keys(errors).length > 0) {
-    return { errors, message: "Check the highlighted fields." };
+    return { errors, message: "Check the highlighted fields.", values: { email: emailInput, name } };
   }
 
   if (email && (await isUserDeactivatedByEmail(email))) {
