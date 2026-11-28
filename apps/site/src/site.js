@@ -89,11 +89,49 @@
   const dots = [...document.querySelectorAll(".stage-dots span")];
   const caption = document.getElementById("stage-caption");
 
+  // Each step holds its own mockup (shown inline on phones). On wide screens
+  // the stage shows a copy of it.
+  steps.forEach((step, i) => {
+    const mock = step.querySelector(".mock");
+    if (mock && stageItems[i]) stageItems[i].appendChild(mock.cloneNode(true));
+  });
+
+  // The agent reply types itself in when its step becomes active.
+  const typers = new Map();
+  function typeIn(element) {
+    const full = element.dataset.text || (element.dataset.text = element.textContent);
+    window.clearInterval(typers.get(element));
+    if (reduceMotion.matches) {
+      element.textContent = full;
+      return;
+    }
+    const mock = element.closest(".mock");
+    let shown = 0;
+    element.textContent = "";
+    element.classList.add("is-typing");
+    mock.classList.add("is-typing");
+    const timer = window.setInterval(() => {
+      shown = Math.min(full.length, shown + 3);
+      element.textContent = full.slice(0, shown);
+      if (shown >= full.length) {
+        window.clearInterval(timer);
+        element.classList.remove("is-typing");
+        mock.classList.remove("is-typing");
+      }
+    }, 40);
+    typers.set(element, timer);
+  }
+
   function activate(index) {
+    const changed = steps[index] && !steps[index].classList.contains("is-active");
     steps.forEach((step, i) => step.classList.toggle("is-active", i === index));
     stageItems.forEach((item, i) => item.classList.toggle("is-active", i === index));
     dots.forEach((dot, i) => dot.classList.toggle("is-active", i === index));
     if (caption && steps[index]) caption.textContent = steps[index].dataset.caption || "";
+    if (changed) {
+      const scopes = [steps[index], stageItems[index]].filter(Boolean);
+      scopes.forEach((scope) => scope.querySelectorAll(".m-type").forEach(typeIn));
+    }
   }
 
   if ("IntersectionObserver" in window && steps.length) {

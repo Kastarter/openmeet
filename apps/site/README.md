@@ -9,6 +9,7 @@ python3 -m http.server -d apps/site/dist 4173
 
 - `src/` holds `index.html`, `site.css` and `site.js`. Edit these.
 - Screenshots come from `docs/images`. `build.mjs` copies the ones the page references into `dist/images`, so the README and the site share one set.
+- The "How it works" pictures are HTML mockups of the app, not screenshots. Each step in `index.html` holds one (`.mock`, drawn on a 560 x 440 canvas and scaled to its box); `site.js` copies it into the sticky stage on wide screens. They use the app's tokens from `packages/ui/src/styles.css` and only the seeded demo data.
 - Colors follow `docs/BRAND.md`. The page follows the system theme, and the toggle in the header overrides it for that browser.
 - Check changes at 1440px and 390px wide, in light and dark, with no horizontal scroll.
 - Every link and asset path is relative (no leading `/`), because GitHub Pages serves the site under `/openmeet/`.
