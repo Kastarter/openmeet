@@ -5173,12 +5173,13 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-mention-token,
 .portal-messaging-channel-token {
-  display: inline-block;
-  border-radius: 5px;
+  display: inline;
+  border-radius: 4px;
   background: var(--teal-soft);
-  padding-inline: 0.25em;
+  padding: 0 0.15em;
   color: var(--teal-hover);
-  font-weight: 750;
+  font-weight: 600;
+  box-decoration-break: clone;
 }
 
 .portal-messaging-message[data-self="true"] .portal-messaging-mention-token,
@@ -7982,9 +7983,9 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
 }
 
 /* --- Meeting chat panel (room side panel) ---
-   Reads as a normal chat: own messages right in soft teal, others left on a
-   neutral surface, consecutive same-sender messages grouped, time inside the
-   bubble. The header keeps one explicit "Open in Chat" action. */
+   The same rows as Chat (ChatMessageRow: avatar, name and time on one line,
+   one person's messages grouped) and the same composer. The header keeps one
+   explicit "Open in Chat" action. */
 
 .portal-meeting-chat-header {
   display: flex;
@@ -8023,46 +8024,18 @@ aside[data-collapsed="true"] .portal-sidebar-search-trigger {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
   min-height: 160px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-block: 8px;
 }
 
-.portal-meeting-chat-bubble {
-  display: grid;
-  gap: 2px;
-  max-width: min(85%, 460px);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--s1);
-  padding: 7px 10px 5px;
-  overflow-wrap: anywhere;
+/* Like Chat, a short conversation sits at the bottom, next to the composer. */
+.portal-meeting-chat-scroll > :first-child {
+  margin-top: auto;
 }
 
-.portal-meeting-chat-bubble[data-own="false"] {
-  align-self: flex-start;
-  border-bottom-left-radius: 4px;
-}
-
-.portal-meeting-chat-bubble[data-own="true"] {
-  align-self: flex-end;
-  border-color: var(--teal-line);
-  border-bottom-right-radius: 4px;
-  background: var(--teal-soft);
-}
-
-.portal-meeting-chat-sender {
-  color: var(--teal-hover);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.portal-meeting-chat-time {
-  justify-self: end;
-  color: var(--fg3);
-  font-size: 10px;
-  line-height: 1.4;
+.portal-meeting-chat-scroll > .portal-chat-empty-state {
+  margin-inline: 14px;
 }
 
 /* --- Live transcript lines ---

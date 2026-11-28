@@ -1,30 +1,36 @@
 "use client";
 
-import { ExternalLink, LoaderCircle, Paperclip, RefreshCw, Send } from "lucide-react";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type FormEvent,
-} from "react";
+import { Avatar, ChatMessageRow, ChatUploadChip, FileTypeIcon } from "@openmeet/ui";
+import { ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   MeetingAgentStopButton,
   MeetingAgentSuggestionMenu,
+  MeetingAgentWorkingRow,
   meetingAgentNotice,
+  OpenMeetAiAvatar,
   useMeetingAgentRuns,
 } from "@/components/meeting-agent/meeting-agent-ui";
 import { MessagingMessageContent } from "@/components/messaging-message-content";
+import { FilePreviewProvider } from "@/components/messaging/file-preview/file-preview-provider";
+import type { ComposerInputHandle } from "@/components/messaging/markdown-composer-input";
+import { MessageComposer } from "@/components/messaging/message-composer";
 import { ChatSpaceScope } from "@/components/spaces/entry-points";
 import type { MeetingAgentAskResult } from "@/lib/meeting-agent/contracts";
-import { insertMeetingAgentToken, meetingAgentSuggestionAt } from "@/lib/meeting-agent/trigger";
+import {
+  insertMeetingAgentToken,
+  MEETING_AGENT_DISPLAY_NAME,
+  MEETING_AGENT_USERNAME,
+  meetingAgentSuggestionAt,
+  parseMeetingAgentTrigger,
+} from "@/lib/meeting-agent/trigger";
 import type {
   MessagingMessageDto,
   MessagingMessagePageDto,
   MessagingRoomEventDto,
 } from "@/lib/messaging/contracts";
 import {
+  formatMessagingFileSize,
   MESSAGING_MAX_UPLOAD_BYTES,
   MESSAGING_UPLOAD_ACCEPT,
 } from "@/lib/messaging/files";
@@ -41,6 +47,7 @@ interface MessagingEnvelope<T> {
 interface UploadState {
   fileName: string;
   percent: number;
+  size: number;
 }
 
 class MeetingChatUploadRequestError extends Error {
@@ -128,33 +135,43 @@ function mergeMessages(
   );
 }
 
-function formatMessageTime(sentAt: string) {
+const timeFormat = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" });
+const fullDateFormat = new Intl.DateTimeFormat("en", { dateStyle: "full", timeStyle: "short" });
+
+function formatTime(sentAt: string) {
   const value = new Date(sentAt);
-  if (!Number.isFinite(value.getTime())) return "";
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value);
+  return Number.isFinite(value.getTime()) ? timeFormat.format(value) : "";
 }
 
-const panelStyle = {
-  display: "flex",
-  flex: 1,
-  flexDirection: "column" as const,
-  gap: "12px",
-  minHeight: 0,
-  padding: "14px",
-};
+/** Same as Chat: one person's messages within five minutes share a header. */
+const GROUP_WINDOW_MS = 5 * 60_000;
 
-const mutedTextStyle = {
-  color: "var(--fg3)",
-  fontSize: "12px",
-  lineHeight: 1.5,
-  margin: 0,
-};
+function groupsWith(previous: MessagingMessageDto | undefined, message: MessagingMessageDto) {
+  if (!previous || previous.sender.id !== message.sender.id) return false;
+  const gap = Date.parse(message.sentAt) - Date.parse(previous.sentAt);
+  return gap >= 0 && gap < GROUP_WINDOW_MS && previous.sentAt.slice(0, 10) === message.sentAt.slice(0, 10);
+}
+
+/** `@agent` reads as the name people know it by. */
+const MENTION_NAMES = { [MEETING_AGENT_USERNAME]: MEETING_AGENT_DISPLAY_NAME };
+
+// While someone here waits on OpenMeet AI, read the last messages this often,
+// so the answer streams even if the live stream is down or buffered.
+const AGENT_POLL_MS = 1_500;
+const FALLBACK_POLL_MS = 3_000;
+
+const ROW_CLASS = "px-3 sm:px-3";
 
 /** Compact companion to the durable /chat meeting conversation. */
 export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }) {
+  return (
+    <FilePreviewProvider>
+      <MeetingParticipantChat meetingId={meetingId} />
+    </FilePreviewProvider>
+  );
+}
+
+function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [selfRcUserId, setSelfRcUserId] = useState<string | null>(null);
@@ -179,7 +196,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   const [agentNote, setAgentNote] = useState("");
   const [caret, setCaret] = useState(0);
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
-  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const draftRef = useRef<ComposerInputHandle>(null);
   const agentRuns = useMeetingAgentRuns();
   // "@agent" / "/agent" asks OpenMeet AI; offer it while it is being typed.
   const agentSuggestion = suggestionDismissed ? null : meetingAgentSuggestionAt(draft, caret);
@@ -187,6 +204,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   const [uploadState, setUploadState] = useState<UploadState | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
+  const messageIds = useMemo(() => new Set(messages.map((message) => message.id)), [messages]);
+  const agentWorking = agentRuns.awaitingReply(messageIds);
 
   // Normal-chat behavior: keep the view pinned to the latest message unless
   // the reader has intentionally scrolled up into history.
@@ -198,7 +217,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     if (nearBottom) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, agentWorking]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -297,15 +316,20 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     };
   }, [historyAttempt, messagesEndpoint, roomId]);
 
-  // Scoped sessions have no realtime stream; poll the last messages instead.
+  // Scoped sessions have no realtime stream, and a stream can drop or sit
+  // behind a buffering proxy: poll the last messages instead. While this
+  // person waits on OpenMeet AI, poll faster so its answer and each edit show
+  // as they are written. Polls merge by id, so edits replace the message.
+  const agentActive = agentRuns.active;
+  const pollMs = agentActive ? AGENT_POLL_MS : scoped || streamError ? FALLBACK_POLL_MS : null;
   useEffect(() => {
-    if (!roomId || !scoped || !messagesEndpoint) return;
+    if (!roomId || !messagesEndpoint || !pollMs) return;
     let active = true;
     const interval = window.setInterval(() => {
       void (async () => {
         try {
           const page = await readJson<MessagingMessagePageDto>(
-            await fetch(`${messagesEndpoint}?count=30`, { cache: "no-store" }),
+            await fetch(`${messagesEndpoint}?count=${agentActive ? 10 : 30}`, { cache: "no-store" }),
             "Recent messages could not be loaded.",
           );
           if (active) setMessages((current) => mergeMessages(current, [...page.messages].reverse()));
@@ -313,12 +337,12 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           // The next poll retries; leaving the call ends access anyway.
         }
       })();
-    }, 3000);
+    }, pollMs);
     return () => {
       active = false;
       window.clearInterval(interval);
     };
-  }, [messagesEndpoint, roomId, scoped]);
+  }, [agentActive, messagesEndpoint, pollMs, roomId]);
 
   useEffect(() => {
     if (!roomId || scoped) return;
@@ -336,6 +360,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           );
           return;
         }
+        // Created and updated both carry the whole message: OpenMeet AI's
+        // answer arrives as a placeholder and is then edited as it streams.
         if (
           roomEvent.type === "message.created" ||
           roomEvent.type === "message.updated"
@@ -380,8 +406,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     [roomId],
   );
 
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function sendMessage() {
     const text = draft.trim();
     if (!roomId || !text || text.length > 5_000 || sending) return;
 
@@ -389,6 +414,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     setSendError("");
     setAgentNote("");
     setUploadError("");
+    // Show OpenMeet AI working the moment the question goes out.
+    if (parseMeetingAgentTrigger(text)) agentRuns.begin();
     try {
       const result = await readJson<{ agent?: MeetingAgentAskResult; message: MessagingMessageDto }>(
         await fetch(messagesEndpoint ?? "", {
@@ -403,6 +430,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
       agentRuns.track(result.agent);
       setAgentNote(meetingAgentNotice(result.agent));
     } catch (error) {
+      agentRuns.cancel();
       setSendError(error instanceof Error ? error.message : "Message could not be sent.");
     } finally {
       setSending(false);
@@ -421,6 +449,18 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
       input.focus();
       input.setSelectionRange(next.caret, next.caret);
     });
+  }
+
+  function composerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (agentSuggestion && (event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+      event.preventDefault();
+      chooseAgentSuggestion();
+      return;
+    }
+    if (agentSuggestion && event.key === "Escape") {
+      event.preventDefault();
+      setSuggestionDismissed(true);
+    }
   }
 
   function uploadErrorMessage(error: unknown) {
@@ -447,7 +487,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
 
     setSendError("");
     setUploadError("");
-    setUploadState({ fileName: file.name || "file", percent: 0 });
+    setUploadState({ fileName: file.name || "file", percent: 0, size: file.size });
     try {
       const message = await uploadMeetingChatFile(
         meetingId,
@@ -466,27 +506,21 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     }
   }
 
-  function chooseUpload(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (file) void uploadFile(file);
-  }
-
   if (resolutionState === "loading") {
     return (
-      <section aria-busy="true" aria-label="Meeting chat" style={panelStyle}>
+      <section aria-busy="true" aria-label="Meeting chat" className="flex min-h-0 flex-1 flex-col p-3.5">
         {/* The side panel already titles this "Meeting chat". */}
         <strong className="sr-only">Meeting chat</strong>
-        <p style={mutedTextStyle}>Opening this meeting&apos;s persistent conversation…</p>
+        <p className="text-[13px] text-muted-foreground">Opening this meeting&apos;s chat…</p>
       </section>
     );
   }
 
   if (resolutionState === "unavailable") {
     return (
-      <section aria-labelledby="meeting-chat-title" style={panelStyle}>
+      <section aria-labelledby="meeting-chat-title" className="flex min-h-0 flex-1 flex-col gap-3 p-3.5">
         <strong className="sr-only" id="meeting-chat-title">Meeting chat</strong>
-        <p aria-live="polite" role="status" style={mutedTextStyle}>
+        <p aria-live="polite" className="text-[13px] text-muted-foreground" role="status">
           {resolutionError}
         </p>
         <button
@@ -501,25 +535,31 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
     );
   }
 
+  const feedback =
+    uploadError ||
+    sendError ||
+    agentNote ||
+    (draft.trim().length > 5_000 ? "Messages must be 5,000 characters or fewer." : "");
+
   return (
-    <section aria-labelledby="meeting-chat-title" style={panelStyle}>
-      <header className="portal-meeting-chat-header" style={{ justifyContent: "flex-end" }}>
+    <section aria-labelledby="meeting-chat-title" className="flex min-h-0 flex-1 flex-col">
+      <header className="portal-meeting-chat-header px-3.5 pt-3" style={{ justifyContent: "flex-end" }}>
         <strong className="sr-only" id="meeting-chat-title">Meeting chat</strong>
         {scoped ? null : (
-        <a
-          aria-label="Open this meeting chat in Chat"
-          className="portal-meeting-chat-open-link"
-          href={messagesHref}
-          title="This conversation stays available in Chat after the call."
-        >
-          <ExternalLink aria-hidden="true" size={14} />
-          Open in Chat
-        </a>
+          <a
+            aria-label="Open this meeting chat in Chat"
+            className="portal-meeting-chat-open-link"
+            href={messagesHref}
+            title="This conversation stays available in Chat after the call."
+          >
+            <ExternalLink aria-hidden="true" size={14} />
+            Open in Chat
+          </a>
         )}
       </header>
 
       {streamError ? (
-        <div role="status" style={{ alignItems: "center", color: "var(--warning)", display: "flex", fontSize: "12px", gap: "8px" }}>
+        <div className="flex items-center gap-2 px-3.5 pt-2 text-[12px] text-warning" role="status">
           <span>{streamError}</span>
           <button
             className="portal-chat-retry-button"
@@ -536,17 +576,18 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
         aria-busy={historyLoading}
         aria-label="Meeting chat messages"
         className="portal-meeting-chat-scroll"
+        data-testid="meeting-chat-messages"
         ref={messageScrollRef}
       >
         {historyLoading ? (
-          <p style={mutedTextStyle}>
-            <LoaderCircle aria-hidden="true" size={14} style={{ marginRight: "6px", verticalAlign: "-2px" }} />
+          <p className="flex items-center gap-1.5 px-3.5 text-[13px] text-muted-foreground">
+            <LoaderCircle aria-hidden="true" className="animate-spin" size={14} />
             Loading recent messages…
           </p>
         ) : null}
         {historyError ? (
-          <div role="status">
-            <p style={mutedTextStyle}>{historyError}</p>
+          <div className="px-3.5" role="status">
+            <p className="text-[13px] text-muted-foreground">{historyError}</p>
             <button
               className="portal-chat-retry-button"
               onClick={() => setHistoryAttempt((current) => current + 1)}
@@ -556,131 +597,132 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
             </button>
           </div>
         ) : null}
-        {!historyLoading && !historyError && chatMessages.length === 0 ? (
-          <p className="portal-chat-empty-state">No messages yet. Start the meeting conversation.</p>
+        {!historyLoading && !historyError && chatMessages.length === 0 && !agentWorking ? (
+          <p className="portal-chat-empty-state">No messages yet. Say hello to everyone in the call.</p>
         ) : null}
         {chatMessages.map((message, index) => {
           const own = selfRcUserId !== null && message.sender.id === selfRcUserId;
-          const previous = chatMessages[index - 1];
-          const showSender = !own && (!previous || previous.sender.id !== message.sender.id);
-
+          const fromAgent = message.sender.username === MEETING_AGENT_USERNAME;
+          const grouped = groupsWith(chatMessages[index - 1], message);
+          const author = fromAgent ? MEETING_AGENT_DISPLAY_NAME : message.sender.name;
+          const sent = new Date(message.sentAt);
+          const run = agentRuns.runs[message.id];
           return (
-            <article
-              className="portal-meeting-chat-bubble"
-              data-own={own ? "true" : "false"}
-              key={message.id}
-            >
-              {showSender ? (
-                <strong className="portal-meeting-chat-sender" dir="auto">
-                  {message.sender.name}
-                </strong>
-              ) : null}
-              <ChatSpaceScope enabled>
-                <MessagingMessageContent message={message} />
-              </ChatSpaceScope>
-              {agentRuns.runs[message.id] ? (
-                <MeetingAgentStopButton
-                  onStop={() => void agentRuns.stop(message.id)}
-                  stopping={agentRuns.runs[message.id].stopping}
-                />
-              ) : null}
-              <time className="portal-meeting-chat-time" dateTime={message.sentAt}>
-                {formatMessageTime(message.sentAt)}
-              </time>
-            </article>
+            <Fragment key={message.id}>
+              <ChatMessageRow
+                author={grouped ? undefined : author}
+                avatar={
+                  grouped ? undefined : fromAgent ? (
+                    <OpenMeetAiAvatar />
+                  ) : (
+                    <Avatar
+                      alt={message.sender.name}
+                      fallback={message.sender.name}
+                      shape="rounded"
+                      size="sm"
+                      src={scoped ? undefined : `/api/profile/avatar/messaging/${encodeURIComponent(message.sender.id)}`}
+                    />
+                  )
+                }
+                className={ROW_CLASS}
+                data-message-id={message.id}
+                data-self={String(own)}
+                gutterTime={formatTime(message.sentAt).replace(/\s?[AP]M$/iu, "")}
+                meta={
+                  fromAgent ? (
+                    <span className="rounded bg-surface-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-secondary-foreground">
+                      AI
+                    </span>
+                  ) : undefined
+                }
+                time={formatTime(message.sentAt)}
+                timeTitle={Number.isFinite(sent.getTime()) ? fullDateFormat.format(sent) : undefined}
+              >
+                <ChatSpaceScope enabled>
+                  <MessagingMessageContent mentionNames={MENTION_NAMES} message={message} />
+                </ChatSpaceScope>
+                {run ? (
+                  <MeetingAgentStopButton
+                    onStop={() => void agentRuns.stop(message.id)}
+                    stopping={run.stopping}
+                  />
+                ) : null}
+              </ChatMessageRow>
+            </Fragment>
           );
         })}
+        {agentWorking ? <MeetingAgentWorkingRow className={ROW_CLASS} time={formatTime(new Date().toISOString())} /> : null}
       </div>
 
-      <form onSubmit={(event) => void sendMessage(event)} style={{ position: "relative" }}>
-        <MeetingAgentSuggestionMenu onChoose={chooseAgentSuggestion} suggestion={agentSuggestion} />
-        {uploadState ? (
-          <div
-            aria-live="polite"
-            role="status"
-            style={{ alignItems: "center", display: "flex", fontSize: "12px", gap: "8px", marginBottom: "8px" }}
-          >
-            <LoaderCircle aria-hidden="true" size={15} />
-            <span>Uploading {uploadState.fileName}</span>
-            <progress max={100} value={uploadState.percent} />
-            <strong>{uploadState.percent}%</strong>
-          </div>
-        ) : null}
-        <label className="sr-only" htmlFor="meeting-participant-chat-message">
-          Send a message
-        </label>
-        <div style={{ alignItems: "end", display: "flex", gap: "8px" }}>
+      <div className="shrink-0 px-3 pb-3">
+        <div className="relative">
+          <MeetingAgentSuggestionMenu onChoose={chooseAgentSuggestion} suggestion={agentSuggestion} />
+        </div>
+        <MessageComposer
+          aria-describedby="meeting-participant-chat-feedback"
+          attachDisabled={Boolean(uploadState)}
+          busy={sending || Boolean(uploadState)}
+          canSend={!uploadState && Boolean(draft.trim()) && draft.trim().length <= 5_000}
+          dictation={!scoped}
+          header={
+            uploadState ? (
+              <ChatUploadChip
+                detail={`Uploading ${uploadState.percent}%`}
+                icon={
+                  <FileTypeIcon
+                    className="size-7"
+                    extension={uploadState.fileName.split(".").pop() || undefined}
+                    size="sm"
+                  />
+                }
+                name={uploadState.fileName}
+                progress={uploadState.percent}
+                title={formatMessagingFileSize(uploadState.size) ?? undefined}
+              />
+            ) : undefined
+          }
+          inputAria={{ role: "textbox" }}
+          inputId="meeting-participant-chat-message"
+          inputLabel="Send a message"
+          inputRef={draftRef}
+          maxHeightClassName="max-h-40"
+          name="meetingChatMessage"
+          onAttach={scoped ? undefined : () => uploadInputRef.current?.click()}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setDraft(value);
+            setCaret(event.currentTarget.selectionStart ?? value.length);
+            setSuggestionDismissed(false);
+          }}
+          onKeyDown={composerKeyDown}
+          onSend={() => void sendMessage()}
+          placeholder="Message everyone in this call"
+          sendLabel="Send meeting chat message"
+          toolsDisabled={sending}
+          value={draft}
+        >
           <input
             accept={MESSAGING_UPLOAD_ACCEPT}
-            hidden
-            onChange={chooseUpload}
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void uploadFile(file);
+            }}
             ref={uploadInputRef}
+            tabIndex={-1}
             type="file"
           />
-          {scoped ? null : (
-          <button
-            aria-label="Attach a file to meeting chat"
-            className="portal-chat-retry-button"
-            disabled={sending || Boolean(uploadState)}
-            onClick={() => uploadInputRef.current?.click()}
-            style={{ marginTop: 0, minHeight: "44px" }}
-            title="Attach a file"
-            type="button"
-          >
-            <Paperclip aria-hidden="true" size={18} />
-          </button>
-          )}
-          <textarea
-            aria-describedby="meeting-participant-chat-feedback"
-            id="meeting-participant-chat-message"
-            maxLength={5_000}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setCaret(event.target.selectionStart ?? event.target.value.length);
-              setSuggestionDismissed(false);
-            }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
-            onKeyDown={(event) => {
-              if (agentSuggestion && (event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
-                event.preventDefault();
-                chooseAgentSuggestion();
-                return;
-              }
-              if (agentSuggestion && event.key === "Escape") {
-                event.preventDefault();
-                setSuggestionDismissed(true);
-                return;
-              }
-              // Enter sends, Shift+Enter adds a line, like every other chat box.
-              if (
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing
-              ) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            placeholder="Message everyone in this meeting"
-            ref={draftRef}
-            rows={2}
-            style={{ background: "var(--card)", border: "1px solid var(--line2)", borderRadius: "var(--r-md)", flex: 1, font: "inherit", fontSize: "13px", minHeight: "44px", padding: "9px", resize: "vertical" }}
-            value={draft}
-          />
-          <button
-            aria-label="Send meeting chat message"
-            className="portal-chat-send-button"
-            disabled={sending || Boolean(uploadState) || !draft.trim() || draft.trim().length > 5_000}
-            style={{ background: "var(--teal)", color: "var(--teal-on)" }}
-            type="submit"
-          >
-            {sending ? <LoaderCircle aria-hidden="true" size={18} /> : <Send aria-hidden="true" size={18} />}
-          </button>
-        </div>
-        <p id="meeting-participant-chat-feedback" aria-live="polite" role="status" style={{ ...mutedTextStyle, color: sendError || uploadError ? "var(--danger)" : "var(--fg3)", marginTop: "6px" }}>
-          {uploadError || sendError || agentNote || (draft.trim().length > 5_000 ? "Messages must be 5,000 characters or fewer." : "")}
+        </MessageComposer>
+        <p
+          aria-live="polite"
+          className={`min-h-5 px-1 pt-1 text-[12px] ${sendError || uploadError ? "text-destructive" : "text-muted-foreground"}`}
+          id="meeting-participant-chat-feedback"
+          role="status"
+        >
+          {feedback}
         </p>
-      </form>
+      </div>
     </section>
   );
 }

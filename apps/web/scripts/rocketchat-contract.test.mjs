@@ -2260,8 +2260,11 @@ test("file routes preserve auth, room binding, safe proxying, Range, and native 
   assert.match(meetingChatPanel, /MESSAGING_UPLOAD_ACCEPT/);
   assert.match(meetingChatPanel, /uploadMeetingChatFile/);
   assert.match(meetingChatPanel, /\/chat\/uploads/);
-  assert.match(meetingChatPanel, /<progress max=\{100\}/);
-  assert.match(meetingChatPanel, /<MessagingMessageContent message=\{message\}/);
+  assert.match(meetingChatPanel, /<ChatUploadChip[\s\S]*?progress=\{uploadState\.percent\}/);
+  assert.match(meetingChatPanel, /<MessagingMessageContent[^>]*message=\{message\}/);
+  // The call chat uses the same composer as Chat, not its own box.
+  assert.match(meetingChatPanel, /<MessageComposer[\s\S]*?onSend=/);
+  assert.equal((workspace.match(/<MessageComposer\b/g) ?? []).length, 2);
   assert.match(styles, /\.portal-messaging-attachments video,[\s\S]*?max-width: 100%/);
   assert.match(
     styles,
