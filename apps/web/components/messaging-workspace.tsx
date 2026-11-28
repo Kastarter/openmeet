@@ -2798,6 +2798,10 @@ export function MessagingWorkspace({
         }
 
         const { message } = roomEvent;
+        // A reaction or a new thread reply grows a row; a reader at the bottom
+        // stays there, or the last message's reactions end up under the composer.
+        const eventScroller = scrollParentOf(messageEndRef.current);
+        const wasAtBottom = eventScroller ? isScrolledToBottom(eventScroller) : false;
         // In an AI thread the send request returns the person's own message
         // (replacing the optimistic one); taking it here too would show it twice.
         if (aiRoom && message.sender.id === self?.rcUserId) return;
@@ -2854,7 +2858,7 @@ export function MessagingWorkspace({
         if (visibleInChannel && isThreadReply) {
           setMessages((current) => mergeMessages(current, [message]));
         }
-        if (created && visibleInChannel && !messageTargetRef.current) {
+        if (!messageTargetRef.current && ((created && visibleInChannel) || (!created && wasAtBottom))) {
           shouldScrollRef.current = true;
         }
         setRooms((current) =>
@@ -2964,7 +2968,11 @@ export function MessagingWorkspace({
     const scroller = scrollParentOf(messageEndRef.current);
     if (!scroller || !selectedRoomId) return;
     let frame = 0;
+    // Rows also grow after they render (file cards, link previews, images,
+    // reactions). A reader who was at the bottom stays at the bottom.
+    let atBottom = isScrolledToBottom(scroller);
     const onScroll = () => {
+      atBottom = isScrolledToBottom(scroller);
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
@@ -2972,9 +2980,18 @@ export function MessagingWorkspace({
         if (roomId) cache.scroll.set(roomId, { atBottom: isScrolledToBottom(scroller), top: scroller.scrollTop });
       });
     };
+    const content = scroller.firstElementChild;
+    const resizeObserver =
+      content && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (atBottom && !messageTargetRef.current) scroller.scrollTop = scroller.scrollHeight;
+          })
+        : null;
+    if (content) resizeObserver?.observe(content);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       scroller.removeEventListener("scroll", onScroll);
+      resizeObserver?.disconnect();
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [cache, selectedRoomId, loadingMessages]);
