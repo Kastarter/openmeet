@@ -43,7 +43,7 @@ async function loginAsDeveloper(
   user: { email: string; name: string },
   nextPath = "/settings/agents",
 ) {
-  await page.goto(`/login?next=${encodeURIComponent(nextPath)}`);
+  await page.goto(`/login/sign-in?next=${encodeURIComponent(nextPath)}`);
   await page.locator('input[name="devName"]').fill(user.name);
   await page.locator('input[name="devEmail"]').fill(user.email);
   await page.getByRole("button", { name: "Sign in as developer" }).click();

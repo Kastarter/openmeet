@@ -506,7 +506,7 @@ test("open dashboards reclassify scheduled and instant meetings into history whi
   );
   assert.match(
     sources.dashboard,
-    /const todayMeetings = \[\s*\.\.\.currentLiveMeetings,\s*\.\.\.currentUpcomingMeetings,/,
+    /const todayMeetings = \[\s*\.\.\.currentLiveMeetings,\s*\.\.\.currentUpcomingMeetings,?\s*\]/,
     "home surfaces derive from the reclassified live+upcoming collections",
   );
 });
@@ -541,7 +541,7 @@ test("dashboard lifecycle remains anchored to server time instead of the device 
   );
   assert.match(
     sources.dashboard,
-    /formatRelativeDate\(getMeetingTime\(briefMeeting\), nowIso\)/,
+    /const now = useServerAnchoredNow\(generatedAt\);\s*const nowIso = now\.toISOString\(\);/,
     "home metadata derives from the same server-anchored instant",
   );
 });

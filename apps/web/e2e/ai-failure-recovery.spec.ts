@@ -301,10 +301,12 @@ async function readEnhancedNotes(client: Client, meetingId: string) {
 async function loginAsOrganizer(page: Page, fixture: FailureRecoveryFixture) {
   const notesPath = `/m/${fixture.slug}/notes`;
 
-  await page.goto(`/login?next=${encodeURIComponent(notesPath)}`);
-  await page.getByLabel("Name").fill(fixture.userName);
-  await page.getByLabel("Email").fill(fixture.userEmail);
-  await page.getByRole("button", { name: "Continue" }).click();
+  // The name-only form on /login makes a meeting-scoped guest; the organizer
+  // signs in through developer sign-in, which reuses the user by email.
+  await page.goto(`/login/sign-in?next=${encodeURIComponent(notesPath)}`);
+  await page.locator("input[name=devName]:visible").first().fill(fixture.userName);
+  await page.locator("input[name=devEmail]:visible").first().fill(fixture.userEmail);
+  await page.getByRole("button", { name: "Sign in as developer" }).first().click();
   await expect(page).toHaveURL(new URL(notesPath, baseUrl).toString());
 }
 
@@ -422,10 +424,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
     await expect(page.getByText("AI notes failed", { exact: true })).toBeVisible();
     await expect(page.getByText(/BEDROCK_MODEL_ID is required/u)).toBeVisible();
 
-    const summarySection = page
-      .locator("section")
-      .filter({ hasText: "Summary & notes" })
-      .first();
+    const summarySection = page.getByRole("tabpanel", { name: "Summary" });
     const regenerateButton = summarySection.getByRole("button", {
       exact: true,
       name: "Regenerate",
@@ -435,7 +434,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
     await expect(regenerateButton).toBeEnabled();
     await regenerateButton.click();
 
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("alertdialog");
     await expect(
       dialog.getByRole("heading", {
         exact: true,
@@ -519,11 +518,7 @@ test("surfaces a terminal Bedrock failure and recovers through organizer Regener
     await expect(page.getByText("AI notes ready", { exact: true })).toBeVisible();
     await expect(page.getByText(`bedrock:${environment.BEDROCK_MODEL_ID}`)).toBeVisible();
     await expect(
-      page
-        .locator("section")
-        .filter({ hasText: "Summary & notes" })
-        .first()
-        .getByRole("button", { exact: true, name: "Regenerate" }),
+      summarySection.getByRole("button", { exact: true, name: "Regenerate" }),
     ).toBeEnabled();
   } finally {
     restoreEnvironment(environment);

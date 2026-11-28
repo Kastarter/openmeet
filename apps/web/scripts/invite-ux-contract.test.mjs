@@ -355,11 +355,11 @@ test("email chip parsing handles paste separators and rejects invalid tokens", (
   assert.match(sources.chipInput, /aria-label=\{`Remove \$\{email\}`\}/);
   assert.match(
     sources.meetingForm,
-    /attendeeEmails[\s\S]+?<EmailChipsInput/,
+    /<TokenInput[\s\S]+?split=\{splitEmailTokens\}[\s\S]+?validate=\{isValidEmailToken\}[\s\S]+?value=\{draft\.attendeeEmails\}/,
   );
   assert.match(
     sources.calendarWorkspace,
-    /<EmailChipsInput[\s\S]+?value=\{createDraft\.attendeeEmails\}/,
+    /<AttendeeTokens[\s\S]+?value=\{createDraft\.attendeeEmails\}/,
   );
 });
 
@@ -386,7 +386,7 @@ test("calendar and messaging directories exclude authoritative guest identities"
   );
   assert.match(
     sources.calendarWorkspace,
-    /Share visibility with colleagues without inviting them — they see details; others see only a busy block\./,
+    /Colleagues you pick see the details without an invite\. Others see a busy block\./,
   );
 });
 
