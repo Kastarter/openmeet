@@ -1159,6 +1159,16 @@ export function MeetingRoomShell({
   // is the source of truth for "am I already in THIS meeting", so derive it
   // during render (no effect, no setState) and skip straight into the room.
   const hasLiveSessionForThisMeeting = session?.meetingId === meeting.id;
+  // When the call ends while this shell stays mounted (people who cannot open
+  // the notes return to this same page), drop the pre-join answers so the
+  // page shows the pre-join again instead of connecting a new session.
+  const [sawLiveSession, setSawLiveSession] = useState(false);
+  if (hasLiveSessionForThisMeeting && !sawLiveSession) {
+    setSawLiveSession(true);
+  } else if (!hasLiveSessionForThisMeeting && sawLiveSession) {
+    setSawLiveSession(false);
+    setPrejoinSettings(null);
+  }
   const [isEndMeetingConfirmOpen, setIsEndMeetingConfirmOpen] = useState(false);
   const [isEndingMeeting, setIsEndingMeeting] = useState(false);
   const [endMeetingError, setEndMeetingError] = useState<string | null>(null);

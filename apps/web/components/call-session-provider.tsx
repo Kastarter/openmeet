@@ -1096,6 +1096,13 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             return;
           }
 
+          if (navigateTo) {
+            // Back on the room page itself: reload its server state so an
+            // ended meeting shows as ended.
+            router.refresh();
+            return;
+          }
+
           if (navigateHome && pathname !== "/") {
             router.push("/");
           }

@@ -258,12 +258,14 @@ test("ended page data path covers participants, link holders, signed-out users, 
     page,
     /lifecycleStatus === "cancelled"[\s\S]*lifecycleStatus === "ended"[\s\S]*lifecycleStatus === "expired"/,
   );
-  assert.match(page, /canViewNotes=\{isParticipant\}/);
+  // Meeting-scoped sessions cannot open the notes page, so they get no notes link.
+  assert.match(page, /canOpenNotes = isParticipant && user.sessionScope !== "invite"/);
+  assert.match(page, /canViewNotes=\{canOpenNotes\}/);
   assert.match(
     page,
     /canMessageHost=\{user\.sessionScope !== "invite" && !isOrganizer\}/,
   );
-  assert.match(sources.endedState, /Back to dashboard/);
+  assert.match(sources.endedState, /Back to Home/);
   assert.match(sources.endedState, /Message the host/);
   assert.match(sources.endedState, /status: "cancelled" \| "ended"/);
   assert.match(

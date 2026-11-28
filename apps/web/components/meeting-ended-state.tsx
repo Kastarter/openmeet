@@ -81,7 +81,7 @@ export function MeetingEndedState({
                 href="/"
               >
                 <ArrowLeft size={16} />
-                Back to dashboard
+                Back to Home
               </Link>
             </div>
           </main>
