@@ -391,7 +391,7 @@ export function AdminShell({
                             size="sm"
                             variant="soft"
                           >
-                            {member.role}
+                            {isAdmin ? "Admin" : "Member"}
                           </Badge>
                           <Badge
                             color={member.active ? "success" : "destructive"}
