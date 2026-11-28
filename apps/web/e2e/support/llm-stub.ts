@@ -89,10 +89,47 @@ export async function startLlmStub(port: number) {
 
       // Space AI (e2e/spaces-ai.spec.ts): edits become suggestions, "budget sheet" creates a card.
       const toolNames = (body.tools ?? []).map((tool) => (tool as { function?: { name?: string } }).function?.name);
+      const streamText = (answer: string) => {
+        for (const piece of answer.match(/[^]{1,12}/g) ?? []) send({ choices: [{ delta: { content: piece }, index: 0 }] });
+        finish("stop");
+      };
+      // "What does page N say?": quote it from the context, or read it with read_pdf.
+      const pageAsked = /\bpage (\d+)\b/i.exec(question)?.[1];
+      if (toolNames.includes("read_pdf") && pageAsked) {
+        const everything = messages.map((message) => textOf(message.content)).join("\n");
+        const quoted = new RegExp(`\\[Page ${pageAsked}\\]\\n([^\\n]+)`).exec(everything)?.[1];
+        if (quoted) {
+          streamText(`Page ${pageAsked} says: ${quoted.trim()}`);
+          return;
+        }
+        if (!afterTool) {
+          const full = textOf(lastUser?.content);
+          const fileId = /Focused file: .*\(\w+, id ([A-Za-z0-9_-]+)\)/.exec(full)?.[1];
+          send({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      function: { arguments: JSON.stringify({ fileId, fromPage: Number(pageAsked), toPage: Number(pageAsked) }), name: "read_pdf" },
+                      id: "call_stub_read_pdf",
+                      index: 0,
+                      type: "function",
+                    },
+                  ],
+                },
+                index: 0,
+              },
+            ],
+          });
+          finish("tool_calls");
+          return;
+        }
+      }
       if (toolNames.includes("suggest_doc_edit") && !afterTool) {
         const full = textOf(lastUser?.content);
         const fileId = /Focused file: .*\(\w+, id ([A-Za-z0-9_-]+)\)/.exec(full)?.[1];
-        const selected = /Selected text:\n"""\n([\s\S]*?)\n"""/.exec(full)?.[1];
+        const selected = /Selected text[^\n]*pointing at:\n"""\n([\s\S]*?)\n"""/.exec(full)?.[1];
         const call = (name: string, args: unknown) => {
           send({
             choices: [

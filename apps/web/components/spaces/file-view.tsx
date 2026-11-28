@@ -228,8 +228,9 @@ function PdfPages({
               className="ms-1 bg-dialog shadow-lg"
               data-testid="space-pdf-ask-ai"
               onClick={() => {
-                const quote = bubble.anchor.quote;
-                askAi(itemId, { kind: "text", label: "Text selected", text: quote });
+                // The comment quote is clipped; the AI gets the whole selection.
+                const quote = window.getSelection()?.toString().replace(/[ \t]+/g, " ").trim().slice(0, 8000) || bubble.anchor.quote;
+                askAi(itemId, { kind: "text", label: `Page ${bubble.anchor.page} · text selected`, page: bubble.anchor.page, text: quote });
                 setBubble(null);
               }}
               onPointerDown={(event) => event.preventDefault()}

@@ -19,7 +19,7 @@ const body = z.object({
       itemId: id,
       selection: z
         .discriminatedUnion("kind", [
-          z.object({ kind: z.literal("text"), text: z.string().max(8_000) }),
+          z.object({ kind: z.literal("text"), page: z.number().int().min(1).max(10_000).nullish(), text: z.string().max(8_000) }),
           z.object({ kind: z.literal("cells"), range: z.string().max(24).regex(/^[A-Z]{1,3}[0-9]{1,6}(:[A-Z]{1,3}[0-9]{1,6})?$/), sheetId: id }),
         ])
         .nullish(),

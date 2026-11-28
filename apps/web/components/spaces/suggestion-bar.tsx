@@ -96,7 +96,7 @@ export function SuggestionBar({
 }
 
 /** Asks OpenMeet AI about a selection (the prompt box opens with it attached). */
-export function askAi(itemId: string, selection: { kind: "text"; label: string; text: string } | { kind: "cells"; label: string; range: string; sheetId: string }) {
+export function askAi(itemId: string, selection: { kind: "text"; label: string; page?: number; text: string } | { kind: "cells"; label: string; range: string; sheetId: string }) {
   window.dispatchEvent(new CustomEvent("space:ask-ai", { detail: { itemId, selection } }));
 }
 

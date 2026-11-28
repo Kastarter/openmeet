@@ -685,9 +685,28 @@ model MeetingAttachment {
   meeting    Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
   spaceItems SpaceItem[]
+  texts      MeetingAttachmentText[]
 
   @@index([meetingId])
   @@index([uploadedById])
+}
+
+/// Text read out of a meeting file (PDF, or Office through a PDF conversion),
+/// one entry per page, for OpenMeet AI in a Space. Keyed by the stored object,
+/// so a new version of the file is read again.
+model MeetingAttachmentText {
+  storageKey   String   @id @db.VarChar(512)
+  attachmentId String
+  pageCount    Int
+  /// string[]: the text of each page, in order (page 1 first).
+  pages        Json
+  /// True when the file had more pages or text than was kept.
+  truncated    Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  attachment MeetingAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@index([attachmentId])
 }
 
 model MeetingBackground {
@@ -1567,6 +1586,8 @@ model SpaceFileVersion {
   contentType String   @db.VarChar(255)
   sizeBytes   BigInt
   storageKey  String   @unique @db.VarChar(512)
+  /// Why it was kept, e.g. "Before accepting: Shorter intro". Null for exports.
+  label       String?  @db.VarChar(300)
   createdById String?
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
 

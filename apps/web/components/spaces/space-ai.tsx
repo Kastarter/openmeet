@@ -15,7 +15,7 @@ import { spaceApiUrl, type SpaceApiTarget } from "./api";
 /** What the prompt box knows about where you are. */
 export interface SpaceAiContext {
   item: SpaceItemDto;
-  selection: { kind: "text"; label: string; text: string } | { kind: "cells"; label: string; range: string; sheetId: string } | null;
+  selection: { kind: "text"; label: string; page?: number; text: string } | { kind: "cells"; label: string; range: string; sheetId: string } | null;
 }
 
 type Entry =
@@ -89,7 +89,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
             itemId: context.item.id,
             selection: context.selection
               ? context.selection.kind === "text"
-                ? { kind: "text" as const, text: context.selection.text.slice(0, 8000) }
+                ? { kind: "text" as const, page: context.selection.page ?? null, text: context.selection.text.slice(0, 8000) }
                 : { kind: "cells" as const, range: context.selection.range, sheetId: context.selection.sheetId }
               : null,
           }
