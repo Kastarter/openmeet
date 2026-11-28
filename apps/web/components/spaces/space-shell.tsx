@@ -50,6 +50,7 @@ import { SpacePeopleProvider } from "./comments";
 import { downloadExport, saveVersion } from "./export-menu";
 import { SelectionToolbar } from "./selection-toolbar";
 import { type SpaceAiContext, SpaceAiBox, type SpaceAiHandle } from "./space-ai";
+import { VersionHistoryDialog } from "./version-history";
 import { PresenceBar } from "./presence";
 import { type CanvasHandle, type CanvasOps, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
 import type { CardMenuAction } from "./space-card";
@@ -228,6 +229,7 @@ function SpaceWorkspaceInner({
   );
   const [flashId, setFlashId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const [commentsVersion, setCommentsVersion] = useState(0);
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
@@ -791,6 +793,7 @@ function SpaceWorkspaceInner({
       if (action.startsWith("export:")) {
         void downloadExport(target, id, action.slice("export:".length) as Parameters<typeof downloadExport>[2]);
       }
+      if (action === "history") setHistoryId(id);
       if (action === "version") {
         const item = items.find((entry) => entry.id === id);
         if (item) void saveVersion(target, id, item.kind === "sheet" ? "xlsx" : "docx");
@@ -903,14 +906,20 @@ function SpaceWorkspaceInner({
   const aiRef = useRef<SpaceAiHandle>(null);
   const [aiSelections, setAiSelections] = useState<Record<string, SpaceAiContext["selection"]>>({});
   const [aiDismissed, setAiDismissed] = useState<string | null>(null);
+  const [aiRevise, setAiRevise] = useState<{ id: string; itemId: string; summary: string } | null>(null);
   useEffect(() => {
     const onSelection = (event: Event) => {
       const detail = (event as CustomEvent<{ itemId: string; selection: SpaceAiContext["selection"] }>).detail;
       setAiSelections((current) => ({ ...current, [detail.itemId]: detail.selection }));
     };
     const onAsk = (event: Event) => {
-      const detail = (event as CustomEvent<{ itemId: string; selection: SpaceAiContext["selection"] }>).detail;
-      setAiSelections((current) => ({ ...current, [detail.itemId]: detail.selection }));
+      const detail = (event as CustomEvent<{ itemId: string; selection: SpaceAiContext["selection"]; suggestion?: { id: string; summary: string } }>)
+        .detail;
+      if (detail.suggestion) setAiRevise({ id: detail.suggestion.id, itemId: detail.itemId, summary: detail.suggestion.summary });
+      else {
+        setAiRevise(null);
+        setAiSelections((current) => ({ ...current, [detail.itemId]: detail.selection }));
+      }
       setAiDismissed(null);
       setSelectedIds(new Set([detail.itemId]));
       aiRef.current?.focus();
@@ -925,7 +934,13 @@ function SpaceWorkspaceInner({
   const aiFocusId = enteredId ?? (selectedId && items.some((item) => item.id === selectedId) ? selectedId : null);
   const aiFocusItem = aiFocusId ? (items.find((item) => item.id === aiFocusId) ?? null) : null;
   const aiContext: SpaceAiContext | null =
-    aiFocusItem && aiDismissed !== aiFocusItem.id ? { item: aiFocusItem, selection: aiSelections[aiFocusItem.id] ?? null } : null;
+    aiFocusItem && aiDismissed !== aiFocusItem.id
+      ? {
+          item: aiFocusItem,
+          selection: aiSelections[aiFocusItem.id] ?? null,
+          suggestion: aiRevise?.itemId === aiFocusItem.id ? { id: aiRevise.id, summary: aiRevise.summary } : null,
+        }
+      : null;
 
   // Live card content. Stable per card, so panning never re-renders editors.
   const exitCard = useCallback(() => setEnteredId(null), []);
@@ -1141,7 +1156,11 @@ function SpaceWorkspaceInner({
               <SpaceAiBox
                 at={() => canvasRef.current?.viewCenterWorld()}
                 context={aiContext}
-                onClearContext={() => setAiDismissed(aiContext?.item.id ?? null)}
+                onClearContext={() => {
+                  if (aiContext?.suggestion) setAiRevise(null);
+                  else setAiDismissed(aiContext?.item.id ?? null);
+                }}
+                onContextUsed={() => setAiRevise(null)}
                 onItemCreated={(item) => {
                   setItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
                   setSelectedIds(new Set([item.id]));
@@ -1323,6 +1342,13 @@ function SpaceWorkspaceInner({
       </main>
       </div>
       {confirmElement}
+      <VersionHistoryDialog
+        canEdit={canEdit}
+        itemId={historyId}
+        onClose={() => setHistoryId(null)}
+        target={target}
+        title={items.find((entry) => entry.id === historyId)?.title ?? ""}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import "./doc-editor.css";
+import "./doc-suggestions.css";
 
 import { Button, Skeleton, Tooltip, cn, toast } from "@openmeet/ui";
 import { Extension } from "@tiptap/core";
@@ -38,10 +39,19 @@ import type * as Y from "yjs";
 
 import type { TextAnchor } from "@/lib/spaces/anchors";
 import { SPACE_DOC_FIELD, spaceDocExtensions } from "@/lib/spaces/doc-schema";
-import { type DocSuggestion, dropSuggestion, normalizeText } from "@/lib/spaces/suggestions";
+import type { DocSuggestion } from "@/lib/spaces/suggestions";
 
 import { downloadExport, ExportMenu } from "./export-menu";
-import { askAi, shareSelection, SuggestionBar, useSuggestions } from "./suggestion-bar";
+import { SuggestionMarks, suggestionMarksKey } from "./doc-suggestion-marks";
+import {
+  askAi,
+  askAiToRevise,
+  shareSelection,
+  SuggestionBar,
+  useResolutionNotices,
+  useSuggestionReview,
+  useSuggestions,
+} from "./suggestion-bar";
 import { useItemDoc } from "./collab";
 import { CommentHighlights, commentHighlightKey, selectionTextAnchor } from "./doc-comments";
 import type { BodyProps } from "./card-body";
@@ -58,58 +68,20 @@ const ReadOnlyContent = Extension.create({
   name: "spaceReadOnlyContent",
 });
 
-/**
- * Applies an OpenMeet AI doc suggestion through the editor (so it syncs like
- * any edit): finds `find` whitespace-insensitively and replaces it, or
- * appends when `find` is empty. False when the text is no longer there.
- */
-function applyDocSuggestion(editor: Editor, suggestion: DocSuggestion) {
-  const paragraphs = suggestion.replace
-    .split(/\n{2,}|\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => ({ content: [{ text: line, type: "text" }], type: "paragraph" }));
-  const target = normalizeText(suggestion.find);
-  if (!target) {
-    return editor.chain().insertContentAt(editor.state.doc.content.size, paragraphs.length ? paragraphs : []).run();
-  }
-  let text = "";
-  const positions: number[] = [];
-  let lastSpace = true;
-  editor.state.doc.descendants((node, pos) => {
-    if (node.isTextblock && text && !lastSpace) {
-      text += " ";
-      positions.push(-1);
-      lastSpace = true;
-    }
-    if (node.isText && node.text) {
-      for (let index = 0; index < node.text.length; index += 1) {
-        const char = node.text[index];
-        if (/\s/.test(char)) {
-          if (lastSpace) continue;
-          text += " ";
-          lastSpace = true;
-        } else {
-          text += char;
-          lastSpace = false;
-        }
-        positions.push(pos + index);
-      }
-    }
-    return true;
-  });
-  const start = text.indexOf(target);
-  if (start < 0) return false;
-  let from = -1;
-  for (let index = start; index < start + target.length && from < 0; index += 1) if (positions[index] >= 0) from = positions[index];
-  let to = -1;
-  for (let index = start + target.length - 1; index >= start && to < 0; index -= 1) if (positions[index] >= 0) to = positions[index] + 1;
-  if (from < 0 || to <= from) return false;
-  const inline = paragraphs.length === 1 && !/\n/.test(suggestion.replace.trim());
-  return editor
-    .chain()
-    .insertContentAt({ from, to }, inline ? suggestion.replace.trim() : paragraphs)
-    .run();
+/** The editor's selection for OpenMeet AI: its text, and Yjs anchors so an edit lands on exactly that range. */
+function aiSelection(editor: Editor) {
+  const { from, to } = editor.state.selection;
+  const text = editor.state.doc.textBetween(from, to, "\n");
+  if (!text.trim()) return null;
+  const lines = text.split("\n").filter((line) => line.trim()).length;
+  const anchor = selectionTextAnchor(editor);
+  return {
+    from: anchor?.from,
+    kind: "text" as const,
+    label: `${lines} ${lines === 1 ? "line" : "lines"} selected`,
+    text,
+    to: anchor?.to,
+  };
 }
 
 function DocSkeleton() {
@@ -298,7 +270,13 @@ function DocEditorInner({
   const activateRef = useRef(comments.setActiveThreadId);
   const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const suggestions = useSuggestions(doc);
+  const allSuggestions = useSuggestions(doc);
+  useResolutionNotices(allSuggestions, me.id);
+  const suggestions = allSuggestions.filter((suggestion): suggestion is DocSuggestion => suggestion.kind === "doc" && suggestion.status === "pending");
+  const { busy, review } = useSuggestionReview(target, item.id);
+  const suggestionsRef = useRef(suggestions);
+  const busyRef = useRef(busy);
+  const reviewRef = useRef(review);
 
   const editor = useEditor(
     {
@@ -320,6 +298,11 @@ function DocEditorInner({
         ...(canEdit ? [] : [ReadOnlyContent]),
         Collaboration.configure({ document: doc, field: SPACE_DOC_FIELD }),
         CollaborationCaret.configure({ provider, user: { color: me.color, name: me.name } }),
+        SuggestionMarks.configure({
+          canReview: () => canEdit,
+          getBusy: () => busyRef.current,
+          getSuggestions: () => suggestionsRef.current,
+        }),
         CommentHighlights.configure({
           getActiveId: () => activeRef.current,
           getDraft: () => draftRef.current,
@@ -332,6 +315,45 @@ function DocEditorInner({
     },
     [doc, provider, canEdit, variant],
   );
+
+  // Redraw suggestions when they (or what is in flight) change.
+  useEffect(() => {
+    suggestionsRef.current = suggestions;
+    busyRef.current = busy;
+    reviewRef.current = review;
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(suggestionMarksKey, true));
+  }, [busy, editor, review, suggestions]);
+
+  // The buttons on each suggestion (they live in decorations, outside React).
+  useEffect(() => {
+    if (!editor) return;
+    const dom = editor.view.dom;
+    const target = (event: Event) => (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-suggestion-action]");
+    const onDown = (event: Event) => {
+      if (target(event)) event.preventDefault();
+    };
+    const onClick = (event: Event) => {
+      const button = target(event);
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = button.dataset.suggestionId ?? "";
+      const action = button.dataset.suggestionAction;
+      if (action === "accept" || action === "reject") void reviewRef.current(action, [id]);
+      if (action === "ask") {
+        const suggestion = suggestionsRef.current.find((entry) => entry.id === id);
+        if (suggestion) askAiToRevise(item.id, { id, summary: suggestion.summary });
+      }
+    };
+    dom.addEventListener("pointerdown", onDown);
+    dom.addEventListener("mousedown", onDown);
+    dom.addEventListener("click", onClick);
+    return () => {
+      dom.removeEventListener("pointerdown", onDown);
+      dom.removeEventListener("mousedown", onDown);
+      dom.removeEventListener("click", onClick);
+    };
+  }, [editor, item.id]);
 
   // Leaving the card hands the keyboard back to the canvas.
   useEffect(() => {
@@ -366,12 +388,7 @@ function DocEditorInner({
       const { from, to, empty } = editor.state.selection;
       const scroller = scrollRef.current;
       // OpenMeet AI's prompt box shows what is selected here.
-      const picked = empty ? "" : editor.state.doc.textBetween(from, to, "\n");
-      const lines = picked.split("\n").filter((line) => line.trim()).length;
-      shareSelection(
-        item.id,
-        picked.trim() ? { kind: "text", label: `${lines} ${lines === 1 ? "line" : "lines"} selected`, text: picked } : null,
-      );
+      shareSelection(item.id, empty ? null : aiSelection(editor));
       if (empty || !scroller || !editor.isFocused) {
         setBubble(null);
         return;
@@ -398,7 +415,7 @@ function DocEditorInner({
       editor.off("blur", update);
       editor.off("focus", update);
     };
-  }, [editor]);
+  }, [editor, item.id]);
 
   const startComment = () => {
     if (!editor) return;
@@ -467,10 +484,8 @@ function DocEditorInner({
                 className="bg-dialog shadow-lg"
                 data-testid="space-doc-ask-ai"
                 onClick={() => {
-                  const { from, to } = editor.state.selection;
-                  const text = editor.state.doc.textBetween(from, to, "\n");
-                  const lines = text.split("\n").filter((line) => line.trim()).length;
-                  askAi(item.id, { kind: "text", label: `${lines} ${lines === 1 ? "line" : "lines"} selected`, text });
+                  const selection = aiSelection(editor);
+                  if (selection) askAi(item.id, selection);
                   setBubble(null);
                 }}
                 onMouseDown={(event) => event.preventDefault()}
@@ -485,17 +500,12 @@ function DocEditorInner({
         ) : null}
       </div>
       <SuggestionBar
+        busy={busy}
         canEdit={canEdit}
-        onAccept={(suggestion) => {
-          if (suggestion.kind !== "doc") return;
-          if (!applyDocSuggestion(editor, suggestion)) {
-            toast.error("That text changed since the suggestion was made.");
-            return;
-          }
-          dropSuggestion(doc, suggestion.id);
-        }}
-        onReject={(suggestion) => dropSuggestion(doc, suggestion.id)}
-        suggestions={suggestions.filter((suggestion) => suggestion.kind === "doc")}
+        kind="doc"
+        onAsk={(suggestion) => askAiToRevise(item.id, { id: suggestion.id, summary: suggestion.summary })}
+        onReview={(action, ids) => void review(action, ids)}
+        suggestions={suggestions}
       />
     </div>
   );

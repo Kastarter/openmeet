@@ -20,6 +20,7 @@ export type CardMenuAction =
   | "download"
   | "remove"
   | "version"
+  | "history"
   | `export:${ExportFormat}`;
 
 export function itemExtension(item: SpaceItemDto) {
@@ -216,6 +217,11 @@ export const SpaceCard = memo(function SpaceCard({
               {exports && canEdit ? (
                 <DropdownMenu.Item data-testid="space-card-version" icon={<History className="size-4" />} onClick={() => onMenu(item.id, "version")}>
                   Save a version
+                </DropdownMenu.Item>
+              ) : null}
+              {exports ? (
+                <DropdownMenu.Item data-testid="space-card-history" icon={<History className="size-4" />} onClick={() => onMenu(item.id, "history")}>
+                  Version history
                 </DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Item data-testid="space-card-fullscreen" icon={<Maximize2 className="size-4" />} onClick={() => onMenu(item.id, "open")}>

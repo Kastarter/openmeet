@@ -145,7 +145,7 @@ test("a sheet change is suggested cell by cell, and a new sheet card is created"
   await expect(alexPage.getByTestId("space-ai-context")).toContainText("Numbers · A1:B2 selected");
   await alexPage.keyboard.type("add a total column");
   await alexPage.keyboard.press("Enter");
-  await expect(card(alexPage, sheetId).getByTestId("space-suggestion")).toContainText("Add a total column");
+  await expect(card(alexPage, sheetId).getByTestId("space-suggestion-bar")).toContainText("Add a total column");
   await expect(card(alexPage, sheetId).locator('[data-cell="C2"][data-suggested]')).toBeVisible();
   await card(alexPage, sheetId).getByTestId("space-suggestion-accept").click();
   await expect(card(alexPage, sheetId).locator('[data-cell="C2"]')).toHaveText("7");

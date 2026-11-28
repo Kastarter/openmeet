@@ -89,6 +89,8 @@ export function scopedApiAllowed(pathname: string, { guest }: { guest: boolean }
     // refuse edits from guests (403); the collab server enforces read-only.
     // Space AI is members only, so the proxy refuses it before the handler.
     if (/^space\/ai(\/|$)/.test(rest)) return false;
+    // Reviewing AI suggestions and restoring versions are edits: members only.
+    if (/^space\/items\/[^/]+\/(suggestions|versions)(\/|$)/.test(rest)) return false;
     if (/^space(\/[A-Za-z0-9_-]{1,64}){0,4}$/.test(rest)) return true;
     return false;
   }

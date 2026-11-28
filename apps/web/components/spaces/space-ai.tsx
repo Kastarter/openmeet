@@ -11,17 +11,20 @@ import type { MeetingAiStep } from "@/lib/meeting-ai/protocol";
 import type { SpaceItemDto } from "@/lib/spaces/types";
 
 import { spaceApiUrl, type SpaceApiTarget } from "./api";
+import type { AiSelectionDetail } from "./suggestion-bar";
 
 /** What the prompt box knows about where you are. */
 export interface SpaceAiContext {
   item: SpaceItemDto;
-  selection: { kind: "text"; label: string; page?: number; text: string } | { kind: "cells"; label: string; range: string; sheetId: string } | null;
+  selection: AiSelectionDetail | null;
+  /** "Ask to change…": the suggestion this request revises in place. */
+  suggestion?: { id: string; summary: string } | null;
 }
 
 type Entry =
   | { kind: "answer"; steps: MeetingAiStep[]; text: string }
   | { kind: "item"; item: SpaceItemDto }
-  | { itemId: string; kind: "suggestion"; summary: string };
+  | { itemId: string; kind: "suggestion"; revised: boolean; summary: string };
 
 interface Turn {
   entries: Entry[];
@@ -47,10 +50,12 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
   at: () => { x: number; y: number } | undefined;
   context: SpaceAiContext | null;
   onClearContext: () => void;
+  /** The request went out; a one-off attachment (the suggestion being revised) is used up. */
+  onContextUsed?: () => void;
   onItemCreated: (item: SpaceItemDto) => void;
   onShowItem: (itemId: string) => void;
   target: SpaceApiTarget;
-}>(function SpaceAiBox({ at, context, onClearContext, onItemCreated, onShowItem, target }, ref) {
+}>(function SpaceAiBox({ at, context, onClearContext, onContextUsed, onItemCreated, onShowItem, target }, ref) {
   const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [open, setOpen] = useState(false);
@@ -89,11 +94,19 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
             itemId: context.item.id,
             selection: context.selection
               ? context.selection.kind === "text"
-                ? { kind: "text" as const, page: context.selection.page ?? null, text: context.selection.text.slice(0, 8000) }
+                ? {
+                    from: context.selection.from ?? null,
+                    kind: "text" as const,
+                    page: context.selection.page ?? null,
+                    text: context.selection.text.slice(0, 8000),
+                    to: context.selection.to ?? null,
+                  }
                 : { kind: "cells" as const, range: context.selection.range, sheetId: context.selection.sheetId }
               : null,
+            suggestionId: context.suggestion?.id ?? null,
           }
         : null;
+      if (context?.suggestion) onContextUsed?.();
       try {
         const response = await fetch(spaceApiUrl(target, "/ai"), {
           body: JSON.stringify({ at: at(), focus, prompt: text }),
@@ -121,7 +134,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
               | { text: string; type: "text" }
               | { step: MeetingAiStep; type: "step" }
               | { item: SpaceItemDto; type: "item" }
-              | { itemId: string; summary: string; type: "suggestion" }
+              | { itemId: string; revised: boolean; suggestionId: string; summary: string; type: "suggestion" }
               | { status: "complete" | "failed"; type: "done" };
             if (event.type === "text") {
               update((turn) => {
@@ -144,7 +157,10 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
               onItemCreated(event.item);
               update((turn) => ({ ...turn, entries: [...turn.entries, { item: event.item, kind: "item" }] }));
             } else if (event.type === "suggestion") {
-              update((turn) => ({ ...turn, entries: [...turn.entries, { itemId: event.itemId, kind: "suggestion", summary: event.summary }] }));
+              update((turn) => ({
+                ...turn,
+                entries: [...turn.entries, { itemId: event.itemId, kind: "suggestion", revised: event.revised, summary: event.summary }],
+              }));
             } else if (event.type === "done") {
               update((turn) => ({ ...turn, status: event.status === "complete" ? "done" : "failed" }));
             }
@@ -164,7 +180,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
         abortRef.current = null;
       }
     },
-    [at, context, onItemCreated, streaming, target, update],
+    [at, context, onContextUsed, onItemCreated, streaming, target, update],
   );
 
   const chip = context ? (
@@ -175,7 +191,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
       <FileTypeIcon extension={extension(context.item.kind)} size="xs" variant="accent" />
       <span className="truncate">
         {context.item.title}
-        {context.selection ? ` · ${context.selection.label}` : ""}
+        {context.suggestion ? ` · Changing “${context.suggestion.summary}”` : context.selection ? ` · ${context.selection.label}` : ""}
       </span>
       <button
         aria-label="Remove context"
@@ -273,7 +289,9 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
                       type="button"
                     >
                       <Sparkles className="size-4 shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1 truncate text-foreground">Suggested: {entry.summary}</span>
+                      <span className="min-w-0 flex-1 truncate text-foreground">
+                        {entry.revised ? "Revised" : "Suggested"}: {entry.summary}
+                      </span>
                       <span className="text-xs text-muted-foreground">Review</span>
                     </button>
                   );
@@ -293,7 +311,13 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
           onChange={(next) => setDraft((current) => (typeof next === "function" ? next(current) : next))}
           onStop={() => abortRef.current?.abort()}
           onSubmit={(message) => void ask(message)}
-          placeholder={context ? `Ask about ${context.item.title}, or to change it` : "Ask OpenMeet AI, or ask it to make a doc or sheet"}
+          placeholder={
+            context?.suggestion
+              ? "Say what to change in this suggestion"
+              : context
+                ? `Ask about ${context.item.title}, or to change it`
+                : "Ask OpenMeet AI, or ask it to make a doc or sheet"
+          }
           streaming={streaming}
           value={draft}
         />

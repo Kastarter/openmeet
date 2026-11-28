@@ -11,6 +11,8 @@ interface RouteContext {
 }
 
 const id = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+/** A Yjs relative position, base64. */
+const relative = z.string().max(400).regex(/^[A-Za-z0-9+/=]*$/).nullish();
 
 const body = z.object({
   at: z.object({ x: z.number().finite().min(-1e6).max(1e6), y: z.number().finite().min(-1e6).max(1e6) }).optional(),
@@ -19,10 +21,17 @@ const body = z.object({
       itemId: id,
       selection: z
         .discriminatedUnion("kind", [
-          z.object({ kind: z.literal("text"), page: z.number().int().min(1).max(10_000).nullish(), text: z.string().max(8_000) }),
+          z.object({
+            from: relative,
+            kind: z.literal("text"),
+            page: z.number().int().min(1).max(10_000).nullish(),
+            text: z.string().max(8_000),
+            to: relative,
+          }),
           z.object({ kind: z.literal("cells"), range: z.string().max(24).regex(/^[A-Z]{1,3}[0-9]{1,6}(:[A-Z]{1,3}[0-9]{1,6})?$/), sheetId: id }),
         ])
         .nullish(),
+      suggestionId: id.nullish(),
     })
     .nullish(),
   prompt: z.string().trim().min(1).max(4_000),

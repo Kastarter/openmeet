@@ -1,0 +1,148 @@
+/* OpenMeet AI suggestions, reviewed in place (doc-suggestion-marks.ts). Colors are design tokens. */
+
+.space-doc .space-suggest-del {
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: color-mix(in srgb, var(--destructive) 75%, var(--foreground));
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--destructive) 70%, transparent);
+}
+
+.space-doc .space-suggest-del-block {
+  border-inline-start: 2px solid color-mix(in srgb, var(--destructive) 55%, transparent);
+  padding-inline-start: 0.5em;
+}
+
+.space-doc .space-suggest-ins {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--foreground);
+  margin-inline-start: 3px;
+}
+
+.space-doc .space-suggest-block {
+  border-inline-start: 2px solid color-mix(in srgb, var(--success) 70%, transparent);
+  margin-top: 0.5em;
+  padding-inline-start: 0.5em;
+}
+
+.space-doc .space-suggest-block > .space-suggest-ins {
+  display: block;
+  padding: 0.25em 0.5em;
+}
+
+.space-doc .space-suggest-block > .space-suggest-ins > * + * {
+  margin-top: 0.5em;
+}
+
+.space-doc .space-suggest-bar {
+  align-items: center;
+  background: var(--dialog);
+  border: 1px solid color-mix(in srgb, #6e56cf 45%, var(--border));
+  border-radius: 999px;
+  box-shadow: 0 1px 3px var(--shadow-ink-soft, rgb(0 0 0 / 10%));
+  color: var(--foreground);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 2px;
+  line-height: 1;
+  margin-inline-start: 6px;
+  padding: 2px 2px 2px 8px;
+  position: relative;
+  text-decoration: none;
+  user-select: none;
+  vertical-align: 1px;
+  white-space: nowrap;
+  /* Above the card shield, so the buttons work before you enter the card. */
+  z-index: 3;
+}
+
+.space-doc .space-suggest-bar {
+  max-width: 100%;
+}
+
+.space-doc .space-suggest-block > .space-suggest-bar {
+  display: flex;
+  margin: 0 0 4px;
+  width: fit-content;
+}
+
+.space-doc .space-suggest-label {
+  align-items: center;
+  color: var(--muted-foreground);
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 1 auto;
+  max-width: 16em;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-end: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-doc .space-suggest-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.space-doc .space-suggest-label svg,
+.space-doc .space-suggest-action svg {
+  fill: none;
+  flex-shrink: 0;
+  height: 14px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  width: 14px;
+}
+
+.space-doc .space-suggest-label svg {
+  color: #6e56cf;
+}
+
+.space-doc .space-suggest-action {
+  align-items: center;
+  border-radius: 999px;
+  color: var(--foreground);
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 0 6px;
+}
+
+.space-doc .space-suggest-action:hover {
+  background: var(--accent);
+}
+
+.space-doc .space-suggest-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.space-doc .space-suggest-action:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.space-doc .space-suggest-accept {
+  color: var(--success);
+}
+
+.space-doc .space-suggest-reject {
+  color: var(--destructive);
+}
+
+@media (pointer: coarse) {
+  .space-doc .space-suggest-action {
+    height: 36px;
+    min-width: 36px;
+  }
+}

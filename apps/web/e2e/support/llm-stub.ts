@@ -97,7 +97,8 @@ export async function startLlmStub(port: number) {
       const pageAsked = /\bpage (\d+)\b/i.exec(question)?.[1];
       if (toolNames.includes("read_pdf") && pageAsked) {
         const everything = messages.map((message) => textOf(message.content)).join("\n");
-        const quoted = new RegExp(`\\[Page ${pageAsked}\\]\\n([^\\n]+)`).exec(everything)?.[1];
+        // The page's first two lines.
+        const quoted = new RegExp(`\\[Page ${pageAsked}\\]\\n([^\\n]+(?:\\n[^\\n[]+)?)`).exec(everything)?.[1]?.replace(/\s+/g, " ").slice(0, 160);
         if (quoted) {
           streamText(`Page ${pageAsked} says: ${quoted.trim()}`);
           return;
@@ -130,16 +131,45 @@ export async function startLlmStub(port: number) {
         const full = textOf(lastUser?.content);
         const fileId = /Focused file: .*\(\w+, id ([A-Za-z0-9_-]+)\)/.exec(full)?.[1];
         const selected = /Selected text[^\n]*pointing at:\n"""\n([\s\S]*?)\n"""/.exec(full)?.[1];
-        const call = (name: string, args: unknown) => {
+        const calls = (list: Array<{ args: unknown; name: string }>) => {
           send({
             choices: [
-              { delta: { tool_calls: [{ function: { arguments: JSON.stringify(args), name }, id: `call_stub_${name}`, index: 0, type: "function" }] }, index: 0 },
+              {
+                delta: {
+                  tool_calls: list.map(({ args, name }, index) => ({
+                    function: { arguments: JSON.stringify(args), name },
+                    id: `call_stub_${name}_${index}`,
+                    index,
+                    type: "function",
+                  })),
+                },
+                index: 0,
+              },
             ],
           });
           finish("tool_calls");
         };
+        const call = (name: string, args: unknown) => calls([{ args, name }]);
+        // "Ask to change…": revise the attached suggestion in place.
+        const revising = /You are revising suggestion (sg_[A-Za-z0-9]+)/.exec(full)?.[1];
+        if (revising && /numbered/i.test(question)) {
+          call("suggest_doc_edit", { fileId, markdown: "1. **Book the venue**\n2. **Order the food**", suggestionId: revising, summary: "Numbered list" });
+          return;
+        }
         if (/shorter/i.test(question) && fileId && selected) {
-          call("suggest_doc_edit", { fileId, find: selected, replace: "We ship on Monday.", summary: "Shorter text" });
+          call("suggest_doc_edit", { fileId, find: selected, markdown: "We ship on Monday.", summary: "Shorter text" });
+          return;
+        }
+        if (/bold and a bulleted list/i.test(question) && fileId && selected) {
+          call("suggest_doc_edit", { fileId, find: selected, markdown: "- **Book the venue**\n- **Order the food**", summary: "Bold bulleted list" });
+          return;
+        }
+        if (/tidy/i.test(question) && fileId) {
+          calls([
+            { args: { fileId, find: "Alpha is first", markdown: "Alpha comes **first**", summary: "Bold first" }, name: "suggest_doc_edit" },
+            { args: { fileId, find: "Beta is second", markdown: "Beta comes second", summary: "Reword beta" }, name: "suggest_doc_edit" },
+            { args: { fileId, find: "Gamma is third", markdown: "Gamma comes [third](https://example.com/third)", summary: "Link gamma" }, name: "suggest_doc_edit" },
+          ]);
           return;
         }
         if (/total/i.test(question) && fileId) {

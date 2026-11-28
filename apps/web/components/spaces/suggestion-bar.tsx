@@ -1,17 +1,68 @@
 "use client";
 
-import { Button } from "@openmeet/ui";
-import { Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { Button, toast } from "@openmeet/ui";
+import { Check, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type * as Y from "yjs";
 
 import { readSuggestions, SUGGESTIONS_MAP, type SpaceSuggestion } from "@/lib/spaces/suggestions";
 
+import { spaceFetch, type SpaceApiTarget } from "./api";
 import { useYjsVersion } from "./collab";
 
+/** Every suggestion on the card (pending and resolved), live. */
 export function useSuggestions(doc: Y.Doc) {
   useYjsVersion(doc.getMap(SUGGESTIONS_MAP));
   return readSuggestions(doc);
+}
+
+/**
+ * Tells you when someone else accepts or rejects a suggestion on this card
+ * ("Jordan Park accepted “Shorter text”").
+ */
+export function useResolutionNotices(suggestions: SpaceSuggestion[], meId: string) {
+  const seen = useRef<Map<string, SpaceSuggestion["status"]> | null>(null);
+  useEffect(() => {
+    const previous = seen.current;
+    const next = new Map(suggestions.map((suggestion) => [suggestion.id, suggestion.status]));
+    seen.current = next;
+    if (!previous) return;
+    for (const suggestion of suggestions) {
+      if (previous.get(suggestion.id) !== "pending" || suggestion.status === "pending") continue;
+      const by = suggestion.resolvedBy;
+      if (!by || by.id === meId) continue;
+      toast(`${by.name} ${suggestion.status} “${clip(suggestion.summary || "a suggestion", 60)}”`);
+    }
+  }, [meId, suggestions]);
+}
+
+/** Accept or reject through the server (it applies the change, records who, and keeps a version). */
+export function useSuggestionReview(target: SpaceApiTarget, itemId: string) {
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const review = useCallback(
+    async (action: "accept" | "reject", ids: string[]) => {
+      setBusy((current) => new Set([...current, ...ids]));
+      try {
+        const result = await spaceFetch<{ resolved: string[]; stale: string[] }>(target, `/items/${encodeURIComponent(itemId)}/suggestions`, {
+          json: { action, ids },
+          method: "POST",
+        });
+        if (result.stale.length) {
+          toast.error(
+            result.stale.length === 1
+              ? "That text changed since the suggestion was made. Ask OpenMeet AI again."
+              : `${result.stale.length} suggestions no longer match the text. Ask OpenMeet AI again.`,
+          );
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "That didn't go through. Try again.");
+      } finally {
+        setBusy((current) => new Set([...current].filter((id) => !ids.includes(id))));
+      }
+    },
+    [itemId, target],
+  );
+  return { busy, review };
 }
 
 function clip(text: string, max = 140) {
@@ -20,86 +71,143 @@ function clip(text: string, max = 140) {
 }
 
 /**
- * OpenMeet AI's suggestions on a card: what would change, and Accept or
- * Reject for anyone who can edit. Guests see them but cannot act.
+ * The review bar at the foot of a card. Sheets show the current suggestion
+ * (cells and values) with Accept, Reject and Ask to change; docs review each
+ * change in the text, so their bar only appears for Accept all and Reject all
+ * when there is more than one. Guests see suggestions but cannot act.
  */
 export function SuggestionBar({
+  busy,
   canEdit,
-  onAccept,
-  onReject,
+  kind,
+  onAsk,
+  onReview,
   suggestions,
 }: {
+  busy: ReadonlySet<string>;
   canEdit: boolean;
-  onAccept: (suggestion: SpaceSuggestion) => void;
-  onReject: (suggestion: SpaceSuggestion) => void;
+  kind: "doc" | "sheet";
+  onAsk: (suggestion: SpaceSuggestion) => void;
+  onReview: (action: "accept" | "reject", ids: string[]) => void;
   suggestions: SpaceSuggestion[];
 }) {
-  if (!suggestions.length) return null;
-  const suggestion = suggestions[0];
-  let preview: ReactNode;
-  if (suggestion.kind === "doc") {
-    preview = (
-      <p className="text-xs leading-relaxed text-secondary-foreground">
-        {suggestion.find.trim() ? (
-          <>
-            <del className="bg-destructive/10 text-destructive decoration-destructive/60">{clip(suggestion.find, 90)}</del>{" "}
-          </>
-        ) : (
-          <span className="text-muted-foreground">Add at the end: </span>
-        )}
-        <ins className="bg-success/10 text-success no-underline">{clip(suggestion.replace)}</ins>
-      </p>
-    );
-  } else {
-    preview = (
-      <p className="truncate font-mono text-xs text-secondary-foreground">
-        {suggestion.cells
-          .slice(0, 4)
-          .map((cell) => `${cell.address} → ${cell.value}`)
-          .join("   ")}
-        {suggestion.cells.length > 4 ? `   +${suggestion.cells.length - 4} more` : ""}
-      </p>
-    );
-  }
+  if (!suggestions.length || (kind === "doc" && suggestions.length < 2)) return null;
+  const all = suggestions.map((suggestion) => suggestion.id);
+  const anyBusy = all.some((id) => busy.has(id));
+  const first = suggestions[0];
+  const many = suggestions.length > 1;
   return (
     <div
       className="relative z-[3] shrink-0 border-t border-[#6E56CF]/40 bg-[color-mix(in_srgb,#6E56CF_7%,var(--dialog))] px-3 py-2"
+      data-canvas-overlay=""
       data-comment-keep=""
-      data-testid="space-suggestion"
+      data-testid="space-suggestion-bar"
     >
-      <div className="flex items-center gap-2">
-        <Sparkles className="size-4 shrink-0 text-[#6E56CF]" />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Sparkles aria-hidden="true" className="size-4 shrink-0 text-[#6E56CF]" />
         <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
-          OpenMeet AI suggests: {suggestion.summary || "an edit"}
-          {suggestions.length > 1 ? <span className="ms-1 text-xs text-muted-foreground">(1 of {suggestions.length})</span> : null}
+          {kind === "doc" ? (
+            `OpenMeet AI suggests ${suggestions.length} changes`
+          ) : (
+            <>
+              OpenMeet AI suggests: {first.summary || "an edit"}
+              {many ? <span className="ms-1 text-xs text-muted-foreground">(1 of {suggestions.length})</span> : null}
+            </>
+          )}
         </p>
         {canEdit ? (
-          <>
-            <Button
-              appearance="ghost"
-              data-testid="space-suggestion-reject"
-              onClick={() => onReject(suggestion)}
-              size="xs"
-              variant="secondary"
-            >
-              Reject
-            </Button>
-            <Button data-testid="space-suggestion-accept" onClick={() => onAccept(suggestion)} size="xs">
-              Accept
-            </Button>
-          </>
+          <div className="flex items-center gap-1">
+            {kind === "sheet" ? (
+              <>
+                <Button
+                  appearance="ghost"
+                  data-testid="space-suggestion-ask"
+                  disabled={anyBusy}
+                  onClick={() => onAsk(first)}
+                  size="xs"
+                  variant="secondary"
+                >
+                  Ask to change…
+                </Button>
+                <Button
+                  appearance="ghost"
+                  aria-label={`Reject: ${first.summary}`}
+                  data-testid="space-suggestion-reject"
+                  disabled={anyBusy}
+                  onClick={() => onReview("reject", [first.id])}
+                  size="xs"
+                  startIcon={<X className="size-3.5" />}
+                  variant="secondary"
+                >
+                  Reject
+                </Button>
+                <Button
+                  aria-label={`Accept: ${first.summary}`}
+                  data-testid="space-suggestion-accept"
+                  disabled={anyBusy}
+                  onClick={() => onReview("accept", [first.id])}
+                  size="xs"
+                  startIcon={<Check className="size-3.5" />}
+                >
+                  Accept
+                </Button>
+              </>
+            ) : null}
+            {many ? (
+              <>
+                {kind === "sheet" ? <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" /> : null}
+                <Button
+                  appearance="ghost"
+                  data-testid="space-suggestion-reject-all"
+                  disabled={anyBusy}
+                  onClick={() => onReview("reject", all)}
+                  size="xs"
+                  variant="secondary"
+                >
+                  Reject all
+                </Button>
+                <Button
+                  appearance={kind === "sheet" ? "outline" : undefined}
+                  data-testid="space-suggestion-accept-all"
+                  disabled={anyBusy}
+                  onClick={() => onReview("accept", all)}
+                  size="xs"
+                  variant={kind === "sheet" ? "secondary" : undefined}
+                >
+                  Accept all
+                </Button>
+              </>
+            ) : null}
+          </div>
         ) : null}
       </div>
-      <div className="mt-1 ps-6">{preview}</div>
+      {kind === "sheet" && first.kind === "sheet" ? (
+        <p className="mt-1 truncate ps-6 font-mono text-xs text-secondary-foreground" data-testid="space-suggestion-preview">
+          {first.cells
+            .slice(0, 4)
+            .map((cell) => `${cell.address} → ${cell.value}`)
+            .join("   ")}
+          {first.cells.length > 4 ? `   +${first.cells.length - 4} more` : ""}
+        </p>
+      ) : null}
     </div>
   );
 }
 
+export type AiSelectionDetail =
+  | { from?: string; kind: "text"; label: string; page?: number; text: string; to?: string }
+  | { kind: "cells"; label: string; range: string; sheetId: string };
+
 /** Asks OpenMeet AI about a selection (the prompt box opens with it attached). */
-export function askAi(itemId: string, selection: { kind: "text"; label: string; page?: number; text: string } | { kind: "cells"; label: string; range: string; sheetId: string }) {
+export function askAi(itemId: string, selection: AiSelectionDetail) {
   window.dispatchEvent(new CustomEvent("space:ask-ai", { detail: { itemId, selection } }));
 }
 
-export function shareSelection(itemId: string, selection: Parameters<typeof askAi>[1] | null) {
+/** "Ask to change…": the prompt box opens attached to a suggestion, which the answer revises in place. */
+export function askAiToRevise(itemId: string, suggestion: { id: string; summary: string }) {
+  window.dispatchEvent(new CustomEvent("space:ask-ai", { detail: { itemId, selection: null, suggestion } }));
+}
+
+export function shareSelection(itemId: string, selection: AiSelectionDetail | null) {
   window.dispatchEvent(new CustomEvent("space:selection", { detail: { itemId, selection } }));
 }

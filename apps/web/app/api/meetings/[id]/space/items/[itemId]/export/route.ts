@@ -37,8 +37,8 @@ export async function GET(request: Request, { params }: RouteContext) {
   if (context instanceof Response) return context;
   const versions = await prisma.spaceFileVersion.findMany({
     orderBy: { createdAt: "desc" },
-    select: { createdAt: true, createdBy: { select: { name: true } }, filename: true, format: true, id: true, sizeBytes: true },
-    take: 20,
+    select: { createdAt: true, createdBy: { select: { name: true } }, filename: true, format: true, id: true, label: true, sizeBytes: true },
+    take: 40,
     where: { itemId, spaceId: context.spaceId },
   });
   return spaceJson({
@@ -48,6 +48,8 @@ export async function GET(request: Request, { params }: RouteContext) {
       filename: version.filename,
       format: version.format,
       id: version.id,
+      label: version.label,
+      restorable: version.format === "snapshot",
       sizeBytes: version.sizeBytes.toString(),
     })),
   });

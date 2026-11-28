@@ -56,12 +56,20 @@ import {
   toTsv,
   uniqueSheetName,
 } from "@/lib/spaces/sheet-model";
-import { acceptSheetSuggestion, dropSuggestion, type SheetSuggestion } from "@/lib/spaces/suggestions";
+import type { SheetSuggestion } from "@/lib/spaces/suggestions";
 
 import { useAwarenessStates, useItemDoc, useYjsVersion, type PresenceUser } from "./collab";
 import { downloadExport, ExportMenu } from "./export-menu";
 import type { BodyProps } from "./card-body";
-import { askAi, shareSelection, SuggestionBar, useSuggestions } from "./suggestion-bar";
+import {
+  askAi,
+  askAiToRevise,
+  shareSelection,
+  SuggestionBar,
+  useResolutionNotices,
+  useSuggestionReview,
+  useSuggestions,
+} from "./suggestion-bar";
 import { useSheetEngine } from "./thumbnails";
 
 /**
@@ -149,6 +157,7 @@ function SheetEditorInner({
   entered,
   headerSlot,
   item,
+  me,
   provider,
   setThreadLabeler,
   target,
@@ -164,7 +173,12 @@ function SheetEditorInner({
   );
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
   const sheet = sheets.find((entry) => entry.id === activeSheetId) ?? sheets[0] ?? null;
-  const suggestions = useSuggestions(doc).filter((suggestion): suggestion is SheetSuggestion => suggestion.kind === "sheet");
+  const allSuggestions = useSuggestions(doc);
+  useResolutionNotices(allSuggestions, me.id);
+  const suggestions = allSuggestions.filter(
+    (suggestion): suggestion is SheetSuggestion => suggestion.kind === "sheet" && suggestion.status === "pending",
+  );
+  const { busy, review } = useSuggestionReview(target, item.id);
   const suggestedCells = useMemo(() => {
     const map = new Map<string, string>();
     const first = suggestions[0];
@@ -231,13 +245,11 @@ function SheetEditorInner({
         suggestedCells={suggestedCells}
       />
       <SuggestionBar
+        busy={busy}
         canEdit={canEdit}
-        onAccept={(suggestion) => {
-          if (suggestion.kind !== "sheet") return;
-          const target = sheets.find((entry) => entry.id === suggestion.sheetId) ?? sheets[0];
-          if (target) acceptSheetSuggestion(doc, target, suggestion);
-        }}
-        onReject={(suggestion) => dropSuggestion(doc, suggestion.id)}
+        kind="sheet"
+        onAsk={(suggestion) => askAiToRevise(item.id, { id: suggestion.id, summary: suggestion.summary })}
+        onReview={(action, ids) => void review(action, ids)}
         suggestions={suggestions}
       />
       <SheetTabs

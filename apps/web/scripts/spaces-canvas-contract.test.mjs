@@ -39,9 +39,11 @@ test("AI suggestions travel as a Yjs update, are sanitized, and accepting a shee
   assert.equal(suggestion.kind, "sheet");
   assert.deepEqual(suggestion.cells.map((cell) => cell.address), ["C2"]);
   const sheet = sheets.listSheets(client)[0];
-  suggestions.acceptSheetSuggestion(client, sheet, suggestion);
+  assert.equal(suggestion.status, "pending");
+  suggestions.acceptSheetSuggestion(client, sheet, suggestion, { id: "u1", name: "Jordan Park" });
   assert.equal(sheet.cells.get(sheets.cellKey(1, 2)), "=A2+B2");
-  assert.equal(suggestions.readSuggestions(client).length, 0);
+  assert.equal(suggestions.pendingSuggestions(client).length, 0);
+  assert.equal(suggestions.readSuggestions(client)[0].resolvedBy.name, "Jordan Park");
   assert.equal(suggestions.sanitizeSuggestion("x", { kind: "script" }), null);
   assert.equal(suggestions.normalizeText("  We  ship\n on Monday "), "We ship on Monday");
 });
