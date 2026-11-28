@@ -151,12 +151,13 @@ interface MeetingAttachment {
 
 // Speaker avatars reuse the same chart ramp the timeline/metrics tabs use, so a
 // speaker keeps one colour identity across the whole page.
+// Initials are dark on the lighter ramp steps; white on them was unreadable.
 const avatarColorClasses = [
-  "bg-[var(--chart-1)]",
-  "bg-[var(--chart-2)]",
-  "bg-[var(--chart-3)]",
-  "bg-[var(--chart-4)]",
-  "bg-[var(--chart-5)]",
+  "bg-[var(--chart-1)] text-white",
+  "bg-[var(--chart-2)] text-neutral-950",
+  "bg-[var(--chart-3)] text-neutral-950",
+  "bg-[var(--chart-4)] text-neutral-950",
+  "bg-[var(--chart-5)] text-neutral-950",
 ];
 
 function initials(value: string) {
@@ -252,7 +253,7 @@ function formatMeetingMeta(
 ) {
   const startsAt = meeting.scheduledAt ?? meeting.createdAt;
 
-  return `${formatDateTime(startsAt, timeZone)} - ${meeting.durationMinutes} min`;
+  return `${formatDateTime(startsAt, timeZone)} · ${meeting.durationMinutes} min`;
 }
 
 function formatSavedAt(value: string | null, timeZone: string) {
@@ -1180,7 +1181,7 @@ export function MeetingNotesPageShell({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Sparkles aria-hidden="true" className="size-4 text-primary" />
-                      <h2 className="text-sm font-semibold text-foreground">AI Summary</h2>
+                      <h2 className="text-sm font-semibold text-foreground">AI summary</h2>
                       {generatedTemplateDetails ? (
                         <Badge color="secondary" size="sm" variant="soft">
                           {generatedTemplateDetails.label}
@@ -1362,7 +1363,7 @@ export function MeetingNotesPageShell({
                           >
                             <span
                               aria-hidden="true"
-                              className={`grid size-[26px] shrink-0 place-items-center rounded-full text-[10px] font-bold text-white ${avatarColorClass(line.speaker ?? "Transcript")}`}
+                              className={`grid size-[26px] shrink-0 place-items-center rounded-full text-[10px] font-bold ${avatarColorClass(line.speaker ?? "Transcript")}`}
                             >
                               {initials(line.speaker ?? "Transcript") || "T"}
                             </span>

@@ -5,8 +5,11 @@ import { Toaster } from "@openmeet/ui";
 import { CallSessionProvider, useCallSession } from "@/components/call-session-provider";
 import { ParticipantJoinedNotificationReporter } from "@/components/participant-joined-notification-reporter";
 
-/** Desktop gap that keeps toasts above the in-call control dock. */
-const IN_CALL_TOAST_OFFSET = { bottom: "112px" } as const;
+/**
+ * In the call room toasts drop from the top, under the room header: at the
+ * bottom they covered the live captions row above the control dock.
+ */
+const IN_CALL_TOAST_OFFSET = { top: "64px" } as const;
 
 function PortalToaster() {
   const { hasJoined, viewMode } = useCallSession();
@@ -14,9 +17,13 @@ function PortalToaster() {
 
   return (
     <Toaster
-      mobileOffset={{ bottom: "max(176px, calc(env(safe-area-inset-bottom) + 152px))" }}
+      mobileOffset={
+        inCallRoom
+          ? IN_CALL_TOAST_OFFSET
+          : { bottom: "max(176px, calc(env(safe-area-inset-bottom) + 152px))" }
+      }
       offset={inCallRoom ? IN_CALL_TOAST_OFFSET : undefined}
-      position="bottom-center"
+      position={inCallRoom ? "top-center" : "bottom-center"}
       richColors={false}
       visibleToasts={3}
     />

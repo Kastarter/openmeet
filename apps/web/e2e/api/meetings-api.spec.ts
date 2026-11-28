@@ -524,7 +524,8 @@ test("organizer ends a meeting and room-link holders observe ended status", asyn
 
     const initialStatus = await outsiderContext.get(statusPath);
     expect(initialStatus.status()).toBe(200);
-    expect(await initialStatus.json()).toEqual({ endedAt: null });
+    // Status also carries the call generation (personal rooms reset by it).
+    expect(await initialStatus.json()).toEqual({ callGeneration: 0, endedAt: null });
 
     await queryOne<{ id: string }>(
       `
@@ -557,7 +558,7 @@ test("organizer ends a meeting and room-link holders observe ended status", asyn
 
     const endedStatus = await outsiderContext.get(statusPath);
     expect(endedStatus.status()).toBe(200);
-    expect(await endedStatus.json()).toEqual(ownerEndBody);
+    expect(await endedStatus.json()).toEqual({ callGeneration: 0, endedAt: ownerEndBody.endedAt });
 
     const endedRow = await queryOne<{ endedAt: Date }>(
       'SELECT "endedAt" FROM "Meeting" WHERE id = $1',
@@ -1505,7 +1506,7 @@ test("process status, regeneration template, export markdown, and ingest idempot
     expect(exportResponse.headers()["content-type"]).toContain("text/markdown");
     const markdown = await exportResponse.text();
     expect(markdown).toContain(`# ${fixture.meetings.ready.title}`);
-    expect(markdown).toContain("## Action Items");
+    expect(markdown).toContain("## Action items");
     expect(markdown).toContain("<summary>Transcript</summary>");
 
     const rough = fixture.meetings.rough;

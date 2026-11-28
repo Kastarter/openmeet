@@ -34,10 +34,18 @@
 	}
 
 	# The collab server's internal API is for the web app on the Docker network.
-	@collabInternal path /collab/internal/*
-	respond @collabInternal 404
+	# A handle (not respond): handle blocks run before respond, so a bare
+	# respond never saw these paths. Keep it above the @collab handle.
+	@collabInternal path /collab/internal /collab/internal/*
+	handle @collabInternal {
+		respond 404
+	}
 
-	handle_path /collab/* {
+	# The Hocuspocus client drops the trailing slash of COLLAB_PUBLIC_URL and
+	# connects to /collab itself, so match it with and without one.
+	@collab path /collab /collab/*
+	handle @collab {
+		uri strip_prefix /collab
 		reverse_proxy collab:8794
 	}
 

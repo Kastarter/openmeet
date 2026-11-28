@@ -362,7 +362,9 @@ test.describe("LiveKit meeting call", () => {
 
   test("leaving tears the call down for the leaver only", async () => {
     await guestPage.getByTestId("room-leave-button").click();
-    await guestPage.waitForURL((url) => url.pathname.endsWith("/notes"));
+    // A link joiner who is not invited cannot open the notes; they return to the room.
+    await expect(guestPage.getByRole("button", { name: /Join now/ })).toBeVisible({ timeout: 30_000 });
+    expect(new URL(guestPage.url()).pathname).toBe(`/m/${slug}`);
     expect(await guestPage.evaluate(() => Boolean(window.__openMeetLiveKitRoom))).toBe(false);
 
     await expect

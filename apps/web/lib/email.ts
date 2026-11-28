@@ -787,7 +787,7 @@ function buildHtmlBody({
         ? "Meeting updated"
         : "Meeting invitation";
   const intro = isCancellation
-    ? `${organizerName} canceled this meeting. The calendar cancellation is attached.`
+    ? `${organizerName} canceled this meeting.`
     : isConfirmation
       ? "Your meeting is scheduled. The calendar file is attached for your records."
       : isUpdate
@@ -872,7 +872,11 @@ function buildHtmlBody({
                   </tr>
                   <tr>
                     <td style="border-top:1px solid #f2f3f3;padding:18px 32px;color:#8a8a8a;font-size:13px;line-height:1.6;" align="center">
-                      ${intro}<br />A calendar file (.ics) is attached. Open it to add this to your calendar.
+                      ${intro}<br />${
+                        isCancellation
+                          ? "A calendar file (.ics) is attached. Open it to remove this from your calendar."
+                          : "A calendar file (.ics) is attached. Open it to add this to your calendar."
+                      }
                     </td>
                   </tr>
                 </table>

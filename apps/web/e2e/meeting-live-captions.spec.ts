@@ -206,12 +206,21 @@ test.describe("live captions and translation", () => {
     await shot(jordanPage, "02b-jordan-390");
     await jordanPage.setViewportSize({ height: 900, width: 1440 });
 
-    const state = await alexPage.request.get(
-      `/api/meetings/${meeting.id}/live-captions?slug=${meeting.slug}`,
-    );
-    const body = (await state.json()) as { segments: Array<{ language: string; speakerName: string; text: string }> };
-    expect(body.segments.some((segment) => segment.speakerName === alex.name && segment.language === "en")).toBe(true);
-    expect(body.segments.some((segment) => segment.speakerName === jordan.name && segment.language === "ar")).toBe(true);
+    // The agent publishes a caption before it saves the segment, so poll.
+    const savedSpeakers = async () => {
+      const state = await alexPage.request.get(
+        `/api/meetings/${meeting.id}/live-captions?slug=${meeting.slug}`,
+      );
+      const body = (await state.json()) as { segments: Array<{ language: string; speakerName: string; text: string }> };
+      return {
+        alexEnglish: body.segments.some((segment) => segment.speakerName === alex.name && segment.language === "en"),
+        jordanArabic: body.segments.some((segment) => segment.speakerName === jordan.name && segment.language === "ar"),
+      };
+    };
+    await expect.poll(savedSpeakers, { intervals: [1000], timeout: 30_000 }).toEqual({
+      alexEnglish: true,
+      jordanArabic: true,
+    });
   });
 
   test("translated speech is published and received", async () => {

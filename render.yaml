@@ -104,8 +104,10 @@ services:
         value: openmeet-bridge
       - key: ADMIN_NAME
         value: OpenMeet Messaging Bridge
+      # Not a person's email: the portal links people to Rocket.Chat
+      # accounts by email, and this is its service account.
       - key: ADMIN_EMAIL
-        sync: false
+        value: openmeet-bridge@openmeet.local
       - key: ADMIN_PASS
         fromService:
           type: web

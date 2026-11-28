@@ -11,6 +11,7 @@ import {
   MEETING_EXPIRY_GRACE_MINUTES,
 } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
+import { ensurePersonalRoomMeeting } from "@/lib/personal-room";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
 import { recordingPlaybackPath } from "@/lib/recording-playback.mjs";
 import {
@@ -18,10 +19,7 @@ import {
   resolveNotesTemplateFromOptions,
 } from "@/lib/ai/templates";
 import { resolveAiNotesLanguage } from "@/lib/ai/notes-language";
-import {
-  getNotesTemplateOptionsForUser,
-  resolveDefaultNotesTemplateIdentifier,
-} from "@/lib/ai/templates.server";
+import { getNotesTemplateOptionsForUser } from "@/lib/ai/templates.server";
 
 interface MeetingPageProps {
   params: Promise<{
@@ -149,29 +147,9 @@ type MeetingPageData = NonNullable<
 >;
 
 async function createPersonalRoomMeeting(user: CurrentUser, slug: string) {
-  if (slug !== user.personalRoomSlug) {
+  if (!(await ensurePersonalRoomMeeting(user, slug))) {
     return null;
   }
-
-  const notesTemplate = await resolveDefaultNotesTemplateIdentifier(
-    user.defaultNotesTemplate,
-    user.id,
-  );
-
-  await prisma.$transaction(async (transaction) => {
-    const meeting = await transaction.meeting.upsert({
-      create: {
-        durationMinutes: 30,
-        notesTemplate,
-        organizerId: user.id,
-        slug,
-        title: `${user.name}'s personal room`,
-      },
-      update: {},
-      where: { slug },
-    });
-    await projectMeetingSearchDocumentBestEffort(transaction, meeting.id);
-  });
 
   return queryMeetingPageData(slug, user);
 }
@@ -329,6 +307,9 @@ export default async function MeetingPage({
   const startWithVideoMuted = audioRequested || isWebinarAttendee;
   const canManageAiNotes = isOrganizer;
   const isParticipant = canManageAiNotes || viewerInvite !== null;
+  // Meeting-scoped sessions (emailed invite links, guests) cannot open the
+  // notes page; the proxy sends them to /guest.
+  const canOpenNotes = isParticipant && user.sessionScope !== "invite";
   const lifecycleStatus = getMeetingLifecycleStatus(meeting);
   const canRespond = Boolean(
     !isOrganizer
@@ -347,7 +328,7 @@ export default async function MeetingPage({
     return (
       <MeetingEndedState
         canMessageHost={user.sessionScope !== "invite" && !isOrganizer}
-        canViewNotes={isParticipant}
+        canViewNotes={canOpenNotes}
         meeting={{ slug: meeting.slug, title: meeting.title }}
         status={lifecycleStatus === "cancelled" ? "cancelled" : "ended"}
         user={user}
@@ -453,6 +434,7 @@ export default async function MeetingPage({
       aiNotes={aiNotes}
       attachments={attachments}
       canManageAiNotes={canManageAiNotes}
+      canOpenNotes={canOpenNotes}
       canPublishCaptions={isParticipant}
       isHost={isHost}
       isOrganizer={isOrganizer}

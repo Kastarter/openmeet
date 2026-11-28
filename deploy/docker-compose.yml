@@ -121,7 +121,9 @@ services:
       mongo-init:
         condition: service_completed_successfully
     environment:
-      ADMIN_EMAIL: ${OPENMEET_ADMIN_EMAIL:?set OPENMEET_ADMIN_EMAIL}
+      # The portal's service account. Its email must not be a person's: the
+      # portal links people to Rocket.Chat accounts by email.
+      ADMIN_EMAIL: ${ROCKETCHAT_ADMIN_EMAIL:-openmeet-bridge@openmeet.local}
       ADMIN_NAME: OpenMeet Messaging Bridge
       ADMIN_PASS: ${ROCKETCHAT_ADMIN_PASS:?set ROCKETCHAT_ADMIN_PASS}
       ADMIN_USERNAME: ${ROCKETCHAT_ADMIN_USER:-openmeet-bridge}

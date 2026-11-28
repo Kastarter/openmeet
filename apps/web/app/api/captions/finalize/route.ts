@@ -451,7 +451,16 @@ export async function POST(request: Request) {
           })
         : null;
 
-      if (!publisher) {
+      // An id and an email that name two different people is a spliced
+      // identity, not a fallback: the OR above would accept either one.
+      if (
+        !publisher
+        || (payload.publisherEmail
+          && publisher.email.toLowerCase() !== payload.publisherEmail)
+        || (payload.publisherId
+          && publisher.id !== payload.publisherId
+          && publisher.email.toLowerCase() !== payload.publisherId.toLowerCase())
+      ) {
         throw new FinalizeRequestError("Caption publication is forbidden.", 403);
       }
 

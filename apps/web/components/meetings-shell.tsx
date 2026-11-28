@@ -232,7 +232,7 @@ function buildPersonalRoomInvitation(
   url: string,
 ) {
   return [
-    "Personal Meeting Room",
+    "Personal meeting room",
     `Meeting ID: ${personalRoomSlug}`,
     ...(settings.requirePasscode && settings.passcode
       ? [`Passcode: ${settings.passcode}`]
@@ -1184,7 +1184,7 @@ function ScheduleConfirmationCard({
 
           <div>
             <h2 style={{ fontSize: "18px", fontWeight: 700 }}>
-              Meeting scheduled
+              {meeting.meetingType === "webinar" ? "Webinar scheduled" : "Meeting scheduled"}
             </h2>
             <p style={{ color: "var(--fg2)", fontSize: "13.5px", lineHeight: 1.55, marginTop: "7px" }}>
               Invitations queued for {meeting.title}.
@@ -1205,7 +1205,7 @@ function ScheduleConfirmationCard({
               <h3 style={{ fontSize: "14px", fontWeight: 700 }}>{meeting.title}</h3>
               <p style={{ color: "var(--fg2)", fontSize: "12.5px", marginTop: "5px" }}>
                 {formatAbsoluteDate(meeting.scheduledAt, timeZone)} · {meeting.durationMinutes} min ·{" "}
-                {meeting.invites.length} invitees
+                {meeting.invites.length} {meeting.invites.length === 1 ? "invitee" : "invitees"}
               </p>
             </div>
             {meeting.agenda ? (
@@ -1298,7 +1298,7 @@ function ScheduleConfirmationCard({
 }
 
 /**
- * Personal Meeting Room settings. Every change persists to the User row through
+ * Personal meeting room settings. Every change persists to the User row through
  * a server action so the next personal room session inherits it; the action
  * returns the stored state so a regenerated passcode renders without a refetch.
  */
@@ -1330,7 +1330,7 @@ function PersonalRoomSettingsDialog({
         toast.error(
           error instanceof Error
             ? error.message
-            : "Personal Meeting Room settings could not be saved.",
+            : "Personal meeting room settings could not be saved.",
         );
       }
     });
@@ -1340,9 +1340,9 @@ function PersonalRoomSettingsDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <Dialog.Popup size="sm">
         <Dialog.Header>
-          <Dialog.Title>Personal Meeting Room settings</Dialog.Title>
+          <Dialog.Title>Personal meeting room settings</Dialog.Title>
           <Dialog.Description>
-            Applied every time you start your Personal Meeting Room.
+            Applied every time you start your personal meeting room.
           </Dialog.Description>
         </Dialog.Header>
         <Dialog.Body>
@@ -1428,7 +1428,7 @@ function PersonalRoomSettingsDialog({
                     toShareUrl(`/m/${personalRoomSlug}`),
                   ),
                 ).then(() => {
-                  toast.success("Personal Meeting Room invitation copied", {
+                  toast.success("Personal meeting room invitation copied", {
                     duration: 1600,
                   });
                 });
@@ -1575,7 +1575,7 @@ export function MeetingsShell({
                   <Video aria-hidden="true" className="size-5" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-semibold">Personal Meeting Room</p>
+                  <p className="font-semibold">Personal meeting room</p>
                   <p className="mt-0.5 truncate text-sm text-secondary-foreground" dir="ltr">
                     ID {personalRoomSlug}
                     {personalRoom.requirePasscode && personalRoom.passcode ? (
@@ -1606,7 +1606,7 @@ export function MeetingsShell({
                         toShareUrl(`/m/${personalRoomSlug}`),
                       ),
                     ).then(() => {
-                      toast.success("Personal Meeting Room invitation copied", {
+                      toast.success("Personal meeting room invitation copied", {
                         duration: 1600,
                       });
                     });
@@ -1619,7 +1619,7 @@ export function MeetingsShell({
                 </Button>
                 <Button
                   appearance="ghost"
-                  aria-label="Personal Meeting Room settings"
+                  aria-label="Personal meeting room settings"
                   onClick={() => setPersonalRoomSettingsOpen(true)}
                   size="icon-sm"
                   variant="secondary"

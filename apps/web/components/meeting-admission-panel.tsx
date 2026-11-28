@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock3, LoaderCircle, ShieldCheck, UserRoundCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCallSession } from "@/components/call-session-provider";
+import { isGuestIdentityEmail } from "@/lib/guest-identity";
 import {
   isMeetingAdmissionStatus,
   type MeetingAdmissionStatus,
@@ -184,6 +185,7 @@ export function MeetingAdmissionPanel({
   meetingSlug,
   preferredLanguage,
   onLobbyEnabledChange,
+  onNewWaitingRequests,
   onRequestCreated,
   onWaitingCountChange,
   requestOnMount = false,
@@ -197,6 +199,8 @@ export function MeetingAdmissionPanel({
   meetingSlug: string;
   preferredLanguage: string;
   onLobbyEnabledChange?: (enabled: boolean) => void;
+  /** Host queue: names of people who started waiting since the last poll. */
+  onNewWaitingRequests?: (names: string[]) => void;
   onRequestCreated?: () => void;
   onWaitingCountChange?: (count: number) => void;
   /**
@@ -236,6 +240,21 @@ export function MeetingAdmissionPanel({
   useEffect(() => {
     onWaitingCountChange?.(requests.length);
   }, [onWaitingCountChange, requests.length]);
+
+  const seenRequestIdsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!onNewWaitingRequests) {
+      return;
+    }
+    const seen = seenRequestIdsRef.current;
+    const fresh = requests.filter((entry) => !seen.has(entry.id));
+    for (const entry of fresh) {
+      seen.add(entry.id);
+    }
+    if (fresh.length > 0) {
+      onNewWaitingRequests(fresh.map((entry) => entry.requestedBy.name));
+    }
+  }, [onNewWaitingRequests, requests]);
 
   useEffect(
     () => () => {
@@ -517,7 +536,9 @@ export function MeetingAdmissionPanel({
                       {waitingRequest.requestedBy.name}
                     </p>
                     <p style={{ color: "var(--fg2)", fontSize: "12px", marginTop: "3px" }}>
-                      {waitingRequest.requestedBy.email}
+                      {isGuestIdentityEmail(waitingRequest.requestedBy.email)
+                        ? "Guest"
+                        : waitingRequest.requestedBy.email}
                     </p>
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>

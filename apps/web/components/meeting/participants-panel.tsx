@@ -42,6 +42,7 @@ export function MeetingParticipantsPanel({
   isHost,
   meetingId,
   meetingSlug,
+  onLowerHand,
   onRefresh,
   roster,
   waitingSlot,
@@ -49,6 +50,7 @@ export function MeetingParticipantsPanel({
   isHost: boolean;
   meetingId: string;
   meetingSlug: string;
+  onLowerHand: (participantId: string) => void;
   onRefresh: () => void;
   roster: MeetingRosterEntry[];
   waitingSlot?: ReactNode;
@@ -191,7 +193,7 @@ export function MeetingParticipantsPanel({
                 ) : (
                   <Mic aria-label="Microphone on" className="size-4" />
                 )}
-                {canModerate && !entry.isSelf ? (
+                {isHost && !entry.isSelf && (canModerate || entry.handRaisedAt !== null) ? (
                   <DropdownMenu.Simple
                     trigger={
                       <Button
@@ -206,26 +208,42 @@ export function MeetingParticipantsPanel({
                   >
                     <DropdownMenu.Popup align="end" className="w-max min-w-48 bg-dialog">
                       <DropdownMenu.Items>
-                        <DropdownMenu.Item
-                          icon={<MicOff className="size-4" />}
-                          onClick={() => muteParticipant(entry)}
-                        >
-                          Mute participant
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          icon={<Volume2 className="size-4" />}
-                          onClick={() => askToUnmute(entry)}
-                        >
-                          Ask to unmute
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Separator />
-                        <DropdownMenu.Item
-                          destructive
-                          icon={<UserMinus className="size-4" />}
-                          onClick={() => setRemoveTarget(entry)}
-                        >
-                          Remove from meeting
-                        </DropdownMenu.Item>
+                        {entry.handRaisedAt !== null ? (
+                          <DropdownMenu.Item
+                            icon={<Hand className="size-4" />}
+                            onClick={() => onLowerHand(entry.id)}
+                          >
+                            Lower hand
+                          </DropdownMenu.Item>
+                        ) : null}
+                        {canModerate && !entry.audioMuted ? (
+                          <DropdownMenu.Item
+                            icon={<MicOff className="size-4" />}
+                            onClick={() => muteParticipant(entry)}
+                          >
+                            Mute participant
+                          </DropdownMenu.Item>
+                        ) : null}
+                        {canModerate && entry.audioMuted ? (
+                          <DropdownMenu.Item
+                            icon={<Volume2 className="size-4" />}
+                            onClick={() => askToUnmute(entry)}
+                          >
+                            Ask to unmute
+                          </DropdownMenu.Item>
+                        ) : null}
+                        {canModerate ? (
+                          <>
+                            <DropdownMenu.Separator />
+                            <DropdownMenu.Item
+                              destructive
+                              icon={<UserMinus className="size-4" />}
+                              onClick={() => setRemoveTarget(entry)}
+                            >
+                              Remove from meeting
+                            </DropdownMenu.Item>
+                          </>
+                        ) : null}
                       </DropdownMenu.Items>
                     </DropdownMenu.Popup>
                   </DropdownMenu.Simple>
