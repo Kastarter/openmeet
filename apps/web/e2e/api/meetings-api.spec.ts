@@ -1505,7 +1505,7 @@ test("process status, regeneration template, export markdown, and ingest idempot
     expect(exportResponse.headers()["content-type"]).toContain("text/markdown");
     const markdown = await exportResponse.text();
     expect(markdown).toContain(`# ${fixture.meetings.ready.title}`);
-    expect(markdown).toContain("## Action Items");
+    expect(markdown).toContain("## Action items");
     expect(markdown).toContain("<summary>Transcript</summary>");
 
     const rough = fixture.meetings.rough;

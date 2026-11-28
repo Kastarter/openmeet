@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { getPortalOrigin } from "@/lib/ics";
 import { pipeTablesToBullets } from "@/lib/markdown";
 import { prisma } from "@/lib/prisma";
 
@@ -56,6 +57,23 @@ function slugifyFilename(value: string) {
     .slice(0, 80);
 
   return slug || "meeting-notes";
+}
+
+/**
+ * A downloaded file has no page to resolve relative links against, so links
+ * use the portal origin when one is configured.
+ */
+function portalOrigin() {
+  try {
+    return getPortalOrigin();
+  } catch {
+    return "";
+  }
+}
+
+/** AI notes use # headings; nest them under the export's own ## sections. */
+function nestHeadings(markdown: string) {
+  return markdown.replace(/^(#{1,4})(?=\s)/gm, "##$1");
 }
 
 function formatMeetingDate(value: Date) {
@@ -227,8 +245,13 @@ export async function GET(_request: Request, context: ExportRouteContext) {
     ...meeting.invites.map(participantLabel),
   ];
   const actionItems = normalizeActionItems(meeting.enhancedNotes?.actionItems);
-  const summaryMd = pipeTablesToBullets(meeting.enhancedNotes?.summaryMd.trim() ?? "");
-  const contentMd = pipeTablesToBullets(meeting.enhancedNotes?.contentMd.trim() ?? "");
+  const summaryMd = nestHeadings(
+    pipeTablesToBullets(meeting.enhancedNotes?.summaryMd.trim() ?? ""),
+  );
+  const contentMd = nestHeadings(
+    pipeTablesToBullets(meeting.enhancedNotes?.contentMd.trim() ?? ""),
+  );
+  const origin = portalOrigin();
   const transcript = meeting.transcript?.text.trim() ?? "";
   const filename = `${slugifyFilename(meeting.title)}-${meetingDate
     .toISOString()
@@ -248,7 +271,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
       ? meeting.attachments
           .map(
             (attachment) =>
-              `- [${attachment.filename}](/api/meetings/${id}/attachments/${attachment.id}/download) (${formatAttachmentSize(attachment.sizeBytes)})`,
+              `- [${attachment.filename}](${origin}/api/meetings/${id}/attachments/${attachment.id}/download) (${formatAttachmentSize(attachment.sizeBytes)})`,
           )
           .join("\n")
       : "_No attachments._",
@@ -263,7 +286,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
                 recording.durationSeconds === null
                   ? ""
                   : ` (Duration: ${formatRecordingDuration(recording.durationSeconds)})`
-              }: [Play recording](/api/recordings/${recording.id}/playback)`,
+              }: [Play recording](${origin}/api/recordings/${recording.id}/playback)`,
           )
           .join("\n")
       : "_No recordings._",
@@ -276,7 +299,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
     "",
     contentMd || "_No AI notes generated yet._",
     "",
-    "## Action Items",
+    "## Action items",
     "",
     actionItems.length > 0
       ? actionItems.map(buildActionItemLine).join("\n")
