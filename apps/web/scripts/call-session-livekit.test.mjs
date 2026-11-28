@@ -122,3 +122,11 @@ test("no Jitsi code paths remain in the web app", async () => {
     }
   }
 });
+
+test("ending a personal room session leaves it idle, so Home stops showing it as live", () => {
+  assert.match(
+    endRoute,
+    /callGeneration: \{ increment: 1 \}, createdAt: idleSince, lastActiveAt: null/,
+  );
+  assert.match(endRoute, /MEETING_EXPIRY_GRACE_MINUTES\) \* 60_000/);
+});

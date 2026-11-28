@@ -47,7 +47,11 @@ export function UpNextMeetingCard({
   const router = useRouter();
   const returnToCall = useReturnToCall(meeting.id);
   const timeZone = useBrowserTimeZone();
-  const host = meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet";
+  // The first invitee is not the host; name who the meeting is with instead.
+  const people = meeting.invites.map((invite) => invite.name || invite.email);
+  const withPeople = people.length
+    ? `With ${people.slice(0, 2).join(", ")}${people.length > 2 ? ` +${people.length - 2}` : ""}`
+    : null;
 
   return (
     <Card className="gap-0 overflow-hidden rounded-xl" padding="none">
@@ -58,7 +62,7 @@ export function UpNextMeetingCard({
         </div>
 
         <h2 className="mt-3 text-xl font-semibold tracking-tight text-foreground">{meeting.title}</h2>
-        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting, timeZone, nowIso)} · {host}</p>
+        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting, timeZone, nowIso)}{withPeople ? ` · ${withPeople}` : ""}</p>
 
         <AvatarGroup className="mt-4" size="md" max={4} aria-label={`${meeting.invites.length} meeting participants`}>
           {meeting.invites.map((invite) => (
