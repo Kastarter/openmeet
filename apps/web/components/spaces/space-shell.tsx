@@ -533,6 +533,12 @@ function SpaceWorkspaceInner({
       checkpoint: () => undoManagerRef.current?.stopCapturing(),
       setLayout: writeLayout,
       transact: (fn) => client.canvasDoc.transact(fn),
+      step: (fn) => {
+        // Its own undo step: a recolour and a duplicate a moment later undo separately.
+        undoManagerRef.current?.stopCapturing();
+        client.canvasDoc.transact(fn);
+        undoManagerRef.current?.stopCapturing();
+      },
     }),
     [canEdit, client, elementsMap, writeLayout],
   );
@@ -680,7 +686,7 @@ function SpaceWorkspaceInner({
       if (!canEdit) return;
       const elementIds = elementsRef.current.filter((element) => ids.has(element.id)).map((element) => element.id);
       const cards = items.filter((item) => ids.has(item.id));
-      if (elementIds.length) ops.deleteElements(elementIds);
+      if (elementIds.length) ops.step(() => ops.deleteElements(elementIds));
       setSelectedIds(new Set());
       if (cards.length === 1) {
         await removeItem(cards[0].id);
@@ -726,7 +732,7 @@ function SpaceWorkspaceInner({
     };
     const onCut = (event: ClipboardEvent) => {
       if (editable(event.target) || editingId || !canEdit) return;
-      if (copySelection(event)) ops.deleteElements([...selectedIds]);
+      if (copySelection(event)) ops.step(() => ops.deleteElements([...selectedIds]));
     };
     let pasteCount = 0;
     const onPaste = (event: ClipboardEvent) => {
@@ -749,13 +755,15 @@ function SpaceWorkspaceInner({
         pasteCount += 1;
         const offset = 24 * pasteCount;
         const copies = duplicateElements(source, { x: offset, y: offset }, topZ());
-        ops.transact(() => copies.forEach((element) => ops.setElement(element)));
+        ops.step(() => copies.forEach((element) => ops.setElement(element)));
         setSelectedIds(new Set(copies.map((element) => element.id)));
         return;
       }
       const center = canvasRef.current?.viewCenterWorld() ?? { x: 0, y: 0 };
       const id = newElementId();
-      ops.setElement({ color: "gray", createdBy: bootstrap.me.id, fontSize: 20, h: 30, id, text: text.slice(0, 4000), type: "text", w: 320, x: Math.round(center.x - 160), y: Math.round(center.y), z: topZ() + 1 });
+      ops.step(() =>
+        ops.setElement({ color: "gray", createdBy: bootstrap.me.id, fontSize: 20, h: 30, id, text: text.slice(0, 4000), type: "text", w: 320, x: Math.round(center.x - 160), y: Math.round(center.y), z: topZ() + 1 }),
+      );
       setSelectedIds(new Set([id]));
     };
     window.addEventListener("copy", onCopy);
@@ -771,7 +779,7 @@ function SpaceWorkspaceInner({
   const recolorSelection = useCallback(
     (color: ElementColor) => {
       const chosen = elementsRef.current.filter((element) => selectedIds.has(element.id));
-      ops.transact(() => chosen.forEach((element) => ops.setElement({ ...element, color })));
+      ops.step(() => chosen.forEach((element) => ops.setElement({ ...element, color })));
       if (chosen.some((element) => element.type === "sticky")) setTool({ stickyColor: color });
       if (chosen.some((element) => element.type !== "sticky")) setTool({ color });
     },
@@ -847,7 +855,7 @@ function SpaceWorkspaceInner({
         const chosen = elementsRef.current.filter((entry) => selectedIds.has(entry.id));
         if (!chosen.length) return;
         const copies = duplicateElements(chosen, { x: 24, y: 24 }, topZ());
-        ops.transact(() => copies.forEach((copy) => ops.setElement(copy)));
+        ops.step(() => copies.forEach((copy) => ops.setElement(copy)));
         setSelectedIds(new Set(copies.map((copy) => copy.id)));
         return;
       }

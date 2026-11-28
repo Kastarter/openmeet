@@ -89,6 +89,8 @@ export interface CanvasOps {
   transact: (fn: () => void) => void;
   /** Ends the current undo step, so the next gesture undoes on its own. */
   checkpoint: () => void;
+  /** A discrete action (recolour, paste, delete) as one undo step of its own. */
+  step: (fn: () => void) => void;
 }
 
 export const MIN_ZOOM = 0.1;
