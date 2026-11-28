@@ -537,6 +537,9 @@ function EventBlock({ placed, day, selected, onClick, onDelete }: EventBlockProp
         drag?.canMove ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
         selected && "opacity-100 ring-1 ring-primary/40",
         dragging && "opacity-40",
+        // A 15-minute block is 24px: the default padding cut the title's
+        // descenders off.
+        height < 32 && "py-0.5 leading-tight",
       )}
       style={{
         top,

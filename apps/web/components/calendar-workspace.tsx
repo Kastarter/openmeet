@@ -206,7 +206,7 @@ const COPY = {
   moreOptions: "More options",
   noTeamOverlay: "No availability overlay",
   owner: "Organizer",
-  recurrence: "Recurrence rule",
+  recurrence: "Repeats",
   retry: "Retry",
   searchEvents: "Search events",
   share: "Explicit sharing",
@@ -1982,13 +1982,15 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
                     {selectedEvent.ownerName ?? "Unknown"}
                   </DetailRow>
                   <DetailRow icon={<CircleCheck />} label="Your response">
-                    {selectedEvent.viewerRsvpStatus
-                      ? RSVP_STATUS_LABELS[selectedEvent.viewerRsvpStatus]
-                      : selectedEvent.viewerCanRsvp
-                        ? "Awaiting response"
-                        : "Not an attendee"}
+                    {selectedEvent.isOwner
+                      ? "You're the organizer"
+                      : selectedEvent.viewerRsvpStatus
+                        ? RSVP_STATUS_LABELS[selectedEvent.viewerRsvpStatus]
+                        : selectedEvent.viewerCanRsvp
+                          ? "Awaiting response"
+                          : "Not invited"}
                   </DetailRow>
-                  <DetailRow icon={<Clock3 />} label="Kind">
+                  <DetailRow icon={<Clock3 />} label="Type">
                     {selectedEvent.kind === "legacy-meeting"
                       ? "Scheduled meeting"
                       : selectedEvent.kind === "team-busy"
