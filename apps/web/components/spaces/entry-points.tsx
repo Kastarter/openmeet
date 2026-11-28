@@ -2,7 +2,7 @@
 
 import { Button, Tooltip, toast } from "@openmeet/ui";
 import { RoomEvent, type Participant } from "livekit-client";
-import { LayoutDashboard, Loader2 } from "lucide-react";
+import { LayoutDashboard, Loader2, Shapes } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
@@ -57,7 +57,7 @@ export function SpaceDockButton({ slug }: { slug: string }) {
 
   return (
     <MeetingDockButton
-      label="Open the Space"
+      label="Open Space"
       onClick={() => {
         const room = getActiveMeetingRoom();
         if (room?.state === "connected") {
@@ -69,7 +69,8 @@ export function SpaceDockButton({ slug }: { slug: string }) {
       }}
       testId="room-space-button"
     >
-      <LayoutDashboard className="size-5" />
+      {/* Not a grid: the layout switcher next to it already uses one. */}
+      <Shapes className="size-5" />
     </MeetingDockButton>
   );
 }
