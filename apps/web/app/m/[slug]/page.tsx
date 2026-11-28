@@ -307,6 +307,9 @@ export default async function MeetingPage({
   const startWithVideoMuted = audioRequested || isWebinarAttendee;
   const canManageAiNotes = isOrganizer;
   const isParticipant = canManageAiNotes || viewerInvite !== null;
+  // Meeting-scoped sessions (emailed invite links, guests) cannot open the
+  // notes page; the proxy sends them to /guest.
+  const canOpenNotes = isParticipant && user.sessionScope !== "invite";
   const lifecycleStatus = getMeetingLifecycleStatus(meeting);
   const canRespond = Boolean(
     !isOrganizer
@@ -325,7 +328,7 @@ export default async function MeetingPage({
     return (
       <MeetingEndedState
         canMessageHost={user.sessionScope !== "invite" && !isOrganizer}
-        canViewNotes={isParticipant}
+        canViewNotes={canOpenNotes}
         meeting={{ slug: meeting.slug, title: meeting.title }}
         status={lifecycleStatus === "cancelled" ? "cancelled" : "ended"}
         user={user}
@@ -431,6 +434,7 @@ export default async function MeetingPage({
       aiNotes={aiNotes}
       attachments={attachments}
       canManageAiNotes={canManageAiNotes}
+      canOpenNotes={canOpenNotes}
       canPublishCaptions={isParticipant}
       isHost={isHost}
       isOrganizer={isOrganizer}

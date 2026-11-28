@@ -36,6 +36,8 @@ interface MeetingCallEmbedProps {
   lobbyEnabled: boolean;
   meetingId: string;
   meetingPath: string;
+  /** See CallSessionConfig.afterCallPath. */
+  afterCallPath?: string;
   meetingType: "regular" | "webinar";
   noiseSuppression: boolean;
   organizerName: string;
@@ -137,6 +139,7 @@ function WaitingStage({
 }
 
 export function MeetingCallEmbed({
+  afterCallPath,
   aiNotesDefaultEnabled,
   canPublishCaptions,
   canRecord,
@@ -301,6 +304,7 @@ export function MeetingCallEmbed({
 
   useEffect(() => {
     startSession({
+      afterCallPath,
       aiNotesDefaultEnabled,
       canRecord,
       canPublishCaptions,
@@ -325,6 +329,7 @@ export function MeetingCallEmbed({
       userId,
     });
   }, [
+    afterCallPath,
     aiNotesDefaultEnabled,
     canPublishCaptions,
     canRecord,

@@ -118,6 +118,8 @@ interface MeetingRoomShellProps {
     uploadedByName: string;
   }>;
   canManageAiNotes: boolean;
+  /** Organizer or invitee with a workspace session: the notes page opens. */
+  canOpenNotes: boolean;
   canPublishCaptions: boolean;
   isHost: boolean;
   isOrganizer: boolean;
@@ -1094,6 +1096,7 @@ export function MeetingRoomShell({
   aiNotes,
   attachments,
   canManageAiNotes,
+  canOpenNotes,
   canPublishCaptions,
   isHost,
   isOrganizer,
@@ -1107,6 +1110,9 @@ export function MeetingRoomShell({
   user,
 }: MeetingRoomShellProps) {
   const meetingPath = `/m/${meeting.slug}`;
+  // The notes page 404s for link joiners and sends guests to /guest, so they
+  // return to the room page (ended state, or Join to rejoin) instead.
+  const afterCallPath = canOpenNotes ? `${meetingPath}/notes?feedback=1` : meetingPath;
   const router = useRouter();
   const {
     connectionState,
@@ -1259,7 +1265,7 @@ export function MeetingRoomShell({
           if (typeof payload.endedAt === "string" && payload.endedAt) {
             meetingEnded = true;
             endCall({
-              navigateTo: `${meetingPath}/notes?feedback=1`,
+              navigateTo: afterCallPath,
               normalEndForAll: true,
             });
           }
@@ -1288,7 +1294,7 @@ export function MeetingRoomShell({
         window.clearTimeout(timer);
       }
     };
-  }, [endCall, meeting.id, meeting.slug, meetingPath]);
+  }, [afterCallPath, endCall, meeting.id, meeting.slug]);
 
   function handleMinimize() {
     minimizeCall();
@@ -1439,7 +1445,7 @@ export function MeetingRoomShell({
   }
 
   function handleLeave() {
-    endCall({ navigateTo: `${meetingPath}/notes?feedback=1` });
+    endCall({ navigateTo: afterCallPath });
   }
 
   async function handleRsvpChange(status: MeetingRsvpStatus) {
@@ -1539,7 +1545,7 @@ export function MeetingRoomShell({
       // Give the reliable message a moment to leave before disconnecting.
       await new Promise((resolve) => window.setTimeout(resolve, 300));
       endCall({
-        navigateTo: `${meetingPath}/notes?feedback=1`,
+        navigateTo: afterCallPath,
         normalEndForAll: true,
       });
     } catch (error) {
@@ -1626,6 +1632,7 @@ export function MeetingRoomShell({
       isHost={isHost}
       lobbyEnabled={meeting.lobbyEnabled}
       meetingId={meeting.id}
+      afterCallPath={afterCallPath}
       meetingPath={meetingPath}
       meetingType={meeting.meetingType}
       noiseSuppression={
@@ -2200,7 +2207,14 @@ export function MeetingRoomShell({
               />
             </section>
 
-            <div className="flex min-h-0 flex-col items-center justify-center gap-2 px-3 sm:px-4">
+            {/* Below md an open side panel overlays the stage; the captions
+                row would peek out between the panel and the dock. */}
+            <div
+              className={cn(
+                "flex min-h-0 flex-col items-center justify-center gap-2 px-3 sm:px-4",
+                activePanel ? "max-md:hidden" : null,
+              )}
+            >
               <StageCaptionsBar captions={liveCaptions} variant="row" />
             </div>
 
