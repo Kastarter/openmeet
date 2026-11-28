@@ -246,8 +246,8 @@ test("meeting cards refresh lifecycle while visible and clean up shared work", a
   );
   assert.match(
     sources.messageContent,
-    /preview\.state === "ended"[\s\S]*?View details/,
-    "ended cards do not advertise an active Join affordance",
+    /preview\.state === "ended"[\s\S]*?href: notesPath[\s\S]*?Notes/,
+    "ended cards go straight to the notes and do not advertise Join",
   );
 
   const clock = createFakeClock();
