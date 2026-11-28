@@ -1,12 +1,15 @@
 "use client";
 
 
-import { OpenChatFileInSpaceButton } from "@/components/spaces/entry-points";
-import { ChatFileCard, ChatImageAttachment, FileTypeIcon } from "@openmeet/ui";
+import { MeetingAgentStatusLine } from "@/components/meeting-agent/meeting-agent-ui";
+import { OpenChatFileInSpaceButton, spacePath } from "@/components/spaces/entry-points";
+import { ChatFileCard, ChatImageAttachment, FileTypeIcon, toast } from "@openmeet/ui";
 import {
   CalendarClock,
   ChevronRight,
   Download,
+  LayoutDashboard,
+  LoaderCircle,
   Users,
   Video,
 } from "lucide-react";
@@ -27,6 +30,8 @@ import {
   useFilePreview,
   type PreviewFile,
 } from "@/components/messaging/file-preview/file-preview-provider";
+import { parseMeetingAgentReply, type MeetingAgentReplyFile } from "@/lib/meeting-agent/reply";
+import { MEETING_AGENT_USERNAME } from "@/lib/meeting-agent/trigger";
 import type { MessagingMessageDto } from "@/lib/messaging/contracts";
 import {
   messagingFileExtension,
@@ -54,7 +59,7 @@ import {
 type MessageContent = Pick<
   MessagingMessageDto,
   "attachments" | "files" | "text"
->;
+> & { sender?: Pick<MessagingMessageDto["sender"], "username"> };
 
 interface MeetingPreview {
   endedAt: string | null;
@@ -528,9 +533,14 @@ function MessagingMessageContentView({
   message: MessageContent;
   selfUsername?: string | null;
 }) {
+  // OpenMeet AI's meeting answers carry a working status, the files it made
+  // and an "Asked by" line in their text; show those as UI, not Markdown.
+  const agentReply =
+    message.sender?.username === MEETING_AGENT_USERNAME ? parseMeetingAgentReply(message.text) : null;
+  const text = agentReply ? agentReply.body : message.text;
   return (
     <>
-      {message.text ? (
+      {text ? (
         <div className="portal-messaging-rich-text" dir="auto">
           <ReactMarkdown
             allowedElements={[...MESSAGE_MARKDOWN_ELEMENTS]}
@@ -588,12 +598,110 @@ function MessagingMessageContentView({
             unwrapDisallowed
             urlTransform={(url) => safeMessagingHref(url) ?? ""}
           >
-            {message.text}
+            {text}
           </ReactMarkdown>
         </div>
       ) : null}
+      {agentReply?.status ? (
+        <div className={text ? "mt-1" : undefined}>
+          <MeetingAgentStatusLine label={agentReply.status} />
+        </div>
+      ) : null}
+      {agentReply?.files.length ? <MeetingAgentFiles files={agentReply.files} /> : null}
       <MessagingAttachments message={message} />
+      {agentReply?.askedBy && !(agentReply.status && !text) ? (
+        <p className="mt-1 text-[12px] text-muted-foreground" dir="auto">
+          Asked by {agentReply.askedBy}
+          {agentReply.stopped ? " · stopped" : ""}
+        </p>
+      ) : null}
     </>
+  );
+}
+
+/** Opens a meeting file on the meeting's Space canvas, focused on that file. */
+function OpenMeetingFileInSpaceButton({ file }: { file: MeetingAgentReplyFile }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const slug = file.spaceHref ? /^\/m\/([^/]+)\/space$/u.exec(file.spaceHref)?.[1] : null;
+  if (!slug) return null;
+  return (
+    <button
+      aria-label={`Open ${file.name} in Space`}
+      className="inline-flex size-9 items-center justify-center rounded-md text-secondary-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid="agent-file-open-in-space"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          // The file is usually on the canvas already; this returns its card.
+          const response = await fetch(
+            `/api/meetings/${encodeURIComponent(file.meetingId)}/space/items?slug=${slug}`,
+            {
+              body: JSON.stringify({ attachmentId: file.attachmentId }),
+              headers: { "Content-Type": "application/json" },
+              method: "POST",
+            },
+          );
+          const body = (await response.json().catch(() => ({}))) as { item?: { id: string } };
+          // Viewers cannot add cards; they still get the Space.
+          if (response.status === 403) {
+            router.push(spacePath(decodeURIComponent(slug)));
+            return;
+          }
+          if (!response.ok || !body.item) throw new Error("Could not open the Space.");
+          // Leaving the room page minimizes the call; it keeps running.
+          router.push(spacePath(decodeURIComponent(slug), body.item.id));
+        } catch {
+          toast.error("Could not open the Space. Try again.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+      title="Open in Space"
+      type="button"
+    >
+      {busy ? (
+        <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />
+      ) : (
+        <LayoutDashboard aria-hidden="true" size={16} />
+      )}
+    </button>
+  );
+}
+
+/** Files OpenMeet AI added to the meeting, as the same cards chat uses for attachments. */
+function MeetingAgentFiles({ files }: { files: MeetingAgentReplyFile[] }) {
+  const { copy, openFile } = useFilePreview();
+  const previews: PreviewFile[] = files.map((file) => ({
+    name: file.name,
+    size: null,
+    type: null,
+    url: file.url,
+  }));
+  return (
+    <div className="mt-1.5 flex flex-col items-start gap-1.5" data-testid="agent-files">
+      {files.map((file, index) => {
+        const preview = previews[index];
+        const extension = messagingFileExtension(file.name);
+        return (
+          <ChatFileCard
+            actions={
+              <>
+                <OpenMeetingFileInSpaceButton file={file} />
+                <DownloadLink file={preview} label={copy.download} />
+              </>
+            }
+            detail={[extension.toUpperCase() || null, file.size].filter(Boolean).join(" · ")}
+            icon={<FileTypeIcon extension={extension || undefined} size="md" />}
+            key={file.url}
+            name={file.name}
+            onOpen={() => openFile(preview, previews)}
+            openLabel={copy.open}
+          />
+        );
+      })}
+    </div>
   );
 }
 

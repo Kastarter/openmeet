@@ -154,3 +154,84 @@ test("both chat send routes decide on the agent before posting and pass the resu
   assert.doesNotMatch(service, /meetingChatMessage/);
   assert.doesNotMatch(service, /notes: \{/);
 });
+
+const { parseMeetingAgentReply, renderMeetingAgentReply } = await jiti.import("../lib/meeting-agent/reply.ts");
+
+test("agent replies read back as body, working status, file cards and asker", () => {
+  const file = {
+    filename: "A Poem for Khalid.pdf",
+    sizeBytes: 29_082,
+    url: "/api/meetings/m1/attachments/a1/download",
+  };
+  const working = renderMeetingAgentReply({
+    askedBy: "Khalid",
+    meetingSlug: "poems-x1",
+    status: "Writing A Poem for Khalid.pdf",
+  });
+  assert.deepEqual(parseMeetingAgentReply(working), {
+    askedBy: "Khalid",
+    body: "",
+    files: [],
+    status: "Writing A Poem for Khalid.pdf",
+    stopped: false,
+  });
+
+  const done = renderMeetingAgentReply({
+    askedBy: "Khalid",
+    body: "Here it is.\n\n_Enjoy._",
+    files: [file],
+    meetingSlug: "poems-x1",
+  });
+  // Still a readable Markdown link for search, notifications and other clients.
+  assert.match(
+    done,
+    /Added to the meeting's files: \[A Poem for Khalid\.pdf\]\(\/api\/meetings\/m1\/attachments\/a1\/download\) · 28\.4 KB · \[Open in Space\]\(\/m\/poems-x1\/space\)/,
+  );
+  assert.deepEqual(parseMeetingAgentReply(done), {
+    askedBy: "Khalid",
+    body: "Here it is.\n\n_Enjoy._",
+    files: [
+      {
+        attachmentId: "a1",
+        meetingId: "m1",
+        name: "A Poem for Khalid.pdf",
+        size: "28.4 KB",
+        spaceHref: "/m/poems-x1/space",
+        url: file.url,
+      },
+    ],
+    status: null,
+    stopped: false,
+  });
+
+  // Replies posted before file cards (no size, no Space link) still become cards.
+  const legacy = parseMeetingAgentReply(
+    "Done.\n\nAdded to the meeting's files: [Notes.md](/api/meetings/m1/attachments/a2/download)\n\n_Asked by Sara · stopped_",
+  );
+  assert.equal(legacy.files[0].name, "Notes.md");
+  assert.equal(legacy.files[0].spaceHref, null);
+  assert.equal(legacy.stopped, true);
+
+  // Any other link stays text.
+  const other = parseMeetingAgentReply("See [file](https://example.com/x.pdf)\n\n_Asked by Sara_");
+  assert.equal(other.body, "See [file](https://example.com/x.pdf)");
+  assert.deepEqual(other.files, []);
+});
+
+test("the call chat shows the agent working at once and keeps up while it streams", async () => {
+  const [panel, ui, service] = await Promise.all([
+    readFile(path.join(portalRoot, "components/meeting-participant-chat-panel.tsx"), "utf8"),
+    readFile(path.join(portalRoot, "components/meeting-agent/meeting-agent-ui.tsx"), "utf8"),
+    readFile(path.join(portalRoot, "lib/meeting-agent/service.ts"), "utf8"),
+  ]);
+  // The working row shows before the send returns and until the reply arrives.
+  assert.match(panel, /parseMeetingAgentTrigger\(text\)\) agentRuns\.begin\(\)/);
+  assert.match(panel, /agentRuns\.awaitingReply\(messageIds\)/);
+  assert.match(ui, /export function MeetingAgentWorkingRow/);
+  // Edits replace the message, from the stream and from the fallback poll.
+  assert.match(panel, /roomEvent\.type === "message\.updated"/);
+  assert.match(panel, /agentActive \? AGENT_POLL_MS/);
+  // The server streams edits about twice a second.
+  assert.match(service, /STREAM_UPDATE_MS = 500/);
+  assert.match(service, /meetingSlug: meeting\.slug/);
+});

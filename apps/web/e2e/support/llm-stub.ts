@@ -88,16 +88,21 @@ export async function startLlmStub(port: number) {
       }
 
       if (/slowly/i.test(question)) {
+        // A slow, chunked answer: a pause before the first token (so the
+        // "working" state can be seen), then a word every 250 ms.
         let sent = 0;
-        const timer = setInterval(() => {
-          if (closed || sent >= 40) {
-            clearInterval(timer);
-            finish("stop");
-            return;
-          }
-          sent += 1;
-          send({ choices: [{ delta: { content: `word${sent} ` }, index: 0 }] });
-        }, 250);
+        let timer: ReturnType<typeof setInterval> | undefined;
+        setTimeout(() => {
+          timer = setInterval(() => {
+            if (closed || sent >= 40) {
+              clearInterval(timer);
+              finish("stop");
+              return;
+            }
+            sent += 1;
+            send({ choices: [{ delta: { content: `word${sent} ` }, index: 0 }] });
+          }, 250);
+        }, 1_500);
         return;
       }
 
