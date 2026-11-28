@@ -12,6 +12,7 @@ import {
   listScopedMeetingRoomMessages,
   sendScopedMeetingRoomMessage,
 } from "@/lib/messaging/meeting-room";
+import { checkMeetingAgentAsk, startMeetingAgentRun } from "@/lib/meeting-agent/service";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -65,8 +66,13 @@ export async function POST(request: Request, context: RouteContext) {
       if (!text.trim()) {
         throw new MessagingError("Message text is required.", 400, "invalid_arguments");
       }
+      // Link guests cannot ask the meeting agent; emailed invitees can.
+      const agentAsk = await checkMeetingAgentAsk({ meetingId, text, user });
       const message = await sendScopedMeetingRoomMessage(user, meetingId, text);
-      return messagingJson({ data: { message }, ok: true }, { status: 201 });
+      const agent = agentAsk
+        ? await startMeetingAgentRun({ ...agentAsk, prompt: message, request, roomId: message.roomId, user })
+        : undefined;
+      return messagingJson({ data: { agent, message }, ok: true }, { status: 201 });
     },
     { write: true },
     scopedDependencies as never,

@@ -9,7 +9,15 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import {
+  MeetingAgentStopButton,
+  MeetingAgentSuggestionMenu,
+  meetingAgentNotice,
+  useMeetingAgentRuns,
+} from "@/components/meeting-agent/meeting-agent-ui";
 import { MessagingMessageContent } from "@/components/messaging-message-content";
+import type { MeetingAgentAskResult } from "@/lib/meeting-agent/contracts";
+import { insertMeetingAgentToken, meetingAgentSuggestionAt } from "@/lib/meeting-agent/trigger";
 import type {
   MessagingMessageDto,
   MessagingMessagePageDto,
@@ -167,6 +175,13 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
+  const [agentNote, setAgentNote] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const agentRuns = useMeetingAgentRuns();
+  // "@agent" / "/agent" asks OpenMeet AI; offer it while it is being typed.
+  const agentSuggestion = suggestionDismissed ? null : meetingAgentSuggestionAt(draft, caret);
   const [uploadError, setUploadError] = useState("");
   const [uploadState, setUploadState] = useState<UploadState | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
@@ -371,9 +386,10 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
 
     setSending(true);
     setSendError("");
+    setAgentNote("");
     setUploadError("");
     try {
-      const result = await readJson<{ message: MessagingMessageDto }>(
+      const result = await readJson<{ agent?: MeetingAgentAskResult; message: MessagingMessageDto }>(
         await fetch(messagesEndpoint ?? "", {
           body: JSON.stringify({ text }),
           headers: { "Content-Type": "application/json" },
@@ -383,11 +399,27 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
       );
       setMessages((current) => mergeMessages(current, [result.message]));
       setDraft("");
+      agentRuns.track(result.agent);
+      setAgentNote(meetingAgentNotice(result.agent));
     } catch (error) {
       setSendError(error instanceof Error ? error.message : "Message could not be sent.");
     } finally {
       setSending(false);
     }
+  }
+
+  function chooseAgentSuggestion() {
+    if (!agentSuggestion) return;
+    const next = insertMeetingAgentToken(draft, agentSuggestion);
+    setDraft(next.text);
+    setCaret(next.caret);
+    window.requestAnimationFrame(() => {
+      const input = draftRef.current;
+      // Fast typists may already have kept typing; never pull the caret back.
+      if (!input || input.value !== next.text) return;
+      input.focus();
+      input.setSelectionRange(next.caret, next.caret);
+    });
   }
 
   function uploadErrorMessage(error: unknown) {
@@ -543,6 +575,12 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
                 </strong>
               ) : null}
               <MessagingMessageContent message={message} />
+              {agentRuns.runs[message.id] ? (
+                <MeetingAgentStopButton
+                  onStop={() => void agentRuns.stop(message.id)}
+                  stopping={agentRuns.runs[message.id].stopping}
+                />
+              ) : null}
               <time className="portal-meeting-chat-time" dateTime={message.sentAt}>
                 {formatMessageTime(message.sentAt)}
               </time>
@@ -551,7 +589,8 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
         })}
       </div>
 
-      <form onSubmit={(event) => void sendMessage(event)}>
+      <form onSubmit={(event) => void sendMessage(event)} style={{ position: "relative" }}>
+        <MeetingAgentSuggestionMenu onChoose={chooseAgentSuggestion} suggestion={agentSuggestion} />
         {uploadState ? (
           <div
             aria-live="polite"
@@ -592,8 +631,23 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
             aria-describedby="meeting-participant-chat-feedback"
             id="meeting-participant-chat-message"
             maxLength={5_000}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setCaret(event.target.selectionStart ?? event.target.value.length);
+              setSuggestionDismissed(false);
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onKeyDown={(event) => {
+              if (agentSuggestion && (event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+                event.preventDefault();
+                chooseAgentSuggestion();
+                return;
+              }
+              if (agentSuggestion && event.key === "Escape") {
+                event.preventDefault();
+                setSuggestionDismissed(true);
+                return;
+              }
               // Enter sends, Shift+Enter adds a line, like every other chat box.
               if (
                 event.key === "Enter" &&
@@ -605,6 +659,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
               }
             }}
             placeholder="Message everyone in this meeting"
+            ref={draftRef}
             rows={2}
             style={{ background: "var(--card)", border: "1px solid var(--line2)", borderRadius: "var(--r-md)", flex: 1, font: "inherit", fontSize: "13px", minHeight: "44px", padding: "9px", resize: "vertical" }}
             value={draft}
@@ -620,7 +675,7 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
           </button>
         </div>
         <p id="meeting-participant-chat-feedback" aria-live="polite" role="status" style={{ ...mutedTextStyle, color: sendError || uploadError ? "var(--danger)" : "var(--fg3)", marginTop: "6px" }}>
-          {uploadError || sendError || (draft.trim().length > 5_000 ? "Messages must be 5,000 characters or fewer." : "")}
+          {uploadError || sendError || agentNote || (draft.trim().length > 5_000 ? "Messages must be 5,000 characters or fewer." : "")}
         </p>
       </form>
     </section>

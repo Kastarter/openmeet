@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
+import { MEETING_AGENT_DISPLAY_NAME, MEETING_AGENT_USERNAME } from "@/lib/meeting-agent/trigger";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
 import { after } from "next/server";
 import { generateAiThreadTitle } from "@/lib/messaging/ai-thread-title";
@@ -2895,6 +2896,21 @@ export async function listMessagingMentionSuggestions(
         username: agent.botRcUsername!,
       })),
     );
+    // A meeting's chat can always ask the shared meeting agent.
+    const lowered = normalized.toLocaleLowerCase("en");
+    if (
+      (!lowered ||
+        MEETING_AGENT_USERNAME.startsWith(lowered) ||
+        MEETING_AGENT_DISPLAY_NAME.toLocaleLowerCase("en").includes(lowered)) &&
+      (await prisma.meeting.count({ where: { messagingRoomId: normalizedRoomId } })) > 0
+    ) {
+      suggestions.unshift({
+        id: "meeting-agent",
+        kind: "person" as const,
+        name: MEETING_AGENT_DISPLAY_NAME,
+        username: MEETING_AGENT_USERNAME,
+      });
+    }
     if (await context.client.canUseMentionAll(context.credentials, normalizedRoomId)) {
       const specials = [
         { id: "special:all", kind: "special" as const, name: "Everyone", username: "all" },
