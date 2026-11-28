@@ -1391,6 +1391,12 @@ export function MeetingRoomShell({
       return;
     }
 
+    // Attendees cannot publish; the source picker would open and then fail.
+    if (meeting.meetingType === "webinar" && !isHost) {
+      toast.info("Attendees watch this webinar; only the hosts can share.");
+      return;
+    }
+
     if (isScreenSharing) {
       handleToggleScreenShare();
       return;

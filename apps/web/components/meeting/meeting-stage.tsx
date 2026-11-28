@@ -304,13 +304,17 @@ export function MeetingStage({
     { onlySubscribed: false },
   );
   // Agent participants (the "OpenMeet AI" captions agent) never get a tile.
-  const cameraTracks = useMemo(
-    () =>
-      allCameraTracks.filter(
-        (trackRef) => !isAgentParticipant(trackRef.participant) || isVisibleAgent(trackRef.participant),
-      ),
-    [allCameraTracks],
-  );
+  const cameraTracks = useMemo(() => {
+    const people = allCameraTracks.filter(
+      (trackRef) => !isAgentParticipant(trackRef.participant) || isVisibleAgent(trackRef.participant),
+    );
+    // Webinar attendees cannot publish, so their tiles are empty placeholders
+    // that crowd out the hosts. Show the hosts only, once one is here.
+    const presenters = people.filter(
+      (trackRef) => trackRef.participant.attributes?.["openmeet.role"] !== "attendee",
+    );
+    return presenters.length > 0 ? presenters : people;
+  }, [allCameraTracks]);
   const screenShareTracks = useTracks([Track.Source.ScreenShare], {
     onlySubscribed: false,
   });
