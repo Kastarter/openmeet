@@ -569,7 +569,8 @@ export function CommentsPanel({
 }
 
 function emptyHint(controller: CommentsController) {
-  return controller.role === "edit" ? "Pick a spot and add a comment." : "Pick a spot to leave a comment.";
+  void controller;
+  return "Select a spot, some text or a cell, then add a comment.";
 }
 
 /** A numbered pin; the draft pin pulses. */
