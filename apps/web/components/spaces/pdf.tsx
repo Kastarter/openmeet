@@ -61,20 +61,27 @@ export function usePdfDocument(url: string | null) {
 /**
  * Renders one PDF page at the given CSS width. `children` overlay the page
  * (comment pins). `textLayer` adds pdf.js's selectable text over the canvas;
- * `renderScale` sharpens the bitmap when the canvas is zoomed in.
+ * `renderScale` sharpens the bitmap when the canvas is zoomed in. With `lazy`
+ * the page draws only once it scrolls near its scroller's view, so a long PDF
+ * does not paint (and hold) hundreds of canvases at once.
  */
 export function PdfPageCanvas({
+  aspectHint = 1.414,
   children,
   className,
   document,
+  lazy = false,
   pageNumber,
   renderScale = 1,
   textLayer = false,
   width,
 }: {
+  /** Height / width to reserve before the page has loaded (the first page's). */
+  aspectHint?: number;
   children?: ReactNode;
   className?: string;
   document: PdfDocument;
+  lazy?: boolean;
   pageNumber: number;
   renderScale?: number;
   textLayer?: boolean;
@@ -82,9 +89,32 @@ export function PdfPageCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  const [aspect, setAspect] = useState(1.414);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState<number | null>(null);
+  const [near, setNear] = useState(!lazy);
 
   useEffect(() => {
+    if (near) return;
+    const element = boxRef.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { root: element.closest("[data-canvas-scroll]"), rootMargin: "150% 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+
+  useEffect(() => {
+    if (!near) return;
     let cancelled = false;
     let task: { cancel: () => void; promise: Promise<unknown> } | null = null;
     let text: { cancel: () => void } | null = null;
@@ -121,14 +151,15 @@ export function PdfPageCanvas({
       task?.cancel();
       text?.cancel();
     };
-  }, [document, pageNumber, renderScale, textLayer, width]);
+  }, [document, near, pageNumber, renderScale, textLayer, width]);
 
   return (
     <div
       className={className ?? "relative bg-white"}
       data-pdf-page={pageNumber}
       dir="ltr"
-      style={{ height: width * aspect, width }}
+      ref={boxRef}
+      style={{ height: width * (aspect ?? aspectHint), width }}
     >
       <canvas aria-label={`Page ${pageNumber}`} className="block size-full" ref={canvasRef} />
       {textLayer ? <div className="space-pdf-text" data-pdf-text="" ref={textRef} /> : null}

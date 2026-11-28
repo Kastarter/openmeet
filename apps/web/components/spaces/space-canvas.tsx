@@ -95,6 +95,10 @@ export interface CanvasOps {
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
+/** Below this zoom cards show thumbnails instead of their live content. */
+const LIVE_ZOOM = 0.3;
+/** Live card bodies mounted per frame while panning brings cards into view. */
+const MOUNTS_PER_FRAME = 2;
 
 function clampZoom(zoom: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -881,6 +885,14 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
   }, []);
 
   const zoom = view.zoom;
+  // Card content switches (live <-> thumbnail, PDF sharpness) only once a zoom
+  // gesture settles, so pinching never remounts thirty editors mid-gesture.
+  const [settledZoom, setSettledZoom] = useState(zoom);
+  useEffect(() => {
+    if (zoom === settledZoom) return;
+    const timer = setTimeout(() => setSettledZoom(zoom), 220);
+    return () => clearTimeout(timer);
+  }, [settledZoom, zoom]);
   const margin = 400 / zoom;
   const visibleRect = {
     maxX: (size.w - view.x) / zoom + margin,
@@ -889,7 +901,47 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
     minY: -view.y / zoom - margin,
   };
   // PDFs re-render sharper only at a few zoom steps, not on every frame.
-  const renderScale = zoom > 2.5 ? 3 : zoom > 1.4 ? 2 : 1;
+  const renderScale = settledZoom > 2.5 ? 3 : settledZoom > 1.4 ? 2 : 1;
+
+  // Cards whose live content should be mounted: on screen at a readable zoom
+  // (and the one you are in). New ones mount a couple per frame, so a pan
+  // that brings many cards into view does not freeze for one long task.
+  const wantedLive = new Set<string>();
+  if (renderCardBody) {
+    for (const item of items) {
+      const layout = layouts.get(item.id);
+      if (!layout) continue;
+      const onScreen =
+        layout.x < visibleRect.maxX && layout.x + layout.w > visibleRect.minX && layout.y < visibleRect.maxY && layout.y + layout.h > visibleRect.minY;
+      if ((onScreen && settledZoom >= LIVE_ZOOM) || item.id === enteredId) wantedLive.add(item.id);
+    }
+  }
+  const wantedKey = [...wantedLive].sort().join(",");
+  const [liveIds, setLiveIds] = useState<ReadonlySet<string>>(() => new Set());
+  const liveRef = useRef(liveIds);
+  useEffect(() => {
+    const wanted = new Set(wantedKey ? wantedKey.split(",") : []);
+    let frame = 0;
+    const step = () => {
+      const current = liveRef.current;
+      const next = new Set([...current].filter((id) => wanted.has(id)));
+      let added = 0;
+      for (const id of wanted) {
+        if (added >= MOUNTS_PER_FRAME) break;
+        if (!next.has(id)) {
+          next.add(id);
+          added += 1;
+        }
+      }
+      if (added || next.size !== current.size) {
+        liveRef.current = next;
+        setLiveIds(next);
+      }
+      if ([...wanted].some((id) => !next.has(id))) frame = requestAnimationFrame(step);
+    };
+    step();
+    return () => cancelAnimationFrame(frame);
+  }, [wantedKey]);
   let gridSize = 24 * zoom;
   while (gridSize < 14) gridSize *= 2;
 
@@ -989,7 +1041,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
             layout.x < visibleRect.maxX && layout.x + layout.w > visibleRect.minX && layout.y < visibleRect.maxY && layout.y + layout.h > visibleRect.minY;
           return (
             <SpaceCard
-              body={renderCardBody && visible && zoom >= 0.3 ? renderCardBody(item, layout, enteredId === item.id, renderScale) : null}
+              body={renderCardBody && (liveIds.has(item.id) || enteredId === item.id) ? renderCardBody(item, layout, enteredId === item.id, renderScale) : null}
               canEdit={canEdit}
               commentCount={commentCounts?.[item.id] ?? 0}
               entered={enteredId === item.id}
@@ -1004,7 +1056,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
               selected={selectedIds.has(item.id)}
               target={target}
               visible={visible}
-              zoomedOut={zoom < 0.45}
+              zoomedOut={settledZoom < 0.45}
             />
           );
         })}

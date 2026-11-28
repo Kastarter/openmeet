@@ -195,6 +195,7 @@ function PdfPages({
               className="relative bg-white shadow-[0_1px_4px_var(--shadow-ink)]"
               document={document}
               key={index + 1}
+              lazy={index > 0}
               pageNumber={index + 1}
               renderScale={renderScale}
               textLayer={entered || full}
