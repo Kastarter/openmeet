@@ -15,4 +15,4 @@ python3 -m http.server -d apps/site/dist 4173
 - The page loads Inter Tight (400, 500 and 400 italic) from Google Fonts and falls back to the system font. There are no other outside requests apart from the GitHub star count, which shows only once the API answers.
 - Claims on the page come from the root README and `docs/`. Update the comparison table and the spec rows when the product changes.
 
-`.github/workflows/site.yml` builds `dist/` and publishes it to GitHub Pages (https://kastarter.github.io/openmeet/) on pushes to `main` that touch `apps/site/**` or `docs/images/**`. Pages must be set to "GitHub Actions" as its source. Any other static host can serve `dist/` too.
+`.github/workflows/site.yml` builds `dist/` and publishes it to GitHub Pages at https://openmeet.io (custom domain set in the repository's Pages settings; DNS for openmeet.io is on Cloudflare, DNS only, not proxied) on pushes to `main` that touch `apps/site/**` or `docs/images/**`. Pages must be set to "GitHub Actions" as its source. Any other static host can serve `dist/` too.

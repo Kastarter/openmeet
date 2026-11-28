@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="https://openmeet.io">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#known-limits">Known limits</a> ·
