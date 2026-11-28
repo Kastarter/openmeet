@@ -131,11 +131,72 @@ function fileName(title: string, format: MeetingAiFileFormat) {
   return normalizeMeetingAttachmentFilename(`${base}.${EXTENSIONS[format]}`);
 }
 
+/** Where an AI-written file came from. */
+export type MeetingAiFileOrigin =
+  | {
+      /** The shared meeting agent, answering a message in the meeting's chat. */
+      kind: "meeting-agent";
+      /** The Rocket.Chat message that asked (`@agent …` / `/agent …`). */
+      promptMessageId: string;
+      /** The agent's answer, when it was posted. */
+      replyMessageId: string | null;
+      roomId: string;
+      runId: string;
+    }
+  | {
+      /** The private Meeting AI panel; the turn is the asker's own. */
+      kind: "meeting-ai";
+      chatMessageId: string;
+    };
+
+/**
+ * Raised after an AI-written file is attached to a meeting (the attachment
+ * row exists and the object is stored). Spaces subscribes to this to file
+ * the document; listeners run in this process, must not throw, and must not
+ * block (they are not awaited by the AI turn).
+ */
+export type MeetingAiFileCreatedEvent = {
+  /** Who asked; the attachment is uploaded as this user. */
+  createdById: string;
+  createdAt: string;
+  file: MeetingAiFile;
+  meetingId: string;
+  meetingSlug: string;
+  origin: MeetingAiFileOrigin;
+};
+
+type MeetingAiFileListener = (event: MeetingAiFileCreatedEvent) => void | Promise<void>;
+
+const fileListeners = ((globalThis as typeof globalThis & {
+  __openMeetMeetingAiFileListeners?: Set<MeetingAiFileListener>;
+}).__openMeetMeetingAiFileListeners ??= new Set());
+
+/** Subscribe to AI-created meeting files. Returns an unsubscribe function. */
+export function onMeetingAiFileCreated(listener: MeetingAiFileListener) {
+  fileListeners.add(listener);
+  return () => {
+    fileListeners.delete(listener);
+  };
+}
+
+function emitMeetingAiFileCreated(event: MeetingAiFileCreatedEvent) {
+  for (const listener of fileListeners) {
+    try {
+      void Promise.resolve(listener(event)).catch((error) =>
+        console.error("Meeting AI file listener failed", { error, meetingId: event.meetingId }),
+      );
+    } catch (error) {
+      console.error("Meeting AI file listener failed", { error, meetingId: event.meetingId });
+    }
+  }
+}
+
 export async function createMeetingAiFile(input: {
   format: MeetingAiFileFormat;
   markdown: string;
   meetingId: string;
   meetingSlug: string;
+  origin?: MeetingAiFileOrigin;
   title: string;
   userId: string;
 }): Promise<MeetingAiFile> {
@@ -168,13 +229,24 @@ export async function createMeetingAiFile(input: {
     } catch {
       // Outside a request scope (tests); the panel refreshes its own list.
     }
-    return {
+    const file = {
       contentType,
       filename,
       id: attachment.id,
       sizeBytes: data.byteLength,
       url: meetingAttachmentUrl(input.meetingId, attachment.id),
     };
+    if (input.origin) {
+      emitMeetingAiFileCreated({
+        createdAt: new Date().toISOString(),
+        createdById: input.userId,
+        file,
+        meetingId: input.meetingId,
+        meetingSlug: input.meetingSlug,
+        origin: input.origin,
+      });
+    }
+    return file;
   } catch (error) {
     await deleteMeetingAttachmentObject(objectKey).catch(() => undefined);
     throw error;

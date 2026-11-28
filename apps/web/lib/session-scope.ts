@@ -73,6 +73,8 @@ export function scopedApiAllowed(pathname: string, { guest }: { guest: boolean }
     const rest = meeting[1];
     if (SCOPED_MEETING_API.has(rest)) return true;
     if (!guest && rest === "chat") return true;
+    // The shared meeting agent's answer, for the emailed invitee who asked it.
+    if (!guest && /^agent-runs\/[^/]+$/.test(rest)) return true;
     // Admission decisions (host) and the meeting's own files.
     if (/^admission\/[^/]+$/.test(rest)) return true;
     if (/^attachments\/[^/]+(\/download(\/preview)?)?$/.test(rest)) return true;

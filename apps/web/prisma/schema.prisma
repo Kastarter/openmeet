@@ -54,7 +54,8 @@ model User {
   agentGrants             AgentGrant[]            @relation("AgentDelegatedUser")
   createdAgents           Agent[]                 @relation("AgentCreator")
   meetingChatMessages     MeetingChatMessage[]
-  notifications           Notification[]
+  meetingAgentRuns        MeetingAgentRun[]
+  notifications          Notification[]
   orgAdminActionsAsActor  OrgAdminAudit[]         @relation("OrgAdminAuditActor")
   orgAdminActionsAsTarget OrgAdminAudit[]         @relation("OrgAdminAuditTarget")
   searchDocuments         SearchDocument[]
@@ -607,6 +608,7 @@ model Meeting {
   actionItemMergeArchives ActionItemMergeArchive[]
   calendarEvent           CalendarEvent?
   chatMessages            MeetingChatMessage[]
+  agentRuns               MeetingAgentRun[]
   feedback                MeetingFeedback[]
   admissionRequests       MeetingAdmissionRequest[]
   webinarRegistrations    WebinarRegistration[]
@@ -725,6 +727,28 @@ model MeetingChatMessage {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([meetingId, userId, createdAt])
+}
+
+/// One question to the shared meeting agent ("@agent" or "/agent" in the
+/// meeting's chat). The answer is a bot message everyone in the chat sees;
+/// the row records who asked, where the reply is and whether it was stopped.
+model MeetingAgentRun {
+  id              String    @id @default(cuid())
+  meetingId       String
+  askedById       String
+  roomId          String    @db.VarChar(200)
+  promptMessageId String    @db.VarChar(200)
+  replyMessageId  String?   @db.VarChar(200)
+  /// running | complete | failed | stopped
+  status          String    @default("running") @db.VarChar(16)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  finishedAt      DateTime? @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  askedBy User    @relation(fields: [askedById], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, createdAt])
+  @@index([askedById])
 }
 
 enum ActionItemSource {

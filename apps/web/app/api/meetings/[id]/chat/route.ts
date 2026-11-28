@@ -458,6 +458,7 @@ function meetingAiStreamResponse({
             headers: request.headers,
             meetingId,
             meetingSlug,
+            origin: { chatMessageId: assistantMessageId, kind: "meeting-ai" },
             onFile: (file) => {
               parts.files.push(file);
               partsChanged = true;
