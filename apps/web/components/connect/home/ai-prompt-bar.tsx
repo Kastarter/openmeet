@@ -2,7 +2,7 @@
 
 import { AIInput, Button, toast } from "@openmeet/ui";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 
 import { DictationButton } from "@/components/voice/dictation-button";
 import { VoiceModeButton } from "@/components/voice/voice-mode-button";
@@ -78,6 +78,67 @@ async function findEmptyConversation(): Promise<MessagingAiConversationDto | nul
   );
 }
 
+/**
+ * The OpenMeet AI prompt box itself (round, dictation, optional voice mode),
+ * shared by Home and the Space canvas. `leading` holds context chips.
+ */
+export function AiPromptBox({
+  autoGrow = false,
+  className,
+  disabled,
+  inputRef,
+  leading,
+  onChange,
+  onStop,
+  onSubmit,
+  placeholder,
+  streaming,
+  value,
+  voiceMode = false,
+}: {
+  className?: string;
+  disabled?: boolean;
+  /** Wraps the box; the field inside it is focused through this element. */
+  inputRef?: Ref<HTMLDivElement>;
+  leading?: ReactNode;
+  /** Grow with the text (Space); Home keeps one line. */
+  autoGrow?: boolean;
+  onChange: (value: string | ((current: string) => string)) => void;
+  onStop?: () => void;
+  onSubmit: (message: string) => void;
+  placeholder: string;
+  streaming?: boolean;
+  value: string;
+  voiceMode?: boolean;
+}) {
+  return (
+    <div className="w-full" ref={inputRef}>
+      <AIInput
+        autoGrow={autoGrow}
+        className={className ?? "w-full rounded-full shadow-lg"}
+        disabled={disabled}
+        leadingActions={leading}
+        onChange={(next) => onChange(next)}
+        onStop={onStop}
+        onSubmit={onSubmit}
+        placeholder={placeholder}
+        streaming={streaming}
+        trailingActions={
+          <>
+            <DictationButton
+              disabled={disabled}
+              onTranscript={(text) => onChange((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text))}
+            />
+            {voiceMode ? <VoiceModeButton disabled={disabled} /> : null}
+          </>
+        }
+        value={value}
+        variant="compact"
+      />
+    </div>
+  );
+}
+
 export function AiPromptBar() {
   const router = useRouter();
   const [draft, setDraft] = useState("");
@@ -139,25 +200,15 @@ export function AiPromptBar() {
 
   return (
     <div className="flex w-full max-w-2xl flex-col items-center gap-3">
-      <AIInput
-        className="w-full rounded-full shadow-lg"
+      <AiPromptBox
         disabled={submitting}
         onChange={setDraft}
         onSubmit={(message) => void startConversation(message)}
         placeholder={
           submitting ? "Opening OpenMeet AI…" : "Ask OpenMeet AI anything…"
         }
-        trailingActions={
-          <>
-            <DictationButton
-              disabled={submitting}
-              onTranscript={(text) => setDraft((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text))}
-            />
-            <VoiceModeButton disabled={submitting} />
-          </>
-        }
         value={draft}
-        variant="compact"
+        voiceMode
       />
       <div className="flex flex-wrap justify-center gap-1.5">
         {PROMPT_SUGGESTIONS.map((suggestion) => (

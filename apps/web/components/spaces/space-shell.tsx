@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   Redo2,
+  Sparkles,
   Undo2,
   Upload,
   WifiOff,
@@ -48,6 +49,7 @@ import { CanvasToolbar, TOOL_KEYS, type ToolState } from "./canvas-toolbar";
 import { SpacePeopleProvider } from "./comments";
 import { downloadExport, saveVersion } from "./export-menu";
 import { SelectionToolbar } from "./selection-toolbar";
+import { type SpaceAiContext, SpaceAiBox, type SpaceAiHandle } from "./space-ai";
 import { PresenceBar } from "./presence";
 import { type CanvasHandle, type CanvasOps, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
 import type { CardMenuAction } from "./space-card";
@@ -308,6 +310,7 @@ function SpaceWorkspaceInner({
       if (!signal) return;
       if (signal.t === "items") void refreshItems();
       if (signal.t === "comments") setCommentsVersion((value) => value + 1);
+      if (signal.t === "ai") setAiActivity(signal.state === "working" ? { itemId: signal.itemId, label: signal.label } : null);
       if (signal.t === "summon" && signal.by !== bootstrap.me.id) {
         toast(`${signal.name || "Someone"} wants everyone to follow along`, {
           action: { label: "Follow", onClick: () => setFollowingId(signal.by) },
@@ -349,19 +352,37 @@ function SpaceWorkspaceInner({
   const awarenessStates = useAwarenessStates<CanvasPresence>(client.canvas);
   const others = useMemo(() => presenceUsers(awarenessStates, bootstrap.me.id), [awarenessStates, bootstrap.me.id]);
   const otherUsers = useMemo(() => [...others.values()].map((entry) => entry.user), [others]);
-  const remoteCursors = useMemo(
-    () =>
-      [...awarenessStates.entries()]
-        .filter(([, state]) => state.user && state.user.id !== bootstrap.me.id && state.cursor && !state.fullscreen)
-        .map(([clientId, state]) => ({
-          clientId,
-          color: state.user!.color,
-          name: state.user!.name,
-          x: state.cursor!.x,
-          y: state.cursor!.y,
-        })),
-    [awarenessStates, bootstrap.me.id],
-  );
+  // OpenMeet AI shows as one more cursor, moving over the card it works on.
+  const [aiActivity, setAiActivity] = useState<{ itemId: string | null; label: string } | null>(null);
+  const [aiTick, setAiTick] = useState(0);
+  useEffect(() => {
+    if (!aiActivity) return;
+    const timer = setInterval(() => setAiTick((value) => value + 1), 700);
+    return () => clearInterval(timer);
+  }, [aiActivity]);
+  const remoteCursors = useMemo(() => {
+    const cursors = [...awarenessStates.entries()]
+      .filter(([, state]) => state.user && state.user.id !== bootstrap.me.id && state.cursor && !state.fullscreen)
+      .map(([clientId, state]) => ({
+        clientId,
+        color: state.user!.color,
+        name: state.user!.name,
+        x: state.cursor!.x,
+        y: state.cursor!.y,
+      }));
+    const layout = aiActivity?.itemId ? layoutsRef.current.get(aiActivity.itemId) : undefined;
+    if (aiActivity && layout) {
+      const angle = aiTick * 1.7;
+      cursors.push({
+        clientId: -1,
+        color: "#6E56CF",
+        name: "OpenMeet AI",
+        x: Math.round(layout.x + layout.w * (0.55 + 0.25 * Math.cos(angle))),
+        y: Math.round(layout.y + 60 + (layout.h - 100) * (0.35 + 0.2 * Math.sin(angle * 1.3))),
+      });
+    }
+    return cursors;
+  }, [aiActivity, aiTick, awarenessStates, bootstrap.me.id]);
   const openers = useMemo(() => {
     const map = new Map<string, PresenceUser[]>();
     for (const entry of others.values()) {
@@ -877,6 +898,35 @@ function SpaceWorkspaceInner({
     [handleViewChange],
   );
 
+  // ---- OpenMeet AI: the card in focus and what is selected in it ---------
+  const aiAvailable = canEdit && !bootstrap.me.guest;
+  const aiRef = useRef<SpaceAiHandle>(null);
+  const [aiSelections, setAiSelections] = useState<Record<string, SpaceAiContext["selection"]>>({});
+  const [aiDismissed, setAiDismissed] = useState<string | null>(null);
+  useEffect(() => {
+    const onSelection = (event: Event) => {
+      const detail = (event as CustomEvent<{ itemId: string; selection: SpaceAiContext["selection"] }>).detail;
+      setAiSelections((current) => ({ ...current, [detail.itemId]: detail.selection }));
+    };
+    const onAsk = (event: Event) => {
+      const detail = (event as CustomEvent<{ itemId: string; selection: SpaceAiContext["selection"] }>).detail;
+      setAiSelections((current) => ({ ...current, [detail.itemId]: detail.selection }));
+      setAiDismissed(null);
+      setSelectedIds(new Set([detail.itemId]));
+      aiRef.current?.focus();
+    };
+    window.addEventListener("space:selection", onSelection);
+    window.addEventListener("space:ask-ai", onAsk);
+    return () => {
+      window.removeEventListener("space:selection", onSelection);
+      window.removeEventListener("space:ask-ai", onAsk);
+    };
+  }, []);
+  const aiFocusId = enteredId ?? (selectedId && items.some((item) => item.id === selectedId) ? selectedId : null);
+  const aiFocusItem = aiFocusId ? (items.find((item) => item.id === aiFocusId) ?? null) : null;
+  const aiContext: SpaceAiContext | null =
+    aiFocusItem && aiDismissed !== aiFocusItem.id ? { item: aiFocusItem, selection: aiSelections[aiFocusItem.id] ?? null } : null;
+
   // Live card content. Stable per card, so panning never re-renders editors.
   const exitCard = useCallback(() => setEnteredId(null), []);
   const renderCardBody = useCallback(
@@ -932,6 +982,11 @@ function SpaceWorkspaceInner({
           <DropdownMenu.Item icon={<Upload className="size-4" />} onClick={() => fileInputRef.current?.click()}>
             Upload files
           </DropdownMenu.Item>
+          {aiAvailable ? (
+            <DropdownMenu.Item data-testid="space-add-ai" icon={<Sparkles className="size-4" />} onClick={() => aiRef.current?.focus("Create a ")}>
+              Ask AI to create…
+            </DropdownMenu.Item>
+          ) : null}
         </DropdownMenu.Items>
         {attachable.length ? (
           <>
@@ -1080,7 +1135,30 @@ function SpaceWorkspaceInner({
           tool={tool}
         />
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 px-3">
+          {aiAvailable ? (
+            <div className="w-full max-w-[640px]">
+              <SpaceAiBox
+                at={() => canvasRef.current?.viewCenterWorld()}
+                context={aiContext}
+                onClearContext={() => setAiDismissed(aiContext?.item.id ?? null)}
+                onItemCreated={(item) => {
+                  setItems((current) => [...current.filter((entry) => entry.id !== item.id), item]);
+                  setSelectedIds(new Set([item.id]));
+                  setFlashId(item.id);
+                  requestAnimationFrame(() => canvasRef.current?.centerOn(item, { animate: true, maxZoom: 1 }));
+                }}
+                onShowItem={(itemId) => {
+                  const layout = layoutsRef.current.get(itemId);
+                  if (layout) canvasRef.current?.centerOn(layout, { animate: true, maxZoom: 1 });
+                  setSelectedIds(new Set([itemId]));
+                  setFlashId(itemId);
+                }}
+                ref={aiRef}
+                target={target}
+              />
+            </div>
+          ) : null}
           <CanvasToolbar addSlot={addMenu} canEdit={canEdit} onChange={setTool} state={tool} />
         </div>
 

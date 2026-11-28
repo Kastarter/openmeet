@@ -12,6 +12,7 @@ import {
   PaintBucket,
   Pin,
   Plus,
+  Sparkles,
   Strikethrough,
   Type,
   Underline,
@@ -43,6 +44,7 @@ import {
   MAX_COL_WIDTH,
   mergeCellStyle,
   MIN_COL_WIDTH,
+  parseCellAddress,
   parseDelimited,
   removeSheet,
   sanitizeSheetName,
@@ -54,10 +56,12 @@ import {
   toTsv,
   uniqueSheetName,
 } from "@/lib/spaces/sheet-model";
+import { acceptSheetSuggestion, dropSuggestion, type SheetSuggestion } from "@/lib/spaces/suggestions";
 
 import { useAwarenessStates, useItemDoc, useYjsVersion, type PresenceUser } from "./collab";
 import { downloadExport, ExportMenu } from "./export-menu";
 import type { BodyProps } from "./card-body";
+import { askAi, shareSelection, SuggestionBar, useSuggestions } from "./suggestion-bar";
 import { useSheetEngine } from "./thumbnails";
 
 /**
@@ -160,6 +164,17 @@ function SheetEditorInner({
   );
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
   const sheet = sheets.find((entry) => entry.id === activeSheetId) ?? sheets[0] ?? null;
+  const suggestions = useSuggestions(doc).filter((suggestion): suggestion is SheetSuggestion => suggestion.kind === "sheet");
+  const suggestedCells = useMemo(() => {
+    const map = new Map<string, string>();
+    const first = suggestions[0];
+    if (!first || first.sheetId !== sheet?.id) return map;
+    for (const cell of first.cells) {
+      const point = parseCellAddress(cell.address);
+      if (point) map.set(cellKey(point.row, point.col), cell.value);
+    }
+    return map;
+  }, [sheet?.id, suggestions]);
 
   // Follow a cell comment to its tab.
   const activeThread = comments.threads.find((thread) => thread.id === comments.activeThreadId);
@@ -213,6 +228,17 @@ function SheetEditorInner({
         key={sheet.id}
         provider={provider}
         sheet={sheet}
+        suggestedCells={suggestedCells}
+      />
+      <SuggestionBar
+        canEdit={canEdit}
+        onAccept={(suggestion) => {
+          if (suggestion.kind !== "sheet") return;
+          const target = sheets.find((entry) => entry.id === suggestion.sheetId) ?? sheets[0];
+          if (target) acceptSheetSuggestion(doc, target, suggestion);
+        }}
+        onReject={(suggestion) => dropSuggestion(doc, suggestion.id)}
+        suggestions={suggestions}
       />
       <SheetTabs
         activeId={sheet.id}
@@ -440,7 +466,10 @@ function SheetGrid({
   itemId,
   provider,
   sheet,
+  suggestedCells,
 }: {
+  /** Cells OpenMeet AI suggests changing (cell key -> new value). */
+  suggestedCells: Map<string, string>;
   canEdit: boolean;
   /** Formatting and formula bars: in full screen, or once you are inside the card. */
   chrome: boolean;
@@ -481,6 +510,13 @@ function SheetGrid({
       element.removeEventListener("scroll", update);
     };
   }, []);
+
+  // OpenMeet AI's prompt box shows a selected range of cells.
+  const multiCell = range.r1 !== range.r2 || range.c1 !== range.c2;
+  const rangeLabel = multiCell ? `${cellAddress(range.r1, range.c1)}:${cellAddress(range.r2, range.c2)}` : null;
+  useEffect(() => {
+    shareSelection(itemId, rangeLabel ? { kind: "cells", label: `${rangeLabel} selected`, range: rangeLabel, sheetId: sheet.id } : null);
+  }, [itemId, rangeLabel, sheet.id]);
 
   // Share my selection so others see it in my colour.
   useEffect(() => {
@@ -848,6 +884,7 @@ function SheetGrid({
     const numeric = typeof computed?.value === "number";
     const box = cellBox(row, col);
     const comment = commentCells.get(key);
+    const suggested = frozenRow ? undefined : suggestedCells.get(key);
     const selectedInFrozen = frozenRow && range.r1 === 0 && col >= range.c1 && col <= range.c2;
     return (
       <div
@@ -856,7 +893,10 @@ function SheetGrid({
           frozenRow && "bg-dialog font-medium",
           selectedInFrozen && "bg-[color-mix(in_srgb,var(--primary)_10%,var(--dialog))]",
           computed?.error && "text-destructive",
+          suggested !== undefined && "z-[1] outline-2 -outline-offset-2 outline-dashed outline-[#6E56CF]",
         )}
+        data-suggested={suggested !== undefined ? "" : undefined}
+        title={suggested !== undefined ? `OpenMeet AI suggests: ${suggested}` : undefined}
         data-cell={frozenRow ? undefined : cellAddress(row, col)}
         key={key}
         style={{
@@ -872,7 +912,7 @@ function SheetGrid({
           width: box.width,
         }}
       >
-        {display}
+        {suggested !== undefined && !display ? <span className="italic text-[#6E56CF]">{suggested}</span> : display}
         {comment ? (
           <span
             aria-label="Has comments"
@@ -1064,6 +1104,19 @@ function SheetGrid({
             ))}
 
             <div aria-hidden="true" className="pointer-events-none absolute z-[6] border-2 border-primary bg-primary/[0.06]" style={selectionBox} />
+            {rangeLabel && chrome && canEdit && !editing ? (
+              <button
+                className="absolute z-[12] inline-flex h-7 items-center gap-1 rounded-full border border-border bg-dialog px-2.5 text-xs font-medium text-foreground shadow-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                data-testid="space-sheet-ask-ai"
+                onClick={() => askAi(itemId, { kind: "cells", label: `${rangeLabel} selected`, range: rangeLabel, sheetId: sheet.id })}
+                onPointerDown={(event) => event.stopPropagation()}
+                style={{ left: selectionBox.left + selectionBox.width - 8, top: selectionBox.top + selectionBox.height + 4 }}
+                type="button"
+              >
+                <Sparkles className="size-3.5 text-primary" />
+                Ask AI
+              </button>
+            ) : null}
 
             {editing && editing.via === "cell" ? (
               <input

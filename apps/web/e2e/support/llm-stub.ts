@@ -87,6 +87,46 @@ export async function startLlmStub(port: number) {
         return;
       }
 
+      // Space AI (e2e/spaces-ai.spec.ts): edits become suggestions, "budget sheet" creates a card.
+      const toolNames = (body.tools ?? []).map((tool) => (tool as { function?: { name?: string } }).function?.name);
+      if (toolNames.includes("suggest_doc_edit") && !afterTool) {
+        const full = textOf(lastUser?.content);
+        const fileId = /Focused file: .*\(\w+, id ([A-Za-z0-9_-]+)\)/.exec(full)?.[1];
+        const selected = /Selected text:\n"""\n([\s\S]*?)\n"""/.exec(full)?.[1];
+        const call = (name: string, args: unknown) => {
+          send({
+            choices: [
+              { delta: { tool_calls: [{ function: { arguments: JSON.stringify(args), name }, id: `call_stub_${name}`, index: 0, type: "function" }] }, index: 0 },
+            ],
+          });
+          finish("tool_calls");
+        };
+        if (/shorter/i.test(question) && fileId && selected) {
+          call("suggest_doc_edit", { fileId, find: selected, replace: "We ship on Monday.", summary: "Shorter text" });
+          return;
+        }
+        if (/total/i.test(question) && fileId) {
+          call("suggest_sheet_edit", {
+            cells: [
+              { cell: "C1", value: "Total" },
+              { cell: "C2", value: "=A2+B2" },
+            ],
+            fileId,
+            summary: "Add a total column",
+          });
+          return;
+        }
+        if (/budget sheet/i.test(question)) {
+          call("create_space_sheet", { csv: "Item,Cost\nVenue,1200\nFood,800\nTotal,=SUM(B2:B3)", title: "Event budget" });
+          return;
+        }
+      }
+      if (toolNames.includes("suggest_doc_edit") && afterTool) {
+        for (const piece of ["Done. Review it ", "on the card."]) send({ choices: [{ delta: { content: piece }, index: 0 }] });
+        finish("stop");
+        return;
+      }
+
       if (/slowly/i.test(question)) {
         let sent = 0;
         const timer = setInterval(() => {

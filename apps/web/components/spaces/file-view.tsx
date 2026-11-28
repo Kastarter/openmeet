@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, FileTypeIcon, FileViewerState } from "@openmeet/ui";
-import { FileWarning, LoaderCircle, MessageSquarePlus } from "lucide-react";
+import { FileWarning, LoaderCircle, MessageSquarePlus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { PointAnchor, RegionAnchor } from "@/lib/spaces/anchors";
@@ -11,6 +11,7 @@ import { spaceFileUrl } from "./api";
 import type { BodyProps } from "./card-body";
 import { CommentPin, type CommentsController, threadNumbers } from "./comments";
 import { PdfPageCanvas, usePdfDocument } from "./pdf";
+import { askAi } from "./suggestion-bar";
 
 const MAX_PAGES = 300;
 
@@ -117,6 +118,8 @@ function readSelection(root: HTMLElement): { anchor: RegionAnchor; box: DOMRect 
 }
 
 function PdfPages({
+  canAskAi,
+  itemId,
   comments,
   entered,
   full,
@@ -124,6 +127,8 @@ function PdfPages({
   root,
   url,
 }: {
+  canAskAi: boolean;
+  itemId: string;
   comments: CommentsController;
   entered: boolean;
   full: boolean;
@@ -217,6 +222,24 @@ function PdfPages({
           >
             Comment
           </Button>
+          {canAskAi ? (
+            <Button
+              appearance="outline"
+              className="ms-1 bg-dialog shadow-lg"
+              data-testid="space-pdf-ask-ai"
+              onClick={() => {
+                const quote = bubble.anchor.quote;
+                askAi(itemId, { kind: "text", label: "Text selected", text: quote });
+                setBubble(null);
+              }}
+              onPointerDown={(event) => event.preventDefault()}
+              size="sm"
+              startIcon={<Sparkles className="size-4" />}
+              variant="secondary"
+            >
+              Ask AI
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -246,7 +269,7 @@ function ImageView({ children, full, src, title }: { children: ReactNode; full: 
  * you enter it, text can be selected and highlighted for a comment, and the
  * comment tool drops a pin where you click.
  */
-export function FileView({ comments, entered, item, renderScale = 1, setThreadLabeler, target, variant }: BodyProps) {
+export function FileView({ canEdit, comments, entered, item, renderScale = 1, setThreadLabeler, target, variant }: BodyProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -303,6 +326,8 @@ export function FileView({ comments, entered, item, renderScale = 1, setThreadLa
     if (mode === "pdf" || mode === "office") {
       body = (
         <PdfPages
+          canAskAi={canEdit}
+          itemId={item.id}
           comments={comments}
           entered={entered}
           full={full}

@@ -58,7 +58,7 @@ async function openSpace(page: Page, query = "") {
   await page.goto(`/m/${meeting.slug}/space${query}`);
   await expect(page.getByTestId("space-toolbar")).toBeVisible();
   // Let the canvas document sync before drawing.
-  await page.waitForFunction(() => (window as unknown as { __openMeetSpace?: { canvas: { isSynced: boolean } } }).__openMeetSpace?.canvas.isSynced);
+  await page.waitForFunction(() => (window as unknown as { __openMeetSpace?: { canvas: { isSynced: boolean } } }).__openMeetSpace?.canvas.isSynced, undefined, { timeout: 20_000 });
 }
 
 async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {

@@ -25,6 +25,7 @@ import {
   MessageSquarePlus,
   Pilcrow,
   Quote,
+  Sparkles,
   Redo2,
   Strikethrough,
   Table2,
@@ -37,8 +38,10 @@ import type * as Y from "yjs";
 
 import type { TextAnchor } from "@/lib/spaces/anchors";
 import { SPACE_DOC_FIELD, spaceDocExtensions } from "@/lib/spaces/doc-schema";
+import { type DocSuggestion, dropSuggestion, normalizeText } from "@/lib/spaces/suggestions";
 
 import { downloadExport, ExportMenu } from "./export-menu";
+import { askAi, shareSelection, SuggestionBar, useSuggestions } from "./suggestion-bar";
 import { useItemDoc } from "./collab";
 import { CommentHighlights, commentHighlightKey, selectionTextAnchor } from "./doc-comments";
 import type { BodyProps } from "./card-body";
@@ -54,6 +57,60 @@ const ReadOnlyContent = Extension.create({
   },
   name: "spaceReadOnlyContent",
 });
+
+/**
+ * Applies an OpenMeet AI doc suggestion through the editor (so it syncs like
+ * any edit): finds `find` whitespace-insensitively and replaces it, or
+ * appends when `find` is empty. False when the text is no longer there.
+ */
+function applyDocSuggestion(editor: Editor, suggestion: DocSuggestion) {
+  const paragraphs = suggestion.replace
+    .split(/\n{2,}|\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => ({ content: [{ text: line, type: "text" }], type: "paragraph" }));
+  const target = normalizeText(suggestion.find);
+  if (!target) {
+    return editor.chain().insertContentAt(editor.state.doc.content.size, paragraphs.length ? paragraphs : []).run();
+  }
+  let text = "";
+  const positions: number[] = [];
+  let lastSpace = true;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isTextblock && text && !lastSpace) {
+      text += " ";
+      positions.push(-1);
+      lastSpace = true;
+    }
+    if (node.isText && node.text) {
+      for (let index = 0; index < node.text.length; index += 1) {
+        const char = node.text[index];
+        if (/\s/.test(char)) {
+          if (lastSpace) continue;
+          text += " ";
+          lastSpace = true;
+        } else {
+          text += char;
+          lastSpace = false;
+        }
+        positions.push(pos + index);
+      }
+    }
+    return true;
+  });
+  const start = text.indexOf(target);
+  if (start < 0) return false;
+  let from = -1;
+  for (let index = start; index < start + target.length && from < 0; index += 1) if (positions[index] >= 0) from = positions[index];
+  let to = -1;
+  for (let index = start + target.length - 1; index >= start && to < 0; index -= 1) if (positions[index] >= 0) to = positions[index] + 1;
+  if (from < 0 || to <= from) return false;
+  const inline = paragraphs.length === 1 && !/\n/.test(suggestion.replace.trim());
+  return editor
+    .chain()
+    .insertContentAt({ from, to }, inline ? suggestion.replace.trim() : paragraphs)
+    .run();
+}
 
 function DocSkeleton() {
   return (
@@ -241,6 +298,7 @@ function DocEditorInner({
   const activateRef = useRef(comments.setActiveThreadId);
   const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const suggestions = useSuggestions(doc);
 
   const editor = useEditor(
     {
@@ -307,6 +365,13 @@ function DocEditorInner({
     const update = () => {
       const { from, to, empty } = editor.state.selection;
       const scroller = scrollRef.current;
+      // OpenMeet AI's prompt box shows what is selected here.
+      const picked = empty ? "" : editor.state.doc.textBetween(from, to, "\n");
+      const lines = picked.split("\n").filter((line) => line.trim()).length;
+      shareSelection(
+        item.id,
+        picked.trim() ? { kind: "text", label: `${lines} ${lines === 1 ? "line" : "lines"} selected`, text: picked } : null,
+      );
       if (empty || !scroller || !editor.isFocused) {
         setBubble(null);
         return;
@@ -317,9 +382,12 @@ function DocEditorInner({
       // On the canvas the card is scaled with the zoom; place in its own pixels.
       const scale = scroller.offsetWidth ? box.width / scroller.offsetWidth : 1;
       const width = scroller.offsetWidth;
+      const above = (Math.min(start.top, end.top) - box.top) / scale - 44;
+      // Near the top of the visible text the bubble goes below the selection.
+      const top = above < 4 ? (Math.max(start.bottom, end.bottom) - box.top) / scale + 8 : above;
       setBubble({
-        left: Math.min(width - 120, Math.max(8, ((start.left + end.left) / 2 - box.left) / scale - 50)),
-        top: (Math.min(start.top, end.top) - box.top) / scale + scroller.scrollTop - 44,
+        left: Math.min(width - 200, Math.max(8, ((start.left + end.left) / 2 - box.left) / scale - 90)),
+        top: top + scroller.scrollTop,
       });
     };
     editor.on("selectionUpdate", update);
@@ -382,7 +450,7 @@ function DocEditorInner({
           <EditorContent editor={editor} />
         </div>
         {bubble ? (
-          <div className="absolute z-10" style={{ left: bubble.left, top: bubble.top }}>
+          <div className="absolute z-10 flex gap-1" data-comment-keep="" style={{ left: bubble.left, top: bubble.top }}>
             <Button
               className="shadow-lg"
               data-testid="space-doc-comment-bubble"
@@ -393,9 +461,42 @@ function DocEditorInner({
             >
               Comment
             </Button>
+            {canEdit ? (
+              <Button
+                appearance="outline"
+                className="bg-dialog shadow-lg"
+                data-testid="space-doc-ask-ai"
+                onClick={() => {
+                  const { from, to } = editor.state.selection;
+                  const text = editor.state.doc.textBetween(from, to, "\n");
+                  const lines = text.split("\n").filter((line) => line.trim()).length;
+                  askAi(item.id, { kind: "text", label: `${lines} ${lines === 1 ? "line" : "lines"} selected`, text });
+                  setBubble(null);
+                }}
+                onMouseDown={(event) => event.preventDefault()}
+                size="sm"
+                startIcon={<Sparkles className="size-4" />}
+                variant="secondary"
+              >
+                Ask AI
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>
+      <SuggestionBar
+        canEdit={canEdit}
+        onAccept={(suggestion) => {
+          if (suggestion.kind !== "doc") return;
+          if (!applyDocSuggestion(editor, suggestion)) {
+            toast.error("That text changed since the suggestion was made.");
+            return;
+          }
+          dropSuggestion(doc, suggestion.id);
+        }}
+        onReject={(suggestion) => dropSuggestion(doc, suggestion.id)}
+        suggestions={suggestions.filter((suggestion) => suggestion.kind === "doc")}
+      />
     </div>
   );
 }

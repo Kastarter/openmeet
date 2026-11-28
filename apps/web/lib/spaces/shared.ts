@@ -194,7 +194,9 @@ export function presenceColor(userId: string) {
 export type SpaceSignal =
   | { t: "items" }
   | { t: "comments"; itemId: string }
-  | { t: "summon"; by: string; itemId: string | null; name: string };
+  | { t: "summon"; by: string; itemId: string | null; name: string }
+  /** OpenMeet AI working on a card (shown as its own cursor), sent by the server only. */
+  | { itemId: string | null; label: string; state: "idle" | "working"; t: "ai" };
 
 export function parseSpaceSignal(payload: string): SpaceSignal | null {
   try {
@@ -202,6 +204,14 @@ export function parseSpaceSignal(payload: string): SpaceSignal | null {
     if (value.t === "items") return { t: "items" };
     if (value.t === "comments" && typeof value.itemId === "string" && value.itemId.length <= 64) {
       return { itemId: value.itemId, t: "comments" };
+    }
+    if (value.t === "ai" && (value.state === "working" || value.state === "idle")) {
+      return {
+        itemId: typeof value.itemId === "string" ? value.itemId.slice(0, 64) : null,
+        label: typeof value.label === "string" ? value.label.slice(0, 120) : "",
+        state: value.state,
+        t: "ai",
+      };
     }
     if (value.t === "summon") {
       return {

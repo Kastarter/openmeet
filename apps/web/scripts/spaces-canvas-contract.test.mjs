@@ -17,6 +17,41 @@ const jiti = createJiti(import.meta.url, {
 
 const canvas = await jiti.import("../lib/spaces/canvas-elements.ts");
 const Y = await jiti.import("yjs");
+const suggestions = await jiti.import("../lib/spaces/suggestions.ts");
+const sheets = await jiti.import("../lib/spaces/sheet-model.ts");
+const shared = await jiti.import("../lib/spaces/shared.ts");
+
+test("AI suggestions travel as a Yjs update, are sanitized, and accepting a sheet one writes the cells", () => {
+  const server = new Y.Doc();
+  sheets.ensureSheetDoc(server);
+  const client = new Y.Doc();
+  Y.applyUpdate(client, Y.encodeStateAsUpdate(server));
+  const update = suggestions.suggestionUpdate(server, {
+    cells: [{ address: "c2", before: "", value: "=A2+B2" }, { address: "bad", before: "", value: "x" }],
+    createdAt: "2026-11-27T10:00:00.000Z",
+    id: "sg_one",
+    kind: "sheet",
+    sheetId: sheets.listSheets(server)[0].id,
+    summary: "Add a total",
+  });
+  Y.applyUpdate(client, update);
+  const [suggestion] = suggestions.readSuggestions(client);
+  assert.equal(suggestion.kind, "sheet");
+  assert.deepEqual(suggestion.cells.map((cell) => cell.address), ["C2"]);
+  const sheet = sheets.listSheets(client)[0];
+  suggestions.acceptSheetSuggestion(client, sheet, suggestion);
+  assert.equal(sheet.cells.get(sheets.cellKey(1, 2)), "=A2+B2");
+  assert.equal(suggestions.readSuggestions(client).length, 0);
+  assert.equal(suggestions.sanitizeSuggestion("x", { kind: "script" }), null);
+  assert.equal(suggestions.normalizeText("  We  ship\n on Monday "), "We ship on Monday");
+});
+
+test("only the server's ai signal is accepted, clamped", () => {
+  const signal = shared.parseSpaceSignal(JSON.stringify({ itemId: "a".repeat(80), label: "x".repeat(200), state: "working", t: "ai" }));
+  assert.equal(signal.itemId.length, 64);
+  assert.equal(signal.label.length, 120);
+  assert.equal(shared.parseSpaceSignal(JSON.stringify({ state: "dancing", t: "ai" })), null);
+});
 
 test("stored elements are sanitized and junk is dropped", () => {
   assert.equal(canvas.sanitizeElement("a", null), null);

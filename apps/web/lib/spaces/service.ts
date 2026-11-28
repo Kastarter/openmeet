@@ -158,19 +158,29 @@ export async function createNativeSpaceItem(input: {
   at?: { x: number; y: number };
   createdById: string;
   kind: "doc" | "sheet";
+  /** Initial Yjs state (OpenMeet AI's draft), stored before anyone can open the card. */
+  seed?: Uint8Array;
   spaceId: string;
   title: string;
 }) {
   const layout = await placeNewItem(input.spaceId, input.kind, input.at);
-  const item = await prisma.spaceItem.create({
-    data: {
-      createdById: input.createdById,
-      kind: input.kind,
-      spaceId: input.spaceId,
-      title: input.title.slice(0, 255),
-      ...layout,
-    },
-    select: itemSelect,
+  const item = await prisma.$transaction(async (tx) => {
+    const created = await tx.spaceItem.create({
+      data: {
+        createdById: input.createdById,
+        kind: input.kind,
+        spaceId: input.spaceId,
+        title: input.title.slice(0, 255),
+        ...layout,
+      },
+      select: itemSelect,
+    });
+    if (input.seed) {
+      await tx.collabDocument.create({
+        data: { name: itemDocName(created.id), spaceId: input.spaceId, state: Buffer.from(input.seed) },
+      });
+    }
+    return created;
   });
   notifySpaceSignal(input.spaceId, { t: "items" });
   return serializeSpaceItem(item);

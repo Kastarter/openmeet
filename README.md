@@ -103,7 +103,7 @@ Ask about anything said so far in the call. Answers cite the transcript lines th
 
 ### Spaces
 
-Every meeting has a Space: a shared canvas where everyone sees the same files, each other's cursors and comments. Open a doc or a sheet in place and edit it together in real time, with formulas, formatting and comments pinned to text, cells, or a spot on a PDF or image. Word, Markdown, Excel and CSV files become editable; PDFs, images and slides take comments. Download any doc as Word, PDF or Markdown and any sheet as Excel or CSV. Guests can view and comment. Open it from the call, the meeting's files, a file in the meeting chat or the notes page.
+Every meeting has a Space: a shared canvas where everyone sees the same files, each other's cursors and comments. Files live right on the canvas: double-click a doc or sheet to edit it together in real time, or a PDF to scroll, select and highlight text. Comments pin to text, cells or a spot on a page and open as small popovers next to their pin. A tool bar adds shapes, sticky notes, text, marker strokes and arrows that stay attached to what they point at, with box select, copy and paste, and undo. Ask OpenMeet AI about the file you are looking at: its edits arrive as suggestions anyone can accept or reject, and it can make new docs and sheets. During a call the Space keeps the call in a panel on the left, in Speaker, Gallery or Collapse view. Download any doc as Word, PDF or Markdown and any sheet as Excel or CSV. Guests can view and comment. Open it from the call, the meeting's files, a file in the meeting chat or the notes page.
 
 ### Notes after the call
 

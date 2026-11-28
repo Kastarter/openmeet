@@ -32,7 +32,8 @@ import { type CollabClaims, verifyCollabToken, verifyInternalSignalToken } from 
  */
 
 interface CollabContext {
-  user: CollabClaims;
+  /** Absent for the server's own direct connections (OpenMeet AI). */
+  user?: CollabClaims;
 }
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -220,6 +221,32 @@ export function createCollabServer(options: { host: string; port: number }) {
           const document = server.hocuspocus.documents.get(`space:${spaceId}`);
           document?.broadcastStateless(JSON.stringify(signal));
           send(response, document ? 204 : 404);
+        } catch (error) {
+          if (error !== null) send(response, 401, JSON.stringify({ error: "Not authorized." }));
+        }
+        throw null;
+      }
+      if (url.pathname === "/internal/apply" && request.method === "POST") {
+        // OpenMeet AI writes (suggestions) as one more Yjs peer: the update is
+        // applied to the live document, so everyone sees it and it persists.
+        try {
+          const { spaceId } = await verifyInternalSignalToken(bearer(request));
+          const name = url.searchParams.get("name") ?? "";
+          const parsed = parseDocName(name);
+          if (parsed?.type !== "item") {
+            send(response, 400, JSON.stringify({ error: "Bad document." }));
+            throw null;
+          }
+          const item = await prisma.spaceItem.findFirst({ select: { kind: true }, where: { id: parsed.id, spaceId } });
+          if (!item || item.kind === "file") {
+            send(response, 403);
+            throw null;
+          }
+          const update = Buffer.from(await readBody(request, 4 * 1024 * 1024), "base64");
+          const connection = await server.hocuspocus.openDirectConnection(name, {});
+          await connection.transact((document) => Y.applyUpdate(document, new Uint8Array(update), "openmeet-ai"));
+          await connection.disconnect();
+          send(response, 204);
         } catch (error) {
           if (error !== null) send(response, 401, JSON.stringify({ error: "Not authorized." }));
         }

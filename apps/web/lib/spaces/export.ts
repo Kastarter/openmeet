@@ -86,6 +86,21 @@ export function docToHtml(doc: Y.Doc) {
   return generateHTML(json, spaceDocExtensions());
 }
 
+/** The doc's words, one text block per line: what OpenMeet AI reads and quotes for suggestions. */
+export function docPlainText(doc: Y.Doc) {
+  const lines: string[] = [];
+  const walk = (node: { content?: unknown[]; text?: string; type?: string }) => {
+    const children = (node.content ?? []) as Array<{ content?: unknown[]; text?: string; type?: string }>;
+    if (children.some((child) => child.type === "text")) {
+      lines.push(children.map((child) => child.text ?? "").join(""));
+      return;
+    }
+    children.forEach(walk);
+  };
+  walk(yXmlFragmentToProsemirrorJSON(doc.getXmlFragment(SPACE_DOC_FIELD)));
+  return lines.join("\n");
+}
+
 export function htmlToMarkdown(html: string) {
   const service = new TurndownService({ bulletListMarker: "-", codeBlockStyle: "fenced", headingStyle: "atx" });
   service.addRule("taskItem", {
