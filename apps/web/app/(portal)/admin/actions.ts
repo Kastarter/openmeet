@@ -2,13 +2,43 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireCurrentUser } from "@/lib/auth";
 import { OrgAdminAuthorizationError } from "@/lib/org-admin/access";
 import {
   OrgAdminServiceError,
   setOrgMemberDeactivated,
   setOrgMemberRole,
+  setOrgRecordingAllowed,
 } from "@/lib/org-admin/service";
+
+export type OrgSettingResult =
+  | { ok: true; stoppedCount: number }
+  | { error: string; ok: false };
+
+/** Saves on change from the switch (no redirect), like every settings page. */
+export async function setOrgRecordingAllowedAction(
+  organizationId: string,
+  allowed: boolean,
+): Promise<OrgSettingResult> {
+  const user = await requireCurrentUser();
+  if (typeof organizationId !== "string" || !organizationId || typeof allowed !== "boolean") {
+    return { error: "unavailable", ok: false };
+  }
+  try {
+    const result = await setOrgRecordingAllowed({
+      actorUserId: user.id,
+      allowed,
+      organizationId,
+    });
+    // Join stopped browser recordings after the response is sent.
+    for (const finalize of result.finalize) after(finalize);
+    revalidatePath("/admin");
+    return { ok: true, stoppedCount: result.stoppedCount };
+  } catch (error) {
+    return { error: errorCode(error), ok: false };
+  }
+}
 
 type AdminMutation = "deactivate" | "demote" | "promote" | "reactivate";
 

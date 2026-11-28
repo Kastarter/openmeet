@@ -8,6 +8,7 @@ import {
 } from "@/lib/org-admin/policy";
 import { setMessagingUserActiveStatusBestEffort } from "@/lib/messaging/identity";
 import { prisma } from "@/lib/prisma";
+import { stopOrganizationRecordings } from "@/lib/recording/live-recordings";
 
 export const ORG_ADMIN_PAGE_SIZE = 20;
 export const ORG_ADMIN_FEEDBACK_LIMIT = 20;
@@ -16,6 +17,7 @@ export const ORG_ADMIN_ACTIONS = {
   demote: "member.demoted",
   promote: "member.promoted",
   reactivate: "member.reactivated",
+  recordingSetting: "settings.recording_allowed",
 } as const;
 
 export type OrgAdminAction =
@@ -451,4 +453,91 @@ export async function setOrgMemberDeactivated({
   }
 
   return { changed: result.changed, rcUserId: result.rcUserId };
+}
+
+export async function getOrgSettings({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}) {
+  await requireOrgAdmin(userId, organizationId);
+  const organization = await prisma.organization.findUnique({
+    select: { recordingAllowed: true },
+    where: { id: organizationId },
+  });
+  return { recordingAllowed: organization?.recordingAllowed ?? true };
+}
+
+/**
+ * The "Allow recording" switch. Audited like role changes (the actor is also
+ * the target, since a setting has no member). Turning it off also stops and
+ * saves every recording in progress in the organization's meetings; the
+ * returned finalize steps join browser recordings in the background.
+ */
+export async function setOrgRecordingAllowed({
+  actorUserId,
+  allowed,
+  organizationId,
+}: {
+  actorUserId: string;
+  allowed: boolean;
+  organizationId: string;
+}) {
+  const result = await prisma.$transaction(async (transaction) => {
+    await lockOrganization(transaction, organizationId);
+    await requireOrgAdmin(actorUserId, organizationId, transaction);
+    const current = await transaction.organization.findUniqueOrThrow({
+      select: { recordingAllowed: true },
+      where: { id: organizationId },
+    });
+    const changed = current.recordingAllowed !== allowed;
+    if (changed) {
+      await transaction.organization.update({
+        data: { recordingAllowed: allowed },
+        where: { id: organizationId },
+      });
+    }
+    const auditMeta = {
+      changed,
+      fromRecordingAllowed: current.recordingAllowed,
+      toRecordingAllowed: allowed,
+    };
+    const audit = await transaction.orgAdminAudit.create({
+      data: {
+        action: ORG_ADMIN_ACTIONS.recordingSetting,
+        actorUserId,
+        meta: auditMeta,
+        organizationId,
+        targetUserId: actorUserId,
+      },
+    });
+    return { auditId: audit.id, auditMeta, changed };
+  });
+
+  // After the commit, so a start racing this already sees the switch off; the
+  // live-recording sweep stops any capture that slipped in between.
+  const stopped = allowed ? [] : await stopOrganizationRecordings(organizationId);
+  if (stopped.length > 0) {
+    try {
+      await prisma.orgAdminAudit.update({
+        data: {
+          meta: { ...result.auditMeta, stoppedRecordingIds: stopped.map((row) => row.id) },
+        },
+        where: { id: result.auditId },
+      });
+    } catch (error) {
+      console.error("[org-admin] Recording stop audit enrichment failed.", {
+        auditId: result.auditId,
+        error,
+      });
+    }
+  }
+
+  return {
+    changed: result.changed,
+    finalize: stopped.flatMap((row) => (row.finalize ? [row.finalize] : [])),
+    stoppedCount: stopped.length,
+  };
 }

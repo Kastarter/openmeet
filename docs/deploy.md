@@ -44,9 +44,9 @@ The installer:
 5. Prints the URL and the team access code.
 
 Options: `--dir`, `--version 1.2.3`, `--upgrade`, `--build <checkout>` (build
-images locally instead of pulling), `--set KEY=VALUE`, `--http-port`,
-`--https-port`, `--project`, `--no-start`, `--yes`. Run with `--help` for the
-list.
+images locally instead of pulling), `--set KEY=VALUE`, `--with-recording`
+(server-side call recording, see below), `--http-port`, `--https-port`,
+`--project`, `--no-start`, `--yes`. Run with `--help` for the list.
 
 Image tags: `main` is published on every push to `main` and is the default.
 `latest` exists only after a `v*` release tag, so pass `--version latest` (or a
@@ -85,6 +85,46 @@ The installer stops with this hint when the images cannot be pulled.
    `HUMAIN_STT_API_KEY` (or `aws`, or `openai-compatible` with
    `SPEECH_OPENAI_*`), plus the Bedrock settings from step 4 for translation,
    then run `docker compose up -d`. This starts the `meeting-agent` service.
+7. Optional: server-side call recording. See [Call recording](#call-recording).
+
+### Call recording
+
+Hosts can record calls, and the file plays from the meeting notes. Out of the
+box the host's browser records and uploads every two seconds, so the host keeps
+that tab open. Nothing extra runs on the server.
+
+Server-side recording with LiveKit Egress is opt-in:
+
+```sh
+bash scripts/install.sh --with-recording      # or: --set LIVEKIT_EGRESS_ENABLED=true
+```
+
+This sets `LIVEKIT_EGRESS_ENABLED=true`, `LIVEKIT_REDIS_ADDRESS=redis:6379` and
+adds `recording` to `COMPOSE_PROFILES`, which starts the `egress` and `redis`
+services and restarts LiveKit with Redis. To set it up by hand, put those three
+values in `.env` and run `docker compose up -d`. `RECORDING_MODE=auto` then
+uses Egress; without `LIVEKIT_EGRESS_ENABLED=true` it always uses the browser,
+so a stack without the service never tries to reach it.
+
+- Test Egress on the real Linux server with one short recording. It joins
+  calls from inside the Docker network but reaches LiveKit media on the
+  server's advertised public IP, so the server must be able to reach its own
+  public IP (hairpin NAT). Some cloud hosts do not route that, for example AWS
+  Elastic IPs.
+- Each recording in progress needs about 2-4 CPU cores.
+- To turn it off again: `bash scripts/install.sh --set LIVEKIT_EGRESS_ENABLED=false`
+  (stops `egress` and `redis`).
+- Upgrading an install from before this change: Egress used to start by
+  default. Run the installer once with `--with-recording` to keep it, or do
+  nothing to switch to browser recording.
+
+Who may record:
+
+- `RECORDING_MODE=off` in `.env` hides recording for the whole server.
+- Organization admins can turn recording off for their organization in Admin
+  (Allow recording). The Record control disappears for everyone, starting a
+  recording is refused, and recordings in progress are stopped and saved.
+  Saved recordings stay playable.
 
 ### Upgrades and operations
 
@@ -113,6 +153,7 @@ openmeet` produces a logical dump.
 | migrate | worker image | `prisma migrate deploy`, then exits. web and worker wait for it. |
 | collab | worker image | Spaces co-editing server (Yjs over WebSocket), served by Caddy on `/collab/`. Saves documents to Postgres. |
 | meeting-agent | worker image | Live captions, transcript and spoken translation. Only with `COMPOSE_PROFILES=captions`. |
+| egress, redis | `livekit/egress:v1.11.0`, `redis:7.4-alpine` | Server-side call recording. Only with the `recording` profile (`install.sh --with-recording`). Internal only. |
 | postgres | `postgres:17` | Internal only. |
 | rocketchat, mongo, mongo-init | Rocket.Chat 8.5, MongoDB 8.2 | Single-node replica set. Internal only; the web app is the only client. |
 | livekit | `livekit/livekit-server:v1.13.11` | Media on 7881/tcp and 7882/udp, `room.auto_create: false`. |
@@ -269,13 +310,11 @@ section. No button is provided until a maintained template exists.
 
 ## Known gaps
 
-- Call recording uses the bundled `egress` service (LiveKit Egress, with
-  `redis`). Like the meeting agent it joins calls from inside the Docker network
-  but reaches LiveKit media on the advertised public address, so it needs
-  hairpin NAT too; check one short recording on the real server. Each recording
-  in progress needs about 2-4 CPU cores. `RECORDING_MODE=off` in `.env` hides
-  recording (then `docker compose stop egress`). The old file-drop worker
-  (`JIBRI_RECORDINGS_DIR`) is unused by in-call recording.
+- Server-side recording (`egress`, opt-in) must be tested on the real Linux
+  server. Like the meeting agent it joins calls from inside the Docker
+  network but reaches LiveKit media on the advertised public address, so it
+  needs hairpin NAT; check one short recording on the real server. The old
+  file-drop worker (`JIBRI_RECORDINGS_DIR`) is unused by in-call recording.
 - The meeting agent (captions) joins calls from inside the Docker network but
   reaches LiveKit media on the advertised public address. Cloud hosts that do
   not route a VM's own public IP back to it (no hairpin NAT, for example AWS

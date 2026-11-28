@@ -33,6 +33,7 @@ import {
   promoteOrgMemberAction,
   reactivateOrgMemberAction,
 } from "@/app/(portal)/admin/actions";
+import { OrgSettingsSection } from "@/app/(portal)/admin/org-settings";
 import { PageChrome } from "@/components/connect/app-layout";
 
 export interface AdminMemberRow {
@@ -72,6 +73,10 @@ interface AdminShellProps {
   organizationName: string;
   page: number;
   query: string;
+  /** The org "Allow recording" switch. */
+  recordingAllowed: boolean;
+  /** False when the deployment has recording off (RECORDING_MODE=off). */
+  recordingAvailable: boolean;
   status: string | null;
   total: number;
   totalPages: number;
@@ -199,6 +204,8 @@ export function AdminShell({
   organizationName,
   page,
   query,
+  recordingAllowed,
+  recordingAvailable,
   status,
   total,
   totalPages,
@@ -257,6 +264,12 @@ export function AdminShell({
           {errorMessage}
         </div>
       ) : null}
+
+      <OrgSettingsSection
+        organizationId={organizationId}
+        recordingAllowed={recordingAllowed}
+        recordingAvailable={recordingAvailable}
+      />
 
       <section aria-labelledby="member-list-title" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

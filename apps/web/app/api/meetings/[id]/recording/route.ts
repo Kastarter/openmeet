@@ -5,9 +5,11 @@ import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
 import { maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
+import { RECORDING_DISABLED_MESSAGE, recordingPermission } from "@/lib/recording/live-recording.mjs";
 import {
   getActiveRecording,
   getRecentlyEndedRecording,
+  isRecordingAllowedForMeeting,
   RecordingError,
   startMeetingRecording,
   stopMeetingRecording,
@@ -68,10 +70,13 @@ export async function GET(request: Request, { params }: RouteContext) {
   }
 
   const mode = recordingMode();
-  const canRecord = mode !== "off" && access.role === "host";
+  const organizationAllowed = mode === "off" ? true : await isRecordingAllowedForMeeting(access.meetingId);
+  const canRecord = recordingPermission({ mode, organizationAllowed, role: access.role }).allowed;
   return json({
     active: mode === "off" ? null : await getActiveRecording(access.meetingId),
     canRecord,
+    // An org admin turned recording off: the control is hidden for everyone.
+    disabledByOrganization: !organizationAllowed,
     // Hosts only: how the last capture ended (a failure reason is operational detail).
     lastEnded: canRecord ? await getRecentlyEndedRecording(access.meetingId) : null,
     maxSeconds: maxRecordingSeconds(),
@@ -126,6 +131,10 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   try {
     if (body.action === "start") {
+      // Refuse before spending a rate-limit slot; startMeetingRecording checks again.
+      if (recordingMode() !== "off" && !(await isRecordingAllowedForMeeting(access.meetingId))) {
+        return json({ error: "recording_disabled", message: RECORDING_DISABLED_MESSAGE }, 403);
+      }
       const rateLimit = await consumeRateLimit({
         ...START_RATE_LIMIT,
         headers: request.headers,

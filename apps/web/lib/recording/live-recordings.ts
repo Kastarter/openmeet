@@ -28,6 +28,7 @@ import {
   normalizeRecordingContentType,
   RECORDING_ASSEMBLY_LEASE_MS,
   RECORDING_CHUNK_MS,
+  RECORDING_DISABLED_MESSAGE,
   recordingLimitReached,
   recordingObjectKey,
   recordingPartKey,
@@ -67,6 +68,7 @@ export class RecordingError extends Error {
       | "not_found"
       | "not_recording"
       | "out_of_order"
+      | "recording_disabled"
       | "recording_unavailable",
     readonly status: number,
     message: string,
@@ -83,6 +85,61 @@ const LIVE_WHERE = {
   source: { not: null },
   status: "recording",
 } satisfies Prisma.RecordingWhereInput;
+
+/**
+ * The organization a meeting belongs to: its organizer's first membership
+ * (the same rule meeting invites use).
+ */
+async function meetingOrganization(meetingId: string) {
+  const meeting = await prisma.meeting.findUnique({
+    select: {
+      organizer: {
+        select: {
+          memberships: {
+            orderBy: { createdAt: "asc" },
+            select: { organization: { select: { id: true, recordingAllowed: true } } },
+            take: 1,
+          },
+        },
+      },
+    },
+    where: { id: meetingId },
+  });
+  return meeting?.organizer.memberships[0]?.organization ?? null;
+}
+
+/**
+ * The org admin "Allow recording" switch for this meeting's organization.
+ * A meeting with no organization keeps the default: allowed.
+ */
+export async function isRecordingAllowedForMeeting(meetingId: string) {
+  return (await meetingOrganization(meetingId))?.recordingAllowed ?? true;
+}
+
+/**
+ * Stops and saves every live capture in an organization's meetings (an admin
+ * turned recording off). Nothing is discarded: browser captures are joined
+ * from the chunks already uploaded, and LiveKit finishes Egress files.
+ * Returns the finalize steps to run in the background.
+ */
+export async function stopOrganizationRecordings(organizationId: string) {
+  const live = await prisma.recording.findMany({
+    select: { id: true, meetingId: true },
+    take: 200,
+    where: {
+      ...LIVE_WHERE,
+      meeting: { organizer: { memberships: { some: { organizationId } } } },
+    },
+  });
+  const stopped: Array<{ finalize: (() => Promise<unknown>) | null; id: string }> = [];
+  for (const row of live) {
+    // Only meetings that belong to this organization by the first-membership rule.
+    if ((await meetingOrganization(row.meetingId))?.id !== organizationId) continue;
+    const result = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
+    if (result) stopped.push({ finalize: result.finalize, id: result.id });
+  }
+  return stopped;
+}
 
 export interface ActiveRecordingDto {
   id: string;
@@ -199,6 +256,9 @@ export async function startMeetingRecording(input: {
   const mode = recordingMode();
   if (mode === "off") {
     throw new RecordingError("recording_unavailable", 503, "Recording is not available here.");
+  }
+  if (!(await isRecordingAllowedForMeeting(input.meetingId))) {
+    throw new RecordingError("recording_disabled", 403, RECORDING_DISABLED_MESSAGE);
   }
 
   const existing = await getActiveRecording(input.meetingId);
@@ -710,7 +770,9 @@ export async function sweepLiveRecordings(now = Date.now()) {
     const stale =
       row.source === "browser" &&
       isRecordingStale({ lastPartAt: row.lastPartAt, now, startedAt: row.startedAt });
-    if (overLimit || stale) {
+    // A start that raced an admin turning recording off.
+    const disallowed = !overLimit && !stale && !(await isRecordingAllowedForMeeting(row.meetingId));
+    if (overLimit || stale || disallowed) {
       const stopped = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
       await stopped?.finalize?.();
     }

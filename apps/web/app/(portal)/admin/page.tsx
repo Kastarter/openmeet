@@ -5,7 +5,9 @@ import { requireCurrentUser } from "@/lib/auth";
 import { getAdminOrganizationForUser } from "@/lib/org-admin/access";
 import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale";
 import { prisma } from "@/lib/prisma";
+import { recordingMode } from "@/lib/recording/config";
 import {
+  getOrgSettings,
   listOrgAdminMembers,
   listOrgMeetingFeedback,
   ORG_ADMIN_FEEDBACK_LIMIT,
@@ -57,7 +59,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   const params = await searchParams;
   const query = (first(params.q) ?? "").trim();
-  const [data, feedback, profile, activeAdminCount] = await Promise.all([
+  const [data, feedback, profile, activeAdminCount, settings] = await Promise.all([
     listOrgAdminMembers({
       organizationId: adminMembership.organizationId,
       page: parsePage(first(params.page)),
@@ -79,6 +81,10 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
         role: "admin",
         user: { deactivatedAt: null },
       },
+    }),
+    getOrgSettings({
+      organizationId: adminMembership.organizationId,
+      userId: user.id,
     }),
   ]);
   const timeZone = resolveDisplayTimeZone(profile?.timeZone);
@@ -116,6 +122,8 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       organizationName={adminMembership.organization.name}
       page={data.page}
       query={data.query}
+      recordingAllowed={settings.recordingAllowed}
+      recordingAvailable={recordingMode() !== "off"}
       status={first(params.status) ?? null}
       total={data.total}
       totalPages={data.totalPages}

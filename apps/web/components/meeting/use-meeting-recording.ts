@@ -38,6 +38,8 @@ export interface ActiveRecording {
 interface RecordingStateResponse {
   active: ActiveRecording | null;
   canRecord: boolean;
+  /** An org admin turned recording off. */
+  disabledByOrganization?: boolean;
   lastEnded?: { failureReason: string | null; id: string; saved: boolean } | null;
   maxSeconds: number;
   mode: "browser" | "egress" | "off";
@@ -110,9 +112,9 @@ export function useMeetingRecording({
       cache: "no-store",
       headers: { Accept: "application/json" },
     }).catch(() => null);
-    if (!response?.ok) return;
+    if (!response?.ok) return null;
     const payload = (await response.json().catch(() => null)) as RecordingStateResponse | null;
-    if (!payload) return;
+    if (!payload) return null;
     setServer(payload);
 
     // Our own browser recording that this tab no longer holds (the page was
@@ -131,6 +133,7 @@ export function useMeetingRecording({
         setServer({ ...payload, active: null });
       }
     }
+    return payload;
   }, [apiBase, enabled, meetingId, postStop, slug, userId]);
 
   // Join, poll, and refresh on hints.
@@ -204,6 +207,18 @@ export function useMeetingRecording({
       recordingIdRef.current = null;
       if (reason !== "server") await postStop(recordingId, durationSeconds);
       broadcastMeetingMessage({ kind: "recording", state: "stopped" });
+      if (reason === "server") {
+        // The server ended it: an org admin turned recording off, or it was
+        // stopped from another tab. What was uploaded is saved either way.
+        const state = await refresh();
+        transition("stopped");
+        toast.info(
+          state?.disabledByOrganization
+            ? "Recording was turned off for your organization. What was recorded is saved."
+            : (message ?? "Recording stopped."),
+        );
+        return;
+      }
       if (reason === "storage") {
         transition("fail");
         setError(message ?? "The recording could not be saved.");

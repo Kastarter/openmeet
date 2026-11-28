@@ -63,16 +63,40 @@ export function parsePartSequence(value) {
  * - requested: RECORDING_MODE ("auto" | "egress" | "browser" | "off")
  * - hosted: LiveKit reached through a token endpoint (no server API, no Egress)
  * - liveKitServer: LIVEKIT_API_KEY/SECRET/URL set for our own server
+ * - egressEnabled: LIVEKIT_EGRESS_ENABLED=true, set when the Egress service
+ *   runs (compose profile `recording`). Without it `auto` never picks Egress,
+ *   so a stack without the service records in the host's browser instead.
  * - storage: S3-compatible storage configured
  */
-export function resolveRecordingMode({ hosted, liveKitServer, requested, storage }) {
+export function resolveRecordingMode({ egressEnabled = false, hosted, liveKitServer, requested, storage }) {
   const mode = (requested ?? "auto").trim().toLowerCase() || "auto";
   if (mode === "off" || !storage) return "off";
   if (mode === "browser") return "browser";
   if (mode === "egress") return !hosted && liveKitServer ? "egress" : "off";
   if (hosted) return "browser";
-  return liveKitServer ? "egress" : "off";
+  if (!liveKitServer) return "off";
+  return egressEnabled ? "egress" : "browser";
 }
+
+/** `LIVEKIT_EGRESS_ENABLED`: true, 1, yes or on (any case). */
+export function parseEgressEnabled(value) {
+  return typeof value === "string" && /^(true|1|yes|on)$/i.test(value.trim());
+}
+
+/**
+ * Whether this person may start a recording now. The deployment mode wins
+ * (`off` hides recording everywhere), then the organization's "Allow
+ * recording" switch, then the call role (hosts only).
+ */
+export function recordingPermission({ mode, organizationAllowed, role }) {
+  if (mode === "off") return { allowed: false, reason: "recording_unavailable" };
+  if (!organizationAllowed) return { allowed: false, reason: "recording_disabled" };
+  if (role !== "host") return { allowed: false, reason: "host_required" };
+  return { allowed: true, reason: null };
+}
+
+/** Shown when an organization admin turned recording off. */
+export const RECORDING_DISABLED_MESSAGE = "Recording is turned off for your organization.";
 
 export function parseMaxRecordingSeconds(value) {
   const minutes = Number(value);
