@@ -294,6 +294,9 @@ fetch_file() {
   fi
 }
 
+file_sum() { cksum <"$1" 2>/dev/null || true; }
+caddyfile_before="$(file_sum "${INSTALL_DIR}/Caddyfile")"
+
 if [[ "${UPGRADE}" -eq 1 || ! -f "${INSTALL_DIR}/docker-compose.yml" ]]; then
   fetch_file docker-compose.yml
   fetch_file Caddyfile
@@ -350,6 +353,13 @@ compose up -d --remove-orphans --wait --wait-timeout 600 || {
   warn "some services are not healthy yet. Check: cd ${INSTALL_DIR} && docker compose ps && docker compose logs --tail 50"
   exit 1
 }
+
+# Caddy reads its config once, and Compose does not notice a changed
+# Caddyfile (a bind-mounted file), so recreate it when an upgrade changed it.
+if [[ -n "${caddyfile_before}" && "${caddyfile_before}" != "$(file_sum "${INSTALL_DIR}/Caddyfile")" ]]; then
+  compose up -d --no-deps --force-recreate --wait --wait-timeout 120 caddy \
+    || warn "Caddy did not restart cleanly. Check: cd ${INSTALL_DIR} && docker compose logs caddy"
+fi
 
 public_url="$(env_get OPENMEET_PUBLIC_URL)"
 [[ -n "${public_url}" ]] || public_url="https://${DOMAIN}"
