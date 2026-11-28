@@ -298,3 +298,18 @@ test("Rocket.Chat rate limits preserve their status and code through the agent g
   );
   assert.equal(upstreamLimited.state.auditFinishes[0].data.outcome, "failed");
 });
+
+test("chat knows the bots of private agents added to shared conversations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const service = await readFile(new URL("../lib/agents/service.ts", import.meta.url), "utf8");
+  // Their replies showed "edited" and no APP badge to everyone but the creator.
+  assert.match(service, /\{ installs: \{ some: \{ roomKind: \{ in: \["channel", "private"\] \} \} \} \}/u);
+});
+
+test("a private agent tells other people it serves only its creator", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const runtime = await readFile(new URL("../lib/agents/runtime.ts", import.meta.url), "utf8");
+  // Non-creators got a consent link to a page that 404s for them.
+  assert.match(runtime, /if \(agent\.visibility === "private" && invoker\.id !== agent\.createdById\) \{/u);
+  assert.match(runtime, /visibility: true,\n\} as const;/u);
+});

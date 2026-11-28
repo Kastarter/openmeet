@@ -316,7 +316,8 @@ export async function listAgentDirectory(actor: AgentActor) {
 /**
  * Bots the viewer may know about, so chat can badge agent messages: the
  * viewer's own agents and workspace agents, including ones turned off or
- * removed (their old messages still need a badge). Other people's private
+ * removed (their old messages still need a badge), and private agents added
+ * to a channel or group (their name is already visible there). Other private
  * agents are left out. `active` is false when the agent no longer answers.
  */
 export async function listAgentBots(actor: AgentActor) {
@@ -335,7 +336,14 @@ export async function listAgentBots(actor: AgentActor) {
     where: {
       botRcUserId: { not: null },
       organizationId: membership.organizationId,
-      OR: [{ createdById: actor.id }, { visibility: "workspace" }],
+      // A private agent added to a shared conversation already shows its name
+      // and messages there; without its bot here those messages showed
+      // "edited" and no APP badge to everyone but the creator.
+      OR: [
+        { createdById: actor.id },
+        { visibility: "workspace" },
+        { installs: { some: { roomKind: { in: ["channel", "private"] } } } },
+      ],
     },
   });
   return rows.map((row) => ({
