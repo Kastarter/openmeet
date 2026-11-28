@@ -38,8 +38,18 @@
   const menu = document.getElementById("nav-menu");
   const menuToggle = document.getElementById("menu-toggle");
 
+  // Over a dark panel the nav turns light-on-dark, so the logo and links stay readable.
+  const darkPanels = [...document.querySelectorAll(".features-panel, .closing-panel")];
   function onScroll() {
     nav.classList.toggle("is-scrolled", window.scrollY > 8);
+    const probe = 40;
+    nav.classList.toggle(
+      "on-dark",
+      darkPanels.some((panel) => {
+        const box = panel.getBoundingClientRect();
+        return box.top <= probe && box.bottom >= probe;
+      }),
+    );
   }
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });

@@ -37,6 +37,9 @@
   --float-line: rgb(0 0 0 / 6%);
   --float-hover: rgb(0 0 0 / 5%);
   --float-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px -10px rgb(0 0 0 / 14%);
+  --pill-bg: rgb(255 255 255 / 72%);
+  --pill-line: rgb(0 0 0 / 4%);
+  --pill-shadow: 0 2px 8px rgb(0 0 0 / 4%);
   --menu-bg: #ffffff;
   --shadow-lg: 0 1px 2px rgb(0 0 0 / 4%), 0 24px 60px -12px rgb(0 0 0 / 18%);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px -8px rgb(0 0 0 / 10%);
@@ -76,6 +79,9 @@
     --float-line: rgb(255 255 255 / 9%);
     --float-hover: rgb(255 255 255 / 8%);
     --float-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -10px rgb(0 0 0 / 60%);
+    --pill-bg: rgb(24 24 28 / 72%);
+    --pill-line: rgb(255 255 255 / 8%);
+    --pill-shadow: 0 2px 8px rgb(0 0 0 / 30%);
     --menu-bg: #161619;
     --shadow-lg: 0 1px 2px rgb(0 0 0 / 40%), 0 24px 60px -12px rgb(0 0 0 / 70%);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px -8px rgb(0 0 0 / 50%);
@@ -111,6 +117,9 @@
   --float-line: rgb(255 255 255 / 9%);
   --float-hover: rgb(255 255 255 / 8%);
   --float-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 28px -10px rgb(0 0 0 / 60%);
+  --pill-bg: rgb(24 24 28 / 72%);
+  --pill-line: rgb(255 255 255 / 8%);
+  --pill-shadow: 0 2px 8px rgb(0 0 0 / 30%);
   --menu-bg: #161619;
   --shadow-lg: 0 1px 2px rgb(0 0 0 / 40%), 0 24px 60px -12px rgb(0 0 0 / 70%);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px -8px rgb(0 0 0 / 50%);
@@ -442,9 +451,71 @@ ol {
   margin-top: 32px;
 }
 
-/* Nav: no bar. The links float in a translucent pill; the logo and the
-   actions float on their own and pick up a small pill of their own once the
-   page scrolls under them. Phones get one compact pill. */
+/* Nav: no bar. A progressive blur sits behind the whole top of the page
+   (six stacked backdrop blurs, each masked to its own band, strongest at the
+   top, gone by the bottom), the links float in one translucent pill, and the
+   logo and actions sit on the blur with no box of their own. */
+
+.nav-blur {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 49;
+  height: 150px;
+  pointer-events: none;
+}
+
+.nav-blur i {
+  position: absolute;
+  inset: 0;
+}
+
+.nav-blur i:nth-child(1) { -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px); -webkit-mask-image: linear-gradient(transparent 50%, #000 62.5%, #000 75%, transparent 87.5%); mask-image: linear-gradient(transparent 50%, #000 62.5%, #000 75%, transparent 87.5%); }
+.nav-blur i:nth-child(2) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); -webkit-mask-image: linear-gradient(transparent 37.5%, #000 50%, #000 62.5%, transparent 75%); mask-image: linear-gradient(transparent 37.5%, #000 50%, #000 62.5%, transparent 75%); }
+.nav-blur i:nth-child(3) { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask-image: linear-gradient(transparent 25%, #000 37.5%, #000 50%, transparent 62.5%); mask-image: linear-gradient(transparent 25%, #000 37.5%, #000 50%, transparent 62.5%); }
+.nav-blur i:nth-child(4) { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-mask-image: linear-gradient(transparent 12.5%, #000 25%, #000 37.5%, transparent 50%); mask-image: linear-gradient(transparent 12.5%, #000 25%, #000 37.5%, transparent 50%); }
+.nav-blur i:nth-child(5) { -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); -webkit-mask-image: linear-gradient(transparent 0%, #000 12.5%, #000 25%, transparent 37.5%); mask-image: linear-gradient(transparent 0%, #000 12.5%, #000 25%, transparent 37.5%); }
+.nav-blur i:nth-child(6) { -webkit-backdrop-filter: blur(32px); backdrop-filter: blur(32px); -webkit-mask-image: linear-gradient(#000 0%, #000 12.5%, transparent 25%); mask-image: linear-gradient(#000 0%, #000 12.5%, transparent 25%); }
+
+/* Over a dark panel (light theme): light-on-dark nav, as OpenShip does. */
+.nav.on-dark .brand,
+.nav.on-dark .nav-quiet,
+.nav.on-dark .icon-button {
+  color: #f4f4f5;
+}
+
+.nav.on-dark .nav-pill {
+  --pill-bg: rgb(24 24 28 / 72%);
+  --pill-line: rgb(255 255 255 / 8%);
+  --pill-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+}
+
+.nav.on-dark .nav-pill a {
+  color: rgb(244 244 245 / 72%);
+}
+
+.nav.on-dark .nav-pill a:hover {
+  color: #f4f4f5;
+}
+
+.nav.on-dark .nav-cta {
+  background: #f4f4f5;
+  color: #0c0c0f;
+}
+
+.brand,
+.nav-quiet,
+.icon-button,
+.nav-pill,
+.nav-pill a,
+.nav-cta {
+  transition: color 200ms ease, background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+@media (max-width: 1023px) {
+  .nav-blur {
+    height: 110px;
+  }
+}
 
 .nav {
   position: sticky;
@@ -464,22 +535,6 @@ ol {
 
 .nav-inner > * {
   pointer-events: auto;
-}
-
-.float {
-  border: 1px solid transparent;
-  border-radius: 999px;
-  transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
-}
-
-@media (min-width: 1024px) {
-  .nav.is-scrolled .float {
-    background: var(--float-bg);
-    border-color: var(--float-line);
-    box-shadow: var(--float-shadow);
-    -webkit-backdrop-filter: saturate(160%) blur(20px);
-    backdrop-filter: saturate(160%) blur(20px);
-  }
 }
 
 .brand {
@@ -695,12 +750,12 @@ ol {
     align-items: center;
     gap: 2px;
     padding: 5px;
-    border: 1px solid var(--float-line);
+    border: 1px solid var(--pill-line);
     border-radius: 999px;
-    background: var(--float-bg);
-    box-shadow: var(--float-shadow);
-    -webkit-backdrop-filter: saturate(160%) blur(20px);
-    backdrop-filter: saturate(160%) blur(20px);
+    background: var(--pill-bg);
+    box-shadow: var(--pill-shadow);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
   }
 
   .nav-actions {
