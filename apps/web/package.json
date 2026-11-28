@@ -117,7 +117,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/turndown": "^5.0.6",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "16.2.10",
     "jiti": "^2.7.0",
     "tailwindcss": "^4.3.3",
