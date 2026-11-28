@@ -1303,9 +1303,11 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       toast.success(
         !selectedEvent.canEditSchedule
           ? "Calendar details updated."
-          : scope === "occurrence"
-            ? "This occurrence was updated."
-            : "Series updated.",
+          : !selectedEvent.isRecurring
+            ? "Event updated."
+            : scope === "occurrence"
+              ? "This occurrence was updated."
+              : "Series updated.",
       );
     } catch (error) {
       toast.error(
