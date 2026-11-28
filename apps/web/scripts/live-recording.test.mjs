@@ -330,3 +330,13 @@ test("deploy: Egress and Redis are opt-in behind the recording profile", async (
   assert.match(install, /LIVEKIT_EGRESS_ENABLED/);
   assert.match(envExample, /^LIVEKIT_EGRESS_ENABLED=/m);
 });
+
+test("a completed egress without fileResults is checked against the bucket before failing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/recording/live-recordings.ts", import.meta.url), "utf8");
+  // LiveKit Cloud reported COMPLETE with no fileResults while the MP4 was stored.
+  assert.match(source, /!info\.fileResults\?\.length[\s\S]*?recordingObjectSize\(row\.objectKey\)/u);
+  assert.match(source, /if \(stored && stored > 0\)/u);
+  const storage = await readFile(new URL("../lib/storage.ts", import.meta.url), "utf8");
+  assert.match(storage, /export async function recordingObjectSize\(objectKey: string\): Promise<number \| null>/u);
+});

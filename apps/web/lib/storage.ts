@@ -152,6 +152,23 @@ function ensureBucketOnce() {
   return bucketReady;
 }
 
+/**
+ * The stored object's size in bytes, or null when it does not exist. Other
+ * storage errors reach the caller.
+ */
+export async function recordingObjectSize(objectKey: string): Promise<number | null> {
+  const { bucket, client } = createClient();
+  try {
+    const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: objectKey }));
+    return Number(head.ContentLength ?? 0);
+  } catch (error) {
+    const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+    const name = (error as { name?: string })?.name;
+    if (status === 404 || name === "NotFound" || name === "NoSuchKey") return null;
+    throw error;
+  }
+}
+
 export async function recordingObjectExists(objectKey: string) {
   const { bucket, client } = createClient();
 

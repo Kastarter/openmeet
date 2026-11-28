@@ -101,6 +101,7 @@ const joinMeetingSelect = {
       aiNotesDefaultEnabled: true,
       id: true,
       name: true,
+      personalRoomSlug: true,
       recordingDefaultEnabled: true,
     },
   },
@@ -178,7 +179,7 @@ export async function resolveJoinMeeting({
     id: meeting.id,
     isHost,
     isInvited,
-    lifecycle: getMeetingLifecycleStatus(meeting),
+    lifecycle: joinLifecycle(meeting),
     lobbyEnabled: meeting.lobbyEnabled,
     organizerName:
       Boolean(user) || isInvited ? meeting.organizer.name : null,
@@ -190,6 +191,24 @@ export async function resolveJoinMeeting({
     slug: meeting.slug,
     title: Boolean(user) || isInvited ? meeting.title : null,
   };
+}
+
+/**
+ * A personal room is a reusable link: idle expiry is not an end, and /m/<slug>
+ * revives it on arrival. Without this a guest who arrived before the host was
+ * told "This meeting has ended". Explicit end or cancellation still closes it.
+ */
+function joinLifecycle(
+  meeting: Parameters<typeof getMeetingLifecycleStatus>[0] & {
+    organizer: { personalRoomSlug: string | null };
+    slug: string;
+  },
+): JoinMeetingLifecycle {
+  const lifecycle = getMeetingLifecycleStatus(meeting) as JoinMeetingLifecycle;
+  if (lifecycle === "expired" && meeting.slug === meeting.organizer.personalRoomSlug) {
+    return "upcoming";
+  }
+  return lifecycle;
 }
 
 export function isJoinMeetingClosed(meeting: Pick<JoinMeeting, "lifecycle">) {

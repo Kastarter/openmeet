@@ -40,6 +40,7 @@ import {
   getEgressStorageConfig,
   openRecordingObject,
   putRecordingPartObject,
+  recordingObjectSize,
   uploadRecordingObject,
 } from "@/lib/storage";
 
@@ -714,7 +715,10 @@ async function markFailed(recordingId: string, reason: string) {
 }
 
 /** Applies a finished egress (webhook or a status query) to its Recording row. */
-export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error" | "fileResults" | "status">) {
+export async function applyEgressInfo(
+  info: Pick<EgressInfo, "egressId" | "error" | "fileResults" | "status"> &
+    Partial<Pick<EgressInfo, "endedAt" | "startedAt">>,
+) {
   const ended =
     info.status === EgressStatus.EGRESS_COMPLETE ||
     info.status === EgressStatus.EGRESS_FAILED ||
@@ -723,7 +727,7 @@ export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error
   if (!ended || !info.egressId) return false;
 
   const row = await prisma.recording.findUnique({
-    select: { id: true, meetingId: true, status: true },
+    select: { id: true, meetingId: true, objectKey: true, startedAt: true, status: true },
     where: { egressId: info.egressId },
   });
   if (!row || row.status === "uploaded") return false;
@@ -735,7 +739,29 @@ export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error
     where: { endedAt: null, id: row.id },
   });
 
-  const outcome = egressOutcome(info);
+  let outcome = egressOutcome(info);
+  // LiveKit Cloud can report a completed egress with no fileResults although
+  // the MP4 is in the bucket; a 20 MB recording was marked "finished without
+  // any media". Trust the bucket before failing a completed egress.
+  if (
+    !outcome.ok &&
+    (info.status === EgressStatus.EGRESS_COMPLETE || info.status === EgressStatus.EGRESS_LIMIT_REACHED) &&
+    !info.fileResults?.length
+  ) {
+    const stored = await recordingObjectSize(row.objectKey).catch((error: unknown) => {
+      console.error("LiveKit Egress result check failed", { error, recordingId: row.id });
+      return null;
+    });
+    if (stored && stored > 0) {
+      const startedNs = Number(info.startedAt ?? 0);
+      const endedNs = Number(info.endedAt ?? 0);
+      const seconds =
+        startedNs > 0 && endedNs > startedNs
+          ? (endedNs - startedNs) / 1e9
+          : (Date.now() - (row.startedAt?.getTime() ?? Date.now())) / 1000;
+      outcome = { durationSeconds: Math.max(0, Math.round(seconds)), limitReached: false, ok: true, sizeBytes: stored };
+    }
+  }
   if (outcome.ok) {
     await markUploaded(row.id, {
       contentType: "video/mp4",

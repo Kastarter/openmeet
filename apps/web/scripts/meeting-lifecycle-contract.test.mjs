@@ -587,3 +587,9 @@ test("personal room meetings carry the owner's waiting room and passcode setting
   const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
   assert.match(access, /if \(!isHost && meeting\.lobbyEnabled\)/u);
 });
+
+test("the join funnel keeps an idle personal room open for guests who arrive before the host", async () => {
+  const lookup = await readFile(path.join(portalRoot, "app/join/meeting-lookup.ts"), "utf8");
+  assert.match(lookup, /lifecycle === "expired" && meeting\.slug === meeting\.organizer\.personalRoomSlug/u);
+  assert.match(lookup, /lifecycle: joinLifecycle\(meeting\)/u);
+});
