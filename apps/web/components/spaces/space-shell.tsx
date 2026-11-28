@@ -260,10 +260,16 @@ function SpaceWorkspaceInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [elementsMap, elementsVersion],
   );
-  const elementsRef = useRef(elements);
-  useEffect(() => {
-    elementsRef.current = elements;
-  });
+  // Renders lag Yjs by a frame (useYjsVersion batches per animation frame), so
+  // actions read the map itself: a Delete right after a paste sees the copies.
+  const elementsRef = useMemo(
+    () => ({
+      get current() {
+        return readElements(elementsMap);
+      },
+    }),
+    [elementsMap],
+  );
 
   // Undo and redo are per person: only this tab's own changes are tracked.
   // Created in an effect (not a memo): a destroyed manager stops tracking, and

@@ -121,6 +121,18 @@ test("shapes, stickies and arrows sync live, and arrows follow what they point a
   await expect(jordanPage.getByTestId("space-shape")).toHaveCount(2);
   await expect(jordanPage.getByTestId("space-sticky")).toContainText("Ship the toolbar");
   await expect(jordanPage.getByTestId("space-connector")).toHaveCount(1);
+  // Both ends snapped: the arrow is bound to the rectangle and the ellipse.
+  await expect
+    .poll(() =>
+      jordanPage.evaluate(() => {
+        const client = (window as unknown as { __openMeetSpace: { canvasDoc: { getMap: (name: string) => { toJSON: () => Record<string, Record<string, unknown>> } } } }).__openMeetSpace;
+        const all = Object.entries(client.canvasDoc.getMap("elements").toJSON());
+        const shapes = all.filter(([, element]) => element.type === "shape").sort(([, a], [, b]) => Number(a.x) - Number(b.x));
+        const connector = all.find(([, element]) => element.type === "connector")?.[1] as { end: { bind: string | null }; start: { bind: string | null } } | undefined;
+        return connector && shapes.length === 2 ? [connector.start.bind === shapes[0][0], connector.end.bind === shapes[1][0]] : null;
+      }),
+    )
+    .toEqual([true, true]);
   const before = await boxOf(jordanPage, "space-connector");
 
   // Move the rectangle down: the arrow's start follows on Jordan's screen.

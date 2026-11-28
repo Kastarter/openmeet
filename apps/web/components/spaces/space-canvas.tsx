@@ -584,6 +584,25 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
     }
   };
 
+  /** The connector a connector gesture describes with its moving end at `point`. */
+  const connectorAt = (gesture: Extract<Gesture, { kind: "connector" }>, point: Point) => {
+    const { bindTargets: targets, props: current } = latest.current;
+    const hit = bindTargetAt(point, targets.values(), gesture.start.bind);
+    const moving: ConnectorEnd = { bind: hit?.id ?? null, x: Math.round(point.x), y: Math.round(point.y) };
+    const base: ConnectorElement = gesture.existing ?? {
+      arrow: current.tool.connector === "arrow",
+      color: current.tool.color === "yellow" ? "gray" : current.tool.color,
+      end: moving,
+      id: "draft",
+      start: gesture.start,
+      type: "connector",
+      z: 1_000_000,
+    };
+    const next: ConnectorElement =
+      gesture.movingEnd === "end" ? { ...base, end: moving, start: gesture.start } : { ...base, end: gesture.start, start: moving };
+    return { hit: hit?.id ?? null, next };
+  };
+
   const lastCursorRef = useRef(0);
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = latest.current.props;
@@ -697,20 +716,8 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
       return;
     }
     if (gesture.kind === "connector") {
-      const exclude = gesture.start.bind;
-      const hit = bindTargetAt(point, latest.current.bindTargets.values(), exclude);
-      setHoverBind(hit?.id ?? null);
-      const moving: ConnectorEnd = { bind: hit?.id ?? null, x: Math.round(point.x), y: Math.round(point.y) };
-      const base: ConnectorElement = gesture.existing ?? {
-        arrow: current.tool.connector === "arrow",
-        color: current.tool.color === "yellow" ? "gray" : current.tool.color,
-        end: moving,
-        id: "draft",
-        start: gesture.start,
-        type: "connector",
-        z: 1_000_000,
-      };
-      const next = gesture.movingEnd === "end" ? { ...base, end: moving, start: gesture.start } : { ...base, end: gesture.start, start: moving };
+      const { hit, next } = connectorAt(gesture, point);
+      setHoverBind(hit);
       if (gesture.existing) ops.setElement(next);
       else setConnectorDraft(next);
       return;
@@ -792,10 +799,15 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
       return;
     }
     if (gesture.kind === "connector") {
-      const draft = connectorDraft;
       setConnectorDraft(null);
-      if (gesture.existing) return;
-      if (!draft) return;
+      // Built from the release point, not the last rendered draft: on a quick
+      // drag React has not rendered the final move yet, and the arrow would
+      // miss (or not bind to) what it was dropped on.
+      const { next: draft } = connectorAt(gesture, point);
+      if (gesture.existing) {
+        ops.setElement(draft);
+        return;
+      }
       const { end, start } = connectorPoints(draft, latest.current.bindTargets);
       if (Math.hypot(end.x - start.x, end.y - start.y) < 12 && !(draft.start.bind && draft.end.bind)) return;
       if (draft.start.bind && draft.start.bind === draft.end.bind) return;
