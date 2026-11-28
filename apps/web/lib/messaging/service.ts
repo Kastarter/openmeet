@@ -3479,6 +3479,19 @@ async function searchResultRoomLabels(actor: MessagingActor, rooms: RocketChatRo
   return labels;
 }
 
+/**
+ * Rocket.Chat's search matches any word, so "job board" also returned
+ * "advisory board". Keep only messages that contain every word of the query.
+ */
+export function messageMatchesEveryWord(text: string, query: string) {
+  const fold = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
+  const haystack = fold(text);
+  return fold(query)
+    .split(/\s+/u)
+    .filter((word) => word.length > 1)
+    .every((word) => haystack.includes(word));
+}
+
 export async function searchMessagingMessages(
   actor: MessagingActor,
   query: string,
@@ -3495,12 +3508,14 @@ export async function searchMessagingMessages(
     const searchableRooms = normalizedRoomId
       ? [findJoinedRoom(joinedRooms, normalizedRoomId)]
       : joinedRooms;
-    const matches = await context.client.searchMessages(
-      context.credentials,
-      searchableRooms,
-      normalized,
-      limit,
-    );
+    const matches = (
+      await context.client.searchMessages(
+        context.credentials,
+        searchableRooms,
+        normalized,
+        limit,
+      )
+    ).filter(({ message }) => messageMatchesEveryWord(message.text, normalized));
     const labels = await searchResultRoomLabels(
       actor,
       [...new Map(matches.map(({ room }) => [room.id, room])).values()],

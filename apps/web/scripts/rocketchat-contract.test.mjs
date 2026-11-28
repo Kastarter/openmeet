@@ -2415,3 +2415,11 @@ test("portal code reuses the cached admin session instead of logging in per requ
   const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
   assert.match(identity, /export function getMessagingAdminCredentials\(client: RocketChatClient\)/u);
 });
+
+test("message search keeps only messages containing every query word", async () => {
+  const { messageMatchesEveryWord } = await jiti.import("../lib/messaging/service.ts");
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "job board"), true);
+  assert.equal(messageMatchesEveryWord("Customer advisory board is next Thursday", "job board"), false);
+  assert.equal(messageMatchesEveryWord("Launch PLAN for Q4", "launch plan"), true);
+  assert.equal(messageMatchesEveryWord("anything", "a"), true);
+});
