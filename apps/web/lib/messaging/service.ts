@@ -253,6 +253,17 @@ function isTokenExpired(error: unknown) {
 function toMessagingError(error: unknown): never {
   if (error instanceof MessagingError) throw error;
   if (error instanceof RocketChatError) {
+    // Rocket.Chat's own rejection text ("Not authorized [error-not-authorized]")
+    // means nothing to people; log it and show a plain message instead.
+    if (error.code === "rocketchat_request_failed" && /\[error-[a-z0-9-]+\]\s*$/iu.test(error.message)) {
+      console.error("[messaging] Rocket.Chat rejected a request", error.message);
+      throw new MessagingError(
+        "Chat could not complete that right now. Try again in a moment.",
+        error.status,
+        error.code,
+        { cause: error },
+      );
+    }
     throw new MessagingError(error.message, error.status, error.code, { cause: error });
   }
   throw error;
