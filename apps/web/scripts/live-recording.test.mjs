@@ -232,7 +232,7 @@ test("routes keep the access rules: host-only writes, chunk owner checks, signed
   const scope = await read("lib/session-scope.ts");
   assert.match(scope, /"recording"/);
   assert.match(scope, /"recording\/parts"/);
-  const migration = await read("prisma/migrations/20261127120000_live_call_recording/migration.sql");
+  const migration = await read("prisma/migrations/20261127130000_live_call_recording/migration.sql");
   assert.match(migration, /CREATE UNIQUE INDEX "Recording_one_live_capture_per_meeting"/);
   assert.doesNotMatch(migration, /DROP |ALTER COLUMN/);
 });
