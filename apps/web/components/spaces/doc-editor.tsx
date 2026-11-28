@@ -3,7 +3,7 @@
 import "./doc-editor.css";
 import "./doc-suggestions.css";
 
-import { Button, Skeleton, Tooltip, cn, toast } from "@openmeet/ui";
+import { Button, Input, Popover, Skeleton, Tooltip, cn, toast } from "@openmeet/ui";
 import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
@@ -33,7 +33,7 @@ import {
   Underline,
   Undo2,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
 
@@ -103,6 +103,7 @@ export function DocEditor(props: BodyProps & { docName: string }) {
 
 function ToolButton({
   active,
+  buttonRef,
   children,
   disabled,
   label,
@@ -110,6 +111,7 @@ function ToolButton({
   shortcut,
 }: {
   active?: boolean;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
   disabled?: boolean;
   label: string;
@@ -131,6 +133,7 @@ function ToolButton({
           disabled={disabled}
           onClick={onClick}
           onMouseDown={(event) => event.preventDefault()}
+          ref={buttonRef}
           type="button"
         >
           {children}
@@ -140,13 +143,130 @@ function ToolButton({
   );
 }
 
+/** "example.com/x" -> "https://example.com/x"; null when it can't be a link. */
+function normalizeLink(value: string) {
+  const text = value.trim();
+  if (!text) return "";
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(text)) return text;
+  if (/^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/.test(text)) return `mailto:${text}`;
+  if (/^[^\s:/]+\.[a-z]{2,}(\/\S*)?$/i.test(text)) return `https://${text}`;
+  return null;
+}
+
+/** Add, change or remove the link on the selection, anchored to the toolbar button. */
+function LinkPopover({ anchor, editor, onClose, open }: { anchor: RefObject<HTMLButtonElement | null>; editor: Editor; onClose: () => void; open: boolean }) {
+  const existing = (editor.getAttributes("link").href as string | undefined) ?? "";
+  const [value, setValue] = useState(existing);
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // Focus on mount, not a frame later: a quick first key must not land in the
+  // doc. Stable, so a re-render never steals focus back from the doc.
+  const focusOnMount = useCallback((node: HTMLInputElement | null) => {
+    if (node && node !== inputRef.current) node.focus({ preventScroll: true });
+    inputRef.current = node;
+  }, []);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setValue(existing);
+      setError(null);
+    }
+  }
+  const close = () => {
+    onClose();
+    editor.commands.focus();
+  };
+  const apply = () => {
+    const href = normalizeLink(value);
+    if (href === null) {
+      setError("Use a web address, like example.com, or an email address.");
+      return;
+    }
+    const chain = editor.chain().focus().extendMarkRange("link");
+    if (!href) chain.unsetLink().run();
+    else if (editor.state.selection.empty && !existing) {
+      chain.insertContent({ marks: [{ attrs: { href }, type: "link" }], text: value.trim(), type: "text" }).run();
+    } else chain.setLink({ href }).run();
+    onClose();
+  };
+  return (
+    <Popover.Root onOpenChange={(next) => (next ? undefined : close())} open={open}>
+      <Popover.Popup
+        align="start"
+        anchor={anchor}
+        className="w-[min(20rem,calc(100vw-2rem))] gap-2 bg-dialog p-3"
+        data-testid="space-doc-link-popover"
+        // Focus goes back to the doc (we close it ourselves), not to <body>.
+        finalFocus={false}
+        initialFocus={inputRef}
+        sideOffset={6}
+      >
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply();
+          }}
+        >
+          <Input
+            aria-label="Link address"
+            data-space-keep-escape=""
+            data-space-link-input=""
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError(null);
+            }}
+            placeholder="Paste or type a link"
+            ref={focusOnMount}
+            size="sm"
+            state={error ? "destructive" : "default"}
+            value={value}
+          />
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          <div className="flex justify-end gap-2">
+            {existing ? (
+              <Button
+                appearance="ghost"
+                onClick={() => {
+                  editor.chain().focus().extendMarkRange("link").unsetLink().run();
+                  onClose();
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Remove link
+              </Button>
+            ) : null}
+            <Button data-testid="space-doc-link-apply" size="sm" type="submit">
+              {existing ? "Save" : "Add link"}
+            </Button>
+          </div>
+        </form>
+      </Popover.Popup>
+    </Popover.Root>
+  );
+}
+
 function Divider() {
   return <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />;
 }
 
 const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
-function Toolbar({ editor, onComment }: { editor: Editor; onComment: () => void }) {
+function Toolbar({
+  editor,
+  linkOpen,
+  onComment,
+  onLinkOpenChange,
+}: {
+  editor: Editor;
+  linkOpen: boolean;
+  onComment: () => void;
+  onLinkOpenChange: (open: boolean) => void;
+}) {
+  const linkButtonRef = useRef<HTMLButtonElement>(null);
   const state = useEditorState({
     editor,
     selector: ({ editor: current }) => ({
@@ -168,20 +288,6 @@ function Toolbar({ editor, onComment }: { editor: Editor; onComment: () => void 
     }),
   });
   const chain = () => editor.chain().focus();
-  const setLink = () => {
-    const previous = editor.getAttributes("link").href as string | undefined;
-    const url = window.prompt("Link", previous ?? "https://");
-    if (url === null) return;
-    if (!url.trim()) {
-      chain().extendMarkRange("link").unsetLink().run();
-      return;
-    }
-    if (!/^(https?:|mailto:)/i.test(url.trim())) {
-      toast.error("Links must start with https://, http:// or mailto:");
-      return;
-    }
-    chain().extendMarkRange("link").setLink({ href: url.trim() }).run();
-  };
 
   return (
     <div
@@ -221,9 +327,10 @@ function Toolbar({ editor, onComment }: { editor: Editor; onComment: () => void 
       <ToolButton active={state.strike} label="Strikethrough" onClick={() => chain().toggleStrike().run()}>
         <Strikethrough className="size-4" />
       </ToolButton>
-      <ToolButton active={state.link} label="Link" onClick={setLink} shortcut={`${mod}K`}>
+      <ToolButton active={state.link || linkOpen} buttonRef={linkButtonRef} label="Link" onClick={() => onLinkOpenChange(!linkOpen)} shortcut={`${mod}K`}>
         <Link2 className="size-4" />
       </ToolButton>
+      <LinkPopover anchor={linkButtonRef} editor={editor} onClose={() => onLinkOpenChange(false)} open={linkOpen} />
       <Divider />
       <ToolButton active={state.bullet} label="Bulleted list" onClick={() => chain().toggleBulletList().run()}>
         <List className="size-4" />
@@ -269,6 +376,7 @@ function DocEditorInner({
   const draftRef = useRef<TextAnchor | null>(null);
   const activateRef = useRef(comments.setActiveThreadId);
   const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const allSuggestions = useSuggestions(doc);
   useResolutionNotices(allSuggestions, me.id);
@@ -435,6 +543,9 @@ function DocEditorInner({
       if ((event.metaKey || event.ctrlKey) && event.altKey && event.code === "KeyM") {
         event.preventDefault();
         startComment();
+      } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyK" && canEdit) {
+        event.preventDefault();
+        setLinkOpen(true);
       }
     };
     const dom = editor.view.dom;
@@ -461,7 +572,9 @@ function DocEditorInner({
   return (
     <div className="flex size-full min-w-0 flex-col">
       {exportMenu}
-      {canEdit && (variant === "full" || entered) ? <Toolbar editor={editor} onComment={startComment} /> : null}
+      {canEdit && (variant === "full" || entered) ? (
+        <Toolbar editor={editor} linkOpen={linkOpen} onComment={startComment} onLinkOpenChange={setLinkOpen} />
+      ) : null}
       <div className="relative min-h-0 flex-1 overflow-y-auto" data-canvas-scroll="" ref={scrollRef}>
         <div className={variant === "card" ? "w-full px-5 py-4" : "mx-auto w-full max-w-[46rem] px-5 py-8 sm:px-10 sm:py-12"}>
           <EditorContent editor={editor} />
