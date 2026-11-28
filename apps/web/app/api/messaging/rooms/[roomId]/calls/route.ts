@@ -4,6 +4,8 @@ import {
   createMeetingWithInvites,
   prepareMeetingCreation,
 } from "@/lib/meeting-creation";
+import { randomUUID } from "node:crypto";
+import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
 import { MessagingError, messagingNotFound } from "@/lib/messaging/errors";
 import {
   handleMessagingApi,
@@ -56,6 +58,21 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
       room.kind === "direct"
         ? `Call with ${room.displayName}`
         : `#${room.displayName} call`;
+    // A call from a direct message invites the other people in it, so they can
+    // open the notes afterwards (the ended call card links there). No invite
+    // email: they were just called in the chat.
+    const peers =
+      room.kind === "direct" && room.peerUserIds.length > 0
+        ? await prisma.user.findMany({
+            select: { email: true, name: true },
+            where: {
+              deactivatedAt: null,
+              email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
+              id: { not: user.id },
+              messagingIdentity: { rcUserId: { in: room.peerUserIds } },
+            },
+          })
+        : [];
     const prepared = await prepareMeetingCreation({
       defaultNotesTemplate: user.defaultNotesTemplate,
       organizerId: user.id,
@@ -105,6 +122,17 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
               slug: prepared.slug,
               title,
             });
+            if (peers.length > 0) {
+              await transaction.meetingInvite.createMany({
+                data: peers.map((peer) => ({
+                  email: peer.email.trim().toLowerCase(),
+                  meetingId: createdMeeting.id,
+                  name: peer.name,
+                  token: randomUUID(),
+                })),
+                skipDuplicates: true,
+              });
+            }
             // Until the room message is durably accepted, the new slug must not
             // be a joinable bearer capability. Cleanup normally deletes this
             // provisional row; cancellation is the fail-closed fallback.
