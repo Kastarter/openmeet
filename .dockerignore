@@ -9,6 +9,8 @@ apps/web/generated
 apps/desktop
 .git
 .github
+# Agent worktrees and local tool state (can be many GB in a working checkout).
+.claude
 docs
 deploy
 docker

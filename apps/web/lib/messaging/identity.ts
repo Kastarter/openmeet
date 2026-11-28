@@ -140,6 +140,16 @@ export async function ensureMessagingIdentity(user: MessagingIdentityUser) {
 
   const rocketChatUser = await withAdmin(client, async (adminCredentials) => {
     const found = await client.findUserByEmail(adminCredentials, user.email);
+    // Never bind a person to the portal's own Rocket.Chat service account
+    // (a self-hosted install once gave it the operator's email).
+    const serviceUser = process.env.ROCKETCHAT_ADMIN_USER?.trim().toLowerCase();
+    if (found && serviceUser && found.username.toLowerCase() === serviceUser) {
+      throw new MessagingError(
+        "This email belongs to the messaging service account. Give that account another email in Rocket.Chat.",
+        409,
+        "messaging_identity_reserved",
+      );
+    }
     if (found) return found;
     const username = rcUsernameFor(user);
     try {
