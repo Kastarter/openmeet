@@ -213,14 +213,24 @@ export function useItemDoc(docName: string | null, enabled = true) {
   return state && state.docName === docName && enabled ? state : null;
 }
 
-/** Re-renders on every change of a Yjs type (throttled to one frame). */
+/**
+ * Re-renders on every change of a Yjs type. Remote changes are throttled to
+ * one frame; this tab's own changes render at once, so what someone just made
+ * (a sticky they are about to type in) is on screen before their next key.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function useYjsVersion(type: Y.AbstractType<any> | null | undefined) {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!type) return;
     let frame = 0;
-    const handler = () => {
+    const handler = (_events: unknown, transaction: Y.Transaction) => {
+      if (transaction.local) {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        setVersion((value) => value + 1);
+        return;
+      }
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;

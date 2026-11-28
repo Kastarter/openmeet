@@ -44,7 +44,9 @@ function EditableText({
     setWasEditing(editing);
     if (editing) setDraft(value);
   }
-  useEffect(() => {
+  // Layout effect: focused before the next key arrives, so nothing typed
+  // right after placing a sticky is lost (or taken as a tool shortcut).
+  useLayoutEffect(() => {
     if (!editing) return;
     const element = ref.current;
     if (!element) return;
