@@ -30,7 +30,7 @@ const [
 test("the call stage lives inside the persistent host and is never torn out by DOM calls", () => {
   assert.match(
     provider,
-    /data-testid="persistent-call-frame-host"[\s\S]*?<RoomContext\.Provider value=\{activeRoom\}>\s*<MeetingStage\b[^>]*?\blayout=\{layout\}[^>]*?\/>\s*<RoomAudioRenderer \/>\s*<\/RoomContext\.Provider>/,
+    /data-testid="persistent-call-frame-host"[\s\S]*?<RoomContext\.Provider value=\{activeRoom\}>\s*<MeetingStage\b[^>]*?\blayout=\{[^}]*?\blayout\}[^>]*?\/>\s*<RoomAudioRenderer \/>\s*<\/RoomContext\.Provider>/,
   );
   // The stage gets the media watchdog's view of stalled tracks.
   assert.match(provider, /<MeetingStage\b[^>]*?\bmediaStalled=\{watchdog\.mediaStalled\}[^>]*?\bstalledIdentities=\{watchdog\.stalledIdentities\}/);

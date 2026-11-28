@@ -322,7 +322,11 @@ test("invitees can read shared AI notes but cannot mutate or generate them from 
       const page = await browserContext.newPage();
 
       await page.goto(`/m/${meeting.slug}/notes`);
-      await expect(page.getByText("Fiduciary launch marker belongs to AI notes")).toBeVisible();
+      // While the page streams in, Next keeps the incoming copy in a hidden
+      // template for a moment, so match the copy on screen.
+      await expect(
+        page.getByText("Fiduciary launch marker belongs to AI notes").filter({ visible: true }),
+      ).toBeVisible();
       await expect(page.getByTestId("ai-notes-read-only")).toBeVisible();
       await expect(page.getByRole("button", { exact: true, name: "Edit" })).toHaveCount(0);
       await expect(page.getByRole("button", { exact: true, name: "Regenerate" })).toHaveCount(0);

@@ -109,8 +109,8 @@ export function LoginForm({
         type="submit"
         variant="secondary"
       >
-        {/* With a team access code this signs in to the workspace, not as a guest. */}
-        {requireAccessCode ? "Continue" : "Join a meeting as guest"}
+        {/* With the team code this is how members (and the first admin) sign in. */}
+        {requireAccessCode ? "Sign in" : "Join a meeting as guest"}
       </Button>
     </form>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar, Button, Card } from "@openmeet/ui";
 import { Clock, RotateCw, UserX, VideoOff, WifiOff } from "lucide-react";
+import { refreshPrejoinHandoff } from "@/components/connect/meeting-prejoin";
 
 const POLL_INTERVAL_MS = 4_000;
 
@@ -60,8 +61,9 @@ export function WaitingRoom({
       return;
     }
     enteringRef.current = true;
+    refreshPrejoinHandoff(slug);
     router.push(roomPath);
-  }, [roomPath, router]);
+  }, [roomPath, router, slug]);
 
   // Ask for admission once per attempt against the real admission model.
   useEffect(() => {

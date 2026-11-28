@@ -76,6 +76,12 @@ export interface MeetingDeviceLabels {
 }
 
 export interface CallSessionConfig {
+  /**
+   * Where leaving or an end-for-all sends this person. Defaults to the notes
+   * with the feedback prompt; people who cannot open the notes (link joiners,
+   * guests) go back to the room page instead of a 404 or the guest page.
+   */
+  afterCallPath?: string;
   aiNotesDefaultEnabled: boolean;
   canPublishCaptions: boolean;
   canRecord: boolean;
@@ -245,8 +251,11 @@ function getInitialMiniPosition() {
   };
 }
 
-function notesPathForSession(session: Pick<CallSessionConfig, "meetingPath"> | null) {
-  return session ? `${session.meetingPath}/notes?feedback=1` : "/";
+function notesPathForSession(
+  session: Pick<CallSessionConfig, "afterCallPath" | "meetingPath"> | null,
+) {
+  if (!session) return "/";
+  return session.afterCallPath ?? `${session.meetingPath}/notes?feedback=1`;
 }
 
 function sanitizeFailureCode(value: unknown, fallback: string) {
@@ -1087,6 +1096,13 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             return;
           }
 
+          if (navigateTo) {
+            // Back on the room page itself: reload its server state so an
+            // ended meeting shows as ended.
+            router.refresh();
+            return;
+          }
+
           if (navigateHome && pathname !== "/") {
             router.push("/");
           }
@@ -1123,6 +1139,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           captionSourceLanguage: config.captionSourceLanguage,
           captionTargetLanguage: config.captionTargetLanguage,
           captionUiLanguage: config.captionUiLanguage,
+          afterCallPath: config.afterCallPath,
           isHost: config.isHost,
           lobbyEnabled: config.lobbyEnabled,
           meetingPath: config.meetingPath,
@@ -1672,7 +1689,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
 
         if (endedForAll) {
           endCallRef.current({
-            navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
+            navigateTo: notesPathForSession(sessionRef.current),
             normalEndForAll: true,
             sendHangup: false,
           });
@@ -1704,7 +1721,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        const meetingPath = sessionRef.current?.meetingPath ?? "";
+        const afterCallPath = notesPathForSession(sessionRef.current);
 
         if (reason === DisconnectReason.CLIENT_INITIATED) {
           return;
@@ -1713,7 +1730,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         if (reason === DisconnectReason.ROOM_DELETED) {
           // The organizer ended the meeting for everyone.
           endCallRef.current({
-            navigateTo: `${meetingPath}/notes?feedback=1`,
+            navigateTo: afterCallPath,
             normalEndForAll: true,
             sendHangup: false,
           });
@@ -1824,7 +1841,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
             const status: unknown = await response?.json().catch(() => null);
             if (isCurrent() && sessionEndedFor(status, joinedGeneration)) {
               endCallRef.current({
-                navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
+                navigateTo: notesPathForSession(sessionRef.current),
                 normalEndForAll: true,
                 sendHangup: false,
               });
@@ -1979,7 +1996,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         if (error instanceof CallTokenError) {
           if (error.code === "ended") {
             endCallRef.current({
-              navigateTo: `${sessionRef.current?.meetingPath ?? ""}/notes?feedback=1`,
+              navigateTo: notesPathForSession(sessionRef.current),
               normalEndForAll: true,
               sendHangup: false,
             });

@@ -333,7 +333,11 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     await expectNoHorizontalOverflow(page);
 
     await expectSurface(page, "/todos", "Todos", evidence);
-    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
+    // The router keeps the earlier Todos visit mounted but hidden, so the item
+    // is in the DOM twice; check the copy on screen.
+    await expect(
+      page.getByText(actionItem, { exact: true }).filter({ visible: true }),
+    ).toBeVisible();
     evidence.push({
       artifactRetained: true,
       canceledMeetingRetained: true,

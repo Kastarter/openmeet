@@ -20,10 +20,16 @@ function FloatingReactionBubble({ reaction }: { reaction: FloatingReaction }) {
   return (
     <span
       className={cn(
-        "absolute bottom-6 flex -translate-x-1/2 flex-col items-center gap-1 transition-all duration-1000 ease-out",
+        "absolute bottom-6 flex -translate-x-1/2 flex-col items-center gap-1 motion-reduce:translate-y-0",
         REACTION_LANES[reaction.laneIndex % REACTION_LANES.length],
         lifted ? "-translate-y-48 opacity-0" : "translate-y-0 opacity-100",
       )}
+      // Rise for the bubble's whole life (REACTION_LIFETIME_MS) and fade only
+      // at the end; fading from the first frame made reactions hard to see.
+      style={{
+        transition:
+          "transform 2200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 500ms ease-in 1600ms",
+      }}
     >
       <span aria-hidden="true" className="text-3xl drop-shadow-md">
         {reaction.emoji}

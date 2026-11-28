@@ -83,11 +83,17 @@ export function MiniCallViewMenu({ className, dark = false }: { className?: stri
               key={option.value}
               onClick={() => setMiniView(option.value)}
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span>{option.label}</span>
-                <span className="text-xs text-muted-foreground">{option.description}</span>
+              {/* The item puts children in one block span; this row keeps the
+                  check beside the text instead of wrapping under it. */}
+              <span className="flex items-center gap-2">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span>{option.label}</span>
+                  <span className="text-xs text-muted-foreground">{option.description}</span>
+                </span>
+                {option.value === miniView ? (
+                  <Check className="size-4 shrink-0 text-primary" />
+                ) : null}
               </span>
-              {option.value === miniView ? <Check className="size-4 text-primary" /> : null}
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Group>
