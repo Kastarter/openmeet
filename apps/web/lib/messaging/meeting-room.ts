@@ -490,6 +490,31 @@ export async function listMeetingChatMembers(meetingId: string) {
   };
 }
 
+/**
+ * Recent messages of a meeting's chat, oldest first, read through the
+ * organizer (always a member). For callers that already checked the viewer may
+ * see the meeting's chat (Meeting AI: organizer and invitees). Null when the
+ * meeting has no chat yet.
+ */
+export async function listMeetingChatMessages(meetingId: string, count: number) {
+  const meeting = await prisma.meeting.findUnique({
+    select: visibleMeetingRoomSelect,
+    where: { id: meetingId },
+  });
+  if (!meeting?.messagingRoomId) return null;
+  const organizerSession = await getMessagingUserSession({
+    email: meeting.organizer.email,
+    id: meeting.organizer.id,
+    name: meeting.organizer.name,
+  });
+  const page = await organizerSession.client.listMessages(
+    organizerSession.credentials,
+    { id: meeting.messagingRoomId, kind: "private" },
+    { count },
+  );
+  return [...page.messages].sort((left, right) => left.sentAt.localeCompare(right.sentAt));
+}
+
 /** Adds a Rocket.Chat account (the meeting agent's bot) to the meeting's group through an owner. */
 export async function ensureMeetingRoomMember(meetingId: string, rcUserId: string) {
   const meeting = await prisma.meeting.findUnique({

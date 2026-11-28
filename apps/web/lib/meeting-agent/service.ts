@@ -178,11 +178,29 @@ function stripTranscriptMarkers(text: string) {
   return text.replace(/\s?\[S\d+(?:\s*[-–—]\s*S?\d+)?\](?:\s*[-–—]\s*\[S\d+\])?/g, "");
 }
 
-function chatLine(message: RocketChatMessage, botId: string) {
+export function meetingChatLine(message: RocketChatMessage, botId: string) {
   const time = message.sentAt.slice(11, 16);
   const sender = message.sender.id === botId ? MEETING_AGENT_DISPLAY_NAME : message.sender.name || "Someone";
   const files = message.files.map((file) => `[file: ${file.name}]`).join(" ");
   return `[${time} UTC] ${sender}: ${[message.text.trim(), files].filter(Boolean).join(" ")}`;
+}
+
+/** The MEETING FILES context section; read_meeting_file reads a listed file's text. */
+export function meetingFilesSection(
+  attachments: Array<{ contentType: string; createdAt: Date; filename: string; id: string }>,
+): MeetingContextSection {
+  return {
+    body: attachments.length
+      ? [
+          "Call read_meeting_file with a fileId to read a file's text before answering about its contents.",
+          ...attachments.map(
+            (file) =>
+              `- ${file.filename} (fileId ${file.id}, ${file.contentType}, added ${file.createdAt.toISOString().slice(0, 10)}${attachmentTextKind(file) ? "" : ", no readable text"})`,
+          ),
+        ].join("\n")
+      : "(none)",
+    title: "MEETING FILES",
+  };
 }
 
 async function loadAgentMeeting(meetingId: string) {
@@ -318,7 +336,7 @@ async function buildSharedContext({
   const chatLines = [...history.messages]
     .filter((message) => !message.system && message.id !== replyMessageId && message.id !== promptMessageId)
     .sort((left, right) => left.sentAt.localeCompare(right.sentAt))
-    .map((message) => chatLine(message, botId));
+    .map((message) => meetingChatLine(message, botId));
   const sections: MeetingContextSection[] = [];
   const withheld = [
     access.notes ? null : "AI notes and action items",
@@ -332,18 +350,7 @@ async function buildSharedContext({
     });
   }
   if (access.files) {
-    sections.push({
-      body: meeting.attachments.length
-        ? [
-            "Call read_meeting_file with a fileId to read a file's text before answering about its contents.",
-            ...meeting.attachments.map(
-              (file) =>
-                `- ${file.filename} (fileId ${file.id}, ${file.contentType}, added ${file.createdAt.toISOString().slice(0, 10)}${attachmentTextKind(file) ? "" : ", no readable text"})`,
-            ),
-          ].join("\n")
-        : "(none)",
-      title: "MEETING FILES",
-    });
+    sections.push(meetingFilesSection(meeting.attachments));
   }
   const earlierShared = earlier.filter((entry) => access.earlierMeetingIds.includes(entry.id));
   if (earlierShared.length) {
