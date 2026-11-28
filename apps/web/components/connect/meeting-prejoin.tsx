@@ -116,6 +116,26 @@ function readHandoff(): PrejoinHandoff | null {
   }
 }
 
+/**
+ * Restart the handoff's clock. The waiting room calls this on admission: a
+ * guest can wait longer than HANDOFF_MAX_AGE_MS and must not then be shown the
+ * pre-join a second time.
+ */
+export function refreshPrejoinHandoff(slug: string) {
+  const handoff = readHandoff();
+  if (!handoff || handoff.slug !== slug) {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(
+      MEETING_PREJOIN_HANDOFF_KEY,
+      JSON.stringify({ ...handoff, savedAt: Date.now() } satisfies PrejoinHandoff),
+    );
+  } catch {
+    // Storage is optional for the pre-join handoff.
+  }
+}
+
 function clearHandoff() {
   try {
     window.sessionStorage.removeItem(MEETING_PREJOIN_HANDOFF_KEY);
