@@ -419,11 +419,23 @@ class Session {
   }
 
   async signIn() {
-    const response = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
-      body: JSON.stringify({ email: this.person.email, password: devPassword(this.person.email) }),
-      headers: { "content-type": "application/json", origin: authOrigin },
-      method: "POST",
-    });
+    let response;
+    // Better Auth limits sign-in to a few requests per 10 seconds in
+    // production builds; wait it out instead of failing the whole seed.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      response = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+        body: JSON.stringify({ email: this.person.email, password: devPassword(this.person.email) }),
+        headers: { "content-type": "application/json", origin: authOrigin },
+        method: "POST",
+      });
+      if (response.status !== 429) break;
+      const wait = Number(response.headers.get("x-retry-after") ?? response.headers.get("retry-after") ?? "10");
+      log(`  sign-in rate limited for ${this.person.email}, waiting ${wait}s`);
+      await sleep((Number.isFinite(wait) && wait > 0 ? wait + 1 : 11) * 1000);
+    }
+    if (response.status === 429) {
+      throw new Error(`Could not sign in as ${this.person.email}: still rate limited (HTTP 429) after retrying.`);
+    }
     if (!response.ok) {
       throw new Error(
         `Could not sign in as ${this.person.email} (HTTP ${response.status}). Is OPENMEET_DEV_LOGIN=1 set on ${baseUrl}?`,
