@@ -503,6 +503,8 @@ function SheetGrid({
   const [selection, setSelection] = useState<Selection>({ active: { col: 0, row: 0 }, anchor: { col: 0, row: 0 } });
   const [editing, setEditing] = useState<{ value: string; via: "cell" | "bar" } | null>(null);
   const draggingRef = useRef(false);
+  // Column where a run of Tabs started: Enter goes back to it on the next row.
+  const tabStartRef = useRef<number | null>(null);
   const range = rangeOf(selection);
   const activeKey = cellKey(selection.active.row, selection.active.col);
   const activeRaw = sheet.cells.get(activeKey) ?? "";
@@ -530,15 +532,14 @@ function SheetGrid({
     shareSelection(itemId, rangeLabel ? { kind: "cells", label: `${rangeLabel} selected`, range: rangeLabel, sheetId: sheet.id } : null);
   }, [itemId, rangeLabel, sheet.id]);
 
-  // Share my selection so others see it in my colour.
+  // Share my selection so others see it in my colour, only while I am in the
+  // sheet: a card that is merely on screen has no cursor.
   useEffect(() => {
-    provider.setAwarenessField("sheetSel", {
-      col: selection.active.col,
-      row: selection.active.row,
-      sheetId: sheet.id,
-      ...range,
-    });
-  }, [provider, range.c1, range.c2, range.r1, range.r2, selection.active.col, selection.active.row, sheet.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    provider.setAwarenessField(
+      "sheetSel",
+      chrome ? { col: selection.active.col, row: selection.active.row, sheetId: sheet.id, ...range } : null,
+    );
+  }, [chrome, provider, range.c1, range.c2, range.r1, range.r2, selection.active.col, selection.active.row, sheet.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => provider.setAwarenessField("sheetSel", null), [provider]);
   const remote = useAwarenessStates<SheetPresence>(provider);
 
@@ -610,7 +611,10 @@ function SheetGrid({
       }
       setEditing(null);
       const { col, row } = selection.active;
-      if (move === "down") moveTo({ col, row: row + 1 });
+      const tabStart = tabStartRef.current;
+      if (move === "right" || move === "left") tabStartRef.current = tabStart ?? col;
+      else if (move !== "none") tabStartRef.current = null;
+      if (move === "down") moveTo({ col: tabStart ?? col, row: row + 1 });
       if (move === "up") moveTo({ col, row: row - 1 });
       if (move === "right") moveTo({ col: col + 1, row });
       if (move === "left") moveTo({ col: col - 1, row });
@@ -721,9 +725,34 @@ function SheetGrid({
   };
 
   // ---- Keyboard -------------------------------------------------------------
+  /** Last column (in a row) or last row and column with something in them. */
+  const lastUsed = (inRow: number | null) => {
+    let lastRow = 0;
+    let lastCol = 0;
+    sheet.cells.forEach((value, key) => {
+      const [cellRow, cellCol] = key.split(",").map(Number);
+      if (!value || (inRow !== null && cellRow !== inRow)) return;
+      lastRow = Math.max(lastRow, cellRow);
+      lastCol = Math.max(lastCol, cellCol);
+    });
+    return { col: lastCol, row: lastRow };
+  };
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     const mod = event.metaKey || event.ctrlKey;
     const { col, row } = selection.active;
+    // Moving around ends a run of Tabs; typing into the next cell does not.
+    if (/^(Arrow|Home|End|Page|Escape)/.test(event.key)) tabStartRef.current = null;
+    if (event.key === "Home") {
+      event.preventDefault();
+      moveTo(mod ? { col: 0, row: 0 } : { col: 0, row }, event.shiftKey);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      moveTo(mod ? lastUsed(null) : { col: lastUsed(row).col, row }, event.shiftKey);
+      return;
+    }
     if (mod && !event.altKey) {
       const key = event.key.toLowerCase();
       if (key === "b") {
@@ -759,13 +788,18 @@ function SheetGrid({
     }
     if (event.key === "Tab") {
       event.preventDefault();
+      tabStartRef.current = tabStartRef.current ?? col;
       moveTo({ col: col + (event.shiftKey ? -1 : 1), row });
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      if (canEdit && !event.shiftKey) setEditing({ value: activeRaw, via: "cell" });
-      else moveTo({ col, row: row + (event.shiftKey ? -1 : 1) });
+      if (canEdit && !event.shiftKey && tabStartRef.current === null) setEditing({ value: activeRaw, via: "cell" });
+      else {
+        const start = tabStartRef.current;
+        tabStartRef.current = null;
+        moveTo({ col: start ?? col, row: row + (event.shiftKey ? -1 : 1) });
+      }
       return;
     }
     if (event.key === "F2" && canEdit) {
@@ -811,6 +845,7 @@ function SheetGrid({
     const point = pointFromEvent(event);
     if (!point) return;
     if (editing) commitEdit("none");
+    tabStartRef.current = null;
     event.preventDefault();
     const thread = commentCells.get(cellKey(point.row, point.col));
     if (thread && !event.shiftKey) comments.setActiveThreadId(thread.id);
@@ -897,7 +932,7 @@ function SheetGrid({
     const box = cellBox(row, col);
     const comment = commentCells.get(key);
     const suggested = frozenRow ? undefined : suggestedCells.get(key);
-    const selectedInFrozen = frozenRow && range.r1 === 0 && col >= range.c1 && col <= range.c2;
+    const selectedInFrozen = chrome && frozenRow && range.r1 === 0 && col >= range.c1 && col <= range.c2;
     return (
       <div
         className={cn(
@@ -946,14 +981,15 @@ function SheetGrid({
     return { height: bottom.top + bottom.height - top.top, left: top.left, top: top.top, width: bottom.left + bottom.width - top.left };
   })();
 
-  const remoteSelections = [...remote.values()]
-    .filter((state) => state.user && state.sheetSel && state.sheetSel.sheetId === sheet.id)
-    .map((state) => {
+  const remoteSelections = [...remote.entries()]
+    .filter(([, state]) => state.user && state.sheetSel && state.sheetSel.sheetId === sheet.id)
+    .map(([clientId, state]) => {
       const selected = state.sheetSel!;
       const top = cellBox(Math.min(selected.r1, rows - 1), Math.min(selected.c1, cols - 1));
       const bottom = cellBox(Math.min(selected.r2, rows - 1), Math.min(selected.c2, cols - 1));
       return {
         box: { height: bottom.top + bottom.height - top.top, left: top.left, top: top.top, width: bottom.left + bottom.width - top.left },
+        clientId,
         user: state.user!,
       };
     });
@@ -1098,12 +1134,12 @@ function SheetGrid({
           <div className="relative" style={{ height: totalHeight + 8, width: totalWidth }}>
             {bodyRows.map((row) => visibleCols.map((col) => renderCell(row, col, false)))}
 
-            {remoteSelections.map(({ box, user }) => (
+            {remoteSelections.map(({ box, clientId, user }) => (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute z-[5] border-2"
                 data-testid="space-sheet-remote-selection"
-                key={user.id}
+                key={clientId}
                 style={{ ...box, backgroundColor: `${user.color}14`, borderColor: user.color }}
               >
                 <span
@@ -1115,7 +1151,9 @@ function SheetGrid({
               </div>
             ))}
 
-            <div aria-hidden="true" className="pointer-events-none absolute z-[6] border-2 border-primary bg-primary/[0.06]" style={selectionBox} />
+            {chrome ? (
+              <div aria-hidden="true" className="pointer-events-none absolute z-[6] border-2 border-primary bg-primary/[0.06]" style={selectionBox} />
+            ) : null}
             {rangeLabel && chrome && canEdit && !editing ? (
               <button
                 className="absolute z-[12] inline-flex h-7 items-center gap-1 rounded-full border border-border bg-dialog px-2.5 text-xs font-medium text-foreground shadow-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
@@ -1180,7 +1218,7 @@ function SheetGrid({
           >
             <div className="relative h-full" style={{ width: viewport.width }}>
               {visibleCols.map((col) => renderCell(0, col, true))}
-              {range.r1 === 0 ? (
+              {chrome && range.r1 === 0 ? (
                 <div
                   aria-hidden="true"
                   className="absolute top-0 z-[2] border-2 border-primary"
@@ -1199,7 +1237,7 @@ function SheetGrid({
         {/* Column headers */}
         <div className="absolute left-0 right-0 top-0 z-[9] overflow-hidden" style={{ height: HEADER_HEIGHT }}>
           {visibleCols.map((col) => {
-            const selected = col >= range.c1 && col <= range.c2;
+            const selected = chrome && col >= range.c1 && col <= range.c2;
             return (
               <div
                 className={cn(
@@ -1227,7 +1265,7 @@ function SheetGrid({
         {/* Row headers */}
         <div className="pointer-events-none absolute bottom-0 left-0 z-[7] overflow-hidden" style={{ top: HEADER_HEIGHT, width: ROW_HEADER_WIDTH }}>
           {bodyRows.map((row) => {
-            const selected = row >= range.r1 && row <= range.r2;
+            const selected = chrome && row >= range.r1 && row <= range.r2;
             return (
               <div
                 className={cn(
@@ -1245,7 +1283,7 @@ function SheetGrid({
             <div
               className={cn(
                 "absolute left-0 top-0 z-[1] border-b border-r border-border bg-surface-2 text-center text-[11px] leading-[27px] text-muted-foreground shadow-[0_1px_0_var(--border-prominent)] dark:bg-[#1c1c1c]",
-                range.r1 === 0 && "text-foreground",
+                chrome && range.r1 === 0 && "text-foreground",
               )}
               style={{ height: ROW_HEIGHT, width: ROW_HEADER_WIDTH }}
             >
