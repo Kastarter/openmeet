@@ -22,6 +22,11 @@
 #   --upgrade           Refresh compose files, pull new images, restart.
 #   --build PATH        Build images from an OpenMeet checkout instead of pulling.
 #   --set KEY=VALUE     Write KEY=VALUE into .env (repeatable).
+#   --with-recording    Run server-side call recording (LiveKit Egress and
+#                       Redis, compose profile "recording"). Needs 2-4 CPU
+#                       cores per recording; test it on the real server.
+#                       Without it the host's browser records. Same as
+#                       --set LIVEKIT_EGRESS_ENABLED=true; =false turns it off.
 #   --project NAME      Docker Compose project name (default: openmeet).
 #   --http-port N       Host port for HTTP (default 80).
 #   --https-port N      Host port for HTTPS (default 443).
@@ -44,6 +49,7 @@ HTTP_PORT=""
 HTTPS_PORT=""
 START=1
 ASSUME_YES=0
+WITH_RECORDING=0
 EXTRA_SETTINGS=()
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -51,7 +57,7 @@ info() { printf '  %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
-usage() { sed -n '2,32p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -62,6 +68,7 @@ while [[ $# -gt 0 ]]; do
     --upgrade) UPGRADE=1; shift ;;
     --build) BUILD_SRC="${2:?--build needs a path}"; shift 2 ;;
     --set) EXTRA_SETTINGS+=("${2:?--set needs KEY=VALUE}"); shift 2 ;;
+    --with-recording) WITH_RECORDING=1; shift ;;
     --project) PROJECT="${2:?--project needs a value}"; shift 2 ;;
     --http-port) HTTP_PORT="${2:?--http-port needs a value}"; shift 2 ;;
     --https-port) HTTPS_PORT="${2:?--https-port needs a value}"; shift 2 ;;
@@ -212,6 +219,44 @@ for setting in "${EXTRA_SETTINGS[@]+"${EXTRA_SETTINGS[@]}"}"; do
   env_set "${setting%%=*}" "${setting#*=}"
 done
 
+# --- Server-side recording (LiveKit Egress, opt-in) ------------------------------
+# LIVEKIT_EGRESS_ENABLED is the switch. It keeps three things in step: the
+# "recording" compose profile (egress + redis), LiveKit's Redis address, and
+# the app's RECORDING_MODE=auto choice (Egress, else the host's browser).
+
+set_profile() {
+  # set_profile NAME on|off: add or remove NAME in COMPOSE_PROFILES.
+  local name="$1" state="$2" current profile updated=""
+  current="$(env_get COMPOSE_PROFILES | tr -d ' ')"
+  local IFS=','
+  for profile in ${current}; do
+    [[ -z "${profile}" || "${profile}" == "${name}" ]] && continue
+    updated="${updated:+${updated},}${profile}"
+  done
+  [[ "${state}" == on ]] && updated="${updated:+${updated},}${name}"
+  [[ "${updated}" == "${current}" ]] || env_set COMPOSE_PROFILES "${updated}"
+}
+
+[[ "${WITH_RECORDING}" -eq 1 ]] && env_set LIVEKIT_EGRESS_ENABLED true
+egress_setting="$(env_get LIVEKIT_EGRESS_ENABLED | tr '[:upper:]' '[:lower:]' | tr -d ' ')"
+# An older install that turned the profile on by hand keeps it.
+if [[ -z "${egress_setting}" && ",$(env_get COMPOSE_PROFILES | tr -d ' ')," == *,recording,* ]]; then
+  egress_setting=true
+  env_set LIVEKIT_EGRESS_ENABLED true
+fi
+case "${egress_setting}" in
+  true|1|yes|on)
+    RECORDING_ON=1
+    set_profile recording on
+    env_set LIVEKIT_REDIS_ADDRESS redis:6379
+    ;;
+  *)
+    RECORDING_ON=0
+    set_profile recording off
+    [[ -z "$(env_get LIVEKIT_REDIS_ADDRESS)" ]] || env_set LIVEKIT_REDIS_ADDRESS ""
+    ;;
+esac
+
 # --- Compose files -----------------------------------------------------------
 
 script_dir=""
@@ -274,6 +319,12 @@ fi
 
 # --- Start -------------------------------------------------------------------
 
+# Recording turned off: stop Egress and Redis from an earlier run (services
+# outside the active profiles are not orphans, so `up` leaves them running).
+if [[ "${RECORDING_ON}" -eq 0 ]]; then
+  compose --profile recording rm --stop --force egress redis >/dev/null 2>&1 || true
+fi
+
 bold "Starting OpenMeet (first start takes a few minutes while Rocket.Chat initialises)"
 compose up -d --remove-orphans --wait --wait-timeout 600 || {
   warn "some services are not healthy yet. Check: cd ${INSTALL_DIR} && docker compose ps && docker compose logs --tail 50"
@@ -298,4 +349,11 @@ info "2. Open ${public_url}, sign in with your name, email and the access code."
 info "3. Admin rights: add Microsoft Entra sign-in (ENTRA_* in .env) and list"
 info "   admin emails in OPENMEET_ADMIN_EMAILS, then run: docker compose up -d"
 info "4. AI notes and assistant: set the LLM values from .env.example in .env."
+if [[ "${RECORDING_ON}" -eq 1 ]]; then
+  info "5. Recording: LiveKit Egress records on this server. Record one short test call;"
+  info "   Egress needs this server to reach its own public IP."
+else
+  info "5. Recording: the host's browser records calls. For server-side recording"
+  info "   (LiveKit Egress), re-run the installer with --with-recording."
+fi
 info "Upgrade later with: bash install.sh --upgrade (or re-run the curl command with --upgrade)."

@@ -237,7 +237,7 @@ egress_compose() {
 
 start_egress() {
   egress_compose up -d >/dev/null
-  printf 'Egress and Redis started (recordings: RECORDING_MODE=auto or egress)\n'
+  printf 'Egress and Redis started (set LIVEKIT_EGRESS_ENABLED=true in apps/web/.env.local so RECORDING_MODE=auto uses it)\n'
 }
 
 stop_egress() {

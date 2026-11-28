@@ -12,9 +12,12 @@ import {
   isRecordingStale,
   normalizeRecordingContentType,
   parseMaxRecordingSeconds,
+  parseEgressEnabled,
   parsePartSequence,
   pickRecorderMimeType,
   recorderTransition,
+  RECORDING_DISABLED_MESSAGE,
+  recordingPermission,
   recordingLimitReached,
   recordingObjectKey,
   recordingPartKey,
@@ -23,8 +26,41 @@ import {
   resolveRecordingMode,
 } from "../lib/recording/live-recording.mjs";
 
+test("auto picks Egress only when the Egress service is configured", () => {
+  const own = { hosted: false, liveKitServer: true, storage: true };
+  // No LIVEKIT_EGRESS_ENABLED (the compose profile is off): the host's browser records.
+  assert.equal(resolveRecordingMode({ ...own, requested: "auto" }), "browser");
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: false }), "browser");
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: true, requested: "auto" }), "egress");
+  // Explicit choices and off still win.
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: false, requested: "egress" }), "egress");
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: true, requested: "browser" }), "browser");
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: true, requested: "off" }), "off");
+  assert.equal(resolveRecordingMode({ ...own, egressEnabled: true, storage: false }), "off");
+  // A hosted LiveKit never has Egress.
+  assert.equal(resolveRecordingMode({ egressEnabled: true, hosted: true, liveKitServer: false, storage: true }), "browser");
+
+  for (const value of ["true", "TRUE", " 1 ", "yes", "on"]) assert.equal(parseEgressEnabled(value), true, value);
+  for (const value of [undefined, "", "false", "0", "no", "off", "enabled"]) {
+    assert.equal(parseEgressEnabled(value), false, String(value));
+  }
+});
+
+test("recording permission: deployment mode, then the org switch, then the host role", () => {
+  assert.deepEqual(recordingPermission({ mode: "browser", organizationAllowed: true, role: "host" }), {
+    allowed: true,
+    reason: null,
+  });
+  assert.equal(recordingPermission({ mode: "browser", organizationAllowed: false, role: "host" }).reason, "recording_disabled");
+  assert.equal(recordingPermission({ mode: "egress", organizationAllowed: true, role: "participant" }).reason, "host_required");
+  // RECORDING_MODE=off overrides the org switch.
+  assert.equal(recordingPermission({ mode: "off", organizationAllowed: true, role: "host" }).reason, "recording_unavailable");
+  assert.equal(recordingPermission({ mode: "off", organizationAllowed: false, role: "host" }).reason, "recording_unavailable");
+  assert.match(RECORDING_DISABLED_MESSAGE, /turned off for your organization/);
+});
+
 test("recording mode follows the LiveKit backend and storage", () => {
-  const base = { hosted: false, liveKitServer: true, storage: true };
+  const base = { egressEnabled: true, hosted: false, liveKitServer: true, storage: true };
   assert.equal(resolveRecordingMode({ ...base, requested: undefined }), "egress");
   assert.equal(resolveRecordingMode({ ...base, hosted: true, liveKitServer: false }), "browser");
   assert.equal(resolveRecordingMode({ ...base, requested: "browser" }), "browser");
@@ -235,4 +271,62 @@ test("routes keep the access rules: host-only writes, chunk owner checks, signed
   const migration = await read("prisma/migrations/20261127130000_live_call_recording/migration.sql");
   assert.match(migration, /CREATE UNIQUE INDEX "Recording_one_live_capture_per_meeting"/);
   assert.doesNotMatch(migration, /DROP |ALTER COLUMN/);
+});
+
+test("the org switch: start refuses with 403, state hides the control, off stops and saves", async () => {
+  const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+  const [state, service, orgAdmin, config, schema, migration] = await Promise.all([
+    read("app/api/meetings/[id]/recording/route.ts"),
+    read("lib/recording/live-recordings.ts"),
+    read("lib/org-admin/service.ts"),
+    read("lib/recording/config.ts"),
+    read("prisma/schema.prisma"),
+    read("prisma/migrations/20261128090000_org_recording_allowed/migration.sql"),
+  ]);
+  // GET: canRecord comes from the shared permission rule.
+  assert.match(state, /recordingPermission\(\{ mode, organizationAllowed, role: access\.role \}\)/);
+  assert.match(state, /disabledByOrganization: !organizationAllowed/);
+  // POST start: 403 with the clear message, before the rate limit.
+  assert.ok(state.indexOf('"recording_disabled"') < state.indexOf("consumeRateLimit({"));
+  assert.match(state, /error: "recording_disabled", message: RECORDING_DISABLED_MESSAGE \}, 403/);
+  // Stop never checks the switch, so a recording can always be ended and saved.
+  assert.doesNotMatch(state.slice(state.indexOf("const stopped = await stopMeetingRecording")), /isRecordingAllowedForMeeting/);
+  // The service refuses too, and the sweep stops captures that raced the switch.
+  assert.match(service, /new RecordingError\("recording_disabled", 403, RECORDING_DISABLED_MESSAGE\)/);
+  assert.match(service, /const disallowed = [^\n]+isRecordingAllowedForMeeting\(row\.meetingId\)/);
+  // Turning it off stops (finalizes) live captures; nothing is deleted.
+  const stopOrg = service.slice(service.indexOf("export async function stopOrganizationRecordings"));
+  assert.match(stopOrg.slice(0, 1200), /stopMeetingRecording\(/);
+  assert.doesNotMatch(stopOrg.slice(0, 1200), /deletedAt|deleteRecordingObjects/);
+  assert.match(orgAdmin, /allowed \? \[\] : await stopOrganizationRecordings\(organizationId\)/);
+  // Egress only when configured.
+  assert.match(config, /parseEgressEnabled\(process\.env\.LIVEKIT_EGRESS_ENABLED\)/);
+  // Default on, additive migration.
+  assert.match(schema, /recordingAllowed Boolean\s+@default\(true\)/);
+  assert.match(migration, /ADD COLUMN "recordingAllowed" BOOLEAN NOT NULL DEFAULT true/);
+  // The only drop is the audit check, re-added wider in the same statement.
+  assert.deepEqual(migration.match(/DROP [^\n]+/g), ['DROP CONSTRAINT "OrgAdminAudit_action_check",']);
+  for (const action of ["member.deactivated", "member.demoted", "member.promoted", "member.reactivated"]) {
+    assert.match(migration, new RegExp(`'${action.replace(".", "\\.")}'`));
+  }
+  assert.match(migration, /'settings\.recording_allowed'/);
+  assert.doesNotMatch(migration, /ALTER COLUMN|UPDATE |DELETE /);
+});
+
+test("deploy: Egress and Redis are opt-in behind the recording profile", async () => {
+  const read = (path) => readFile(new URL(`../../../${path}`, import.meta.url), "utf8");
+  const [compose, install, envExample] = await Promise.all([
+    read("deploy/docker-compose.yml"),
+    read("scripts/install.sh"),
+    read("deploy/.env.example"),
+  ]);
+  const block = (name) => compose.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]+?)\\n\\n`))?.[1] ?? "";
+  assert.match(block("egress"), /profiles: \["recording"\]/);
+  assert.match(block("redis"), /profiles: \["recording"\]/);
+  // LiveKit starts without Redis when the profile is off.
+  assert.match(block("livekit"), /address: "\$\{LIVEKIT_REDIS_ADDRESS:-\}"/);
+  assert.match(block("livekit"), /redis:\n\s+condition: service_healthy\n\s+required: false/);
+  assert.match(install, /--with-recording\)/);
+  assert.match(install, /LIVEKIT_EGRESS_ENABLED/);
+  assert.match(envExample, /^LIVEKIT_EGRESS_ENABLED=/m);
 });

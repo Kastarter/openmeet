@@ -13,6 +13,10 @@
 #   3478/udp                   LiveKit TURN, only used when LIVEKIT_TURN_ENABLED=true
 # Postgres, MongoDB, Rocket.Chat, Redis, Egress and object storage stay on the
 # internal network.
+#
+# Optional services (compose profiles, set COMPOSE_PROFILES in .env):
+#   captions    meeting-agent: live captions, transcript, spoken translation
+#   recording   egress + redis: server-side call recording (install.sh --with-recording)
 
 name: ${COMPOSE_PROJECT_NAME:-openmeet}
 
@@ -175,10 +179,12 @@ services:
           auto_create: false
           empty_timeout: 300
           departure_timeout: 20
-        # Egress (call recording) finds LiveKit through Redis and reports
-        # finished recordings to the portal through this webhook.
+        # Egress (call recording, profile "recording") finds LiveKit through
+        # Redis: LIVEKIT_REDIS_ADDRESS=redis:6379 with the profile on. Empty
+        # (the default) runs LiveKit on its own. Finished recordings reach
+        # the portal through this webhook.
         redis:
-          address: redis:6379
+          address: "${LIVEKIT_REDIS_ADDRESS:-}"
         webhook:
           api_key: ${LIVEKIT_API_KEY}
           urls:
@@ -186,8 +192,10 @@ services:
         logging:
           level: info
     depends_on:
+      # Only when the "recording" profile runs Redis.
       redis:
         condition: service_healthy
+        required: false
     ports:
       # Media ports are advertised to browsers as-is, so host and container
       # ports must match.
@@ -200,9 +208,10 @@ services:
       timeout: 5s
       retries: 20
 
-  # LiveKit's message bus for Egress.
+  # LiveKit's message bus for Egress. Nothing else uses it.
   redis:
     image: redis:7.4-alpine
+    profiles: ["recording"]
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck:
@@ -211,12 +220,19 @@ services:
       timeout: 5s
       retries: 10
 
-  # Call recording (RECORDING_MODE=auto or egress): composites the room in a
-  # headless Chrome and uploads an MP4 straight to the storage bucket. Plan on
-  # 2-4 CPU cores per recording in progress. Set RECORDING_MODE=off in .env to
-  # hide recording and stop this service (docker compose stop egress).
+  # Server-side call recording. Off by default; without it the host's browser
+  # records. Turn it on with install.sh --with-recording, or in .env:
+  #   COMPOSE_PROFILES=recording        (comma-separate with captions)
+  #   LIVEKIT_EGRESS_ENABLED=true       tells the app Egress is there
+  #   LIVEKIT_REDIS_ADDRESS=redis:6379  LiveKit and Egress meet in Redis
+  # then run: docker compose up -d
+  # Composites the room in a headless Chrome and uploads an MP4 straight to
+  # the storage bucket. Plan on 2-4 CPU cores per recording in progress. Test
+  # it on the real Linux server: Egress reaches LiveKit media on the server's
+  # own public IP, so the host must route that address back to itself.
   egress:
     image: livekit/egress:v1.11.0
+    profiles: ["recording"]
     restart: unless-stopped
     depends_on:
       livekit:

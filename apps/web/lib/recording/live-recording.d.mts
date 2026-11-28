@@ -18,11 +18,21 @@ export declare function recordingObjectKey(slug: string, recordingId: string, ex
 export declare function recordingPartKey(objectKey: string, sequence: number): string;
 export declare function parsePartSequence(value: unknown): number | null;
 export declare function resolveRecordingMode(input: {
+  egressEnabled?: boolean;
   hosted: boolean;
   liveKitServer: boolean;
   requested?: string | null;
   storage: boolean;
 }): RecordingMode;
+export declare function parseEgressEnabled(value: unknown): boolean;
+export declare function recordingPermission(input: {
+  mode: RecordingMode;
+  organizationAllowed: boolean;
+  role: string;
+}):
+  | { allowed: true; reason: null }
+  | { allowed: false; reason: "host_required" | "recording_disabled" | "recording_unavailable" };
+export declare const RECORDING_DISABLED_MESSAGE: string;
 export declare function parseMaxRecordingSeconds(value: unknown): number;
 
 type Instant = Date | number | null | undefined;

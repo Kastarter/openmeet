@@ -87,7 +87,7 @@ Click any attachment to open it in a full-screen viewer: images, PDF, video, aud
 
 ### Meetings
 
-Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. Hosts can record a call: everyone in it sees a "Recording" indicator, and the file plays from the meeting notes. On your own LiveKit server the bundled LiveKit Egress service records; on a hosted LiveKit without Egress the host's browser records and uploads every two seconds (keep that tab open).
+Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. Hosts can record a call: everyone in it sees a "Recording" indicator, and the file plays from the meeting notes. By default the host's browser records and uploads every two seconds (keep that tab open); on your own server you can add LiveKit Egress for server-side recording with `install.sh --with-recording`. Organization admins can turn recording off for their organization.
 
 ### Live captions and translation
 
@@ -250,7 +250,8 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | `WEB_SEARCH_PROVIDER` | Web research for OpenMeet AI and Meeting AI: `searxng` (bundled), `brave`, `tavily`, or `off` |
 | `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode, off by default |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage |
-| `RECORDING_MODE`, `RECORDING_MAX_MINUTES` | Call recording: `auto` (Egress on your own LiveKit, the host's browser on a hosted one), `egress`, `browser` or `off`; default 240 minute cap |
+| `RECORDING_MODE`, `RECORDING_MAX_MINUTES` | Call recording: `auto` (Egress when `LIVEKIT_EGRESS_ENABLED=true`, otherwise the host's browser), `egress`, `browser` or `off`; default 240 minute cap |
+| `LIVEKIT_EGRESS_ENABLED` | `true` when the LiveKit Egress service runs (`install.sh --with-recording`); off by default |
 | `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_EMAIL_FROM` | Optional invite email |
 | `AGENTS_SECRET_KEY` | Key that seals agent secrets at rest |
 

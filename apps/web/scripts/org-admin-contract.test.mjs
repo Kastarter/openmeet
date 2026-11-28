@@ -196,6 +196,35 @@ test("every role and lifecycle mutation writes an organization admin audit row",
   assert.match(service, /changed: true/);
 });
 
+test("the Allow recording switch is admin-only, locked, audited, and stops live recordings after commit", async () => {
+  const [service, actions, page, settings] = await Promise.all([
+    source("lib/org-admin/service.ts"),
+    source("app/(portal)/admin/actions.ts"),
+    source("app/(portal)/admin/page.tsx"),
+    source("app/(portal)/admin/org-settings.tsx"),
+  ]);
+  const fn = service.slice(service.indexOf("export async function setOrgRecordingAllowed"));
+  assert.match(fn, /await lockOrganization\(transaction, organizationId\)/);
+  assert.match(fn, /await requireOrgAdmin\(actorUserId, organizationId, transaction\)/);
+  assert.match(fn, /transaction\.orgAdminAudit\.create/);
+  assert.match(fn, /action: ORG_ADMIN_ACTIONS\.recordingSetting/);
+  assert.match(service, /recordingSetting: "settings\.recording_allowed"/);
+  // Idempotent saves are audited too (changed: false), like role changes.
+  assert.match(fn, /const changed = current\.recordingAllowed !== allowed/);
+  // Live recordings are stopped only after the transaction committed.
+  assert.ok(
+    fn.indexOf("await prisma.$transaction") < fn.indexOf("stopOrganizationRecordings(organizationId)"),
+  );
+  assert.match(service.slice(service.indexOf("export async function getOrgSettings")), /await requireOrgAdmin\(userId, organizationId\)/);
+  // The action re-derives the actor from the session and runs finalize after the response.
+  assert.match(actions, /setOrgRecordingAllowedAction[\s\S]+requireCurrentUser\(\)/);
+  assert.match(actions, /typeof allowed !== "boolean"/);
+  assert.match(actions, /after\(finalize\)/);
+  assert.match(page, /getOrgSettings\(/);
+  assert.match(settings, /label="Allow recording"/);
+  assert.match(settings, /notifySaved\(\)/);
+});
+
 test("admin email bootstrap normalizes input, promotes idempotently, and never demotes", async () => {
   assert.deepEqual(
     [...bootstrapAdminEmails(" Operator@Example.com, second@example.com,operator@example.com ")],
