@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { displayLocale } from "@/lib/display-locale";
 import { Temporal } from "temporal-polyfill";
 import {
   addDaysToDate,
@@ -2408,6 +2409,10 @@ export function MeetingForm({
             disabled={disabled}
             endInvalid={Boolean(errors.end)}
             id={`${idPrefix}-start`}
+            // Same locale as the calendar's event dialog; without it the field
+            // followed the browser and switched to "Sat 28 Nov" and "16:30"
+            // when the meeting toggle swapped in this form.
+            locale={displayLocale(false)}
             minDate={minStartDate}
             onChange={(next) =>
               onChange({

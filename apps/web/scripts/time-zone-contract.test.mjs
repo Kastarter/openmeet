@@ -18,3 +18,12 @@ test("a person without a time zone gets the browser's, never replacing a chosen 
   const runtime = await read("lib/agents/runtime.ts");
   assert.match(runtime, /Tool results give times as UTC instants\. Always state dates and times in/u);
 });
+
+test("the meeting form's date and time field uses the calendar's display locale", async () => {
+  // Turning on "Add OpenMeet video meeting" swaps in the meeting form; without
+  // a locale it followed the browser and showed "16:30" next to "4:30 PM".
+  const form = await read("components/meeting-form/meeting-form.tsx");
+  assert.match(form, /<DateTimeRangeField[\s\S]*?locale=\{displayLocale\(false\)\}/u);
+  const calendar = await read("components/calendar-workspace.tsx");
+  assert.match(calendar, /<DateTimeRangeField[\s\S]*?locale=\{displayLocale\(false\)\}/u);
+});
