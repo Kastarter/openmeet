@@ -5,7 +5,7 @@
 <h1 align="center">OpenMeet</h1>
 
 <p align="center">
-  Chat, meetings, calendar and AI for your team, on your own server.
+  Chat, meetings, shared canvases, calendar and AI notes for your team, on your own server.
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
+  <a href="#known-limits">Known limits</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#local-development">Development</a> ·
   <a href="docs/deploy.md">Deploy guide</a> ·
@@ -26,25 +27,20 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/hero-chat.png" width="900" alt="OpenMeet chat with a channel and an open thread">
+  <img src="docs/images/hero-chat.png" width="900" alt="A channel about a product launch with a thread open on the right">
 </p>
 
 ---
 
-## Why OpenMeet
+OpenMeet is a self-hosted replacement for Slack or Teams: channels and DMs on [Rocket.Chat](https://www.rocket.chat), video calls on [LiveKit](https://livekit.io), a Space (shared canvas) for every meeting, a calendar, and AI that writes notes and answers from your own data.
 
-- **One app instead of four.** Channels and DMs, video meetings, a shared calendar and meeting notes live in the same place and link to each other.
-- **Your server, your data.** Messages, recordings, transcripts and notes stay in your Postgres and object storage. One command installs the whole stack on a Linux VM.
-- **AI that knows your work.** OpenMeet AI answers from your chats, meetings and calendar. Live captions translate English and Arabic during calls, and notes are written when the call ends.
-- **Bring any model.** Every AI call goes through one provider interface: Amazon Bedrock or any OpenAI-compatible server, including models you run yourself.
-- **Open to agents.** Bring your own agent in any language: OpenMeet sends it signed events and it replies through the API. You can also build one without code, and OpenMeet is an MCP server for desktop AI clients.
-- **Open source.** AGPL-3.0. No seat limits, no feature tiers.
-
----
+- **One app.** Chat, calls, Spaces, calendar and notes link to each other. A call started in a DM posts a card that turns into a link to the notes when it ends.
+- **Your server.** Messages, recordings, transcripts and files stay in your Postgres and S3-compatible storage. One script installs the whole stack on a Linux VM.
+- **Any model.** Every AI call goes through one interface: Amazon Bedrock or any OpenAI-compatible server, including models you run yourself.
+- **Open to agents.** Connect your own agent over signed webhooks, build one without code, or use OpenMeet as an MCP server.
+- **AGPL-3.0.** No seat limits and no paid tier.
 
 ## Quick start
-
-### One-line install
 
 On a Linux VM with Docker and a domain pointing at it:
 
@@ -53,15 +49,17 @@ curl -fsSL https://raw.githubusercontent.com/Kastarter/openmeet/main/scripts/ins
   | bash -s -- --domain meet.example.com --email admin@example.com
 ```
 
-The installer writes `docker-compose.yml`, a `Caddyfile` and a `.env` with generated secrets, starts every service with automatic HTTPS, and prints the URL and your team access code. Sign in with your name, email and that code, then make yourself the first admin from the install directory (`/opt/openmeet`, or `~/openmeet` without root):
+The installer writes `docker-compose.yml`, a `Caddyfile` and a `.env` with generated secrets into `/opt/openmeet` (or `~/openmeet` without root), starts every service with automatic HTTPS, and prints the URL and your team access code. Sign in with your name, email and that code, then make yourself the first admin:
 
 ```sh
-docker compose exec worker node scripts/make-admin.mjs admin@example.com
+cd /opt/openmeet && docker compose exec worker node scripts/make-admin.mjs admin@example.com
 ```
 
-Run the installer again with `--upgrade` to update. See the [deploy guide](docs/deploy.md) for ports, sizing, backups, optional captions and recording, and a [local test install](docs/deploy.md#local-test-of-the-full-stack) on a Mac or Linux machine.
+Run the installer again with `--upgrade` to update. If the container images cannot be pulled (private GHCR packages), clone the repository on the server and run `scripts/install.sh --build .`.
 
-### Other ways to deploy
+### Self-hosting
+
+The [deploy guide](docs/deploy.md) covers ports, sizing, backups, upgrades, live captions, server-side recording, hosted LiveKit and a [local test of the full stack](docs/deploy.md#local-test-of-the-full-stack). Other ways to run it:
 
 | Where | How |
 | --- | --- |
@@ -69,11 +67,7 @@ Run the installer again with `--upgrade` to update. See the [deploy guide](docs/
 | Docker Compose by hand | [`deploy/docker-compose.yml`](deploy/docker-compose.yml) with [`deploy/.env.example`](deploy/.env.example) |
 | Render (no UDP, so calls need LiveKit Cloud) | [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Kastarter/openmeet) |
 
-Images: `ghcr.io/kastarter/openmeet-web` and `ghcr.io/kastarter/openmeet-worker`, for amd64 and arm64.
-
-### Desktop app
-
-Download the installer for macOS (universal), Windows or Linux from [Releases](https://github.com/Kastarter/openmeet/releases). The app asks for your server address once, then opens your team's OpenMeet with native notifications, a dock badge and `openmeet://` meeting links.
+Images: `ghcr.io/kastarter/openmeet-web` and `ghcr.io/kastarter/openmeet-worker`, for amd64 and arm64. The `main` tag follows the main branch; `latest` exists once a version is tagged.
 
 ---
 
@@ -81,55 +75,74 @@ Download the installer for macOS (universal), Windows or Linux from [Releases](h
 
 ### Chat
 
-Channels, direct messages and group conversations with threads in a side panel, reactions, mentions, file uploads, voice messages, pinned and starred messages, unread counts and search. Formatting shows as you type, each conversation keeps its own draft, and room events read as plain lines with names ("Maya Chen added Alex Morgan and Jordan Park"). Messages from the same person are grouped, and the composer keeps files as chips until you send.
+Channels, DMs and group conversations with threads in a side panel, reactions, mentions, file uploads, voice messages, pinned and starred messages, unread counts and search. Each conversation keeps its draft, and the composer holds files as chips until you send. Room events read as plain lines with names.
 
 <p align="center"><img src="docs/images/chat-thread.gif" width="820" alt="Replying in a thread"></p>
 
-### File preview
-
-Click any attachment to open it in a full-screen viewer: images, PDF, video, audio, text, code, Markdown, JSON and CSV in the browser, and Word, PowerPoint and spreadsheets converted on your server. Arrow keys move between every file in the conversation. The side panel shows the file's thread with a reply box, so you can discuss a file without closing it.
+Click a file to open it in the viewer: images, PDF, video, audio, text, code, Markdown, JSON and CSV render in the browser; Word, PowerPoint and Excel files are converted to PDF by LibreOffice on your server. The side panel shows the file's thread.
 
 <p align="center"><img src="docs/images/file-preview.png" width="820" alt="File viewer showing a PDF next to its thread"></p>
 
+The call buttons in a conversation start a meeting and post a card. While the call runs the card says it is live and offers Join; after the call it opens the notes.
+
+<p align="center"><img src="docs/images/call-card.png" width="620" alt="An ended call card in a DM with a Notes link"></p>
+
 ### Meetings
 
-Video meetings on [LiveKit](https://livekit.io) with a pre-join screen, waiting room, screen share, hand raise, reactions, host controls and in-meeting chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar docked to the edge of the screen. Meeting links work for guests, who can use the meeting chat too, and invites go out by email with a calendar file. Hosts can record a call: everyone in it sees a "Recording" indicator, and the file plays from the meeting notes. By default the host's browser records and uploads every two seconds (keep that tab open); on your own server you can add LiveKit Egress for server-side recording with `install.sh --with-recording`. Organization admins can turn recording off for their organization.
+Calls run on LiveKit with a pre-join screen, waiting room, screen share, raised hands, reactions, host controls and in-call chat. Minimize a call to keep working in chat or the calendar; on a phone it becomes a bar at the edge of the screen. Meeting links work for guests, and invites go out by email with a calendar file when SMTP is set.
 
-### Live captions and translation
+**Recording.** Hosts record from the More menu. Everyone in the call sees a REC badge, and the file plays from the meeting notes. By default the host's browser records and uploads every two seconds, so the host keeps that tab open; `install.sh --with-recording` adds LiveKit Egress for server-side recording. Organization admins can turn recording off for everyone.
 
-Turn on captions and the meeting agent joins the call. Everyone picks the caption language they read and the language they want to hear. When an Arabic speaker talks, an English listener sees English captions and hears a translated voice, and the other way round. The full transcript is saved with speaker names.
+<p align="center">
+  <img src="docs/images/recording.png" width="49%" alt="A call with the REC badge and the Recording indicator">
+  <img src="docs/images/recording-playback.png" width="49%" alt="A recording playing on the meeting notes page">
+</p>
 
-<p align="center"><img src="docs/images/meeting-captions.gif" width="820" alt="Live captions translating Arabic speech into English"></p>
+<p align="center"><img src="docs/images/admin-recording.png" width="720" alt="The Allow recording switch on the Organization admin page"></p>
 
-### Meeting AI
+**OpenMeet AI in the meeting chat.** Start a message with `/agent` or mention `@agent` in a meeting's chat, in the call or in Chat (it is the same room). Everyone sees it working, the answer streams in, and files it writes appear as cards you can preview, download or open in the Space. It answers only from what everyone in that chat may see.
 
-Ask about anything said so far in the call. Answers cite the transcript lines they come from. Meeting AI can also look things up on the web and write a file for the meeting, such as an agenda or a brief, which appears in the meeting's files.
+<p align="center"><img src="docs/images/meeting-agent.png" width="820" alt="OpenMeet AI answering @agent in the in-call chat with a Word document card"></p>
+
+**Meeting AI.** A private panel in the call answers questions about what has been said, cites the transcript lines it used, can search the web, and can write a file for the meeting.
 
 <p align="center"><img src="docs/images/meeting-ai.png" width="820" alt="Meeting AI answering a question about the call"></p>
 
+**Live captions and translation.** With a speech provider configured, the meeting agent joins the call, captions each speaker, and translates between English and Arabic, as text and as a spoken voice. The transcript is saved with speaker names.
+
+<p align="center"><img src="docs/images/meeting-captions.gif" width="820" alt="Live captions translating Arabic speech into English"></p>
+
 ### Spaces
 
-Every meeting has a Space: a shared canvas where everyone sees the same files, each other's cursors and comments. Files live right on the canvas: double-click a doc or sheet to edit it together in real time, or a PDF to scroll, select and highlight text. Comments pin to text, cells or a spot on a page and open as small popovers next to their pin. A tool bar adds shapes, sticky notes, text, marker strokes and arrows that stay attached to what they point at, with box select, copy and paste, and undo. Ask OpenMeet AI about the file you are looking at: its edits arrive as suggestions anyone can accept or reject, and it can make new docs and sheets. During a call the Space keeps the call in a panel on the left, in Speaker, Gallery or Collapse view. Download any doc as Word, PDF or Markdown and any sheet as Excel or CSV. Guests can view and comment. Open it from the call, the meeting's files, a file in the meeting chat or the notes page.
+Every meeting has a Space: a canvas where everyone sees the same files, each other's cursors and comments. Docs and sheets are edited in place by several people at once, PDFs scroll and take text highlights, and comments pin to a spot on a page, to text or to a cell. The tool bar adds shapes, sticky notes, text, marker strokes and arrows that stay attached to what they point at. Download a doc as Word, PDF or Markdown and a sheet as Excel or CSV. Guests can view and comment.
+
+<p align="center"><img src="docs/images/spaces.png" width="900" alt="A Space with a PDF with comment pins, a doc, a sheet, a sticky note, an ellipse and arrows"></p>
+
+Ask OpenMeet AI about the card you selected. It reads docs, sheets and PDFs page by page, and its edits arrive as suggestions in the card: Accept, Reject, or Ask to change, which revises the same suggestion. It can also make new docs and sheets.
+
+<p align="center"><img src="docs/images/spaces-ai.png" width="820" alt="An AI suggestion in a doc card with Accept, Reject and Ask to change buttons"></p>
+
+During a call the Space keeps the call docked on the left, in Speaker, Gallery or Collapse view. Open a Space from the call, a file card in the meeting chat, the meeting's files or the notes page.
+
+<p align="center"><img src="docs/images/call-dock.png" width="820" alt="A call docked on the left of a Space while recording"></p>
 
 ### Notes after the call
 
-When the meeting ends, OpenMeet writes notes from the transcript: summary, decisions, risks and action items with owners. Notes are editable, have a speaker timeline, and download as Markdown.
+When a meeting ends, OpenMeet writes notes from the transcript: summary, decisions, risks and action items with owners, with a speaker timeline. Notes can be edited, regenerated with another template, and downloaded as Markdown.
 
-<p align="center"><img src="docs/images/notes.png" width="820" alt="Meeting notes with summary and speaker timeline"></p>
+<p align="center"><img src="docs/images/notes.png" width="820" alt="Meeting notes with a summary and a speaker timeline"></p>
 
 ### OpenMeet AI
 
-Ask from Home and the answer opens as a thread in chat. OpenMeet AI searches your messages, meetings, notes and calendar, looks things up on the web, drafts replies and follow-ups, and finds meeting times. It asks before it sends anything. Threads are named automatically and stay searchable.
+Ask from Home and the answer opens as a thread in Chat. OpenMeet AI searches your messages, meetings, notes and calendar, looks things up on the web, drafts replies and follow-ups, and finds meeting times. It asks before it sends anything.
 
 <p align="center"><img src="docs/images/openmeet-ai.png" width="820" alt="An OpenMeet AI thread answering from chat and meeting notes"></p>
 
 ### Agents
 
-- **Your own agents.** Connect an agent you run: pick the events it gets (mentions, DMs, every message in its channels) and its scopes, copy prefilled curl, Node and Python snippets, send a signed test event, and watch the delivery log. Failed deliveries are retried with backoff, and an agent can stream its reply by editing its message as it writes. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
-- **No-code agents.** Write instructions, pick tools (messages, calendar, meetings, notes, to-dos, posting), connect MCP servers, upload knowledge files, and test in a chat before you publish.
-- **MCP and API.** OpenMeet is an MCP server at `/api/mcp` and a REST API at `/api/agent/v1`, with OAuth, scopes and an audit log for every tool call.
-
-Agents get their own chat account, can be added to channels and DMs, and answer when someone @mentions them. People other than the creator approve an agent's access to their data first.
+- **Your own agents.** Connect an agent you run: pick the events it gets and its scopes, copy curl, Node or Python snippets, send a signed test event, and read the delivery log. Failed deliveries are retried. Start from [`examples/agents`](examples/agents) and the [developer guide](docs/agents.md).
+- **No-code agents.** Write instructions, pick OpenMeet tools, connect MCP servers, upload knowledge files, and test in a chat before you publish.
+- **MCP and REST.** OpenMeet is an MCP server at `/api/mcp` and a REST API at `/api/agent/v1`, with OAuth, scopes and an audit log for every call.
 
 <p align="center">
   <img src="docs/images/agents.png" width="49%" alt="Agents directory">
@@ -138,15 +151,18 @@ Agents get their own chat account, can be added to channels and DMs, and answer 
 
 ### Calendar
 
-Day, week and month views, recurring events, team availability, suggested meeting times, RSVPs and time zones. An event can carry an OpenMeet meeting link.
+Day, week, month and list views, recurring events, team availability, RSVPs and time zones. An event can carry an OpenMeet meeting.
 
 <p align="center"><img src="docs/images/calendar.png" width="820" alt="Week view of the calendar"></p>
 
 ### Desktop app
 
-A small native shell for macOS, Windows and Linux built with Tauri. It loads your server, so there is no second frontend to keep in sync. IT can lock the server address with a managed config file.
+A Tauri shell for macOS, Windows and Linux that loads your server, so there is no second frontend. It asks for the server address once; IT can lock it with a managed config file. The account menu links to the download (set `NEXT_PUBLIC_OPENMEET_DESKTOP_DOWNLOAD_URL` to point it at your own build). Installers are attached to GitHub releases when a version is tagged; see [`apps/desktop/README.md`](apps/desktop/README.md).
 
-<p align="center"><img src="docs/images/desktop-setup.png" width="640" alt="Desktop app asking for the server address"></p>
+<p align="center">
+  <img src="docs/images/desktop-setup.png" width="54%" alt="Desktop app asking for the server address">
+  <img src="docs/images/desktop-menu.png" width="25%" alt="Download desktop app in the account menu">
+</p>
 
 ### Light and dark, desktop and phone
 
@@ -156,6 +172,21 @@ Every screen works in light and dark themes and down to 390px wide.
   <img src="docs/images/chat-dark.png" width="70%" alt="Chat in the dark theme">
   <img src="docs/images/mobile-home.png" width="22%" alt="Home on a phone">
 </p>
+
+---
+
+## Known limits
+
+- Live captions need a speech provider (`SPEECH_PROVIDER`) and the `captions` compose profile; they are off after a plain install. Captions and translation cover English and Arabic only.
+- In-call recordings get no transcript of their own. Notes come from live captions, so a call without captions gets no AI notes.
+- Not built yet on LiveKit: breakout rooms, co-hosts, background blur and virtual backgrounds.
+- Link guests (people without an account in your organization) get no Meeting AI and cannot ask `@agent`.
+- Removing someone from a call does not ban them; they can rejoin with the link.
+- The meeting agent (`@agent`) sees the names of a meeting's files but not their contents. Ask OpenMeet AI in the Space to work with a file.
+- A new card that OpenMeet AI adds to a Space avoids other cards but can land on top of sticky notes and shapes.
+- Server-side recording and live captions join calls from inside Docker and reach LiveKit on the public address, so they need hairpin NAT on the host; test one call on the real server. See [Known gaps](docs/deploy.md#known-gaps).
+- Most of the call screen is English only, even when the Language setting is Arabic.
+- Desktop builds are unsigned unless you add signing keys to the release workflow, and there is no auto-update by default.
 
 ---
 
@@ -267,10 +298,9 @@ Secrets are server-only. Never put one in a `NEXT_PUBLIC_*` variable.
 
 ## Roadmap
 
-- Transcripts and notes from in-call recordings when live captions were off (today notes come from live captions)
-- Breakout rooms, the shared whiteboard and co-hosts on LiveKit
+- Transcripts and notes from in-call recordings when live captions were off
+- Breakout rooms and co-hosts on LiveKit
 - Background blur and virtual backgrounds in calls
-- The meeting agent as a container in the production stack, so live captions work after a one-line install
 - More caption languages beyond English and Arabic
 - Interactive OAuth for MCP servers, and embeddings for agent knowledge files
 - Signed and notarized desktop builds with auto-update
