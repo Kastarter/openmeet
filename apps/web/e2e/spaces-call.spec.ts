@@ -51,6 +51,8 @@ function stage(page: Page) {
 }
 
 test.beforeAll(async ({ playwright }) => {
+  // Two sign-ins and two LiveKit joins: more than the default 30 s hook budget on a cold dev server.
+  test.setTimeout(120_000);
   browser = await playwright.chromium.launch({ args: mediaArgs });
   contexts = await Promise.all(
     [0, 1].map(() => browser.newContext({ permissions: ["camera", "microphone"], viewport: { height: 900, width: 1440 } })),
