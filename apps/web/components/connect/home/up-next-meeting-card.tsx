@@ -10,7 +10,7 @@ import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 
 // Fixed locale and the shared time zone, so server and browser render the
 // same text (a default locale hydrated "12:18 a.m." against "12:18 AM").
-function formatMeetingTime(meeting: MeetingSummary, timeZone: string) {
+function formatMeetingTime(meeting: MeetingSummary, timeZone: string, nowIso: string) {
   const date = new Date(meeting.scheduledAt ?? meeting.createdAt);
   const end = new Date(date.getTime() + meeting.durationMinutes * 60_000);
   const formatter = new Intl.DateTimeFormat("en", {
@@ -19,16 +19,22 @@ function formatMeetingTime(meeting: MeetingSummary, timeZone: string) {
     minute: "2-digit",
     timeZone,
   });
-  return `${formatter.format(date)}–${formatter.format(end)}`;
+  const day = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone, weekday: "short" });
+  const range = `${formatter.format(date)}–${formatter.format(end)}`;
+  // Name the day unless the meeting is today, so "2:00 PM" is never ambiguous.
+  return day.format(date) === day.format(new Date(nowIso)) ? range : `${day.format(date)}, ${range}`;
 }
 
 function formatCountdown(meeting: MeetingSummary, nowIso: string) {
-  if (meeting.endedAt) return "MEETING ENDED";
+  if (meeting.endedAt) return "Ended";
   const startsAt = new Date(meeting.scheduledAt ?? meeting.createdAt).getTime();
   const minutes = Math.ceil((startsAt - new Date(nowIso).getTime()) / 60_000);
-  if (minutes <= 0) return "LIVE NOW";
-  if (minutes < 60) return `STARTS IN ${minutes} MIN`;
-  return `STARTS IN ${Math.ceil(minutes / 60)} HR`;
+  if (minutes <= 0) return "Live now";
+  if (minutes < 60) return `Starts in ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Starts in ${hours} hr`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "Starts tomorrow" : `Starts in ${days} days`;
 }
 
 export function UpNextMeetingCard({
@@ -41,18 +47,22 @@ export function UpNextMeetingCard({
   const router = useRouter();
   const returnToCall = useReturnToCall(meeting.id);
   const timeZone = useBrowserTimeZone();
-  const host = meeting.invites[0]?.name || meeting.invites[0]?.email || "OpenMeet";
+  // The first invitee is not the host; name who the meeting is with instead.
+  const people = meeting.invites.map((invite) => invite.name || invite.email);
+  const withPeople = people.length
+    ? `With ${people.slice(0, 2).join(", ")}${people.length > 2 ? ` +${people.length - 2}` : ""}`
+    : null;
 
   return (
     <Card className="gap-0 overflow-hidden rounded-xl" padding="none">
       <Card.Content padding="none" className="flex flex-col p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold text-secondary-foreground">Up next</p>
-          <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary"><Sparkles className="size-3.5" aria-hidden="true" />{formatCountdown(meeting, nowIso)}</span>
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Sparkles className="size-3.5" aria-hidden="true" />{formatCountdown(meeting, nowIso)}</span>
         </div>
 
         <h2 className="mt-3 text-xl font-semibold tracking-tight text-foreground">{meeting.title}</h2>
-        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting, timeZone)} · {host}</p>
+        <p className="mt-1 text-sm text-secondary-foreground">{formatMeetingTime(meeting, timeZone, nowIso)}{withPeople ? ` · ${withPeople}` : ""}</p>
 
         <AvatarGroup className="mt-4" size="md" max={4} aria-label={`${meeting.invites.length} meeting participants`}>
           {meeting.invites.map((invite) => (
@@ -61,9 +71,13 @@ export function UpNextMeetingCard({
         </AvatarGroup>
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <Badge variant="soft" color={meeting.agenda ? "success" : "secondary"} size="sm"><Check className="mr-1 size-3" aria-hidden="true" />{meeting.agenda ? "Agenda ready" : "Agenda pending"}</Badge>
-          <Badge variant="soft" color="secondary" size="sm">{meeting.aiActionItemCount} open actions</Badge>
-          <Badge variant="soft" color="secondary" size="sm">{meeting.recordingCount} related files</Badge>
+          <Badge variant="soft" color={meeting.agenda ? "success" : "secondary"} size="sm">{meeting.agenda ? <Check className="mr-1 size-3" aria-hidden="true" /> : null}{meeting.agenda ? "Agenda ready" : "No agenda yet"}</Badge>
+          {meeting.aiActionItemCount > 0 ? (
+            <Badge variant="soft" color="secondary" size="sm">{meeting.aiActionItemCount === 1 ? "1 open action" : `${meeting.aiActionItemCount} open actions`}</Badge>
+          ) : null}
+          {meeting.recordingCount > 0 ? (
+            <Badge variant="soft" color="secondary" size="sm">{meeting.recordingCount === 1 ? "1 recording" : `${meeting.recordingCount} recordings`}</Badge>
+          ) : null}
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">

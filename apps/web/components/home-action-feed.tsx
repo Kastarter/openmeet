@@ -236,14 +236,11 @@ export function HomeActionFeed({
       <div className="flex flex-wrap items-end justify-between gap-3">
         {showHeading ? (
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-secondary-foreground">
-              For you
-            </p>
             <h2
-              className="mt-1 text-lg font-semibold tracking-tight text-foreground"
+              className="text-lg font-normal text-foreground"
               id="home-action-feed-title"
             >
-              Actionable updates
+              Updates for you
             </h2>
           </div>
         ) : (

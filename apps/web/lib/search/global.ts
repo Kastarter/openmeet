@@ -151,9 +151,9 @@ async function searchMessages(
       href: messagePermalinkPath(room.id, message.id),
       id: message.id,
       kind: "message",
-      meta: `${message.sender.name} in ${room.displayName}`,
+      meta: message.sender.name,
       snippet: sanitizeSearchHeadline(message.text),
-      title: sanitizeSearchHeadline(room.displayName),
+      title: sanitizeSearchHeadline(room.kind === "channel" ? `#${room.displayName}` : room.displayName),
       updatedAt: message.sentAt,
     }));
   } catch (error) {

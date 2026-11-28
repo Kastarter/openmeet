@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { closeMeetingRoom, liveKitRoomName } from "@/lib/livekit";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { MEETING_EXPIRY_GRACE_MINUTES } from "@/lib/meeting-lifecycle.mjs";
 import { syncMeetingMessagingRoomMembers } from "@/lib/messaging/meeting-room";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
@@ -30,6 +31,7 @@ export async function POST(
   const visibleMeeting = await prisma.meeting.findFirst({
     select: {
       callGeneration: true,
+      durationMinutes: true,
       endedAt: true,
       organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
@@ -61,8 +63,17 @@ export async function POST(
   // tokens from this one cannot rejoin.
   if (visibleMeeting.organizer.personalRoomSlug === visibleMeeting.slug) {
     const endedRoom = liveKitRoomName(visibleMeeting.slug, visibleMeeting.callGeneration);
+    // Lifecycle reads a personal room as live for its duration plus grace from
+    // `createdAt` (reset when the room is reopened) or from the last
+    // heartbeat, so Home kept showing "Live now" after the session ended.
+    // Backdate both so it reads as idle at once; opening the room revives it.
+    const idleSince = new Date(
+      endedAt.getTime() -
+        (visibleMeeting.durationMinutes + MEETING_EXPIRY_GRACE_MINUTES) * 60_000 -
+        1_000,
+    );
     const bumped = await prisma.meeting.update({
-      data: { callGeneration: { increment: 1 } },
+      data: { callGeneration: { increment: 1 }, createdAt: idleSince, lastActiveAt: null },
       select: { callGeneration: true },
       where: { id },
     });

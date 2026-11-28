@@ -178,7 +178,8 @@ export type MessagingSystemEventType =
   | "room-archived"
   | "room-unarchived"
   | "read-only-set"
-  | "read-only-removed";
+  | "read-only-removed"
+  | "message-pinned";
 
 export interface MessagingSystemEventDto {
   /** Role name for role events (owner, moderator, leader). */

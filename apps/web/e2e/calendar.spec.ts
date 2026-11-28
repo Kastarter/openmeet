@@ -87,7 +87,7 @@ async function loginToCalendar(
   user: { userEmail: string; userName: string },
   nextPath = "/calendar",
 ) {
-  await page.goto(`/login?next=${encodeURIComponent(nextPath)}`);
+  await page.goto(`/login/sign-in?next=${encodeURIComponent(nextPath)}`);
   await page.locator('input[name="name"]').fill(user.userName);
   await page.locator('input[name="email"]').fill(user.userEmail);
   const accessCodeField = page.locator('input[name="accessCode"]');
@@ -100,7 +100,9 @@ async function loginToCalendar(
     }
     await accessCodeField.fill(accessCode);
   }
-  await page.getByRole("button", { exact: true, name: "Continue" }).click();
+  // The name, email and team access code form (labelled "Continue" when a
+  // code is required, "Join a meeting as guest" in dev without one).
+  await page.locator('form:has(input[name="name"]) button[type="submit"]').click();
   await expect(page).toHaveURL(new URL(nextPath, baseUrl).toString());
 }
 

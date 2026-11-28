@@ -296,7 +296,8 @@ Verified against the current tree. Remove an entry when you fix it.
 - Live captions in dev with Chrome's fake microphone (a beep) transcribe as repeated "Thank you." through the Whisper fallback; use the `say` WAVs from `e2e/meeting-live-captions.spec.ts` for real speech.
 - `/m/[slug]` and its notes page fall back to the root `app/loading.tsx` "Loading dashboard" skeleton while streaming.
 - Only a few call components follow the Language setting (RSVP card, admission panel, background picker); the rest of the room is English, so an Arabic-language user sees a mixed UI.
-- `scripts/global-search-contract.test.mjs` and `scripts/notifications-contract.test.mjs` (not wired to npm scripts) still read the removed `components/portal-sidebar.tsx` and fail. jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
+- jiti-based tests alias `server-only` through `scripts/server-only-path.mjs`.
+- `e2e/calendar.spec.ts` targets the previous calendar UI (view tabs, `data-date` day cells, drag to create) and fails after sign-in; it needs a rewrite for the current calendar.
 - `test:rate-limit` and `test:ai-proposals` need a real Postgres database. `test:ai-proposals` skips unless `AI_PROPOSAL_TEST_DATABASE_URL` is set.
 - Agents: MCP servers support no auth, bearer tokens and OAuth client credentials, not the interactive OAuth authorization-code flow. Knowledge retrieval is keyword based, with no embeddings. Streaming-edit coalescing is per process, so behind several web processes an agent can see up to two writes a second per process.
 - When you touch AI notes or action items, check for lost updates. Edits, regeneration, and live versus recording transcripts write the same rows, so use version or compare-and-swap checks.

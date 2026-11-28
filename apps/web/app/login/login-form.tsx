@@ -13,6 +13,7 @@ const initialState: LoginFormState = {
 
 function LoginInputField({
   autoComplete,
+  defaultValue,
   error,
   label,
   name,
@@ -21,6 +22,7 @@ function LoginInputField({
   type = "text",
 }: {
   autoComplete: string;
+  defaultValue?: string;
   error?: string;
   label: string;
   name: string;
@@ -40,6 +42,7 @@ function LoginInputField({
           <Input
             {...controlProps}
             autoComplete={autoComplete}
+            defaultValue={defaultValue}
             name={name}
             placeholder={placeholder}
             required={required}
@@ -71,6 +74,7 @@ export function LoginForm({
       <input name="next" type="hidden" value={nextPath} />
       <LoginInputField
         autoComplete="name"
+        defaultValue={state.values?.name}
         error={state.errors?.name}
         label="Name"
         name="name"
@@ -78,6 +82,7 @@ export function LoginForm({
       />
       <LoginInputField
         autoComplete="email"
+        defaultValue={state.values?.email}
         error={state.errors?.email}
         label="Email"
         name="email"
@@ -105,7 +110,7 @@ export function LoginForm({
         className="w-full"
         loading={pending}
         size="lg"
-        startIcon={<UserRound />}
+        startIcon={requireAccessCode ? undefined : <UserRound />}
         type="submit"
         variant="secondary"
       >

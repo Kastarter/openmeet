@@ -260,6 +260,11 @@ export function VoiceRecorder({
 
   useEffect(() => {
     let cancelled = false;
+    // A remount (React StrictMode runs effects twice in development) starts a
+    // fresh recording; the previous cleanup marked the old one finished, which
+    // made Send do nothing.
+    finishedRef.current = false;
+    discardRef.current = false;
 
     async function start() {
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {

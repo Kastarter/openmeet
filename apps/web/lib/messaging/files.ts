@@ -73,13 +73,28 @@ const UPLOAD_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
   wav: "audio/wav",
 };
 
+/**
+ * Source files the viewer highlights. Browsers type them inconsistently
+ * (".ts" is video/mp2t, ".py" text/x-python, ".js" text/javascript, often
+ * none), so they are always stored as plain text; the viewer picks the
+ * language from the extension.
+ */
+const CODE_UPLOAD_EXTENSIONS = new Set([
+  "c", "cpp", "cs", "css", "go", "h", "java", "js", "jsx", "kt", "mjs", "php", "py",
+  "rb", "rs", "sh", "sql", "swift", "ts", "tsx", "xml", "yaml", "yml",
+]);
+
+/** File picker `accept` entries for the source files above. */
+export const MESSAGING_CODE_UPLOAD_ACCEPT = [...CODE_UPLOAD_EXTENSIONS].map((extension) => `.${extension}`).join(",");
+
 export function inferMessagingUploadType(
   declared: string | null | undefined,
   filename: string | null | undefined,
 ) {
   const normalized = normalizeMessagingMimeType(declared);
-  if (normalized && normalized !== "application/octet-stream") return normalized;
   const extension = /\.([a-z0-9]{1,8})$/iu.exec(filename ?? "")?.[1]?.toLocaleLowerCase("en");
+  if (extension && CODE_UPLOAD_EXTENSIONS.has(extension)) return "text/plain";
+  if (normalized && normalized !== "application/octet-stream") return normalized;
   return (extension && UPLOAD_TYPE_BY_EXTENSION[extension]) || normalized;
 }
 

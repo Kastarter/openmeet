@@ -1871,11 +1871,11 @@ test("edit and delete preserve auth, subscription, binding, ownership, and write
   assert.equal(route.match(/\{ write: true \}/g)?.length, 2);
   assert.match(workspace, /roomEvent\.type === "message\.deleted"[\s\S]*?removeMessageEverywhere/);
   assert.match(workspace, /setMessages\(\(current\) => mergeMessages\(current, \[normalizedParent\]\)\)/);
-  // People's edits are labelled; OpenMeet AI and agent replies stream by
-  // editing one message, so they are not.
+  // People's edits are labelled; OpenMeet AI, the meeting agent and agent
+  // replies stream by editing one message, so they are not.
   assert.match(
     workspace,
-    /\{message\.editedAt && !\(selectedRoom\?\.kind === "ai" && message\.sender\.id !== self\?\.rcUserId\) \? \(\s*<span>\(\{copy\.edited\}\)<\/span>/,
+    /\{message\.editedAt && !fromMeetingAgent && !\(selectedRoom\?\.kind === "ai" && message\.sender\.id !== self\?\.rcUserId\) \? \(\s*<span>\(\{copy\.edited\}\)<\/span>/,
   );
   const agentMeta = workspace.slice(
     workspace.indexOf("const fromAgent = agentBots.byUserId.has(message.sender.id);"),
@@ -1971,7 +1971,7 @@ test("pin, save, quote, and forward preserve delegated ACL and write boundaries"
   assert.match(workspace, /composerRef\.current\?\.focus\(\)/);
   assert.match(workspace, /\/api\/messaging\/starred/);
   assert.match(workspace, /\/pins\?count=100/);
-  assert.match(workspace, /className="portal-messaging-dialog portal-messaging-forward-dialog"/);
+  assert.match(workspace, /<ForwardMessageDialog[\s\S]*?rooms=\{rooms\.filter\(\(room\) => room\.kind !== "ai"/);
   assert.match(workspace, /setPinnedMessages\(\(current\) => updatePinnedCollection\(current, message\)\)/);
 });
 
@@ -2290,7 +2290,7 @@ test("the workspace exposes a responsive and keyboard-accessible thread reader",
   assert.match(component, /active=\{threadFollowing\}/);
   assert.match(
     component,
-    /body: JSON\.stringify\(\{ broadcast: threadBroadcast, text: outgoingMessageText\(text\) \}\)/,
+    /const outgoingText = outgoingMessageText\(text\);[\s\S]*?body: JSON\.stringify\(\{ broadcast: threadBroadcast, text: outgoingText \}\)/,
   );
   assert.match(component, /message\.showInChannel/);
   assert.match(component, /event\.key === "Escape"/);
@@ -2365,4 +2365,42 @@ test("system messages carry a structured event and never the internal username",
   const service = await readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8");
   assert.match(service, /withSystemMessageNames\(listed\.messages\)/);
   assert.match(service, /withSystemEventNames\(event\)/);
+});
+
+test("composers clear at send and stay editable while a message is in flight", async () => {
+  const workspace = await readFile(new URL("../components/messaging-workspace.tsx", import.meta.url), "utf8");
+  const send = workspace.slice(workspace.indexOf("  async function sendMessage() {"), workspace.indexOf("  async function startRoomCall("));
+  // Typing straight after Enter used to be dropped: the box was disabled and
+  // cleared only after the server answered.
+  assert.ok(send.indexOf('setComposerText("")') < send.indexOf("await apiJson"));
+  assert.match(send, /setComposerText\(\(current\) => \(current\.trim\(\) \? current : text\)\)/);
+  const thread = workspace.slice(workspace.indexOf("  async function sendThreadMessage() {"), workspace.indexOf("  async function toggleThreadFollowing()"));
+  assert.ok(thread.indexOf('setThreadComposerText("")') < thread.indexOf("await apiJson"));
+  assert.doesNotMatch(workspace, /canSend=\{!uploadState && Boolean\(composerText\.trim\(\) \|\| timelineUploads\.length\)\}\s*disabled=\{sending\}/);
+  assert.match(workspace, /disabled=\{threadLoading \|\| !threadParent\}\s*dragging=\{dragSurface === "thread"\}/);
+});
+
+test("pins read as a system line and added members get no phantom mention", async () => {
+  const [adapter, service] = await Promise.all([
+    readFile(new URL("../lib/messaging/rocketchat.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(adapter, /message_pinned: "message-pinned"/);
+  const add = service.slice(service.indexOf("export async function addChannelMembers"), service.indexOf("export async function removeGroupMember"));
+  assert.match(add, /markRoomRead\(session\.credentials, room\.id\)/);
+});
+
+test("source files upload as text and queued files stay in their conversation", async () => {
+  const typescript = await validateMessagingUpload(
+    new File(["export const a = 1;\n"], "add.ts", { type: "video/mp2t" }),
+  );
+  assert.equal(typescript.contentType, "text/plain");
+  const python = await validateMessagingUpload(new File(["print(1)\n"], "run.py", { type: "text/x-python" }));
+  assert.equal(python.contentType, "text/plain");
+  const workspace = await readFile(new URL("../components/messaging-workspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /entry\.surface === "timeline" && entry\.scope === timelineScope/);
+  assert.match(workspace, /scope: surface === "thread" \? threadScope : timelineScope/);
+  // One failed file no longer stops the rest of the queue.
+  const send = workspace.slice(workspace.indexOf("async function sendPendingUploads"));
+  assert.match(send.slice(0, 1200), /if \(failure === copy\.uploadRateLimited\) break;\s*continue;/);
 });
