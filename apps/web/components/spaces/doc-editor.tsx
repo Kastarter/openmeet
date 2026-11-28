@@ -1,20 +1,390 @@
 "use client";
 
-import { SPACE_DOC_FIELD } from "@/lib/spaces/doc-schema-field";
+import "./doc-editor.css";
 
-import { useItemDoc, useYjsVersion } from "./collab";
-import { DocPreview } from "./doc-preview";
+import { Button, Skeleton, Tooltip, cn, toast } from "@openmeet/ui";
+import { Extension } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
+import { ySyncPluginKey } from "@tiptap/y-tiptap";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import { Placeholder } from "@tiptap/extensions";
+import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import type { HocuspocusProvider } from "@hocuspocus/provider";
+import {
+  Bold,
+  Code2,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  Link2,
+  List,
+  ListChecks,
+  ListOrdered,
+  MessageSquarePlus,
+  Pilcrow,
+  Quote,
+  Redo2,
+  Strikethrough,
+  Table2,
+  Underline,
+  Undo2,
+} from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type * as Y from "yjs";
+
+import type { TextAnchor } from "@/lib/spaces/anchors";
+import { SPACE_DOC_FIELD, spaceDocExtensions } from "@/lib/spaces/doc-schema";
+
+import { downloadExport, ExportMenu } from "./export-menu";
+import { useItemDoc } from "./collab";
+import { CommentHighlights, commentHighlightKey, selectionTextAnchor } from "./doc-comments";
 import type { BodyProps } from "./space-focus";
 
-/** Read-only live view of a doc (co-editing arrives with the Tiptap editor). */
-export function DocEditor({ docName }: BodyProps & { docName: string }) {
-  const item = useItemDoc(docName);
-  const fragment = item?.doc.getXmlFragment(SPACE_DOC_FIELD) ?? null;
-  useYjsVersion(fragment);
+/** Drops every local document change; remote Yjs updates still apply. */
+const ReadOnlyContent = Extension.create({
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction: (transaction) => !transaction.docChanged || transaction.getMeta(ySyncPluginKey) !== undefined,
+      }),
+    ];
+  },
+  name: "spaceReadOnlyContent",
+});
+
+function DocSkeleton() {
   return (
-    <div className="size-full overflow-auto" data-canvas-scroll="">
-      <div className="mx-auto max-w-3xl px-6 py-10 text-[15px] leading-relaxed">
-        {fragment && item?.synced ? <DocPreview fragment={fragment} /> : null}
+    <div className="mx-auto w-full max-w-3xl space-y-3 px-6 py-10">
+      <Skeleton className="h-8 w-1/2" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-11/12" />
+      <Skeleton className="h-4 w-4/5" />
+    </div>
+  );
+}
+
+export function DocEditor(props: BodyProps & { docName: string }) {
+  const entry = useItemDoc(props.docName);
+  if (!entry || !entry.synced) return <DocSkeleton />;
+  return <DocEditorInner {...props} doc={entry.doc} key={props.docName} provider={entry.provider} />;
+}
+
+function ToolButton({
+  active,
+  children,
+  disabled,
+  label,
+  onClick,
+  shortcut,
+}: {
+  active?: boolean;
+  children: ReactNode;
+  disabled?: boolean;
+  label: string;
+  onClick: () => void;
+  shortcut?: string;
+}) {
+  return (
+    <Tooltip
+      content={shortcut ? `${label} (${shortcut})` : label}
+      position="bottom"
+      trigger={
+        <button
+          aria-label={label}
+          aria-pressed={active}
+          className={cn(
+            "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-secondary-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-40 sm:size-8",
+            active && "bg-soft-primary text-soft-primary-foreground hover:bg-soft-primary",
+          )}
+          disabled={disabled}
+          onClick={onClick}
+          onMouseDown={(event) => event.preventDefault()}
+          type="button"
+        >
+          {children}
+        </button>
+      }
+    />
+  );
+}
+
+function Divider() {
+  return <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />;
+}
+
+const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+
+function Toolbar({ editor, onComment }: { editor: Editor; onComment: () => void }) {
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      bold: current.isActive("bold"),
+      bullet: current.isActive("bulletList"),
+      code: current.isActive("codeBlock"),
+      h1: current.isActive("heading", { level: 1 }),
+      h2: current.isActive("heading", { level: 2 }),
+      h3: current.isActive("heading", { level: 3 }),
+      hasSelection: !current.state.selection.empty,
+      italic: current.isActive("italic"),
+      link: current.isActive("link"),
+      ordered: current.isActive("orderedList"),
+      paragraph: current.isActive("paragraph"),
+      quote: current.isActive("blockquote"),
+      strike: current.isActive("strike"),
+      task: current.isActive("taskList"),
+      underline: current.isActive("underline"),
+    }),
+  });
+  const chain = () => editor.chain().focus();
+  const setLink = () => {
+    const previous = editor.getAttributes("link").href as string | undefined;
+    const url = window.prompt("Link", previous ?? "https://");
+    if (url === null) return;
+    if (!url.trim()) {
+      chain().extendMarkRange("link").unsetLink().run();
+      return;
+    }
+    if (!/^(https?:|mailto:)/i.test(url.trim())) {
+      toast.error("Links must start with https://, http:// or mailto:");
+      return;
+    }
+    chain().extendMarkRange("link").setLink({ href: url.trim() }).run();
+  };
+
+  return (
+    <div
+      aria-label="Formatting"
+      className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-dialog px-2 py-1 [scrollbar-width:none]"
+      role="toolbar"
+    >
+      <ToolButton label="Undo" onClick={() => chain().undo().run()} shortcut={`${mod}Z`}>
+        <Undo2 className="size-4" />
+      </ToolButton>
+      <ToolButton label="Redo" onClick={() => chain().redo().run()} shortcut={`${mod}⇧Z`}>
+        <Redo2 className="size-4" />
+      </ToolButton>
+      <Divider />
+      <ToolButton active={state.paragraph} label="Text" onClick={() => chain().setParagraph().run()}>
+        <Pilcrow className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.h1} label="Heading 1" onClick={() => chain().toggleHeading({ level: 1 }).run()}>
+        <Heading1 className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.h2} label="Heading 2" onClick={() => chain().toggleHeading({ level: 2 }).run()}>
+        <Heading2 className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.h3} label="Heading 3" onClick={() => chain().toggleHeading({ level: 3 }).run()}>
+        <Heading3 className="size-4" />
+      </ToolButton>
+      <Divider />
+      <ToolButton active={state.bold} label="Bold" onClick={() => chain().toggleBold().run()} shortcut={`${mod}B`}>
+        <Bold className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.italic} label="Italic" onClick={() => chain().toggleItalic().run()} shortcut={`${mod}I`}>
+        <Italic className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.underline} label="Underline" onClick={() => chain().toggleUnderline().run()} shortcut={`${mod}U`}>
+        <Underline className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.strike} label="Strikethrough" onClick={() => chain().toggleStrike().run()}>
+        <Strikethrough className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.link} label="Link" onClick={setLink} shortcut={`${mod}K`}>
+        <Link2 className="size-4" />
+      </ToolButton>
+      <Divider />
+      <ToolButton active={state.bullet} label="Bulleted list" onClick={() => chain().toggleBulletList().run()}>
+        <List className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.ordered} label="Numbered list" onClick={() => chain().toggleOrderedList().run()}>
+        <ListOrdered className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.task} label="Checklist" onClick={() => chain().toggleTaskList().run()}>
+        <ListChecks className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.quote} label="Quote" onClick={() => chain().toggleBlockquote().run()}>
+        <Quote className="size-4" />
+      </ToolButton>
+      <ToolButton active={state.code} label="Code block" onClick={() => chain().toggleCodeBlock().run()}>
+        <Code2 className="size-4" />
+      </ToolButton>
+      <ToolButton label="Table" onClick={() => chain().insertTable({ cols: 3, rows: 3, withHeaderRow: true }).run()}>
+        <Table2 className="size-4" />
+      </ToolButton>
+      <Divider />
+      <ToolButton disabled={!state.hasSelection} label="Comment on selection" onClick={onComment} shortcut={`${mod}⌥M`}>
+        <MessageSquarePlus className="size-4" />
+      </ToolButton>
+    </div>
+  );
+}
+
+function DocEditorInner({
+  canEdit,
+  comments,
+  doc,
+  headerSlot,
+  item,
+  me,
+  provider,
+  setThreadLabeler,
+  target,
+}: BodyProps & { doc: Y.Doc; provider: HocuspocusProvider }) {
+  const threadsRef = useRef(comments.visibleThreads);
+  const activeRef = useRef(comments.activeThreadId);
+  const draftRef = useRef<TextAnchor | null>(null);
+  const activateRef = useRef(comments.setActiveThreadId);
+  const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const editor = useEditor(
+    {
+      // Guests keep a live selection (to comment on text) but cannot change
+      // the document: ReadOnlyContent drops local edits, and the collab server
+      // refuses their updates anyway.
+      editable: true,
+      editorProps: {
+        attributes: {
+          "aria-label": item.title,
+          class: "space-doc",
+          "data-testid": "space-doc-editor",
+          spellcheck: "true",
+        },
+      },
+      extensions: [
+        ...spaceDocExtensions(),
+        Placeholder.configure({ placeholder: canEdit ? "Start writing" : "" }),
+        ...(canEdit ? [] : [ReadOnlyContent]),
+        Collaboration.configure({ document: doc, field: SPACE_DOC_FIELD }),
+        CollaborationCaret.configure({ provider, user: { color: me.color, name: me.name } }),
+        CommentHighlights.configure({
+          getActiveId: () => activeRef.current,
+          getDraft: () => draftRef.current,
+          getThreads: () => threadsRef.current,
+          onActivate: (id) => activateRef.current(id),
+        }),
+      ],
+      immediatelyRender: false,
+      shouldRerenderOnTransaction: false,
+    },
+    [doc, provider, canEdit],
+  );
+
+  // Keep highlight inputs current and redraw them when comments change.
+  useEffect(() => {
+    threadsRef.current = comments.visibleThreads;
+    activeRef.current = comments.activeThreadId;
+    activateRef.current = comments.setActiveThreadId;
+    draftRef.current = comments.draft?.anchor.kind === "text" ? comments.draft.anchor : null;
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(commentHighlightKey, true));
+  }, [comments.activeThreadId, comments.draft, comments.setActiveThreadId, comments.visibleThreads, editor]);
+
+  useEffect(() => {
+    setThreadLabeler?.((thread) => (thread.anchor.kind === "text" ? `“${thread.anchor.quote}”` : undefined));
+    return () => setThreadLabeler?.(null);
+  }, [setThreadLabeler]);
+
+  // Scroll the active thread's text into view.
+  useEffect(() => {
+    if (!editor || !comments.activeThreadId) return;
+    const element = editor.view.dom.querySelector(`[data-thread-id="${comments.activeThreadId}"]`);
+    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [comments.activeThreadId, editor]);
+
+  // The floating "Comment" button over a text selection.
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => {
+      const { from, to, empty } = editor.state.selection;
+      const scroller = scrollRef.current;
+      if (empty || !scroller || !editor.isFocused) {
+        setBubble(null);
+        return;
+      }
+      const start = editor.view.coordsAtPos(from);
+      const end = editor.view.coordsAtPos(to);
+      const box = scroller.getBoundingClientRect();
+      setBubble({
+        left: Math.min(box.width - 120, Math.max(8, (start.left + end.left) / 2 - box.left - 50)),
+        top: Math.min(start.top, end.top) - box.top + scroller.scrollTop - 44,
+      });
+    };
+    editor.on("selectionUpdate", update);
+    editor.on("blur", update);
+    editor.on("focus", update);
+    return () => {
+      editor.off("selectionUpdate", update);
+      editor.off("blur", update);
+      editor.off("focus", update);
+    };
+  }, [editor]);
+
+  const startComment = () => {
+    if (!editor) return;
+    const anchor = selectionTextAnchor(editor);
+    if (!anchor) {
+      toast("Select some text to comment on");
+      return;
+    }
+    comments.setActiveThreadId(null);
+    comments.setDraft({ anchor, label: `“${anchor.quote.slice(0, 60)}”` });
+    setBubble(null);
+  };
+
+  useEffect(() => {
+    if (!editor) return;
+    const handler = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.altKey && event.code === "KeyM") {
+        event.preventDefault();
+        startComment();
+      }
+    };
+    const dom = editor.view.dom;
+    dom.addEventListener("keydown", handler);
+    return () => dom.removeEventListener("keydown", handler);
+  });
+
+  const exportMenu = headerSlot
+    ? createPortal(
+        <ExportMenu
+          formats={[
+            { format: "docx", label: "Word (.docx)" },
+            { format: "pdf", label: "PDF" },
+            { format: "md", label: "Markdown (.md)" },
+          ]}
+          onExport={(format) => downloadExport(target, item.id, format)}
+        />,
+        headerSlot,
+      )
+    : null;
+
+  if (!editor) return <DocSkeleton />;
+
+  return (
+    <div className="flex size-full min-w-0 flex-col">
+      {exportMenu}
+      {canEdit ? <Toolbar editor={editor} onComment={startComment} /> : null}
+      <div className="relative min-h-0 flex-1 overflow-y-auto" data-canvas-scroll="" ref={scrollRef}>
+        <div className="mx-auto w-full max-w-[46rem] px-5 py-8 sm:px-10 sm:py-12">
+          <EditorContent editor={editor} />
+        </div>
+        {bubble ? (
+          <div className="absolute z-10" style={{ left: bubble.left, top: bubble.top }}>
+            <Button
+              className="shadow-lg"
+              data-testid="space-doc-comment-bubble"
+              onClick={startComment}
+              onMouseDown={(event) => event.preventDefault()}
+              size="sm"
+              startIcon={<MessageSquarePlus className="size-4" />}
+            >
+              Comment
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
