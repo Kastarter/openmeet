@@ -12,7 +12,6 @@ import {
   baseUrl,
   featureViewport,
   loginAs,
-  submitSettingsForm,
 } from "./features/fixtures";
 
 dotenv.config({ path: path.resolve(".env.local") });
@@ -142,6 +141,8 @@ test.use({
 });
 
 test.setTimeout(28 * 60_000);
+// A stale locator fails in seconds, not after the whole generation budget.
+test.use({ actionTimeout: 15_000 });
 
 function requiredEnv(key: string) {
   const value = process.env[key]?.trim();
@@ -587,15 +588,26 @@ function assertPersistedArabicActions(
   }
 }
 
+async function chooseOption(page: Page, control: Locator, option: string) {
+  // The popup animates in; retry until the choice lands.
+  await expect(async () => {
+    await control.click();
+    await page.getByRole("option", { exact: true, name: option }).click({ timeout: 3_000 });
+    await expect(control).toContainText(option, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function createArabicTemplateInSettings(
   page: Page,
   fixture: ArabicGenerationFixture,
 ) {
+  // Settings is tabbed; the hash opens the Meetings tab at the templates panel.
+  await page.goto("/settings#custom-templates");
   const customTemplates = settingsSection(page, "Custom note templates");
 
   await customTemplates.getByRole("button", { exact: true, name: "New template" }).click();
-  await customTemplates.locator("input").first().fill(fixture.templateTitle);
-  await customTemplates.locator("textarea").first().fill(ARABIC_TEMPLATE_DESCRIPTION);
+  await customTemplates.getByLabel("Title", { exact: true }).fill(fixture.templateTitle);
+  await customTemplates.getByLabel("Description", { exact: true }).fill(ARABIC_TEMPLATE_DESCRIPTION);
 
   for (const [index, section] of ARABIC_TEMPLATE_SECTIONS.entries()) {
     await customTemplates
@@ -604,9 +616,12 @@ async function createArabicTemplateInSettings(
     await customTemplates
       .getByLabel(`Section ${index + 1} instructions`)
       .fill(section.instructions);
-    await customTemplates
-      .getByLabel(`Section ${index + 1} style`)
-      .selectOption(section.style);
+    const style = customTemplates.getByLabel(`Section ${index + 1} style`);
+    const styleLabel = (section.style as string) === "prose" ? "Prose" : "Bullets";
+    if (!(await style.textContent())?.includes(styleLabel)) {
+      await chooseOption(page, style, styleLabel);
+    }
+    await expect(style).toContainText(styleLabel);
   }
 
   await customTemplates.getByRole("button", { exact: true, name: "Save template" }).click();
@@ -619,23 +634,16 @@ async function saveArabicTemplatePreferences(
   page: Page,
   fixture: ArabicGenerationFixture,
 ) {
-  const defaultTemplate = settingsSection(page, "Default note template");
-  const templateButton = defaultTemplate
-    .getByRole("button")
-    .filter({ hasText: fixture.templateTitle });
+  // Settings save on change; the caller polls the database for the result.
+  await page.goto("/settings#ai-notes");
+  const defaultTemplate = page.getByRole("combobox", { name: "Default template" });
+  await chooseOption(page, defaultTemplate, fixture.templateTitle);
+  await expect(defaultTemplate).toContainText(fixture.templateTitle);
 
-  await expect(templateButton).toBeVisible();
-  await templateButton.click();
-  await expect(templateButton).toHaveAttribute("aria-pressed", "true");
-
-  const language = settingsSection(page, "AI notes language");
-  const arabicButton = language.getByRole("button").filter({ hasText: "العربية" });
-
-  await arabicButton.click();
-  await expect(arabicButton).toHaveAttribute("aria-pressed", "true");
-  await expect(arabicButton).toHaveAttribute("lang", "ar");
-  await expect(arabicButton).toHaveAttribute("dir", "rtl");
-  await submitSettingsForm(page);
+  await page.goto("/settings#appearance");
+  const language = page.getByRole("combobox", { name: "Language" });
+  await chooseOption(page, language, "العربية");
+  await expect(language).toContainText("العربية");
 }
 
 function isProcessResponse(pageUrl: string, meetingId: string, method: string) {
@@ -666,7 +674,7 @@ async function selectTemplateAndQueueGeneration(
     .filter({ hasText: fixture.templateTitle })
     .click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("alertdialog");
 
   await expect(
     dialog.getByRole("heading", {
@@ -687,10 +695,7 @@ async function selectTemplateAndQueueGeneration(
 }
 
 async function queueRegeneration(page: Page, fixture: ArabicGenerationFixture) {
-  const summarySection = page
-    .locator("section")
-    .filter({ hasText: "Summary & notes" })
-    .first();
+  const summarySection = page.getByRole("tabpanel", { name: "Summary" });
   const regenerate = summarySection.getByRole("button", {
     exact: true,
     name: "Regenerate",
@@ -700,7 +705,7 @@ async function queueRegeneration(page: Page, fixture: ArabicGenerationFixture) {
   await expect(regenerate).toBeEnabled();
   await regenerate.click();
 
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("alertdialog");
 
   await expect(
     dialog.getByRole("heading", {
@@ -721,7 +726,7 @@ async function queueRegeneration(page: Page, fixture: ArabicGenerationFixture) {
 }
 
 async function assertArabicNotesRendered(page: Page) {
-  await expect(page.getByText("AI notes ready", { exact: true })).toBeVisible();
+  await expect(page.getByText("Summary ready", { exact: true })).toBeVisible();
   const structuredNotes = page.locator(".notes-body").filter({
     has: page.getByRole("heading", {
       exact: true,
@@ -812,17 +817,18 @@ test("real Bedrock generation preserves Arabic headings and Todo identity across
     await assertArabicNotesRendered(page);
 
     await page.goto("/todos");
-    await page.getByLabel("Search action items").fill(fixture.marker);
+    await page.getByLabel("Search action items").filter({ visible: true }).fill(fixture.marker);
 
     for (const actionItem of firstActionItems) {
       const row = page
         .locator(".portal-notes-action-item-row")
+        .filter({ visible: true })
         .filter({ hasText: actionItem.text });
 
       await expect(row).toHaveCount(1);
       await expect(row.getByText(actionItem.text, { exact: true })).toBeVisible();
       await expect(
-        row.locator("bdi").filter({ hasText: actionItem.text }).first(),
+        row.locator("p[dir]").filter({ hasText: actionItem.text }).first(),
       ).toHaveAttribute("dir", "auto");
       await expect(row.getByText("AI", { exact: true })).toBeVisible();
       await expect(row.getByText(fixture.meetingTitle, { exact: true })).toBeVisible();
@@ -835,6 +841,7 @@ test("real Bedrock generation preserves Arabic headings and Todo identity across
     expect(targetAction, "the first canonical Arabic task should be persisted").toBeTruthy();
     const targetRow = page
       .locator(".portal-notes-action-item-row")
+        .filter({ visible: true })
       .filter({ hasText: targetAction?.text ?? "missing-target" });
     const targetCheckbox = targetRow.getByRole("checkbox");
 
@@ -899,9 +906,10 @@ test("real Bedrock generation preserves Arabic headings and Todo identity across
     await page.goto(`/m/${fixture.slug}/notes`);
     await assertArabicNotesRendered(page);
     await page.goto("/todos");
-    await page.getByLabel("Search action items").fill(fixture.marker);
+    await page.getByLabel("Search action items").filter({ visible: true }).fill(fixture.marker);
     const preservedRow = page
       .locator(".portal-notes-action-item-row")
+        .filter({ visible: true })
       .filter({ hasText: preservedTarget?.text ?? "missing-preserved-target" });
 
     await expect(preservedRow).toHaveCount(1);
@@ -910,7 +918,8 @@ test("real Bedrock generation preserves Arabic headings and Todo identity across
       "true",
     );
     await expect(
-      page.locator(".portal-notes-action-item-row"),
+      page.locator(".portal-notes-action-item-row")
+        .filter({ visible: true }),
     ).toHaveCount(fixture.actionItems.length);
 
     console.log(
