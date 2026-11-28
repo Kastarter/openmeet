@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatSpaceScope } from "@/components/spaces/entry-points";
 import {
   AgentAvatar,
   AppBadge,
@@ -5537,11 +5538,13 @@ export function MessagingWorkspace({
     const voiceSplit = splitVoiceMessage(message);
     return (
       <>
-        <MessagingMessageContent
-          mentionNames={mentionNames}
-          message={voiceSplit.rest}
-          selfUsername={self?.rcUsername}
-        />
+        <ChatSpaceScope enabled={selectedRoom?.kind === "private" && selectedRoom.name.startsWith("meeting-")}>
+          <MessagingMessageContent
+            mentionNames={mentionNames}
+            message={voiceSplit.rest}
+            selfUsername={self?.rcUsername}
+          />
+        </ChatSpaceScope>
         {voiceSplit.voice.map((file, voiceIndex) => (
           <VoiceMessagePlayer
             file={file}

@@ -8,6 +8,7 @@ import {
   FilePreviewProvider,
   useFilePreview,
 } from "@/components/messaging/file-preview/file-preview-provider";
+import { OpenAttachmentInSpaceButton } from "@/components/spaces/entry-points";
 import type { MeetingAiFile } from "@/lib/meeting-ai/protocol";
 
 /** Same name as `MEETING_ATTACHMENT_ADDED_EVENT` in the Meeting AI panel. */
@@ -186,6 +187,12 @@ function MeetingAttachmentsList({
                 </p>
               </div>
               <div className="portal-attachment-actions">
+                <OpenAttachmentInSpaceButton
+                  attachmentId={attachment.id}
+                  className="portal-attachment-action"
+                  filename={attachment.filename}
+                  meetingId={meetingId}
+                />
                 <a
                   aria-label={`Download ${attachment.filename}`}
                   className="portal-attachment-action"

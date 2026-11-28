@@ -16,6 +16,7 @@ import {
   useMeetingAgentRuns,
 } from "@/components/meeting-agent/meeting-agent-ui";
 import { MessagingMessageContent } from "@/components/messaging-message-content";
+import { ChatSpaceScope } from "@/components/spaces/entry-points";
 import type { MeetingAgentAskResult } from "@/lib/meeting-agent/contracts";
 import { insertMeetingAgentToken, meetingAgentSuggestionAt } from "@/lib/meeting-agent/trigger";
 import type {
@@ -574,7 +575,9 @@ export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }
                   {message.sender.name}
                 </strong>
               ) : null}
-              <MessagingMessageContent message={message} />
+              <ChatSpaceScope enabled>
+                <MessagingMessageContent message={message} />
+              </ChatSpaceScope>
               {agentRuns.runs[message.id] ? (
                 <MeetingAgentStopButton
                   onStop={() => void agentRuns.stop(message.id)}

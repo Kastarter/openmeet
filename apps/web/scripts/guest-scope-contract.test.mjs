@@ -70,6 +70,7 @@ const GUEST_PAGES = new Set([
   "/login/sign-in",
   "/login/sso",
   `/m/${OWN}`,
+  `/m/${OWN}/space`,
   "/support",
 ]);
 const GUEST_APIS = new Set([
@@ -92,6 +93,18 @@ const GUEST_APIS = new Set([
   "/api/meetings/placeholder-id/room",
   "/api/meetings/placeholder-id/room/messages",
   "/api/meetings/placeholder-id/rsvp",
+  // The meeting's Space: guests view and comment; handlers refuse their edits.
+  "/api/meetings/placeholder-id/space",
+  "/api/meetings/placeholder-id/space/files",
+  "/api/meetings/placeholder-id/space/items",
+  "/api/meetings/placeholder-id/space/items/placeholder-id",
+  "/api/meetings/placeholder-id/space/items/placeholder-id/export",
+  "/api/meetings/placeholder-id/space/items/placeholder-id/file",
+  "/api/meetings/placeholder-id/space/people",
+  "/api/meetings/placeholder-id/space/threads",
+  "/api/meetings/placeholder-id/space/threads/placeholder-id",
+  "/api/meetings/placeholder-id/space/threads/placeholder-id/comments",
+  "/api/meetings/placeholder-id/space/token",
   "/api/meetings/placeholder-id/status",
   "/api/webinars/placeholder-id/questions",
   "/api/webinars/placeholder-id/questions/placeholder-id",

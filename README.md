@@ -101,6 +101,10 @@ Ask about anything said so far in the call. Answers cite the transcript lines th
 
 <p align="center"><img src="docs/images/meeting-ai.png" width="820" alt="Meeting AI answering a question about the call"></p>
 
+### Spaces
+
+Every meeting has a Space: a shared canvas where everyone sees the same files, each other's cursors and comments. Open a doc or a sheet in place and edit it together in real time, with formulas, formatting and comments pinned to text, cells, or a spot on a PDF or image. Word, Markdown, Excel and CSV files become editable; PDFs, images and slides take comments. Download any doc as Word, PDF or Markdown and any sheet as Excel or CSV. Guests can view and comment. Open it from the call, the meeting's files, a file in the meeting chat or the notes page.
+
 ### Notes after the call
 
 When the meeting ends, OpenMeet writes notes from the transcript: summary, decisions, risks and action items with owners. Notes are editable, have a speaker timeline, and download as Markdown.

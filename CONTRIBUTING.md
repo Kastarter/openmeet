@@ -120,6 +120,7 @@ npm run test:agent-url-safety
 npm run test:org-admin
 npm run test:session-security
 npm run test:ai-generation-retry
+npm run test:spaces
 ```
 
 `npx tsc --noEmit` currently reports one known error in `lib/better-auth.ts`. Do not add others.

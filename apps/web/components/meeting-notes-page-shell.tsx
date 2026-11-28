@@ -60,6 +60,7 @@ import {
 } from "@/components/action-items-workspace";
 import { MeetingChatPanel } from "@/components/meeting-chat-panel";
 import { PageChrome } from "@/components/connect/app-layout";
+import { SpaceLinkButton } from "@/components/spaces/entry-points";
 import type {
   AiActionItem,
   AiNotesPayload,
@@ -1033,6 +1034,7 @@ export function MeetingNotesPageShell({
         }
         headerActions={
           <>
+            <SpaceLinkButton slug={meeting.slug} />
             {canManageAiNotes ? (
               <Popover
                 onOpenChange={setTemplateOpen}

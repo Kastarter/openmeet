@@ -1,6 +1,7 @@
 "use client";
 
 
+import { OpenChatFileInSpaceButton } from "@/components/spaces/entry-points";
 import { ChatFileCard, ChatImageAttachment, FileTypeIcon } from "@openmeet/ui";
 import {
   CalendarClock,
@@ -418,7 +419,12 @@ function FileAttachment({
   }
   return (
     <ChatFileCard
-      actions={<DownloadLink file={file} label={copy.download} />}
+      actions={
+        <>
+          <OpenChatFileInSpaceButton name={file.name} url={file.url} />
+          <DownloadLink file={file} label={copy.download} />
+        </>
+      }
       detail={fileDetail(file)}
       icon={
         <FileTypeIcon

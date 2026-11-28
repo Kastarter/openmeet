@@ -798,7 +798,8 @@ function SpaceWorkspaceInner({
           </div>
         ) : null}
 
-        <div className="absolute bottom-4 right-4 z-20 flex items-center gap-0.5 rounded-full border border-border bg-dialog p-1 shadow-md">
+        {/* Bottom right, or bottom left while the minimized call sits in that corner. */}
+        <div className="absolute bottom-4 right-4 z-20 flex items-center gap-0.5 rounded-full border border-border bg-dialog p-1 shadow-md [[data-mini-call]_&]:left-4 [[data-mini-call]_&]:right-auto">
           <Button
             appearance="ghost"
             aria-label="Zoom out"

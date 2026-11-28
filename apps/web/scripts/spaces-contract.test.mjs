@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { createJiti } from "jiti";
+import { serverOnlyEmptyPath } from "./server-only-path.mjs";
+
+/**
+ * Spaces: who may do what, the shared sheet model and formula engine, card
+ * placement, comment anchors, collab tokens and the guest scope. Service-free.
+ */
+
+process.env.COLLAB_TOKEN_SECRET ??= "spaces-contract-secret-0123456789abcdef-xyz";
+
+const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+const jiti = createJiti(import.meta.url, {
+  alias: { "@": portalRoot, "server-only": serverOnlyEmptyPath },
+});
+
+const policy = await jiti.import("../lib/spaces/policy.ts");
+const shared = await jiti.import("../lib/spaces/shared.ts");
+const sheets = await jiti.import("../lib/spaces/sheet-model.ts");
+const anchors = await jiti.import("../lib/spaces/anchors.ts");
+const tokens = await jiti.import("../lib/spaces/token.ts");
+const scope = await jiti.import("../lib/session-scope.ts");
+const Y = await jiti.import("yjs");
+
+const base = { callAccess: false, guest: false, invitee: false, organizer: false, scopeMatches: true, sessionScope: "full" };
+
+test("organizer and invitees with a workspace session edit", () => {
+  assert.equal(policy.decideSpaceRole({ ...base, organizer: true }), "edit");
+  assert.equal(policy.decideSpaceRole({ ...base, invitee: true }), "edit");
+});
+
+test("a workspace member with the link edits only while they could join the call", () => {
+  assert.equal(policy.decideSpaceRole({ ...base, callAccess: true }), "edit");
+  assert.equal(policy.decideSpaceRole(base), null);
+});
+
+test("guests view and comment, never edit", () => {
+  const guest = { ...base, guest: true, sessionScope: "invite" };
+  assert.equal(policy.decideSpaceRole({ ...guest, callAccess: true }), "comment");
+  assert.equal(policy.decideSpaceRole({ ...guest, callAccess: false }), null);
+  // An emailed invitee on an invite-scoped session is a guest too, bound to its meeting.
+  assert.equal(policy.decideSpaceRole({ ...base, invitee: true, sessionScope: "invite" }), "comment");
+  // A scoped session for another meeting gets nothing, even with call access.
+  assert.equal(policy.decideSpaceRole({ ...guest, callAccess: true, scopeMatches: false }), null);
+  // Being organizer-looking never upgrades a guest session.
+  assert.equal(policy.decideSpaceRole({ ...guest, callAccess: true, organizer: true }), "comment");
+});
+
+test("guests resolve only their own threads; editors resolve any", () => {
+  assert.equal(policy.canResolveThread("edit", "u1", "u2"), true);
+  assert.equal(policy.canResolveThread("comment", "u1", "u1"), true);
+  assert.equal(policy.canResolveThread("comment", "u1", "u2"), false);
+  assert.equal(policy.canEditSpace("comment"), false);
+  assert.equal(policy.canCommentInSpace("comment"), true);
+});
+
+test("document names are strict", () => {
+  assert.deepEqual(shared.parseDocName("space:abc_123"), { id: "abc_123", type: "space" });
+  assert.deepEqual(shared.parseDocName(shared.itemDocName("x1")), { id: "x1", type: "item" });
+  for (const bad of ["space:", "item:a/b", "other:1", "space:abc:def", `item:${"a".repeat(65)}`]) {
+    assert.equal(shared.parseDocName(bad), null, bad);
+  }
+});
+
+test("meeting files map to card kinds", () => {
+  const kind = shared.spaceKindForAttachment;
+  assert.equal(kind("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "a.docx"), "doc");
+  assert.equal(kind("text/markdown", "notes.md"), "doc");
+  assert.equal(kind("text/csv", "data.csv"), "sheet");
+  assert.equal(kind("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "b.xlsx"), "sheet");
+  assert.equal(kind("application/pdf", "c.pdf"), "file");
+  assert.equal(kind("image/png", "d.png"), "file");
+  assert.equal(kind("application/vnd.openxmlformats-officedocument.presentationml.presentation", "e.pptx"), "file");
+  assert.equal(shared.filePreviewMode("application/vnd.ms-powerpoint", "e.ppt"), "office");
+});
+
+test("new cards never overlap existing ones", () => {
+  const placed = [];
+  for (let index = 0; index < 12; index += 1) {
+    const size = shared.DEFAULT_CARD_SIZE[index % 2 ? "sheet" : "doc"];
+    const position = index % 3 === 0 ? shared.placeNear(placed, size, { x: 100, y: 100 }) : shared.nextCardPosition(placed, size);
+    const rect = { ...size, ...position };
+    for (const other of placed) {
+      const overlap = rect.x < other.x + other.w && other.x < rect.x + rect.w && rect.y < other.y + other.h && other.y < rect.y + rect.h;
+      assert.equal(overlap, false, `card ${index} overlaps`);
+    }
+    placed.push(rect);
+  }
+});
+
+test("layouts from the canvas document are clamped", () => {
+  assert.equal(shared.sanitizeRect({ h: 10, w: 10, x: "1", y: 0 }), null);
+  const rect = shared.sanitizeRect({ h: 10, w: 99_999, x: 5e9, y: -1, z: 3.6 });
+  assert.equal(rect.h, shared.MIN_CARD_SIZE.h);
+  assert.equal(rect.w, shared.MAX_CARD_SIZE.w);
+  assert.equal(rect.x, 1_000_000);
+  assert.equal(rect.z, 4);
+});
+
+test("stateless signals are parsed defensively", () => {
+  assert.deepEqual(shared.parseSpaceSignal('{"t":"items"}'), { t: "items" });
+  assert.equal(shared.parseSpaceSignal("not json"), null);
+  assert.equal(shared.parseSpaceSignal('{"t":"comments"}'), null);
+  const summon = shared.parseSpaceSignal(JSON.stringify({ by: "x".repeat(200), itemId: null, name: "Maya", t: "summon" }));
+  assert.equal(summon.by.length, 64);
+});
+
+test("comment anchors are validated per card kind", () => {
+  assert.equal(anchors.anchorSchema.safeParse({ kind: "point", page: 1, x: 0.5, y: 2 }).success, false);
+  assert.equal(anchors.anchorSchema.safeParse({ kind: "cell", col: 1, row: 2, sheetId: "s1" }).success, true);
+  assert.equal(anchors.anchorSchema.safeParse({ from: "AA==", kind: "text", quote: "hi", to: "AQ==" }).success, true);
+  assert.equal(anchors.anchorSchema.safeParse({ from: "<script>", kind: "text", quote: "", to: "AQ==" }).success, false);
+  assert.equal(anchors.anchorMatchesItem({ kind: "point", page: 1, x: 0, y: 0 }, "file"), true);
+  assert.equal(anchors.anchorMatchesItem({ kind: "point", page: 1, x: 0, y: 0 }, "doc"), false);
+});
+
+test("column names and cell addresses round trip", () => {
+  assert.equal(sheets.columnName(0), "A");
+  assert.equal(sheets.columnName(25), "Z");
+  assert.equal(sheets.columnName(26), "AA");
+  assert.equal(sheets.columnName(701), "ZZ");
+  for (const address of ["A1", "Z9", "AA10", "AZ300"]) {
+    const point = sheets.parseCellAddress(address);
+    assert.equal(sheets.cellAddress(point.row, point.col), address);
+  }
+});
+
+test("pasted formulas shift relative references only", () => {
+  assert.equal(sheets.shiftFormula("=A1+$B$2+C$3+$D4", 2, 1), "=B3+$B$2+D$3+$D6");
+  assert.equal(sheets.shiftFormula("=SUM(B2:B3)", 3, 0), "=SUM(B5:B6)");
+  assert.equal(sheets.shiftFormula('="A1"&A1', 1, 0), '="A1"&A2');
+  assert.equal(sheets.shiftFormula("='Q1 plan'!A1", 1, 1), "='Q1 plan'!B2");
+  assert.equal(sheets.shiftFormula("=LOG10(A1)", 1, 0), "=LOG10(A2)");
+  assert.equal(sheets.shiftFormula("=A1", -1, 0), "=#REF!");
+});
+
+test("clipboard TSV round trips quoted cells", () => {
+  const rows = [["a", 'say "hi"', "line\nbreak"], ["1", "", "=A1"]];
+  assert.deepEqual(sheets.parseDelimited(sheets.toTsv(rows), "\t"), rows);
+  assert.deepEqual(sheets.parseDelimited("x,y\n1,2"), [["x", "y"], ["1", "2"]]);
+});
+
+test("cell input becomes typed engine input", () => {
+  assert.equal(sheets.engineInput("12.5"), 12.5);
+  assert.equal(sheets.engineInput("50%"), 0.5);
+  assert.equal(sheets.engineInput("=A1"), "=A1");
+  assert.equal(sheets.engineInput("TRUE"), true);
+  assert.equal(sheets.engineInput("hello"), "hello");
+  assert.equal(sheets.formatCellValue(0.25, "percent"), "25%");
+  assert.equal(sheets.formatCellValue(1234.5, "currency"), "$1,234.50");
+});
+
+test("two peers editing a sheet converge and compute the same values", async () => {
+  const { SheetEngine, loadHyperFormula } = await jiti.import("../lib/spaces/sheet-engine.ts");
+  const left = new Y.Doc();
+  const right = new Y.Doc();
+  left.on("update", (update) => Y.applyUpdate(right, update));
+  right.on("update", (update) => Y.applyUpdate(left, update));
+  sheets.ensureSheetDoc(left);
+  const [leftSheet] = sheets.listSheets(left);
+  const [rightSheet] = sheets.listSheets(right);
+  sheets.setCellInput(leftSheet, 0, 0, "40");
+  sheets.setCellInput(rightSheet, 0, 1, "=A1*2+1");
+  sheets.mergeCellStyle(rightSheet, 0, 0, { bold: true });
+  sheets.setCellInput(leftSheet, 0, 0, "41");
+  const engine = new SheetEngine(await loadHyperFormula(), right);
+  assert.equal(engine.value(rightSheet.id, 0, 1).display, "83");
+  sheets.setCellInput(leftSheet, 0, 0, "1");
+  assert.equal(engine.value(rightSheet.id, 0, 1).display, "3");
+  assert.deepEqual(rightSheet.styles.get("0,0"), { bold: true });
+  sheets.setCellInput(leftSheet, 1, 0, "=1/0");
+  assert.equal(engine.value(rightSheet.id, 1, 0).error, true);
+  // A renamed tab keeps cross-sheet formulas working after the rebuild.
+  const second = sheets.addSheet(left, { name: "Plan" });
+  sheets.setCellInput(second, 0, 0, "=Sheet 1!A1".replace("Sheet 1", "'Sheet 1'"));
+  assert.equal(engine.value(second.id, 0, 0).display, "1");
+  engine.destroy();
+});
+
+test("collab tokens carry the role and reject tampering", async () => {
+  const token = await tokens.mintCollabToken({
+    color: "#3E63DD",
+    meetingId: "m1",
+    name: "Maya",
+    role: "comment",
+    spaceId: "s1",
+    userId: "u1",
+  });
+  const claims = await tokens.verifyCollabToken(token);
+  assert.equal(claims.role, "comment");
+  assert.equal(claims.spaceId, "s1");
+  const [header, payload, signature] = token.split(".");
+  const forged = JSON.parse(Buffer.from(payload, "base64url").toString());
+  forged.role = "edit";
+  await assert.rejects(tokens.verifyCollabToken(`${header}.${Buffer.from(JSON.stringify(forged)).toString("base64url")}.${signature}`));
+  const internal = await tokens.mintInternalSignalToken("s1");
+  await assert.rejects(tokens.verifyCollabToken(internal), "an internal token is not a browser token");
+  assert.deepEqual(await tokens.verifyInternalSignalToken(internal), { spaceId: "s1" });
+  const expired = await tokens.mintCollabToken({ color: "#000", meetingId: "m", name: "x", role: "edit", spaceId: "s", userId: "u" }, -10);
+  await assert.rejects(tokens.verifyCollabToken(expired));
+});
+
+test("guests may open only their own meeting's Space", () => {
+  assert.equal(scope.scopedPageAllowed("/m/own/space", "", "own"), true);
+  assert.equal(scope.scopedPageAllowed("/m/other/space", "", "own"), false);
+  assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/threads/t1/comments", { guest: true }), true);
+  assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/../../messaging", { guest: true }), false);
+});

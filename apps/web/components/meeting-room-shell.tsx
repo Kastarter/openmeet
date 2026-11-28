@@ -60,6 +60,7 @@ import {
 import { MeetingCallEmbed } from "@/components/meeting-call-embed";
 import { MeetingAdmissionPanel } from "@/components/meeting-admission-panel";
 import { MeetingAttachmentsPanel } from "@/components/meeting-attachments-panel";
+import { SpaceDockButton } from "@/components/spaces/entry-points";
 import { MeetingChatPanel } from "@/components/meeting-chat-panel";
 import { InMeetingInvitePicker } from "@/components/in-meeting-invite-picker";
 import {
@@ -1875,6 +1876,7 @@ export function MeetingRoomShell({
           <Video className="size-5" />
         )}
       </MeetingDockButton>
+      <SpaceDockButton slug={meeting.slug} />
       {compactDock ? (
         <>
           <MeetingDockReactions controlSurface={controlSurface} />
