@@ -31,13 +31,14 @@ test("keeps the login form stable at desktop widths", async ({ page }) => {
     await page.setViewportSize({ height: 900, width });
     await page.goto("/login");
 
-    const button = page.getByRole("button", { name: "Continue" });
+    // /login is a chooser: work account sign-in or joining a meeting as a guest.
+    const button = page.getByRole("button", { name: "Sign in with your work account" });
     await expect(button).toBeVisible();
-    await expect(page.getByText("Protected workspace")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Join a meeting as guest" })).toBeVisible();
 
     const geometry = await button.evaluate((element) => {
       const rect = element.getBoundingClientRect();
-      const formRect = element.closest("form")?.getBoundingClientRect();
+      const formRect = element.parentElement?.getBoundingClientRect();
       const formCenter = formRect
         ? formRect.left + formRect.width / 2
         : window.innerWidth / 2;

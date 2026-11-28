@@ -105,11 +105,12 @@ export function LoginForm({
         className="w-full"
         loading={pending}
         size="lg"
-        startIcon={<UserRound />}
+        startIcon={requireAccessCode ? undefined : <UserRound />}
         type="submit"
         variant="secondary"
       >
-        Join a meeting as guest
+        {/* With a team access code this signs in to the workspace, not as a guest. */}
+        {requireAccessCode ? "Continue" : "Join a meeting as guest"}
       </Button>
     </form>
   );

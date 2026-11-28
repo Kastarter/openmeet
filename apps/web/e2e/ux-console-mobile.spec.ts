@@ -244,7 +244,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     await page.getByRole("textbox", { exact: true, name: "New action item" }).fill(actionItem);
     await page.getByRole("textbox", { exact: true, name: "Owner" }).fill(organizer.userName);
     await page.getByRole("button", { exact: true, name: "Add" }).click();
-    await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
+    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     evidence.push({
       artifact: "manual-action-item",
@@ -265,7 +265,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     // Action items are on the notes page's Tasks tab.
     await page.getByRole("tab", { name: "Tasks" }).click();
-    await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
+    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
 
     await expectSurface(page, "/meetings", "Meetings", evidence);
     await page.getByRole("tab", { name: "Upcoming" }).click();
@@ -284,7 +284,7 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     // Action items are on the notes page's Tasks tab.
     await page.getByRole("tab", { name: "Tasks" }).click();
-    await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
+    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
     evidence.push({
       artifactRetained: true,
       event: "cancellation-dismissed-with-state-intact",
@@ -329,11 +329,11 @@ test("mobile route console and cancellation retention probe", async ({ page }, t
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     // Action items are on the notes page's Tasks tab.
     await page.getByRole("tab", { name: "Tasks" }).click();
-    await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
+    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     await expectSurface(page, "/todos", "Todos", evidence);
-    await expect(page.getByText(actionItem, { exact: true })).toBeVisible();
+    await expect(page.getByText(actionItem, { exact: true }).filter({ visible: true })).toBeVisible();
     evidence.push({
       artifactRetained: true,
       canceledMeetingRetained: true,
