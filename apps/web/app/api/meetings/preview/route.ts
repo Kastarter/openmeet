@@ -62,12 +62,18 @@ export async function GET(request: Request) {
         ? "upcoming"
         : "ended";
 
+  const startsAt = meeting.scheduledAt ?? meeting.createdAt;
+  const endedAt =
+    state === "ended" ? (meeting.endedAt ?? meeting.lastActiveAt ?? null) : null;
+
   return previewJson({
     data: {
+      endedAt: endedAt && endedAt > startsAt ? endedAt.toISOString() : null,
       // The current presence seam is one meeting-level heartbeat, not one row
       // per participant, so a numeric count would be fabricated.
       participantCount: null,
       slug: meeting.slug,
+      startsAt: startsAt.toISOString(),
       state,
       title: meeting.title,
     },

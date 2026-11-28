@@ -4,6 +4,7 @@
 import { ChatFileCard, ChatImageAttachment, FileTypeIcon } from "@openmeet/ui";
 import {
   CalendarClock,
+  ChevronRight,
   Download,
   Users,
   Video,
@@ -55,10 +56,40 @@ type MessageContent = Pick<
 >;
 
 interface MeetingPreview {
+  endedAt: string | null;
   participantCount: number | null;
   slug: string;
+  startsAt: string | null;
   state: "ended" | "live" | "upcoming";
   title: string;
+}
+
+const meetingTimeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const meetingDayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+
+/** "12 min", "1 h 5 min"; null when the span is unknown or implausible. */
+function meetingDurationLabel(startsAt: string | null, endedAt: string | null) {
+  if (!startsAt || !endedAt) return null;
+  const minutes = Math.round((Date.parse(endedAt) - Date.parse(startsAt)) / 60_000);
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) return null;
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+}
+
+/** The second line of a call card: what state it is in and when. */
+function meetingCardDetail(preview: MeetingPreview) {
+  if (preview.state === "live") return "Live now";
+  if (preview.state === "upcoming") {
+    if (!preview.startsAt) return "Upcoming";
+    const startsAt = new Date(preview.startsAt);
+    const sameDay = startsAt.toDateString() === new Date().toDateString();
+    return `Starts ${(sameDay ? meetingTimeFormat : meetingDayFormat).format(startsAt)}`;
+  }
+  const parts = ["Ended"];
+  if (preview.endedAt) parts.push(meetingTimeFormat.format(new Date(preview.endedAt)));
+  const duration = meetingDurationLabel(preview.startsAt, preview.endedAt);
+  return duration ? `${parts.join(" ")} · ${duration}` : parts.join(" ");
 }
 
 const MEETING_PREVIEW_CACHE_MS = 30_000;
@@ -238,49 +269,44 @@ function MeetingMessageLink({
     return <a {...linkProps}>{children}</a>;
   }
 
-  const stateLabel =
-    preview.state === "live"
-      ? "Live"
-      : preview.state === "upcoming"
-        ? "Upcoming"
-        : "Ended";
-
   return (
     <a
       {...linkProps}
       aria-label={
         preview.state === "ended"
-          ? `View ended meeting ${preview.title}`
+          ? `View notes for ${preview.title}`
           : `Join ${preview.title}`
       }
       className="portal-messaging-meeting-card"
+      data-state={preview.state}
     >
       <span className="portal-messaging-meeting-card-icon" aria-hidden="true">
-        <Video size={20} />
+        {preview.state === "upcoming" ? <CalendarClock size={18} /> : <Video size={18} />}
       </span>
       <span className="portal-messaging-meeting-card-copy">
         <strong dir="auto">{preview.title}</strong>
         <span className="portal-messaging-meeting-card-meta">
-          <span
-            className="portal-messaging-meeting-state"
-            data-state={preview.state}
-          >
-            {preview.state === "upcoming" ? (
-              <CalendarClock aria-hidden="true" size={13} />
-            ) : null}
-            {stateLabel}
-          </span>
-          {preview.state === "live" &&
-          preview.participantCount !== null ? (
+          {preview.state === "live" ? (
+            <span aria-hidden="true" className="portal-messaging-meeting-live-dot" />
+          ) : null}
+          <span>{meetingCardDetail(preview)}</span>
+          {preview.state === "live" && preview.participantCount !== null ? (
             <span className="portal-messaging-meeting-participants">
-              <Users aria-hidden="true" size={13} />
+              <Users aria-hidden="true" size={12} />
               {preview.participantCount}
             </span>
           ) : null}
         </span>
       </span>
       <span className="portal-messaging-meeting-card-join">
-        {preview.state === "ended" ? "View details" : "Join"}
+        {preview.state === "ended" ? (
+          <>
+            Notes
+            <ChevronRight aria-hidden="true" size={14} />
+          </>
+        ) : (
+          "Join"
+        )}
       </span>
     </a>
   );

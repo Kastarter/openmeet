@@ -4887,34 +4887,44 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-rich-text a.portal-messaging-meeting-card {
   display: grid;
-  width: min(380px, 100%);
-  min-width: min(280px, 100%);
+  width: min(360px, 100%);
+  min-width: min(260px, 100%);
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-block: 4px;
-  border: 1px solid color-mix(in srgb, var(--teal) 28%, var(--line2));
-  border-radius: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: var(--card);
-  padding: 10px;
+  padding: 10px 10px 10px 12px;
   color: var(--fg);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 8%, transparent);
+  font-weight: 400;
   text-decoration: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.portal-messaging-rich-text a.portal-messaging-meeting-card:hover,
+.portal-messaging-rich-text a.portal-messaging-meeting-card:hover {
+  border-color: var(--line2);
+  background: color-mix(in srgb, var(--fg) 3%, var(--card));
+}
+
 .portal-messaging-rich-text a.portal-messaging-meeting-card:focus-visible {
-  border-color: var(--teal);
-  outline: none;
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--teal) 18%, transparent);
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
 }
 
 .portal-messaging-meeting-card-icon {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   place-items: center;
-  border-radius: 11px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: var(--fg2);
+}
+
+.portal-messaging-meeting-card[data-state="live"] .portal-messaging-meeting-card-icon,
+.portal-messaging-meeting-card[data-state="upcoming"] .portal-messaging-meeting-card-icon {
   background: var(--teal-soft);
   color: var(--teal);
 }
@@ -4922,63 +4932,93 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 .portal-messaging-meeting-card-copy {
   display: grid;
   min-width: 0;
-  gap: 5px;
+  gap: 2px;
 }
 
 .portal-messaging-meeting-card-copy > strong {
   overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .portal-messaging-meeting-card-meta,
-.portal-messaging-meeting-state,
 .portal-messaging-meeting-participants {
   display: inline-flex;
   align-items: center;
 }
 
 .portal-messaging-meeting-card-meta {
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.portal-messaging-meeting-state,
-.portal-messaging-meeting-participants {
-  gap: 4px;
+  min-width: 0;
+  gap: 6px;
   color: var(--fg3);
-  font-size: 11px;
-  font-weight: 750;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
-.portal-messaging-meeting-state {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-  padding: 3px 7px;
-}
-
-.portal-messaging-meeting-state[data-state="live"] {
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  color: var(--success);
-}
-
-.portal-messaging-meeting-state[data-state="upcoming"] {
-  background: var(--teal-soft);
+.portal-messaging-meeting-card[data-state="live"] .portal-messaging-meeting-card-meta {
   color: var(--teal);
+  font-weight: 600;
+}
+
+.portal-messaging-meeting-live-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--teal);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal) 50%, transparent);
+  animation: portal-meeting-live-pulse 1.8s ease-out infinite;
+}
+
+@keyframes portal-meeting-live-pulse {
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-messaging-meeting-live-dot { animation: none; }
+}
+
+.portal-messaging-meeting-participants {
+  gap: 3px;
 }
 
 .portal-messaging-meeting-card-join {
   display: inline-flex;
-  min-width: 76px;
-  min-height: 44px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  gap: 2px;
+  border-radius: 8px;
+  padding-inline: 12px;
+  color: var(--fg2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.portal-messaging-meeting-card[data-state="ended"] .portal-messaging-meeting-card-join {
+  padding-inline: 8px 4px;
+}
+
+.portal-messaging-meeting-card:hover[data-state="ended"] .portal-messaging-meeting-card-join {
+  color: var(--fg);
+}
+
+.portal-messaging-meeting-card[data-state="live"] .portal-messaging-meeting-card-join {
   background: var(--teal);
-  padding-inline: 14px;
   color: var(--teal-on);
-  font-size: 12px;
-  font-weight: 800;
+}
+
+.portal-messaging-meeting-card[data-state="upcoming"] .portal-messaging-meeting-card-join {
+  border: 1px solid var(--line2);
+  color: var(--fg);
+}
+
+@media (pointer: coarse) {
+  .portal-messaging-meeting-card-join { min-height: 44px; }
 }
 
 .portal-messaging-attachments {

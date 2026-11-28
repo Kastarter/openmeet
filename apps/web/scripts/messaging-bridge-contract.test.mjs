@@ -135,14 +135,26 @@ test("meeting card falls back to the original link for every failed preview", ()
     assert.equal(shouldFallbackMeetingPreview(status), false, String(status));
   }
   const preview = {
+    endedAt: null,
     participantCount: null,
     slug: "team-sync",
+    startsAt: "2026-11-27T20:59:00.000Z",
     state: "live",
     title: "Team sync",
   };
   assert.deepEqual(
     meetingPreviewFromPayload({ data: preview, ok: true }, "team-sync"),
     preview,
+  );
+  // Older servers send no times; bad times are dropped, not trusted.
+  const { endedAt: _e, startsAt: _s, ...untimed } = preview;
+  assert.deepEqual(
+    meetingPreviewFromPayload({ data: untimed, ok: true }, "team-sync"),
+    { ...preview, startsAt: null },
+  );
+  assert.equal(
+    meetingPreviewFromPayload({ data: { ...preview, startsAt: "soon" }, ok: true }, "team-sync")?.startsAt,
+    null,
   );
   for (const payload of [
     null,

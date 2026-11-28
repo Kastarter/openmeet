@@ -4,8 +4,12 @@ export type MeetingLinkTarget = {
 };
 
 export type MeetingPreview = {
+  /** When the call ended (ended meetings only). */
+  endedAt: string | null;
   participantCount: number | null;
   slug: string;
+  /** Scheduled start, or when an instant call was created. */
+  startsAt: string | null;
   state: "ended" | "live" | "upcoming";
   title: string;
 };

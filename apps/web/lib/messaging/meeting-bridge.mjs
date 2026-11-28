@@ -33,6 +33,12 @@ export function shouldFallbackMeetingPreview(status) {
   return status >= 400;
 }
 
+/** An ISO timestamp from the preview payload, or null when absent or invalid. */
+function previewTimestamp(value) {
+  if (typeof value !== "string" || value.length > 40) return null;
+  return Number.isNaN(Date.parse(value)) ? null : value;
+}
+
 export function meetingPreviewFromPayload(payload, expectedSlug) {
   if (!payload || typeof payload !== "object" || payload.ok !== true) {
     return null;
@@ -57,8 +63,10 @@ export function meetingPreviewFromPayload(payload, expectedSlug) {
   }
 
   return {
+    endedAt: previewTimestamp(data.endedAt),
     participantCount: data.participantCount,
     slug: data.slug,
+    startsAt: previewTimestamp(data.startsAt),
     state: data.state,
     title: data.title,
   };

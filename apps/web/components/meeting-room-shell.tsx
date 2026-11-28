@@ -9,10 +9,10 @@ import {
 import { useRouter } from "next/navigation";
 import { Badge, Button, DropdownMenu, Tooltip, cn, toast } from "@openmeet/ui";
 import {
+  BotMessageSquare,
   Captions,
   Check,
   ChevronDown,
-  Bot,
   Circle,
   Film,
   Hand,
@@ -1107,8 +1107,6 @@ export function MeetingRoomShell({
     participantPresenceNotice,
     recordingStatus: callRecordingStatus,
     setLobbyEnabled,
-    setVoiceAgentEnabled,
-    voiceAgent,
     startRecording,
     session,
     setLayout,
@@ -1776,24 +1774,6 @@ export function MeetingRoomShell({
             </DropdownMenu.Item>
           </>
         ) : null}
-        {isHost && voiceAgent ? (
-          <DropdownMenu.Item
-            icon={<Bot className="size-4" />}
-            onClick={() => {
-              const enable = !voiceAgent.enabled;
-              toast.info(
-                enable
-                  ? "Adding the HUMAIN voice agent. The call reconnects for a moment."
-                  : "Removing the HUMAIN voice agent. The call reconnects for a moment.",
-              );
-              void setVoiceAgentEnabled(enable).then((ok) => {
-                if (!ok) toast.error("The voice agent could not be changed. Try again.");
-              });
-            }}
-          >
-            {voiceAgent.enabled ? "Remove HUMAIN voice agent" : "Add HUMAIN voice agent"}
-          </DropdownMenu.Item>
-        ) : null}
         {RECORDING_AVAILABLE && isHost ? (
           <DropdownMenu.Item
             destructive={isRecording}
@@ -1965,7 +1945,7 @@ export function MeetingRoomShell({
               label="Meeting AI"
               onClick={() => togglePanel("ai")}
             >
-              <Sparkles className="size-5" />
+              <BotMessageSquare className="size-5" />
             </MeetingDockButton>
           ) : null}
           {moreMenu}
