@@ -1,3 +1,4 @@
+import type { SpaceAnchor } from "./anchors";
 import type { SpaceItemKindName, SpaceRole } from "./shared";
 
 /** Wire types of the Space API, shared by routes and the browser. */
@@ -26,6 +27,31 @@ export interface AttachableFileDto {
   id: string;
   kind: SpaceItemKindName;
   sizeBytes: string;
+}
+
+export interface SpaceCommentDto {
+  author: { color: string; id: string; name: string };
+  body: string;
+  createdAt: string;
+  id: string;
+  mentions: string[];
+}
+
+export interface SpaceThreadDto {
+  anchor: SpaceAnchor;
+  comments: SpaceCommentDto[];
+  createdAt: string;
+  createdById: string;
+  id: string;
+  itemId: string;
+  resolvedAt: string | null;
+  resolvedBy: { id: string; name: string } | null;
+}
+
+export interface SpacePersonDto {
+  color: string;
+  id: string;
+  name: string;
 }
 
 export interface SpaceMeDto {

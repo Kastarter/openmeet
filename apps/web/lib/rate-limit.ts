@@ -83,9 +83,15 @@ export const RATE_LIMIT_POLICIES = {
     scope: "ai-notes-regeneration",
     windowMs: MINUTE_MS,
   },
+  spaceComments: {
+    limit: 60,
+    scope: "space-comments",
+    windowMs: 10 * MINUTE_MS,
+  },
 } as const;
 
 export const RATE_LIMIT_MESSAGES = {
+  spaceComments: "You have posted many comments recently. Wait a moment and try again.",
   advisor:
     "Slow down a moment before asking Brain for another meeting recommendation.",
   attachmentUploads:

@@ -1,14 +1,15 @@
 "use client";
 
 import { Button, FileTypeIcon, Skeleton, Tooltip, cn } from "@openmeet/ui";
-import { Download, X } from "lucide-react";
+import { Download, MessageSquare, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SpaceItemDto } from "@/lib/spaces/types";
 
 import { spaceFileUrl, type SpaceApiTarget } from "./api";
 import type { PresenceUser } from "./collab";
+import { type CommentsController, CommentsPanel, useItemComments } from "./comments";
 import { FileView } from "./file-view";
 import { PresenceStack } from "./presence";
 import { itemExtension, itemKindLabel } from "./space-card";
@@ -43,6 +44,8 @@ export interface FocusProps {
   onClose: () => void;
   onFocusThread: (threadId: string | null) => void;
   onRename: (title: string) => void;
+  /** Our own comment writes; the server also signals everyone else. */
+  onThreadsChanged?: () => void;
   /** Other people with this card open. */
   others: PresenceUser[];
   renameRequest: number;
@@ -57,6 +60,8 @@ function TitleField({
 }: {
   canEdit: boolean;
   onRename: (title: string) => void;
+  /** Our own comment writes; the server also signals everyone else. */
+  onThreadsChanged?: () => void;
   renameRequest: number;
   title: string;
 }) {
@@ -124,9 +129,42 @@ function TitleField({
  * A card opened in place: nearly full screen with the canvas dimmed behind,
  * so people keep their sense of place. Esc or the close button goes back.
  */
+export interface BodyProps extends FocusProps {
+  comments: CommentsController;
+  headerSlot: HTMLDivElement | null;
+  /** Labels a thread in the panel ("Page 2", "B4", a quote). */
+  setThreadLabeler?: (labeler: ((thread: import("@/lib/spaces/types").SpaceThreadDto) => string | undefined) | null) => void;
+}
+
 export function SpaceFocus(props: FocusProps) {
   const { canEdit, item, onClose, onRename, others, renameRequest, target } = props;
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
+  const comments = useItemComments({
+    initialThreadId: props.focusThreadId,
+    itemId: item.id,
+    me: props.me,
+    role: canEdit ? "edit" : "comment",
+    target,
+    version: props.commentsVersion,
+  });
+  const [commentsOpen, setCommentsOpen] = useState(
+    () => Boolean(props.focusThreadId) || (typeof window !== "undefined" && window.innerWidth >= 1280),
+  );
+  const [labeler, setLabeler] = useState<{ fn: ((thread: import("@/lib/spaces/types").SpaceThreadDto) => string | undefined) | null }>({ fn: null });
+  const setThreadLabeler = useCallback(
+    (fn: ((thread: import("@/lib/spaces/types").SpaceThreadDto) => string | undefined) | null) => setLabeler({ fn }),
+    [],
+  );
+  const draftSet = Boolean(comments.draft);
+  const activeThreadId = comments.activeThreadId;
+  useEffect(() => {
+    if (draftSet || activeThreadId) setCommentsOpen(true);
+  }, [activeThreadId, draftSet]);
+  const { onFocusThread } = props;
+  useEffect(() => {
+    onFocusThread(activeThreadId);
+  }, [activeThreadId, onFocusThread]);
+  const openCount = comments.threads.filter((thread) => !thread.resolvedAt).length;
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -165,6 +203,25 @@ export function SpaceFocus(props: FocusProps) {
           </div>
           {others.length ? <PresenceStack max={4} size="sm" users={others} /> : null}
           <div className="flex shrink-0 items-center gap-1" ref={setHeaderSlot} />
+          <Tooltip
+            content={commentsOpen ? "Hide comments" : "Comments"}
+            position="bottom"
+            trigger={
+              <Button
+                appearance={commentsOpen ? "soft" : "ghost"}
+                aria-label={openCount ? `Comments (${openCount})` : "Comments"}
+                aria-pressed={commentsOpen}
+                className="h-11 min-w-11 gap-1 px-2 sm:h-9 sm:min-w-9"
+                data-testid="space-comments-toggle"
+                onClick={() => setCommentsOpen((value) => !value)}
+                size="sm"
+                variant={commentsOpen ? "primary" : "secondary"}
+              >
+                <MessageSquare className="size-4" />
+                {openCount ? <span className="text-xs font-semibold tabular-nums">{openCount}</span> : null}
+              </Button>
+            }
+          />
           {item.kind === "file" && item.attachment ? (
             <Tooltip
               content="Download"
@@ -204,13 +261,25 @@ export function SpaceFocus(props: FocusProps) {
           />
         </header>
         <div className="relative flex min-h-0 flex-1">
-          {item.kind === "doc" && item.docName ? (
-            <DocEditor {...props} docName={item.docName} headerSlot={headerSlot} />
-          ) : item.kind === "sheet" && item.docName ? (
-            <SheetEditor {...props} docName={item.docName} headerSlot={headerSlot} />
-          ) : (
-            <FileView {...props} headerSlot={headerSlot} />
-          )}
+          <div className="relative flex min-w-0 flex-1">
+            {item.kind === "doc" && item.docName ? (
+              <DocEditor {...props} comments={comments} docName={item.docName} headerSlot={headerSlot} setThreadLabeler={setThreadLabeler} />
+            ) : item.kind === "sheet" && item.docName ? (
+              <SheetEditor {...props} comments={comments} docName={item.docName} headerSlot={headerSlot} setThreadLabeler={setThreadLabeler} />
+            ) : (
+              <FileView {...props} comments={comments} headerSlot={headerSlot} setThreadLabeler={setThreadLabeler} />
+            )}
+          </div>
+          {commentsOpen ? (
+            <CommentsPanel
+              controller={comments}
+              labelFor={labeler.fn ?? undefined}
+              onClose={() => {
+                setCommentsOpen(false);
+                comments.setDraft(null);
+              }}
+            />
+          ) : null}
         </div>
       </section>
     </div>

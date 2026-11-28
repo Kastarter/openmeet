@@ -32,6 +32,7 @@ import {
   useConnectionStatus,
   useYjsVersion,
 } from "./collab";
+import { SpacePeopleProvider } from "./comments";
 import { PresenceBar } from "./presence";
 import { type CanvasHandle, type CanvasView, type CardLayout, SpaceCanvas } from "./space-canvas";
 import type { CardMenuAction } from "./space-card";
@@ -137,7 +138,9 @@ function SpaceWorkspace(props: SpaceShellProps & { bootstrap: SpaceBootstrapDto;
   }
   return (
     <SpaceCollabContext.Provider value={client}>
-      <SpaceWorkspaceInner {...props} client={client} role={role} />
+      <SpacePeopleProvider target={props.target}>
+        <SpaceWorkspaceInner {...props} client={client} role={role} />
+      </SpacePeopleProvider>
     </SpaceCollabContext.Provider>
   );
 }
@@ -188,6 +191,7 @@ function SpaceWorkspaceInner({
   const [renameRequest, setRenameRequest] = useState(0);
   const [followingId, setFollowingId] = useState<string | null>(null);
   const [commentsVersion, setCommentsVersion] = useState(0);
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [uploading, setUploading] = useState(0);
   const canvasRef = useRef<CanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -237,6 +241,18 @@ function SpaceWorkspaceInner({
       client.canvas.off("stateless", handle);
     };
   }, [bootstrap.me.id, client, refreshItems]);
+
+  useEffect(() => {
+    let cancelled = false;
+    spaceFetch<{ counts: Record<string, number> }>(target, "/threads", { params: { counts: "1" } })
+      .then((body) => {
+        if (!cancelled) setCommentCounts(body.counts);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [commentsVersion, target]);
 
   useEffect(() => {
     void refreshItems();
@@ -702,6 +718,7 @@ function SpaceWorkspaceInner({
       <main className="relative min-h-0 flex-1">
         <SpaceCanvas
           canEdit={canEdit}
+          commentCounts={commentCounts}
           followColor={followedUser?.color ?? null}
           items={items}
           layouts={layouts}
@@ -845,6 +862,7 @@ function SpaceWorkspaceInner({
             meetingOrganizerId={bootstrap.meeting.organizerId}
             onClose={() => openItem(null)}
             onFocusThread={setFocusThreadId}
+            onThreadsChanged={() => setCommentsVersion((value) => value + 1)}
             onRename={(title) => void renameItem(openItemDto.id, title)}
             others={openers.get(openItemDto.id) ?? []}
             renameRequest={renameRequest}

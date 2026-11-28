@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, DropdownMenu, FileTypeIcon, cn } from "@openmeet/ui";
-import { Download, Maximize2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Download, Maximize2, MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { memo, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { fileExtension } from "@/lib/spaces/shared";
@@ -31,6 +31,7 @@ const HEADER_HEIGHT = 40;
 
 export const SpaceCard = memo(function SpaceCard({
   canEdit,
+  commentCount,
   item,
   layout,
   onGestureStart,
@@ -43,6 +44,7 @@ export const SpaceCard = memo(function SpaceCard({
   zoomedOut,
 }: {
   canEdit: boolean;
+  commentCount: number;
   item: SpaceItemDto;
   layout: CardLayout;
   onGestureStart: (id: string, event: ReactPointerEvent, kind: "move" | "resize") => void;
@@ -99,6 +101,16 @@ export const SpaceCard = memo(function SpaceCard({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={item.title}>
           {item.title}
         </span>
+        {commentCount ? (
+          <span
+            aria-label={`${commentCount} open ${commentCount === 1 ? "comment" : "comments"}`}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-soft-primary px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-soft-primary-foreground"
+            data-testid="space-card-comments"
+          >
+            <MessageSquare className="size-3" />
+            {commentCount}
+          </span>
+        ) : null}
         {openers?.length ? <PresenceStack size="xs" users={openers} /> : null}
         <div
           className={cn(

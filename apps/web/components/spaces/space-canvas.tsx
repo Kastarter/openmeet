@@ -79,6 +79,8 @@ type Gesture =
 
 interface SpaceCanvasProps {
   canEdit: boolean;
+  /** Open comment threads per card. */
+  commentCounts?: Record<string, number>;
   className?: string;
   /** Border colour while following someone. */
   followColor?: string | null;
@@ -104,6 +106,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
   {
     canEdit,
     className,
+    commentCounts,
     followColor,
     items,
     layouts,
@@ -529,6 +532,7 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
           return (
             <SpaceCard
               canEdit={canEdit}
+              commentCount={commentCounts?.[item.id] ?? 0}
               item={item}
               key={item.id}
               layout={layout}
