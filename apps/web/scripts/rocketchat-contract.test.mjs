@@ -2342,12 +2342,12 @@ test("the portal persists only the OpenMeet-to-Rocket.Chat identity bridge", asy
   );
   assert.match(
     service,
-    /let inviterCredentials = canInviteAsSelf\s*\? context\.credentials\s*: await context\.client\.authenticateAdmin\(\);/,
+    /let inviterCredentials = canInviteAsSelf\s*\? context\.credentials\s*: await getMessagingAdminCredentials\(context\.client\);/,
   );
   assert.match(service, /context\.client\.inviteUserToRoom\(\s*inviterCredentials,/);
   assert.match(
     service,
-    /if \(room\.kind === "private" \|\| inviterCredentials !== context\.credentials\) throw error;\s*inviterCredentials = await context\.client\.authenticateAdmin\(\);/,
+    /if \(room\.kind === "private" \|\| inviterCredentials !== context\.credentials\) throw error;\s*inviterCredentials = await getMessagingAdminCredentials\(context\.client\);/,
   );
   assert.match(service, /context\.client\.joinPublicChannel\(\s*context\.credentials,/);
   assert.match(service, /const rooms = await roomsForContext\(context\)/);
@@ -2403,4 +2403,15 @@ test("source files upload as text and queued files stay in their conversation", 
   // One failed file no longer stops the rest of the queue.
   const send = workspace.slice(workspace.indexOf("async function sendPendingUploads"));
   assert.match(send.slice(0, 1200), /if \(failure === copy\.uploadRateLimited\) break;\s*continue;/);
+});
+
+test("portal code reuses the cached admin session instead of logging in per request", async () => {
+  // Rocket.Chat rate limits /api/v1/login per IP (about 10 a minute); a fresh
+  // admin login per request surfaced error-too-many-requests in normal use.
+  for (const file of ["lib/messaging/service.ts", "lib/messaging/meeting-room.ts"]) {
+    const source = await readFile(`${portalRoot}/${file}`, "utf8");
+    assert.doesNotMatch(source, /client\.authenticateAdmin\(\)/u, file);
+  }
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /export function getMessagingAdminCredentials\(client: RocketChatClient\)/u);
 });

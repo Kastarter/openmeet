@@ -9,6 +9,7 @@ import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { MessagingError } from "@/lib/messaging/errors";
 import {
   ensureMessagingIdentity,
+  getMessagingAdminCredentials,
   getMessagingUserSession,
   setMessagingUserActiveStatusBestEffort,
   type MessagingIdentityUser,
@@ -313,7 +314,7 @@ async function requirePrivateRoomMembership(
     try {
       const inviterCredentials = inviter
         ? (await inviter()).credentials
-        : await session.client.authenticateAdmin();
+        : await getMessagingAdminCredentials(session.client);
       await session.client.inviteUserToRoom(
         inviterCredentials,
         { id: roomId, kind: "private" },
