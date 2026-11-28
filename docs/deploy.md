@@ -286,13 +286,13 @@ scripts/install.sh --dir ~/openmeet-test --project openmeet-test \
 - Every host port is a flag: `--http-port`, `--https-port`, and
   `LIVEKIT_TCP_PORT`, `LIVEKIT_UDP_PORT`, `LIVEKIT_TURN_PORT`. Nothing else is
   published. Pick ports that are free (`lsof -nP -i :18443`).
-- With `localhost`, LiveKit advertises `127.0.0.1`. Docker Desktop and Colima
-  forward TCP ports to the Mac but not UDP, so calls use the 17881/tcp
-  fallback. For UDP media, run Docker in a VM with its own address, for
-  example `colima start --profile openmeet-test --network-address` (then
-  `colima list` shows the address), and add `--set LIVEKIT_NODE_IP=<VM
-  address>`. The meeting agent and Egress also need that address, because
-  they reach LiveKit media from inside Docker on the advertised IP.
+- With `localhost`, LiveKit advertises `127.0.0.1`, and browsers on the same
+  machine send media to the forwarded 17882/udp (checked with Colima 0.10;
+  17881/tcp is the fallback). The meeting agent and Egress join calls from
+  inside Docker, where `127.0.0.1` is the container itself, so to try captions
+  or server-side recording give the Docker VM its own address, for example
+  `colima start --profile openmeet-test --network-address` (`colima list`
+  shows it), and add `--set LIVEKIT_NODE_IP=<VM address>`.
 - Colima only mounts `$HOME`, so keep `--dir` under it. Starting a Colima
   profile switches the global Docker context; switch it back with
   `docker context use <previous>`, and run this test with
@@ -307,6 +307,7 @@ Remove everything (containers, volumes, network, files, local images):
 docker compose --project-directory ~/openmeet-test down -v --remove-orphans
 docker image rm openmeet-web:local openmeet-worker:local
 rm -rf ~/openmeet-test
+colima delete --profile openmeet-test   # only if you made a Colima VM for it
 ```
 
 ## Container images
