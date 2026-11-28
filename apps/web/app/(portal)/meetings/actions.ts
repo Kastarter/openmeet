@@ -24,6 +24,7 @@ import {
 } from "@/lib/meeting-creation";
 import { RateLimitExceededError } from "@/lib/rate-limit";
 import { lockMeetingLifecycle } from "@/lib/meeting-update";
+import { syncPersonalRoomMeetingSettings } from "@/lib/personal-room";
 
 const DEFAULT_DURATION_MINUTES = DEFAULT_MEETING_DURATION_MINUTES;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -482,6 +483,7 @@ export async function updatePersonalRoomSettingsAction(input: {
     },
     where: { id: user.id },
   });
+  await syncPersonalRoomMeetingSettings(user.id, { passcode, requirePasscode, waitingRoom });
 
   revalidatePath("/meetings");
   revalidatePath("/settings");

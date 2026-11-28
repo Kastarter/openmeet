@@ -571,3 +571,19 @@ test("meeting status route confines invite-scoped sessions to their invited slug
     "guard must run before the heartbeat write",
   );
 });
+
+test("personal room meetings carry the owner's waiting room and passcode settings", async () => {
+  // The call access check reads Meeting.lobbyEnabled; the setting lives on the
+  // User row, so it must reach the meeting row or the waiting room never applies.
+  const personalRoom = await readFile(path.join(portalRoot, "lib/personal-room.ts"), "utf8");
+  assert.match(personalRoom, /lobbyEnabled: settings\?\.personalRoomWaitingRoom \?\? true/u);
+  assert.match(personalRoom, /passcodeRequired: settings\?\.personalRoomRequirePasscode \?\? false/u);
+  assert.match(personalRoom, /export async function syncPersonalRoomMeetingSettings/u);
+  const actions = await readFile(path.join(portalRoot, "app/(portal)/meetings/actions.ts"), "utf8");
+  assert.match(
+    actions,
+    /personalRoomWaitingRoom: waitingRoom,[\s\S]*?await syncPersonalRoomMeetingSettings\(user\.id, \{ passcode, requirePasscode, waitingRoom \}\);/u,
+  );
+  const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
+  assert.match(access, /if \(!isHost && meeting\.lobbyEnabled\)/u);
+});
