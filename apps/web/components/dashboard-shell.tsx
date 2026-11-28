@@ -3588,7 +3588,7 @@ export function DashboardShell({
             {currentPastMeetings.length > 0 && (
               <section className="mt-9" aria-labelledby="continue-heading">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 id="continue-heading" className="text-lg font-normal text-foreground">Continue where you left off...</h2>
+                  <h2 id="continue-heading" className="text-lg font-normal text-foreground">Continue where you left off</h2>
                   <Link href="/meetings" className="text-sm font-medium text-primary hover:underline">View meetings</Link>
                 </div>
                 <div className="home-continue-grid mt-4 gap-5">
