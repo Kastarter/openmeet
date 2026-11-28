@@ -14,16 +14,30 @@ test.use({
 
 test.setTimeout(360_000);
 
+// The whole catalog, whatever the token's scopes: MCP and REST list the same tools.
 const EXPECTED_TOOLS = [
+  "add_channel_members",
   "book_meeting",
+  "create_action_item",
+  "create_calendar_event",
+  "create_channel",
+  "delete_calendar_event",
+  "edit_agent_message",
   "get_availability",
   "get_meeting_notes",
   "list_action_items",
+  "list_agent_conversations",
   "list_meetings",
-  "search_messages",
+  "list_notifications",
+  "list_org_directory",
+  "post_agent_message",
+  "read_agent_conversation",
+  "rsvp_calendar_event",
   "search_meeting_notes",
+  "search_messages",
   "send_message",
   "update_action_item",
+  "update_calendar_event",
 ].sort();
 
 const ALL_SCOPES = [
@@ -60,7 +74,7 @@ async function loginAsDeveloper(
   user: { email: string; name: string },
   nextPath = "/settings/agents",
 ) {
-  await page.goto("/login?next=" + encodeURIComponent(nextPath));
+  await page.goto("/login/sign-in?next=" + encodeURIComponent(nextPath));
   await page.locator('input[name="devName"]').fill(user.name);
   await page.locator('input[name="devEmail"]').fill(user.email);
   await page.getByRole("button", { name: "Sign in as developer" }).click();
@@ -421,7 +435,10 @@ test("live MCP gateway enforces delegation, writes, audit, rate limits, and REST
           type?: string;
         };
         expect(schema.type).toBe("object");
-        expect(Object.keys(schema.properties ?? {}).length).toBeGreaterThan(0);
+        // A tool may take no input (list_notifications); a required field must be declared.
+        for (const field of schema.required ?? []) {
+          expect(Object.keys(schema.properties ?? {})).toContain(field);
+        }
         return {
           name: tool.name,
           properties: Object.keys(schema.properties ?? {}).sort(),
