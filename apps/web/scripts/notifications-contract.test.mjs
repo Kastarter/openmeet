@@ -41,7 +41,7 @@ const files = {
   schema: "prisma/schema.prisma",
   settings: "components/settings-shell.tsx",
   settingsAction: "app/(portal)/settings/actions.ts",
-  sidebar: "components/portal-sidebar.tsx",
+  sidebar: "components/connect/app-shell.tsx",
   startingSoonRoute: "app/api/notifications/starting-soon/run/route.ts",
   worker: "scripts/worker.mjs",
   workerIntegrity: "scripts/worker-integrity.mjs",
@@ -258,7 +258,7 @@ test("participant joins produce one durable in-app notification per recipient an
   assert.match(sources.participantJoinedRoute, /inviteScopeViolation/);
   assert.match(sources.participantJoinedRoute, /participantNames/);
   assert.match(sources.participantJoinedRoute, /createParticipantJoinedNotification/);
-  assert.match(sources.participantJoinedReporter, /participantJoined/);
+  assert.match(sources.participantJoinedReporter, /\/participant-joined`/);
   assert.match(sources.participantJoinedReporter, /PARTICIPANT_PRESENCE_BURST_MS/);
   assert.match(sources.participantJoinedReporter, /reportedMeetingKeyRef/);
   assert.match(sources.participantJoinedReporter, /participantNames/);
@@ -393,7 +393,7 @@ test("the shell bell and settings UI expose the notification controls", () => {
   assert.match(sources.bell, /unreadCount > 9 \? "9\+"/);
   assert.match(sources.bell, /Mark all read/);
   assert.match(sources.bell, /NotificationTypeIcon/);
-  assert.match(sources.settings, /name="emailNotificationsEnabled"/);
+  assert.match(sources.settings, /emailNotificationsEnabled: String\(checked\)/);
   assert.match(sources.settingsAction, /emailNotificationsEnabled: readBoolean/);
   assert.match(sources.auth, /emailNotificationsEnabled: true/);
 });

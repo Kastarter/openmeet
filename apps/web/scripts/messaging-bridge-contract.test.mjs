@@ -220,7 +220,7 @@ test("meeting cards cache briefly, refresh on visibility, and route internally",
   assert.match(sources.messageContent, /visibilitychange/);
   assert.match(sources.messageContent, /router\.push\(internalPath\)/);
   assert.match(sources.messageContent, /url\.origin !== origin/);
-  assert.match(sources.messageContent, /\^\\\/messages/);
+  assert.match(sources.messageContent, /\^\\\/\(\?:chat\|messages\)\(\?:\\\/\|\$\)/);
   assert.match(sources.messageStyles, /portal-messaging-meeting-card-join[\s\S]*min-height: 44px/);
 });
 
@@ -354,7 +354,7 @@ test("room call endpoint creates an instant meeting and sends the link into the 
   assert.match(sources.messageWorkspace, /router\.push\(payload\.meeting\.href\)/);
   assert.match(
     sources.messageWorkspace,
-    /if \(!selectedRoomId \|\| startingCallRef\.current\) return/,
+    /const roomId = target\?\.id \?\? selectedRoomId;\s*if \(!roomId \|\| startingCallRef\.current\) return/,
   );
   assert.match(sources.messageWorkspace, /disabled=\{Boolean\(startingCall\)\}/);
 });
@@ -438,16 +438,8 @@ test("audio call intent reaches the LiveKit call and the action popover is viewp
     sources.callSession,
     /setCameraEnabled\(\s*!startVideoMuted/,
   );
-  assert.match(
-    sources.messageActionsMenu,
-    /window\.addEventListener\("scroll", placeMenu, true\)/,
-  );
-  assert.match(
-    sources.messageActionsMenu,
-    /Math\.min\(\s*window\.innerWidth - width - gutter/,
-  );
-  assert.match(
-    sources.messageStyles,
-    /portal-messaging-message-action-row \{[\s\S]*min-height: 44px/,
-  );
+  // The actions menu is the library DropdownMenu, which keeps the popup in
+  // the viewport; rows grow to a 44px touch target on coarse pointers.
+  assert.match(sources.messageActionsMenu, /<DropdownMenu\.Popup align="end"/);
+  assert.match(sources.messageActionsMenu, /const ROW = "[^"]*pointer-coarse:py-3/);
 });

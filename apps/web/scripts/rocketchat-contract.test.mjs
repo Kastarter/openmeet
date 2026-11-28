@@ -1871,11 +1871,11 @@ test("edit and delete preserve auth, subscription, binding, ownership, and write
   assert.equal(route.match(/\{ write: true \}/g)?.length, 2);
   assert.match(workspace, /roomEvent\.type === "message\.deleted"[\s\S]*?removeMessageEverywhere/);
   assert.match(workspace, /setMessages\(\(current\) => mergeMessages\(current, \[normalizedParent\]\)\)/);
-  // People's edits are labelled; OpenMeet AI and agent replies stream by
-  // editing one message, so they are not.
+  // People's edits are labelled; OpenMeet AI, the meeting agent and agent
+  // replies stream by editing one message, so they are not.
   assert.match(
     workspace,
-    /\{message\.editedAt && !\(selectedRoom\?\.kind === "ai" && message\.sender\.id !== self\?\.rcUserId\) \? \(\s*<span>\(\{copy\.edited\}\)<\/span>/,
+    /\{message\.editedAt && !fromMeetingAgent && !\(selectedRoom\?\.kind === "ai" && message\.sender\.id !== self\?\.rcUserId\) \? \(\s*<span>\(\{copy\.edited\}\)<\/span>/,
   );
   const agentMeta = workspace.slice(
     workspace.indexOf("const fromAgent = agentBots.byUserId.has(message.sender.id);"),
