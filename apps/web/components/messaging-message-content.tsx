@@ -270,9 +270,27 @@ function MeetingMessageLink({
     return <a {...linkProps}>{children}</a>;
   }
 
+  // An ended call has nothing to join: its card goes straight to the notes,
+  // not to the room's "Meeting ended" screen.
+  const notesPath = `/m/${encodeURIComponent(preview.slug)}/notes`;
+  const cardProps =
+    preview.state === "ended"
+      ? {
+          href: notesPath,
+          onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+            if (event.defaultPrevented || event.button !== 0) return;
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            router.push(notesPath);
+          },
+          rel: undefined,
+          target: undefined,
+        }
+      : linkProps;
+
   return (
     <a
-      {...linkProps}
+      {...cardProps}
       aria-label={
         preview.state === "ended"
           ? `View notes for ${preview.title}`
