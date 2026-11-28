@@ -14,6 +14,7 @@ import {
   getOpenActionItemCountForUser,
   serializeActionItem,
 } from "@/lib/action-items";
+import { ensurePersonalRoomMeeting } from "@/lib/personal-room";
 import { prisma } from "@/lib/prisma";
 import { recordingPlaybackPath } from "@/lib/recording-playback.mjs";
 import {
@@ -111,7 +112,7 @@ export default async function MeetingNotesPage({
   const feedbackRequested =
     (Array.isArray(feedbackParam) ? feedbackParam[0] : feedbackParam) === "1";
   const user = await requireCurrentUser();
-  const [meeting, todoCount, adminMembership] = await Promise.all([
+  const findMeeting = () =>
     prisma.meeting.findFirst({
       select: {
         createdAt: true,
@@ -188,10 +189,17 @@ export default async function MeetingNotesPage({
       where: {
         AND: [{ slug }, visibleMeetingWhereForUser(user)],
       },
-    }),
+    });
+  const [foundMeeting, todoCount, adminMembership] = await Promise.all([
+    findMeeting(),
     getOpenActionItemCountForUser(user),
     getAdminOrganizationForUser(user.id),
   ]);
+  // A personal room's row is created on first open; its notes link works
+  // before the owner has ever joined (an empty notes page, not a 404).
+  const meeting =
+    foundMeeting
+    ?? ((await ensurePersonalRoomMeeting(user, slug)) ? await findMeeting() : null);
 
   if (!meeting) {
     notFound();
