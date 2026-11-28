@@ -140,9 +140,9 @@ function FlyoutTool<T extends string>({
                 key={option.value}
                 onClick={() => onPick(option.value)}
                 data-testid={`${testId}-option-${option.value}`}
+                shortcut={option.key || undefined}
               >
-                <span className="flex-1">{option.label}</span>
-                {option.key ? <span className="text-xs text-muted-foreground">{option.key}</span> : null}
+                {option.label}
               </DropdownMenu.Item>
             ))}
           </DropdownMenu.Items>
