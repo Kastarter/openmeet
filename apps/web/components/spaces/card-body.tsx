@@ -143,9 +143,17 @@ export const CardBody = memo(function CardBody({
   }, [item.id, setActiveThreadId]);
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !entered) return;
+    if (event.key !== "Escape" || !entered) return;
+    // ProseMirror prevents the default of every Escape, so in a doc that
+    // flag means nothing; elsewhere it means a field already used the key.
+    const inDoc = Boolean((event.target as HTMLElement).closest(".ProseMirror"));
+    if (event.defaultPrevented && !inDoc) return;
     if ((event.target as HTMLElement).closest("[role='menu'], [role='listbox']")) return;
     event.preventDefault();
+    // Leave the editor now, not after the next render: the very next key
+    // belongs to the canvas, never to the doc or sheet just left.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
     onExit?.();
   };
 
