@@ -9,6 +9,7 @@ import http from "node:http";
  * Replies (streamed when asked):
  * - a question containing "write up" first calls `create_meeting_file`, then answers;
  * - "slowly" streams for about 10 s, so Stop can be pressed mid-answer;
+ * - "read the file" (meeting agent) calls `read_meeting_file`, then quotes its list lines;
  * - anything else: "Stub answer: <question>".
  * Every request body is kept in `requests` for assertions about the context.
  */
@@ -61,6 +62,40 @@ export async function startLlmStub(port: number) {
         send({ choices: [{ delta: {}, finish_reason: reason, index: 0 }] });
         if (!closed) response.end("data: [DONE]\n\n");
       };
+
+      // The meeting agent (e2e/meeting-agent.spec.ts): "read the file" reads the
+      // newest meeting file with read_meeting_file, then quotes what it got back.
+      const offered = (body.tools ?? []).map((tool) => (tool as { function?: { name?: string } }).function?.name);
+      if (/read the file/i.test(question) && offered.includes("read_meeting_file")) {
+        if (!afterTool) {
+          const everything = messages.map((message) => textOf(message.content)).join("\n");
+          const fileId = [...everything.matchAll(/\(fileId ([A-Za-z0-9_-]+),/g)].at(-1)?.[1];
+          send({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      function: { arguments: JSON.stringify({ fileId }), name: "read_meeting_file" },
+                      id: "call_stub_read_meeting_file",
+                      index: 0,
+                      type: "function",
+                    },
+                  ],
+                },
+                index: 0,
+              },
+            ],
+          });
+          finish("tool_calls");
+          return;
+        }
+        const result = textOf([...messages].reverse().find((message) => message.role === "tool")?.content);
+        const quoted = result.split("\n").filter((line) => line.startsWith("- ")).join(" ") || "nothing";
+        for (const piece of `The file says: ${quoted}`.match(/[^]{1,12}/g) ?? []) send({ choices: [{ delta: { content: piece }, index: 0 }] });
+        finish("stop");
+        return;
+      }
 
       if (/write up/i.test(question) && body.tools?.length && !afterTool) {
         send({

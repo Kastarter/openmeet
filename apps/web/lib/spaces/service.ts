@@ -3,6 +3,10 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
+import * as Y from "yjs";
+
+import { type BindTarget, type CanvasElement, elementBounds, sanitizeElement } from "./canvas-elements";
+import { loadLiveDoc } from "./live-doc";
 import { notifySpaceSignal } from "./notify";
 import type { AttachableFileDto, SpaceItemDto } from "./types";
 import {
@@ -10,6 +14,8 @@ import {
   itemDocName,
   nextCardPosition,
   placeNear,
+  spaceDocName,
+  type SpaceRect,
   spaceKindForAttachment,
   type SpaceItemKindName,
 } from "./shared";
@@ -138,9 +144,31 @@ export async function getSpaceItem(spaceId: string, itemId: string) {
 
 export class SpaceLimitError extends Error {}
 
+/** Bounds of what is drawn on the canvas (its Yjs "elements" map). */
+async function canvasElementRects(spaceId: string, cards: Array<SpaceRect & { id: string; z: number }>) {
+  let doc: Y.Doc;
+  try {
+    doc = await loadLiveDoc(spaceId, spaceDocName(spaceId));
+  } catch {
+    return [];
+  }
+  const elements: CanvasElement[] = [];
+  doc.getMap<unknown>("elements").forEach((value, id) => {
+    const element = sanitizeElement(id, value);
+    if (element) elements.push(element);
+  });
+  doc.destroy();
+  const targets = new Map<string, BindTarget>();
+  for (const card of cards) targets.set(card.id, { ...card, shape: "rect" });
+  for (const element of elements) {
+    if (element.type === "shape") targets.set(element.id, element);
+  }
+  return elements.map((element) => elementBounds(element, targets));
+}
+
 async function placeNewItem(spaceId: string, kind: SpaceItemKindName, at?: { x: number; y: number }) {
   const rows = await prisma.spaceItem.findMany({
-    select: { h: true, w: true, x: true, y: true, z: true },
+    select: { h: true, id: true, w: true, x: true, y: true, z: true },
     take: MAX_SPACE_ITEMS + 1,
     where: { spaceId },
   });
@@ -148,7 +176,10 @@ async function placeNewItem(spaceId: string, kind: SpaceItemKindName, at?: { x: 
     throw new SpaceLimitError(`A Space holds up to ${MAX_SPACE_ITEMS} files.`);
   }
   const size = DEFAULT_CARD_SIZE[kind];
-  const position = at ? placeNear(rows, size, at) : nextCardPosition(rows, size);
+  // Shapes, sticky notes, text, drawings and arrows count as taken space too,
+  // so a new card (often OpenMeet AI's) never lands on top of them.
+  const taken = [...rows, ...(await canvasElementRects(spaceId, rows))];
+  const position = at ? placeNear(taken, size, at) : nextCardPosition(taken, size);
   const z = rows.reduce((max, row) => Math.max(max, row.z), 0) + 1;
   return { ...size, ...position, z };
 }

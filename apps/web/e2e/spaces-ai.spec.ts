@@ -53,6 +53,14 @@ function spaceApi(path = "") {
   return `/api/meetings/${encodeURIComponent(meeting.id)}/space${path}?slug=${encodeURIComponent(meeting.slug)}`;
 }
 
+/** An item's stored layout from the Space bootstrap response. */
+function findItem(payload: unknown, itemId: string): { h: number; w: number; x: number; y: number } {
+  const items = (payload as { items?: Array<{ id: string }> }).items ?? (payload as { data?: { items?: Array<{ id: string }> } }).data?.items ?? [];
+  const item = items.find((entry) => entry.id === itemId) as unknown as { h: number; w: number; x: number; y: number } | undefined;
+  if (!item) throw new Error(`item ${itemId} not in the Space`);
+  return item;
+}
+
 function card(page: Page, itemId: string) {
   return page.locator(`[data-item-id="${itemId}"]`);
 }
@@ -150,9 +158,16 @@ test("a sheet change is suggested cell by cell, and a new sheet card is created"
   await card(alexPage, sheetId).getByTestId("space-suggestion-accept").click();
   await expect(card(alexPage, sheetId).locator('[data-cell="C2"]')).toHaveText("7");
 
-  // "Ask AI to create…" from the Add menu.
+  // "Ask AI to create…" from the Add menu. A big sticky note covers the middle
+  // of the canvas first: the new card must land clear of it, not on top.
   await alexPage.keyboard.press("Escape");
   await alexPage.keyboard.press("Escape");
+  const sticky = { h: 3000, w: 3000, x: -1200, y: -1200 };
+  await alexPage.evaluate((rect) => {
+    const space = (window as unknown as { __openMeetSpace: { canvasDoc: { getMap: (name: string) => { set: (id: string, value: unknown) => void } } } }).__openMeetSpace;
+    space.canvasDoc.getMap("elements").set("e2e-cover", { ...rect, color: "yellow", text: "Covers the middle", type: "sticky", z: 1 });
+  }, sticky);
+  await alexPage.waitForTimeout(1_000);
   await alexPage.getByTestId("space-add").click();
   await alexPage.getByTestId("space-add-ai").click();
   await expect(alexPage.getByTestId("space-ai").locator("textarea, input").first()).toBeFocused();
@@ -165,6 +180,16 @@ test("a sheet change is suggested cell by cell, and a new sheet card is created"
   await expect(created.locator('[data-cell="B4"]')).toHaveText("2000");
   await expect(jordanPage.locator('[data-testid="space-card"]', { hasText: "Event budget" })).toBeVisible();
   await alexPage.screenshot({ path: "test-results/spaces-ai-created.png" });
+  const createdId = await created.getAttribute("data-item-id");
+  await alexPage.evaluate(() => {
+    const space = (window as unknown as { __openMeetSpace: { canvasDoc: { getMap: (name: string) => { delete: (id: string) => void } } } }).__openMeetSpace;
+    space.canvasDoc.getMap("elements").delete("e2e-cover");
+  });
+  const listed = await alexPage.evaluate(async (path) => (await fetch(path)).json(), spaceApi());
+  const placed = findItem(listed, createdId!);
+  const clear =
+    placed.x >= sticky.x + sticky.w || placed.x + placed.w <= sticky.x || placed.y >= sticky.y + sticky.h || placed.y + placed.h <= sticky.y;
+  expect(clear, `card at ${JSON.stringify(placed)} overlaps the sticky`).toBe(true);
 });
 
 test("guests get no OpenMeet AI, and the API refuses them", async () => {

@@ -189,3 +189,20 @@ export function messagingCallMarkdownLink(meetingPath, mode) {
 
   return `[Join ${mode} call](${meetingPath})`;
 }
+
+/**
+ * The title of a call started from a DM. Everyone sees the same title (call
+ * card, notes, calendar, search), so it names both sides: "Call with <peer>"
+ * would show the callee their own name.
+ */
+export function directCallTitle(callerName, peerNames) {
+  const names = [callerName, ...peerNames]
+    .map((name) => String(name ?? "").trim())
+    .filter(Boolean);
+  if (names.length <= 1) return `Call: ${names[0] ?? "Direct call"}`;
+  const caller = names[0];
+  const last = names.pop();
+  const full = `Call: ${names.join(", ")} and ${last}`;
+  // Large group DMs: keep the title short enough for cards and calendars.
+  return full.length <= 120 ? full : `Call: ${caller} and ${names.length} others`;
+}

@@ -182,8 +182,6 @@ Every screen works in light and dark themes and down to 390px wide.
 - Not built yet on LiveKit: breakout rooms, co-hosts, background blur and virtual backgrounds.
 - Link guests (people without an account in your organization) get no Meeting AI and cannot ask `@agent`.
 - Removing someone from a call does not ban them; they can rejoin with the link.
-- The meeting agent (`@agent`) sees the names of a meeting's files but not their contents. Ask OpenMeet AI in the Space to work with a file.
-- A new card that OpenMeet AI adds to a Space avoids other cards but can land on top of sticky notes and shapes.
 - Server-side recording and live captions join calls from inside Docker and reach LiveKit on the public address, so they need hairpin NAT on the host; test one call on the real server. See [Known gaps](docs/deploy.md#known-gaps).
 - Most of the call screen is English only, even when the Language setting is Arabic.
 - Desktop builds are unsigned unless you add signing keys to the release workflow, and there is no auto-update by default.

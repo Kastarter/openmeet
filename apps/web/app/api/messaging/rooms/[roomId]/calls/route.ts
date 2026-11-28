@@ -16,6 +16,7 @@ import {
 } from "@/lib/messaging/http";
 import {
   createMessagingCall,
+  directCallTitle,
   messagingCallMarkdownLink,
 } from "@/lib/messaging/meeting-bridge.mjs";
 import {
@@ -54,10 +55,6 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
       throw messagingNotFound("Conversation not found.");
     }
 
-    const title =
-      room.kind === "direct"
-        ? `Call with ${room.displayName}`
-        : `#${room.displayName} call`;
     // A call from a direct message invites the other people in it, so they can
     // open the notes afterwards (the ended call card links there). No invite
     // email: they were just called in the chat.
@@ -73,6 +70,16 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
             },
           })
         : [];
+    // Everyone sees this title (card, notes, calendar, search), so a direct
+    // call names both sides instead of "Call with <peer>", which reads as the
+    // callee's own name on their side.
+    const title =
+      room.kind === "direct"
+        ? directCallTitle(
+            user.name,
+            peers.length > 0 ? peers.map((peer) => peer.name) : [room.displayName],
+          )
+        : `#${room.displayName} call`;
     const prepared = await prepareMeetingCreation({
       defaultNotesTemplate: user.defaultNotesTemplate,
       organizerId: user.id,

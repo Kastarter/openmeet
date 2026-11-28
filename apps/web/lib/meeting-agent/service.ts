@@ -30,6 +30,9 @@ import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 import { LIVE_TRANSCRIPT_PROVIDER, materializeLiveTranscript } from "@/lib/speech/live-transcript";
 
+import { attachmentTextKind } from "@/lib/spaces/file-text";
+
+import { meetingFileReadTool } from "./file-tool";
 import { sharedMeetingContextAccess, type MeetingAudienceRecord } from "./access";
 import type { MeetingAgentAskResult } from "./contracts";
 import { ensureMeetingAgentBot, runAsMeetingAgentBot } from "./bot";
@@ -188,7 +191,7 @@ async function loadAgentMeeting(meetingId: string) {
       agenda: true,
       attachments: {
         orderBy: { createdAt: "asc" },
-        select: { contentType: true, createdAt: true, filename: true },
+        select: { contentType: true, createdAt: true, filename: true, id: true },
         take: 50,
       },
       calendarEvent: { select: { id: true, recurrenceParentId: true, startsAt: true } },
@@ -330,10 +333,16 @@ async function buildSharedContext({
   }
   if (access.files) {
     sections.push({
-      body: meeting.attachments
-        .map((file) => `- ${file.filename} (${file.contentType}, added ${file.createdAt.toISOString().slice(0, 10)})`)
-        .join("\n"),
-      title: "MEETING FILES (names only)",
+      body: meeting.attachments.length
+        ? [
+            "Call read_meeting_file with a fileId to read a file's text before answering about its contents.",
+            ...meeting.attachments.map(
+              (file) =>
+                `- ${file.filename} (fileId ${file.id}, ${file.contentType}, added ${file.createdAt.toISOString().slice(0, 10)}${attachmentTextKind(file) ? "" : ", no readable text"})`,
+            ),
+          ].join("\n")
+        : "(none)",
+      title: "MEETING FILES",
     });
   }
   const earlierShared = earlier.filter((entry) => access.earlierMeetingIds.includes(entry.id));
@@ -369,6 +378,7 @@ async function buildSharedContext({
     transcript,
   });
   return {
+    canReadFiles: access.files && meeting.attachments.length > 0,
     hasMeetingRecord: Boolean(transcript.hasContent || currentAiNotes?.summaryMd.trim() || currentAiNotes?.contentMd.trim()),
     liveClock: liveTimingLines(meeting.transcript),
     meetingContext,
@@ -485,6 +495,17 @@ async function answerMeetingAgentRun({
       userId: askedBy.id,
       userText: question,
     });
+    if (context.canReadFiles) {
+      tools.push(
+        meetingFileReadTool({
+          meetingId: meeting.id,
+          report: (step) => {
+            status = step.status === "running" ? step.label : body ? undefined : "Working on it";
+            void write();
+          },
+        }),
+      );
+    }
     const loop = await runToolLoop({
       maxRounds: 6,
       maxTokens: readMeetingAiMaxTokens(),

@@ -20,6 +20,7 @@ const MAX_ROUGH_NOTES_CHARS = 20_000;
 
 export const MEETING_AI_PENDING_TOOL_STEPS: Record<string, Pick<MeetingAiStep, "kind" | "label">> = {
   create_meeting_file: { kind: "file", label: "Writing the document" },
+  read_meeting_file: { kind: "read", label: "Reading the file" },
   read_web_pages: { kind: "read", label: "Reading pages" },
   web_search: { kind: "search", label: "Searching the web" },
 };

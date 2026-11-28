@@ -9,6 +9,7 @@ import { unified } from "unified";
 import {
   createMessagingCall,
   dedupeMeetingPreviewRequest,
+  directCallTitle,
   isExternalHttpHref,
   messagingCallMarkdownLink,
   meetingPreviewFromPayload,
@@ -99,6 +100,15 @@ function firstMarkdownLink(markdown) {
   assert.equal(link?.type, "link");
   return link;
 }
+
+test("a DM call title names both sides, so the callee never sees only their own name", () => {
+  assert.equal(directCallTitle("Priya Shah", ["Omar Haddad"]), "Call: Priya Shah and Omar Haddad");
+  assert.equal(directCallTitle("Priya Shah", ["Omar Haddad", "Lena Ito"]), "Call: Priya Shah, Omar Haddad and Lena Ito");
+  assert.equal(directCallTitle("Priya Shah", []), "Call: Priya Shah");
+  assert.equal(directCallTitle(" ", [" "]), "Call: Direct call");
+  const many = Array.from({ length: 30 }, (_, index) => `Person number ${index}`);
+  assert.equal(directCallTitle("Priya Shah", many), "Call: Priya Shah and 30 others");
+});
 
 test("meeting link detection accepts relative and same-origin absolute links only", () => {
   const origin = "http://localhost:3000";

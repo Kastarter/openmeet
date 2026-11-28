@@ -18,11 +18,10 @@ import { prisma } from "@/lib/prisma";
 import { uploadMeetingAttachmentObject } from "@/lib/storage";
 
 import { SPACE_DOC_FIELD, spaceDocExtensions } from "./doc-schema";
-import { collabInternalUrl } from "./notify";
+import { loadLiveDoc } from "./live-doc";
 import { itemDocName } from "./shared";
 import { loadHyperFormula, SheetEngine } from "./sheet-engine";
 import { cellKey, listSheets, parseCellKey, sheetSize } from "./sheet-model";
-import { mintInternalSignalToken } from "./token";
 
 /**
  * Exports of a doc (docx, pdf, md) or a sheet (xlsx, csv) from its live Yjs
@@ -55,25 +54,8 @@ const CONTENT_TYPES: Record<SpaceExportFormat, string> = {
 const CONVERSION_TIMEOUT_MS = 60_000;
 
 /** The item's current Yjs state: live from the collab server, else as last saved. */
-export async function loadItemDoc(spaceId: string, itemId: string) {
-  const name = itemDocName(itemId);
-  const doc = new Y.Doc();
-  try {
-    const token = await mintInternalSignalToken(spaceId);
-    const response = await fetch(`${collabInternalUrl()}/internal/state?name=${encodeURIComponent(name)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (response.ok) {
-      Y.applyUpdate(doc, new Uint8Array(await response.arrayBuffer()));
-      return doc;
-    }
-  } catch {
-    // Not loaded there (or the server is down): use the stored state.
-  }
-  const stored = await prisma.collabDocument.findUnique({ select: { state: true }, where: { name } });
-  if (stored) Y.applyUpdate(doc, new Uint8Array(stored.state));
-  return doc;
+export function loadItemDoc(spaceId: string, itemId: string) {
+  return loadLiveDoc(spaceId, itemDocName(itemId));
 }
 
 function escapeHtml(value: string) {

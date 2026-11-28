@@ -4903,7 +4903,8 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-rich-text a.portal-messaging-meeting-card {
   display: grid;
-  width: min(360px, 100%);
+  width: fit-content;
+  max-width: min(440px, 100%);
   min-width: min(260px, 100%);
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;

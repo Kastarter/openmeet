@@ -60,3 +60,5 @@ export function messagingCallMarkdownLink(
   meetingPath: string,
   mode: "audio" | "video",
 ): string;
+
+export function directCallTitle(callerName: string, peerNames: string[]): string;

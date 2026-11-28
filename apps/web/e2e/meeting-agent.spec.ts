@@ -244,6 +244,18 @@ test.describe("Shared meeting agent", () => {
     if (!(await alexPage.getByRole("textbox", { name: "Send a message" }).isVisible())) await openCallChat(alexPage);
   });
 
+  test("the agent reads a meeting file's contents, not just its name", async () => {
+    const input = alexPage.getByRole("textbox", { name: "Send a message" });
+    await input.fill("@agent read the file and tell me what it says");
+    await input.press("Enter");
+    const reply = agentReply(jordanPage, alex.name).filter({ hasText: "The file says: - Ship the agent" });
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+    await shot(jordanPage, "09-agent-read-file");
+    const request = stub.requests.find((entry) => JSON.stringify(entry.messages).includes("read the file and tell me"));
+    expect(JSON.stringify(request?.tools)).toContain("read_meeting_file");
+    expect(JSON.stringify(request?.messages)).toContain("Agent action items.md (fileId ");
+  });
+
   test("a link guest cannot ask the agent and sees why", async () => {
     const guestPage = await guestContext.newPage();
     await guestPage.goto(`/login/sign-in?next=${encodeURIComponent(`/m/${meeting.slug}`)}`);
