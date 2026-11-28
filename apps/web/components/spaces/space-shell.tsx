@@ -235,6 +235,27 @@ function SpaceWorkspaceInner({
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
   const [uploading, setUploading] = useState(0);
   const canvasRef = useRef<CanvasHandle>(null);
+  const bottomChromeRef = useRef<HTMLDivElement>(null);
+  const [bottomInset, setBottomInset] = useState(0);
+  useLayoutEffect(() => {
+    const element = bottomChromeRef.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const update = () => {
+      setBottomInset(element.offsetHeight + 16);
+      // Toasts float above the AI box and tool bar (canvas.css).
+      root.style.setProperty("--space-toast-bottom", `${element.offsetHeight + 28}px`);
+    };
+    update();
+    root.dataset.spaceCanvas = "";
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      delete root.dataset.spaceCanvas;
+      root.style.removeProperty("--space-toast-bottom");
+    };
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirm, confirmElement] = useConfirmDialog();
   const status = useConnectionStatus(client);
@@ -959,6 +980,27 @@ function SpaceWorkspaceInner({
         }
       : null;
 
+  // When the AI answers open (the bottom chrome grows), slide the card being
+  // asked about up so the panel never covers it.
+  const previousInsetRef = useRef(bottomInset);
+  useEffect(() => {
+    const previous = previousInsetRef.current;
+    previousInsetRef.current = bottomInset;
+    if (bottomInset <= previous || !aiFocusId) return;
+    const layout = layoutsRef.current.get(aiFocusId);
+    const canvas = canvasRef.current;
+    if (!layout || !canvas) return;
+    const view = canvas.getView();
+    const size = canvas.getSize();
+    const top = layout.y * view.zoom + view.y;
+    const bottom = (layout.y + layout.h) * view.zoom + view.y;
+    const limit = size.h - bottomInset - 12;
+    if (bottom <= limit) return;
+    // Never push its top out of view; a tall card keeps its top in place.
+    const shift = Math.min(bottom - limit, Math.max(0, top - 12));
+    if (shift > 0) canvas.setView({ ...view, y: view.y - shift }, { animate: true });
+  }, [aiFocusId, bottomInset]);
+
   // Live card content. Stable per card, so panning never re-renders editors.
   const exitCard = useCallback(() => setEnteredId(null), []);
   const renderCardBody = useCallback(
@@ -1107,6 +1149,7 @@ function SpaceWorkspaceInner({
       {activeCall && !phoneLayout ? <CallDock /> : null}
       <main className="relative min-h-0 min-w-0 flex-1">
         <SpaceCanvas
+          bottomInset={bottomInset}
           canEdit={canEdit}
           commentCounts={commentCounts}
           editingId={editingId}
@@ -1167,7 +1210,7 @@ function SpaceWorkspaceInner({
           tool={tool}
         />
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 px-3">
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 px-3" ref={bottomChromeRef}>
           {aiAvailable ? (
             <div className="w-full max-w-[640px]">
               <SpaceAiBox

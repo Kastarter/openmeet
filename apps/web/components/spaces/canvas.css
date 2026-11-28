@@ -118,3 +118,9 @@
     box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 45%, transparent);
   }
 }
+
+/* While a Space is open, toasts float above its AI box and tool bar. */
+html[data-space-canvas] [data-sonner-toaster][data-y-position="bottom"] {
+  --offset-bottom: var(--space-toast-bottom, 160px) !important;
+  --mobile-offset-bottom: var(--space-toast-bottom, 160px) !important;
+}

@@ -132,6 +132,8 @@ type Gesture =
   | { kind: "pen"; pointerId: number; points: Point[] };
 
 interface SpaceCanvasProps {
+  /** Height of the chrome floating over the bottom of the canvas (AI box, tool bar). */
+  bottomInset?: number;
   canEdit: boolean;
   /** Open comment threads per card. */
   commentCounts?: Record<string, number>;
@@ -306,10 +308,15 @@ export const SpaceCanvas = forwardRef<CanvasHandle, SpaceCanvasProps>(function S
       const width = element.clientWidth;
       const height = element.clientHeight;
       const padding = Math.min(96, width * 0.08);
+      // Keep what we frame clear of the AI box and tool bar at the bottom.
+      const inset = latest.current.props.bottomInset ?? 0;
+      const bottom = height - padding - inset > 240 ? Math.max(padding, inset + 24) : padding;
+      const top = Math.min(padding, 48);
       const zoom = clampZoom(
-        Math.min(options.maxZoom ?? 1, (width - padding * 2) / Math.max(1, rect.w), (height - padding * 2) / Math.max(1, rect.h)),
+        Math.min(options.maxZoom ?? 1, (width - padding * 2) / Math.max(1, rect.w), (height - top - bottom) / Math.max(1, rect.h)),
       );
-      applyView({ x: width / 2 - (rect.x + rect.w / 2) * zoom, y: height / 2 - (rect.y + rect.h / 2) * zoom, zoom }, options.animate);
+      const centerY = top + (height - top - bottom) / 2;
+      applyView({ x: width / 2 - (rect.x + rect.w / 2) * zoom, y: centerY - (rect.y + rect.h / 2) * zoom, zoom }, options.animate);
     },
     [applyView],
   );
