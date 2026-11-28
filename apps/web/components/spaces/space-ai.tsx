@@ -183,9 +183,10 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
     [at, context, onContextUsed, onItemCreated, streaming, target, update],
   );
 
+  // On a phone the chip stays narrow, or it leaves no room to type the question.
   const chip = context ? (
     <span
-      className="ms-1 inline-flex max-w-[16rem] shrink-0 items-center gap-1.5 rounded-full bg-soft-primary py-1 ps-2 pe-1 text-xs font-medium text-soft-primary-foreground"
+      className="ms-1 inline-flex max-w-[8.5rem] shrink-0 items-center gap-1.5 rounded-full bg-soft-primary sm:max-w-[16rem] py-1 ps-2 pe-1 text-xs font-medium text-soft-primary-foreground"
       data-testid="space-ai-context"
     >
       <FileTypeIcon extension={extension(context.item.kind)} size="xs" variant="accent" />
