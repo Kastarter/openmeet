@@ -12,10 +12,13 @@ import {
   PaintBucket,
   Pin,
   Plus,
+  Redo2,
+  Rows3,
   Sparkles,
   Strikethrough,
   Type,
   Underline,
+  Undo2,
 } from "lucide-react";
 import {
   useCallback,
@@ -40,6 +43,8 @@ import {
   clampInt,
   columnName,
   DEFAULT_COL_WIDTH,
+  editSheetStructure,
+  type SheetAxis,
   listSheets,
   MAX_COL_WIDTH,
   mergeCellStyle,
@@ -164,6 +169,14 @@ function SheetEditorInner({
   variant,
 }: BodyProps & { doc: Y.Doc; provider: HocuspocusProvider }) {
   const engine = useSheetEngine(doc);
+  // Undo and redo are per person: only this tab's own edits (remote updates
+  // and accepted AI suggestions come from other origins).
+  const [undoManager, setUndoManager] = useState<Y.UndoManager | null>(null);
+  useEffect(() => {
+    const manager = new Y.UndoManager([doc.getMap("sheets"), doc.getArray("sheetOrder")], { captureTimeout: 500 });
+    setUndoManager(manager);
+    return () => manager.destroy();
+  }, [doc]);
   const orderVersion = useYjsVersion(doc.getArray("sheetOrder"));
   const sheetsVersion = useYjsVersion(doc.getMap("sheets"));
   const sheets = useMemo(
@@ -243,6 +256,7 @@ function SheetEditorInner({
         provider={provider}
         sheet={sheet}
         suggestedCells={suggestedCells}
+        undoManager={undoManager}
       />
       <SuggestionBar
         busy={busy}
@@ -479,7 +493,9 @@ function SheetGrid({
   provider,
   sheet,
   suggestedCells,
+  undoManager,
 }: {
+  undoManager: Y.UndoManager | null;
   /** Cells OpenMeet AI suggests changing (cell key -> new value). */
   suggestedCells: Map<string, string>;
   canEdit: boolean;
@@ -505,6 +521,14 @@ function SheetGrid({
   const draggingRef = useRef(false);
   // Column where a run of Tabs started: Enter goes back to it on the next row.
   const tabStartRef = useRef<number | null>(null);
+  // Typing a formula, a click on a cell inserts its reference (a drag, a range);
+  // another click replaces the reference just inserted.
+  const cellInputRef = useRef<HTMLInputElement>(null);
+  const formulaInputRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef<{ anchor: CellPoint; end: number; start: number } | null>(null);
+  const pickingRef = useRef(false);
+  const pendingCaretRef = useRef<number | null>(null);
+  const [pickRange, setPickRange] = useState<{ c1: number; c2: number; r1: number; r2: number } | null>(null);
   const range = rangeOf(selection);
   const activeKey = cellKey(selection.active.row, selection.active.col);
   const activeRaw = sheet.cells.get(activeKey) ?? "";
@@ -610,6 +634,8 @@ function SheetGrid({
         doc.transact(() => setCellInput(sheet, selection.active.row, selection.active.col, editing.value));
       }
       setEditing(null);
+      pickRef.current = null;
+      setPickRange(null);
       const { col, row } = selection.active;
       const tabStart = tabStartRef.current;
       if (move === "right" || move === "left") tabStartRef.current = tabStart ?? col;
@@ -651,6 +677,36 @@ function SheetGrid({
     }
     comments.setActiveThreadId(null);
     comments.setDraft({ anchor, label: cellAddress(anchor.row, anchor.col) });
+  };
+
+  // ---- Rows and columns -----------------------------------------------------
+  const rowCount = range.r2 - range.r1 + 1;
+  const colCount = range.c2 - range.c1 + 1;
+  const wholeColumns = range.r1 === 0 && range.r2 === rows - 1;
+  const wholeRows = range.c1 === 0 && range.c2 === cols - 1;
+  const changeStructure = (axis: SheetAxis, at: number, count: number) => {
+    if (!canEdit) return;
+    undoManager?.stopCapturing();
+    const applied = editSheetStructure(doc, sheet, { at, axis, count });
+    undoManager?.stopCapturing();
+    if (!applied) return;
+    // Keep the selection on the same rows or columns it was on.
+    const shift = (index: number) => (applied.count > 0 ? (index >= at ? index + applied.count : index) : Math.min(index, at));
+    setSelection((current) => {
+      const move = (point: CellPoint) =>
+        axis === "row" ? { ...point, row: clampInt(shift(point.row), 0, Math.max(0, rows + applied.count - 1)) } : { ...point, col: clampInt(shift(point.col), 0, Math.max(0, cols + applied.count - 1)) };
+      return applied.count > 0 || (axis === "row" ? !wholeColumns : !wholeRows)
+        ? { active: move(current.active), anchor: move(current.anchor) }
+        : current;
+    });
+    focusGrid();
+  };
+  const plural = (count: number, one: string, many: string) => (count === 1 ? one : `${count} ${many}`);
+
+  const undo = (redo = false) => {
+    if (!canEdit || !undoManager) return;
+    if (redo) undoManager.redo();
+    else undoManager.undo();
   };
 
   // ---- Clipboard ----------------------------------------------------------
@@ -767,6 +823,12 @@ function SheetGrid({
       } else if (key === "a") {
         event.preventDefault();
         setSelection({ active: { col: 0, row: 0 }, anchor: { col: cols - 1, row: rows - 1 } });
+      } else if (key === "z") {
+        event.preventDefault();
+        undo(event.shiftKey);
+      } else if (key === "y") {
+        event.preventDefault();
+        undo(true);
       }
       return;
     }
@@ -839,11 +901,59 @@ function SheetGrid({
     return { col: clampInt(findCol(layout.offsets, x), 0, cols - 1), row: clampInt(row, 0, rows - 1) };
   };
 
+  const referenceText = (from: CellPoint, to: CellPoint) => {
+    const r1 = Math.min(from.row, to.row);
+    const r2 = Math.max(from.row, to.row);
+    const c1 = Math.min(from.col, to.col);
+    const c2 = Math.max(from.col, to.col);
+    setPickRange({ c1, c2, r1, r2 });
+    return r1 === r2 && c1 === c2 ? cellAddress(r1, c1) : `${cellAddress(r1, c1)}:${cellAddress(r2, c2)}`;
+  };
+  const placePickedReference = (to: CellPoint) => {
+    const pick = pickRef.current;
+    if (!pick) return;
+    const text = referenceText(pick.anchor, to);
+    const { end, start } = pick;
+    pick.end = start + text.length;
+    pendingCaretRef.current = pick.end;
+    setEditing((current) => (current ? { ...current, value: current.value.slice(0, start) + text + current.value.slice(end) } : current));
+  };
+  // The caret goes after the reference in the same commit, before the next key.
+  useLayoutEffect(() => {
+    const caret = pendingCaretRef.current;
+    if (caret === null) return;
+    pendingCaretRef.current = null;
+    const input = editing?.via === "bar" ? formulaInputRef.current : cellInputRef.current;
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(caret, caret);
+  }, [editing]);
+  /** True when the formula being typed is waiting for a reference at the caret. */
+  const wantsReference = () => {
+    if (!editing || !canEdit || !editing.value.startsWith("=")) return false;
+    const input = editing.via === "bar" ? formulaInputRef.current : cellInputRef.current;
+    const caret = input?.selectionStart ?? editing.value.length;
+    if (pickRef.current) return caret === pickRef.current.end;
+    return /[=(,+\-*/^&<>:;]\s*$/.test(editing.value.slice(0, caret));
+  };
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("[data-col-resize], input")) return;
     const point = pointFromEvent(event);
     if (!point) return;
+    if (editing && wantsReference()) {
+      event.preventDefault();
+      const input = editing.via === "bar" ? formulaInputRef.current : cellInputRef.current;
+      const caret = input?.selectionStart ?? editing.value.length;
+      const start = pickRef.current?.start ?? caret;
+      pickRef.current = { anchor: point, end: pickRef.current?.end ?? caret, start };
+      placePickedReference(point);
+      // Keep the caret in the formula (the mousedown would blur it and commit).
+      pickingRef.current = true;
+      draggingRef.current = true;
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      return;
+    }
     if (editing) commitEdit("none");
     tabStartRef.current = null;
     event.preventDefault();
@@ -857,10 +967,30 @@ function SheetGrid({
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
     const point = pointFromEvent(event);
-    if (point) setSelection((current) => ({ active: point, anchor: current.anchor }));
+    if (!point) return;
+    if (pickingRef.current) placePickedReference(point);
+    else setSelection((current) => ({ active: point, anchor: current.anchor }));
   };
   const handlePointerUp = () => {
     draggingRef.current = false;
+    pickingRef.current = false;
+  };
+
+  /** Click a column or row header to select all of it (shift extends). */
+  const selectHeader = (axis: SheetAxis, index: number, event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (editing) commitEdit("none");
+    setSelection((current) => {
+      if (axis === "col") {
+        const from = event.shiftKey ? current.anchor.col : index;
+        return { active: { col: index, row: 0 }, anchor: { col: from, row: rows - 1 } };
+      }
+      const from = event.shiftKey ? current.anchor.row : index;
+      return { active: { col: 0, row: index }, anchor: { col: cols - 1, row: from } };
+    });
+    focusGrid();
   };
 
   // The canvas comment tool clicked a cell of this card.
@@ -1010,6 +1140,13 @@ function SheetGrid({
       {/* Toolbar */}
       {!chrome ? null : canEdit ? (
         <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-dialog px-2 py-1 [scrollbar-width:none]" role="toolbar">
+          <FormatButton label="Undo" onClick={() => undo()}>
+            <Undo2 className="size-4" />
+          </FormatButton>
+          <FormatButton label="Redo" onClick={() => undo(true)}>
+            <Redo2 className="size-4" />
+          </FormatButton>
+          <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
           <FormatButton active={activeStyle.bold} label="Bold" onClick={() => toggleStyle("bold")}>
             <Bold className="size-4" />
           </FormatButton>
@@ -1056,6 +1193,54 @@ function SheetGrid({
           <FormatButton active={frozen === 1} label={frozen ? "Unfreeze first row" : "Freeze first row"} onClick={() => sheet.map.set("frozen", frozen ? 0 : 1)}>
             <Pin className="size-4" />
           </FormatButton>
+          <DropdownMenu.Simple
+            trigger={
+              <button
+                aria-label="Rows and columns"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-secondary-foreground hover:bg-accent hover:text-foreground"
+                data-testid="space-sheet-structure"
+                type="button"
+              >
+                <Rows3 className="size-4" />
+              </button>
+            }
+          >
+            <DropdownMenu.Popup align="start" className="min-w-56 bg-dialog">
+              <DropdownMenu.Items>
+                {!wholeColumns ? (
+                  <>
+                    <DropdownMenu.Item onClick={() => changeStructure("row", range.r1, rowCount)}>
+                      {`Insert ${plural(rowCount, "row", "rows")} above`}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item onClick={() => changeStructure("row", range.r2 + 1, rowCount)}>
+                      {`Insert ${plural(rowCount, "row", "rows")} below`}
+                    </DropdownMenu.Item>
+                  </>
+                ) : null}
+                {!wholeRows ? (
+                  <>
+                    <DropdownMenu.Item onClick={() => changeStructure("col", range.c1, colCount)}>
+                      {`Insert ${plural(colCount, "column", "columns")} left`}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item onClick={() => changeStructure("col", range.c2 + 1, colCount)}>
+                      {`Insert ${plural(colCount, "column", "columns")} right`}
+                    </DropdownMenu.Item>
+                  </>
+                ) : null}
+                <DropdownMenu.Separator />
+                {!wholeColumns || wholeRows ? (
+                  <DropdownMenu.Item disabled={rowCount >= rows} onClick={() => changeStructure("row", range.r1, -rowCount)} variant="destructive">
+                    {`Delete ${plural(rowCount, "row", "rows")} ${rowCount === 1 ? range.r1 + 1 : `${range.r1 + 1}–${range.r2 + 1}`}`}
+                  </DropdownMenu.Item>
+                ) : null}
+                {!wholeRows || wholeColumns ? (
+                  <DropdownMenu.Item disabled={colCount >= cols} onClick={() => changeStructure("col", range.c1, -colCount)} variant="destructive">
+                    {`Delete ${plural(colCount, "column", "columns")} ${colCount === 1 ? columnName(range.c1) : `${columnName(range.c1)}–${columnName(range.c2)}`}`}
+                  </DropdownMenu.Item>
+                ) : null}
+              </DropdownMenu.Items>
+            </DropdownMenu.Popup>
+          </DropdownMenu.Simple>
           <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
           <FormatButton label="Comment on cell" onClick={() => startComment()}>
             <MessageSquarePlus className="size-4" />
@@ -1081,7 +1266,11 @@ function SheetGrid({
           className="h-full min-w-0 flex-1 bg-transparent px-1 font-mono text-[13px] text-foreground outline-none read-only:text-muted-foreground"
           data-space-keep-escape=""
           data-testid="space-sheet-formula"
-          onChange={(event) => setEditing({ value: event.target.value, via: "bar" })}
+          onChange={(event) => {
+            pickRef.current = null;
+            setPickRange(null);
+            setEditing({ value: event.target.value, via: "bar" });
+          }}
           onFocus={() => {
             if (canEdit && !editing) setEditing({ value: activeRaw, via: "bar" });
           }}
@@ -1092,6 +1281,8 @@ function SheetGrid({
             } else if (event.key === "Escape") {
               event.preventDefault();
               setEditing(null);
+              pickRef.current = null;
+              setPickRange(null);
               focusGrid();
             } else if (event.key === "Tab") {
               event.preventDefault();
@@ -1099,6 +1290,7 @@ function SheetGrid({
             }
           }}
           readOnly={!canEdit}
+          ref={formulaInputRef}
           value={editing ? editing.value : activeRaw}
         />
       </div>
@@ -1110,8 +1302,11 @@ function SheetGrid({
           data-canvas-scroll=""
           data-testid="space-sheet-grid"
           onDoubleClick={(event) => {
-            if (!canEdit || !pointFromEvent(event)) return;
+            if (!canEdit || editing || !pointFromEvent(event)) return;
             setEditing({ value: activeRaw, via: "cell" });
+          }}
+          onMouseDown={(event) => {
+            if (pickingRef.current) event.preventDefault();
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -1154,6 +1349,18 @@ function SheetGrid({
             {chrome ? (
               <div aria-hidden="true" className="pointer-events-none absolute z-[6] border-2 border-primary bg-primary/[0.06]" style={selectionBox} />
             ) : null}
+            {editing && pickRange ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute z-[7] border-2 border-dashed border-[#0090FF] bg-[#0090FF]/[0.06]"
+                data-testid="space-sheet-picked-reference"
+                style={(() => {
+                  const top = cellBox(pickRange.r1, pickRange.c1);
+                  const bottom = cellBox(pickRange.r2, pickRange.c2);
+                  return { height: bottom.top + bottom.height - top.top, left: top.left, top: top.top, width: bottom.left + bottom.width - top.left };
+                })()}
+              />
+            ) : null}
             {rangeLabel && chrome && canEdit && !editing ? (
               <button
                 className="absolute z-[12] inline-flex h-7 items-center gap-1 rounded-full border border-border bg-dialog px-2.5 text-xs font-medium text-foreground shadow-md hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
@@ -1175,8 +1382,15 @@ function SheetGrid({
                 className="absolute z-[11] border-2 border-primary bg-dialog px-[7px] text-[13px] text-foreground shadow-lg outline-none"
                 data-space-keep-escape=""
                 data-testid="space-sheet-cell-input"
-                onBlur={() => commitEdit("none")}
-                onChange={(event) => setEditing({ value: event.target.value, via: "cell" })}
+                onBlur={() => {
+                  // A click on a cell while typing a formula picks a reference; keep editing.
+                  if (!pickingRef.current) commitEdit("none");
+                }}
+                onChange={(event) => {
+                  pickRef.current = null;
+                  setPickRange(null);
+                  setEditing({ value: event.target.value, via: "cell" });
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -1188,10 +1402,13 @@ function SheetGrid({
                     event.preventDefault();
                     event.stopPropagation();
                     setEditing(null);
+                    pickRef.current = null;
+                    setPickRange(null);
                     focusGrid();
                   }
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
+                ref={cellInputRef}
                 style={{
                   ...editBox,
                   top: frozen && selection.active.row === 0 ? viewport.top + HEADER_HEIGHT : editBox.top,
@@ -1244,7 +1461,9 @@ function SheetGrid({
                   "absolute top-0 flex items-center justify-center border-b border-r border-border bg-surface-2 text-[11px] font-medium text-muted-foreground dark:bg-[#1c1c1c]",
                   selected && "bg-[color-mix(in_srgb,var(--primary)_14%,var(--surface-2))] text-foreground dark:bg-[color-mix(in_srgb,var(--primary)_22%,#1c1c1c)]",
                 )}
+                data-col-header={columnName(col)}
                 key={col}
+                onPointerDown={(event) => chrome && selectHeader("col", col, event)}
                 style={{ height: HEADER_HEIGHT, left: ROW_HEADER_WIDTH + layout.offsets[col] - viewport.left, width: layout.widths[col] }}
               >
                 {columnName(col)}
@@ -1271,8 +1490,11 @@ function SheetGrid({
                 className={cn(
                   "absolute left-0 border-b border-r border-border bg-surface-2 text-center text-[11px] leading-[27px] text-muted-foreground dark:bg-[#1c1c1c]",
                   selected && "bg-[color-mix(in_srgb,var(--primary)_14%,var(--surface-2))] text-foreground dark:bg-[color-mix(in_srgb,var(--primary)_22%,#1c1c1c)]",
+                  chrome && "pointer-events-auto",
                 )}
+                data-row-header={row + 1}
                 key={row}
+                onPointerDown={(event) => chrome && selectHeader("row", row, event)}
                 style={{ height: ROW_HEIGHT, top: row * ROW_HEIGHT - viewport.top, width: ROW_HEADER_WIDTH }}
               >
                 {row + 1}

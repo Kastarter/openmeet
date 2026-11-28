@@ -142,6 +142,49 @@ test("pasted formulas shift relative references only", () => {
   assert.equal(sheets.shiftFormula("=A1", -1, 0), "=#REF!");
 });
 
+test("inserting and deleting rows and columns rewrites references", () => {
+  const rows = (at, count) => ({ at, axis: "row", count });
+  const cols = (at, count) => ({ at, axis: "col", count });
+  const local = { local: true, sheetName: "Budget" };
+  assert.equal(sheets.shiftFormulaForEdit("=A1+A3+$A$3", rows(1, 2), local), "=A1+A5+$A$5");
+  assert.equal(sheets.shiftFormulaForEdit("=SUM(B2:B4)", rows(2, 1), local), "=SUM(B2:B5)");
+  assert.equal(sheets.shiftFormulaForEdit("=SUM(B2:B4)", rows(1, -1), local), "=SUM(B2:B3)");
+  assert.equal(sheets.shiftFormulaForEdit("=SUM(B2:B4)", rows(1, -3), local), "=SUM(#REF!)");
+  assert.equal(sheets.shiftFormulaForEdit("=B3*2", rows(2, -1), local), "=#REF!*2");
+  assert.equal(sheets.shiftFormulaForEdit('=C1&"B1"', cols(1, 1), local), '=D1&"B1"');
+  assert.equal(sheets.shiftFormulaForEdit("=Other!A2+A2", rows(0, 1), local), "=Other!A2+A3");
+  const remote = { local: false, sheetName: "Q1 plan" };
+  assert.equal(sheets.shiftFormulaForEdit("='Q1 plan'!A2+A2", rows(0, 1), remote), "='Q1 plan'!A3+A2");
+  assert.equal(sheets.shiftFormulaForEdit("=LOG10(A1)", cols(0, 1), local), "=LOG10(B1)");
+});
+
+test("a row or column edit moves cells, styles and widths and fixes formulas on every tab", () => {
+  const doc = new Y.Doc();
+  const sheet = sheets.addSheet(doc, { name: "Budget", rows: 10, cols: 5 });
+  const other = sheets.addSheet(doc, { name: "Summary" });
+  sheets.setCellInput(sheet, 0, 0, "1");
+  sheets.setCellInput(sheet, 1, 0, "2");
+  sheets.setCellInput(sheet, 2, 0, "=SUM(A1:A2)");
+  sheets.mergeCellStyle(sheet, 1, 0, { bold: true });
+  sheets.setCellInput(other, 0, 0, "=Budget!A3");
+  sheets.editSheetStructure(doc, sheet, { at: 1, axis: "row", count: 1 });
+  assert.equal(sheet.cells.get("1,0"), undefined);
+  assert.equal(sheet.cells.get("2,0"), "2");
+  assert.equal(sheet.cells.get("3,0"), "=SUM(A1:A3)");
+  assert.deepEqual(sheet.styles.get("2,0"), { bold: true });
+  assert.equal(other.cells.get("0,0"), "=Budget!A4");
+  assert.equal(sheet.map.get("rows"), 11);
+  sheet.widths.set("1", 200);
+  sheets.setCellInput(sheet, 0, 2, "=A1");
+  sheets.editSheetStructure(doc, sheet, { at: 0, axis: "col", count: -1 });
+  assert.equal(sheet.cells.get("0,1"), "=#REF!");
+  assert.equal(sheet.widths.get("0"), 200);
+  assert.equal(sheet.map.get("cols"), 4);
+  // Never below one row or column.
+  sheets.editSheetStructure(doc, sheet, { at: 0, axis: "col", count: -50 });
+  assert.equal(sheet.map.get("cols"), 1);
+});
+
 test("clipboard TSV round trips quoted cells", () => {
   const rows = [["a", 'say "hi"', "line\nbreak"], ["1", "", "=A1"]];
   assert.deepEqual(sheets.parseDelimited(sheets.toTsv(rows), "\t"), rows);
