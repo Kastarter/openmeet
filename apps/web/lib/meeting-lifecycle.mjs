@@ -60,6 +60,15 @@ export function getJoinLifecycleStatus(meeting, now = new Date()) {
   return lifecycle === "expired" && isPersonalRoomMeeting(meeting) ? "upcoming" : lifecycle;
 }
 
+/**
+ * Identifies one call session of a personal room. "End for all" bumps
+ * `callGeneration`; a revival after idle expiry resets `createdAt` (the
+ * generation stays), so both are part of the key.
+ */
+export function personalRoomSessionKey(meeting) {
+  return `${meeting.callGeneration ?? 0}:${new Date(meeting.createdAt).getTime()}`;
+}
+
 export function isJoinLifecycleClosed(lifecycle) {
   return lifecycle === "cancelled" || lifecycle === "ended" || lifecycle === "expired";
 }

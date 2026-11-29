@@ -49,6 +49,11 @@ export function getJoinLifecycleStatus(
   now?: Date,
 ): MeetingLifecycleStatus;
 
+export function personalRoomSessionKey(meeting: {
+  callGeneration?: number | null;
+  createdAt: Date | string;
+}): string;
+
 export function isJoinLifecycleClosed(lifecycle: MeetingLifecycleStatus): boolean;
 
 export function isMeetingUpcoming(
