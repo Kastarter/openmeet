@@ -8,6 +8,7 @@ import {
   projectMeetingSearchDocumentBestEffort,
 } from "@/lib/search/projection";
 import { requireCurrentUser } from "@/lib/auth";
+import { isValidIanaTimeZone } from "@/lib/calendar/working-hours";
 import { canCancelMeeting } from "@/lib/meeting-cancellation";
 import { normalizeMeetingAgenda } from "@/lib/meeting-agenda";
 import { enqueueMeetingEmailOutboxJobs } from "@/lib/meeting-email-outbox";
@@ -54,19 +55,6 @@ function parseDurationMinutes(value: string) {
   }
 
   return parsed;
-}
-
-function isValidIanaTimeZone(value: string) {
-  if (!value || value.length > 100) {
-    return false;
-  }
-
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function parseScheduledInstant(value: string, timeZone: string) {

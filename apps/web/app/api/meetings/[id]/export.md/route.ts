@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveDisplayTimeZone } from "@/lib/display-locale";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { getUserTimeZone } from "@/lib/user-time-zone";
 import { getPortalOrigin } from "@/lib/ics";
 import { pipeTablesToBullets } from "@/lib/markdown";
 import { prisma } from "@/lib/prisma";
@@ -257,8 +258,8 @@ export async function GET(_request: Request, context: ExportRouteContext) {
   const origin = portalOrigin();
   // The reader's time zone (else the meeting's): the export said "2:00 PM UTC"
   // for a 9:00 AM Toronto meeting.
-  const profile = await prisma.user.findUnique({ select: { timeZone: true }, where: { id: user.id } });
-  const exportTimeZone = resolveDisplayTimeZone(profile?.timeZone ?? meeting.scheduledTimeZone);
+  const readerTimeZone = await getUserTimeZone(user.id);
+  const exportTimeZone = resolveDisplayTimeZone(readerTimeZone ?? meeting.scheduledTimeZone);
   const transcript = meeting.transcript?.text.trim() ?? "";
   const filename = `${slugifyFilename(meeting.title)}-${meetingDate
     .toISOString()

@@ -1,20 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { isValidIanaTimeZone } from "@/lib/calendar/working-hours";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
 const bodySchema = z.object({ timeZone: z.string().trim().min(1).max(100) });
-
-function isTimeZone(value: string) {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Records the browser's time zone for a person who has not chosen one, so
@@ -28,7 +20,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Full portal access is required." }, { status: 403 });
   }
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success || !isTimeZone(parsed.data.timeZone)) {
+  if (!parsed.success || !isValidIanaTimeZone(parsed.data.timeZone)) {
     return NextResponse.json({ error: "A valid IANA time zone is required." }, { status: 400 });
   }
   const updated = await prisma.user.updateMany({

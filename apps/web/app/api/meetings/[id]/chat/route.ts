@@ -40,6 +40,7 @@ import { listMeetingChatMessages } from "@/lib/messaging/meeting-room";
 import type { IndexedTranscriptSegment } from "@/lib/meeting-transcript";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getUserTimeZone } from "@/lib/user-time-zone";
 import {
   consumeRateLimit,
   rateLimitResponseHeaders,
@@ -846,9 +847,7 @@ export async function POST(request: Request, context: ChatRouteContext) {
       transcript,
     });
     const canExportOffice = await canExportOfficeFiles().catch(() => false);
-    const askerTimeZone = (
-      await prisma.user.findUnique({ select: { timeZone: true }, where: { id: user.id } })
-    )?.timeZone;
+    const askerTimeZone = await getUserTimeZone(user.id);
     const system = [
       buildMeetingAiSystemPrompt({
         canExportOffice,

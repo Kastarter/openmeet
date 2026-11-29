@@ -11,12 +11,33 @@ test("a person without a time zone gets the browser's, never replacing a chosen 
   // because new accounts have no User.timeZone.
   const route = await read("app/api/profile/time-zone/route.ts");
   assert.match(route, /where: \{ id: user\.id, timeZone: null \}/u);
-  assert.match(route, /new Intl\.DateTimeFormat\("en", \{ timeZone: value \}\)/u);
+  // One shared validator, not a copy per file.
+  assert.match(route, /isValidIanaTimeZone\(parsed\.data\.timeZone\)/u);
+  assert.doesNotMatch(route, /new Intl\.DateTimeFormat/u);
   assert.match(route, /user\.sessionScope === "invite"/u);
   const layout = await read("app/(portal)/layout.tsx");
-  assert.match(layout, /<TimeZoneSync missing=\{!profile\?\.timeZone\} \/>/u);
+  assert.match(layout, /<TimeZoneSync missing=\{!timeZone\} \/>/u);
   const runtime = await read("lib/agents/runtime.ts");
   assert.match(runtime, /Tool results give times as UTC instants\. Always state dates and times in/u);
+});
+
+test("the viewer's time zone is read once per request through getUserTimeZone", async () => {
+  const helper = await read("lib/user-time-zone.ts");
+  assert.match(helper, /export const getUserTimeZone = cache\(async \(userId: string\)/u);
+  for (const file of [
+    "app/(portal)/layout.tsx",
+    "app/(portal)/admin/page.tsx",
+    "app/(portal)/settings/agents/page.tsx",
+    "app/api/meetings/[id]/export.md/route.ts",
+    "app/api/meetings/[id]/chat/route.ts",
+  ]) {
+    const source = await read(file);
+    assert.match(source, /getUserTimeZone\(user\.id\)/u, file);
+    assert.doesNotMatch(source, /select: \{ timeZone: true \}/u, file);
+  }
+  const actions = await read("app/(portal)/meetings/actions.ts");
+  assert.doesNotMatch(actions, /function isValidIanaTimeZone/u);
+  assert.match(actions, /import \{ isValidIanaTimeZone \} from "@\/lib\/calendar\/working-hours";/u);
 });
 
 test("the meeting form's date and time field uses the calendar's display locale", async () => {
