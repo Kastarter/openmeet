@@ -149,8 +149,8 @@ export default function ThreadScreen() {
         }}
       />
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? insets.top + 44 : 0}
+        behavior="padding"
+        keyboardVerticalOffset={insets.top + (Platform.OS === "ios" ? 44 : 56)}
         style={[styles.flex, { backgroundColor: colors.background }]}
       >
         {body}

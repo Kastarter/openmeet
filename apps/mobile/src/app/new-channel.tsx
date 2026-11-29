@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { describeError } from "@/lib/api";
 import { openCreatedRoom, useCreateChannel } from "@/lib/queries/chat";
 import { Button, gutter, HeaderTextButton, ListRow, ListSection, space, TextField, useTheme, useToast } from "@/ui";
@@ -55,7 +55,7 @@ export default function NewChannelScreen() {
           title: "New channel",
         }}
       />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.flex, { backgroundColor: colors.groupedBackground }]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.flex, { backgroundColor: colors.groupedBackground }]}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.fields}>
             <TextField

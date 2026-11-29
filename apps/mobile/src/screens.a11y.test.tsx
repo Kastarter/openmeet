@@ -3,10 +3,10 @@ import { render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
 import { auditAccessibility } from "@/test-utils/a11y";
 import { MenuProvider, ToastProvider } from "@/ui";
-import ChatScreen from "./(tabs)/chat/index";
-import YouScreen from "./(tabs)/profile/index";
-import AboutScreen from "./settings/about";
-import NotificationSettingsScreen from "./settings/notifications";
+import ChatScreen from "@/app/(tabs)/chat/index";
+import YouScreen from "@/app/(tabs)/profile/index";
+import AboutScreen from "@/app/settings/about";
+import NotificationSettingsScreen from "@/app/settings/notifications";
 
 // Real screens with their data hooks replaced by fixed data, so the audit sees
 // what a person sees. Each screen must have a name on every control and 44 pt

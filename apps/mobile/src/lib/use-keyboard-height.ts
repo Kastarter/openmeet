@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import { Keyboard, Platform } from "react-native";
 
 /**
- * The iOS keyboard's height while it is up (0 otherwise). Bottom sheets use
- * it to lift their content; Android resizes the window itself, so it stays 0
- * there.
+ * The keyboard's height while it is up (0 otherwise). Bottom sheets use it to
+ * lift their content. Android counts too: Expo apps are edge-to-edge there, so
+ * the window no longer resizes for the keyboard. Android only sends the "did"
+ * events.
  */
 export function useKeyboardHeight() {
   const [height, setHeight] = useState(0);
   useEffect(() => {
-    if (Platform.OS !== "ios") return undefined;
-    const show = Keyboard.addListener("keyboardWillShow", (event) => setHeight(event.endCoordinates.height));
-    const hide = Keyboard.addListener("keyboardWillHide", () => setHeight(0));
+    const ios = Platform.OS === "ios";
+    const show = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (event) => setHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () => setHeight(0));
     return () => {
       show.remove();
       hide.remove();

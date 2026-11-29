@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ConnectionState, DisconnectReason, RoomEvent, Track, type Participant } from "livekit-client";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, BackHandler, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatPanel, ChatWatcher } from "@/components/call/chat-sheet";
 import { ControlButton } from "@/components/call/control-button";
@@ -482,6 +482,18 @@ function CallStage({
       title: "Leave the call?",
     });
   }
+
+  // Android's back button and gesture leave through the same path as the
+  // Leave button (hosts get the choice), instead of popping a live call.
+  const confirmLeaveRef = useRef(confirmLeave);
+  confirmLeaveRef.current = confirmLeave;
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      confirmLeaveRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Host actions.
   const hostActions: HostActions = {

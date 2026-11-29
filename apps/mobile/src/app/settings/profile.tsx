@@ -1,7 +1,7 @@
 import * as ImagePicker from "expo-image-picker";
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from "react-native";
 import type { Presence } from "@/lib/api";
 import { describeError } from "@/lib/api";
 import { useAuthImage } from "@/lib/auth-image";
@@ -175,7 +175,7 @@ export default function EditProfileScreen() {
   }
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
+    <KeyboardAvoidingView behavior="padding" style={styles.flex}>
       {header}
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" style={{ backgroundColor: colors.groupedBackground }} testID="edit-profile-screen">
         <View style={styles.photo}>

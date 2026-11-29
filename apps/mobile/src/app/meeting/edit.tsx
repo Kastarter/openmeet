@@ -150,7 +150,7 @@ export default function EditMeetingScreen() {
           title: editing ? "Edit meeting" : "New meeting",
         }}
       />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.flex, { backgroundColor: colors.groupedBackground }]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.flex, { backgroundColor: colors.groupedBackground }]}>
         <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" testID="meeting-form">
           <View>
             <View style={[styles.card, styles.titleCard, { backgroundColor: colors.surface, borderColor: titleError ? colors.danger : "transparent" }]}>

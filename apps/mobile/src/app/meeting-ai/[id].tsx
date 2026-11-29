@@ -132,7 +132,7 @@ export default function MeetingAiScreen() {
   }
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0} style={[styles.flex, { backgroundColor: colors.background }]}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 56} style={[styles.flex, { backgroundColor: colors.background }]}>
       <Stack.Screen
         options={{
           headerShadowVisible: true,
