@@ -24,6 +24,7 @@ import {
   ListSkeleton,
   Pressable,
   radius,
+  SectionHeader,
   SegmentedControl,
   space,
   Text,
@@ -139,9 +140,7 @@ export default function ActivityScreen() {
         )}
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-            <Text accessibilityRole="header" tone="secondary" variant="footnoteStrong">
-              {section.title}
-            </Text>
+            <SectionHeader title={section.title} />
           </View>
         )}
         sections={sections}
@@ -247,7 +246,7 @@ const styles = StyleSheet.create({
     width: 36,
   },
   row: { flexDirection: "row", gap: space.md, paddingLeft: gutter },
-  sectionHeader: { paddingBottom: space.xs, paddingHorizontal: gutter, paddingTop: space.md },
+  sectionHeader: { paddingTop: space.lg },
   swipeAction: { alignItems: "center", gap: 2, justifyContent: "center", width: 88 },
   top: { alignItems: "center", flexDirection: "row", gap: space.sm },
 });

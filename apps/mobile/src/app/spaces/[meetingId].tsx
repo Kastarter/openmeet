@@ -6,7 +6,7 @@ import { describeError } from "@/lib/api";
 import { formatListTimestamp } from "@/lib/format";
 import { formatBytes, useSpaceQuery, type SpaceItem, type SpaceItemKind } from "@/lib/queries/spaces";
 import { useSession } from "@/lib/session";
-import { EmptyState, ErrorState, gutter, IconButton, type IconName, ListRow, ListRowIcon, ListSkeleton, space, Tag, Text, type TileTint, useTheme } from "@/ui";
+import { EmptyState, ErrorState, gutter, IconButton, type IconName, ListRow, ListRowIcon, ListSkeleton, SectionHeader, space, Tag, type TileTint, useTheme } from "@/ui";
 
 const KIND: Record<SpaceItemKind, { icon: IconName; tint: TileTint; title: string }> = {
   doc: { tint: "blue", icon: { android: "description", ios: "doc.text.fill" }, title: "Docs" },
@@ -94,9 +94,7 @@ export default function SpaceScreen() {
         )}
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-            <Text accessibilityRole="header" tone="secondary" variant="footnoteStrong">
-              {section.title}
-            </Text>
+            <SectionHeader title={section.title} />
           </View>
         )}
         sections={sections}
@@ -109,5 +107,5 @@ export default function SpaceScreen() {
 
 const styles = StyleSheet.create({
   header: { alignItems: "flex-start", paddingHorizontal: gutter, paddingTop: space.sm },
-  sectionHeader: { paddingBottom: space.xs, paddingHorizontal: gutter, paddingTop: space.lg },
+  sectionHeader: { paddingTop: space.lg },
 });

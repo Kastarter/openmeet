@@ -22,6 +22,7 @@ import {
   radius,
   space,
   Text,
+  useLargeText,
   useMenu,
   useTheme,
   useToast,
@@ -33,6 +34,7 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 /** Schedule a meeting, or edit one you organize (`eventId` + `meetingId`). */
 export default function EditMeetingScreen() {
   const { colors, isDark } = useTheme();
+  const largeText = useLargeText();
   const toast = useToast();
   const menu = useMenu();
   const params = useLocalSearchParams<{ day?: string; eventId?: string; meetingId?: string }>();
@@ -212,7 +214,7 @@ export default function EditMeetingScreen() {
                 <ChipButton label={formatTimeIn(startsAt, timeZone)} onPress={() => setAndroidPicker("time")} />
               )}
             </PickerRow>
-            <View style={styles.durationRow}>
+            <View style={[styles.durationRow, largeText && styles.rowStacked]}>
               <Text variant="body">Duration</Text>
               <View style={styles.chips}>
                 {DURATIONS.map((minutes) => {
@@ -223,6 +225,7 @@ export default function EditMeetingScreen() {
                       accessibilityState={{ selected }}
                       feedback="scale"
                       haptic="selection"
+                      hitSlop={CHIP_SLOP}
                       key={minutes}
                       onPress={() => setDuration(minutes)}
                       style={[styles.chip, { backgroundColor: selected ? colors.accent : colors.surfaceRaised }]}
@@ -365,9 +368,12 @@ function defaultStart(day: string | undefined, timeZone: string) {
 
 function PickerRow({ children, label }: { children: React.ReactNode; label: string }) {
   const { colors } = useTheme();
+  // At accessibility sizes the native picker pill is wider than the space
+  // beside the label, so it moves under it.
+  const largeText = useLargeText();
   return (
-    <View style={[styles.pickerRow, { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
-      <Text style={styles.flex} variant="body">
+    <View style={[styles.pickerRow, largeText && styles.rowStacked, { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
+      <Text style={largeText ? null : styles.flex} variant="body">
         {label}
       </Text>
       {children}
@@ -378,7 +384,7 @@ function PickerRow({ children, label }: { children: React.ReactNode; label: stri
 function ChipButton({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable feedback="scale" onPress={onPress} style={[styles.chip, { backgroundColor: colors.surfaceRaised }]}>
+    <Pressable feedback="scale" hitSlop={CHIP_SLOP} onPress={onPress} style={[styles.chip, { backgroundColor: colors.surfaceRaised }]}>
       <Text variant="subheadStrong">{label}</Text>
     </Pressable>
   );
@@ -401,4 +407,8 @@ const styles = StyleSheet.create({
   person: { alignItems: "center", flexDirection: "row", gap: space.md, paddingLeft: gutter },
   personBody: { alignItems: "center", flex: 1, flexDirection: "row", gap: space.sm, paddingRight: gutter, paddingVertical: space.sm + 2 },
   pickerRow: { alignItems: "center", flexDirection: "row", minHeight: 52, paddingHorizontal: gutter, paddingVertical: space.xs },
+  rowStacked: { alignItems: "flex-start", flexDirection: "column", gap: space.sm, paddingVertical: space.md },
 });
+
+/** Chips are 33 pt tall to sit in a 52 pt row; the slop makes their targets 44 pt. */
+const CHIP_SLOP = { bottom: 6, left: 2, right: 2, top: 6 };

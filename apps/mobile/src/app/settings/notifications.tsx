@@ -61,10 +61,14 @@ export default function NotificationSettingsScreen() {
       <ListSection
         footer={
           push.registration === "missingProjectId"
-            ? "This build has no EAS project id (extra.eas.projectId or EXPO_PUBLIC_EAS_PROJECT_ID), so it can't get a push token from Expo. Notifications already on this phone still open the right screen."
+            ? __DEV__
+              ? "This build has no EAS project id (extra.eas.projectId or EXPO_PUBLIC_EAS_PROJECT_ID), so it can't get a push token. Notifications already on this phone still open the right screen."
+              : "This version of the app can't receive notifications yet. Notifications already on this phone still open the right screen."
             : push.registration === "failed"
-              ? "This phone couldn't register with the server. It retries the next time the app opens."
-              : "Your server sends notifications through the Expo push service."
+              ? "This phone couldn't connect to your server for notifications. It tries again the next time you open the app."
+              : push.permission === "denied"
+                ? "Notifications for OpenMeet are off on this phone. Turn them on in Settings."
+                : "Choose below what your server notifies you about."
         }
         title="This phone"
       >
@@ -79,7 +83,7 @@ export default function NotificationSettingsScreen() {
       {push.permission === "undetermined" ? (
         <Button label="Turn on notifications" loading={enabling} onPress={() => void enable()} style={styles.button} testID="enable-push" variant="primary" />
       ) : push.permission === "denied" ? (
-        <Button label="Open iOS Settings" onPress={() => void Linking.openSettings()} style={styles.button} variant="secondary" />
+        <Button label="Open Settings" onPress={() => void Linking.openSettings()} style={styles.button} variant="secondary" />
       ) : null}
 
       <ListSection footer="These apply to every phone you're signed in on." style={styles.section} title="Notify me about">

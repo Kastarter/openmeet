@@ -64,12 +64,12 @@ const FALLBACK: Record<ApiErrorKind, string> = {
   aborted: "Cancelled.",
   conflict: "Someone else changed this. Refresh and try again.",
   forbidden: "You don't have access to this.",
-  invalid: "The server couldn't accept that request.",
-  network: "You're offline or the server can't be reached.",
+  invalid: "The server couldn't accept that. Check what you entered and try again.",
+  network: "You're offline or the server can't be reached. Check your connection and try again.",
   notFound: "This no longer exists.",
   rateLimited: "Too many requests. Wait a moment and try again.",
   server: "The server had a problem. Try again in a moment.",
-  timeout: "The server is taking too long to respond.",
+  timeout: "The server is taking too long to respond. Try again in a moment.",
   unauthorized: "Your session has ended. Sign in again.",
 };
 
@@ -80,12 +80,20 @@ export function fallbackMessage(kind: ApiErrorKind) {
 /** Text to show a person for any thrown value. */
 export function describeError(error: unknown) {
   if (error instanceof ApiError) {
-    // Server messages for 4xx are written for people; transport and 5xx ones are not.
+    // Server messages for 4xx are written for people; transport and 5xx ones
+    // are not. A 4xx message that names the services behind the server is
+    // not either.
     if (error.kind === "invalid" || error.kind === "forbidden" || error.kind === "conflict" || error.kind === "notFound") {
-      return error.message || FALLBACK[error.kind];
+      return error.message && !INTERNAL_JARGON.test(error.message) ? error.message : FALLBACK[error.kind];
     }
     return FALLBACK[error.kind];
   }
-  if (error instanceof Error && error.message) return error.message;
-  return "Something unexpected happened. Try again.";
+  if (error instanceof Error && error.message) {
+    if (/network request failed|failed to fetch|load failed/i.test(error.message)) return FALLBACK.network;
+    return INTERNAL_JARGON.test(error.message) ? UNEXPECTED : error.message;
+  }
+  return UNEXPECTED;
 }
+
+const UNEXPECTED = "Something unexpected happened. Try again.";
+const INTERNAL_JARGON = /rocket\.?chat|livekit|prisma|bedrock|minio|postgres|mongo|egress|hocuspocus|\bECONN|\bETIMEDOUT|TypeError|undefined is not/i;

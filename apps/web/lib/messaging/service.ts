@@ -804,7 +804,7 @@ async function withPortalDirectMessageNames(rooms: readonly RocketChatRoom[]) {
 
 function findJoinedRoom(rooms: readonly RocketChatRoom[], roomId: string) {
   const room = rooms.find((candidate) => candidate.id === roomId);
-  if (!room) throw messagingNotFound("That room is not in your Rocket.Chat subscriptions.");
+  if (!room) throw messagingNotFound("This conversation isn't available. You may have left it, or it was deleted.");
   return room;
 }
 

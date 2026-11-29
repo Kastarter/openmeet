@@ -5,7 +5,7 @@ import { describeError, meetingSlugFromPath, type CalendarEvent } from "@/lib/ap
 import { formatListTimestamp } from "@/lib/format";
 import { useAiConversationsQuery, useArchiveAiConversation, useCreateAiConversation, useRenameAiConversation, type AiConversation } from "@/lib/queries/ai";
 import { useCalendarRange } from "@/lib/queries/meetings";
-import { EmptyState, ErrorState, gutter, haptics, IconButton, type IconName, icons, ListRow, ListRowIcon, ListSkeleton, space, Text, useMenu, useTheme, useToast } from "@/ui";
+import { EmptyState, ErrorState, haptics, IconButton, type IconName, icons, ListRow, ListRowIcon, ListSkeleton, SectionHeader, space, useMenu, useTheme, useToast } from "@/ui";
 
 type Row = { conversation: AiConversation; type: "conversation" } | { event: CalendarEvent; type: "meeting" };
 
@@ -152,9 +152,7 @@ export default function AiConversationsScreen() {
         }
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-            <Text accessibilityRole="header" tone="secondary" variant="footnoteStrong">
-              {section.title}
-            </Text>
+            <SectionHeader title={section.title} />
           </View>
         )}
         sections={sections}
@@ -167,5 +165,5 @@ export default function AiConversationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  sectionHeader: { paddingBottom: space.xs, paddingHorizontal: gutter, paddingTop: space.lg },
+  sectionHeader: { paddingTop: space.lg },
 });

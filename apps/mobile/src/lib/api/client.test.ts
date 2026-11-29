@@ -148,4 +148,12 @@ describe("errors", () => {
     expect(describeError(new ApiError("invalid", "Title is too long."))).toBe("Title is too long.");
     expect(describeError("weird")).toMatch(/Try again/);
   });
+
+  it("never shows the names of the services behind the server", () => {
+    const message = describeError(new ApiError("notFound", "That room is not in your Rocket.Chat subscriptions."));
+    expect(message).not.toMatch(/Rocket/);
+    expect(message).toMatch(/no longer exists/);
+    expect(describeError(new ApiError("forbidden", "LiveKit refused the token"))).not.toMatch(/LiveKit/);
+    expect(describeError(new Error("TypeError: Network request failed"))).toMatch(/offline/);
+  });
 });
