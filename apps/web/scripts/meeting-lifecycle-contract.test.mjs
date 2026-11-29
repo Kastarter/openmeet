@@ -636,3 +636,13 @@ test("call embeds get a stable devices object so End does not re-join", async ()
   assert.match(webinar, /devices=\{NO_DEVICES\}/u);
   assert.doesNotMatch(room, /devices \?\? \{\}\}/u);
 });
+
+test("turning the camera or mic on later uses the device picked before joining", async () => {
+  const provider = await readFile(path.join(portalRoot, "components/call-session-provider.tsx"), "utf8");
+  // Joining with the camera off created no track; the toggle then called
+  // setCameraEnabled(next) with no deviceId and opened the default camera.
+  assert.match(provider, /setCameraEnabled\(next, videoCaptureRef\.current\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(next, audioCaptureRef\.current\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(true, audioCaptureRef\.current\)/u);
+  assert.doesNotMatch(provider, /set(Camera|Microphone)Enabled\((next|true)\)/u);
+});

@@ -15,6 +15,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { RoomAudioRenderer, RoomContext } from "@livekit/components-react";
 import {
+  type AudioCaptureOptions,
   ConnectionQuality,
   DisconnectReason,
   type LocalParticipant,
@@ -23,6 +24,7 @@ import {
   Room,
   RoomEvent,
   ScreenSharePresets,
+  type VideoCaptureOptions,
   VideoPresets,
 } from "livekit-client";
 import { Avatar, cn, toast } from "@openmeet/ui";
@@ -979,6 +981,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   // Webinar attendees never publish, even where the token would allow it
   // (a hosted LiveKit token endpoint always grants publish).
   const canPublishRef = useRef(true);
+  // Capture options chosen at join (pre-join device, audio processing). A
+  // track that starts muted is created later by a toggle, which otherwise
+  // opened the browser's default device instead of the one picked.
+  const audioCaptureRef = useRef<AudioCaptureOptions>({});
+  const videoCaptureRef = useRef<VideoCaptureOptions>({});
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -1293,7 +1300,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       toast.info("Attendees listen in this webinar; the hosts speak.");
       return;
     }
-    void participant.setMicrophoneEnabled(next).catch(() => {
+    void participant.setMicrophoneEnabled(next, audioCaptureRef.current).catch(() => {
       toast.error("Your microphone could not be turned on. Check the browser permission.");
     });
   }, []);
@@ -1311,7 +1318,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       toast.info("Attendees listen in this webinar; the hosts speak.");
       return;
     }
-    void participant.setCameraEnabled(next).catch(() => {
+    void participant.setCameraEnabled(next, videoCaptureRef.current).catch(() => {
       toast.error("Your camera could not be turned on. Check the browser permission.");
     });
   }, []);
@@ -1873,7 +1880,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               label: "Unmute",
               onClick: () => {
                 if (canPublishRef.current) {
-                  void local.setMicrophoneEnabled(true).catch(() => undefined);
+                  void local.setMicrophoneEnabled(true, audioCaptureRef.current).catch(() => undefined);
                 }
               },
             },
@@ -1969,20 +1976,26 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         const startAudioMuted = sessionRef.current?.startWithAudioMuted ?? false;
         const startVideoMuted = sessionRef.current?.startWithVideoMuted ?? false;
 
+        audioCaptureRef.current = {
+          autoGainControl: true,
+          deviceId: audioInput,
+          echoCancellation: true,
+          noiseSuppression,
+        };
+        videoCaptureRef.current = {
+          deviceId: videoInput,
+          resolution: VideoPresets.h720.resolution,
+        };
+
         if (canPublish) {
           await Promise.allSettled([
             room.localParticipant.setMicrophoneEnabled(
               !startAudioMuted,
-              {
-                autoGainControl: true,
-                deviceId: audioInput,
-                echoCancellation: true,
-                noiseSuppression,
-              },
+              audioCaptureRef.current,
             ),
             room.localParticipant.setCameraEnabled(
               !startVideoMuted,
-              { deviceId: videoInput, resolution: VideoPresets.h720.resolution },
+              videoCaptureRef.current,
             ),
           ]);
         }
