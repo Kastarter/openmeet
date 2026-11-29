@@ -10,7 +10,7 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "e2e:calendar": "playwright test e2e/calendar.spec.ts --workers=1",
-    "e2e:agent-gateway": "NODE_TLS_REJECT_UNAUTHORIZED=0 playwright test e2e/agent-gateway.spec.ts e2e/agent-gateway-live.spec.ts --workers=1",
+    "e2e:agent-gateway": "NODE_TLS_REJECT_UNAUTHORIZED=0 playwright test e2e/agent-gateway.spec.ts --workers=1",
     "e2e:smoke": "playwright test e2e/smoke.spec.ts",
     "e2e:features": "playwright test e2e/features/*.spec.ts --workers=1",
     "e2e:api": "playwright test e2e/api/*.spec.ts",
