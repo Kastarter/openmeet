@@ -55,7 +55,7 @@ curl -s http://localhost:3001/api/agent/v1/openapi.json \
 
 - The hero is an HTML/CSS recreation of the OpenMeet window during a standup (call tiles, live captions, AI notes, the channel's chat), not a screenshot. Under 720px a compact phone call replaces it. `site.js` plays one scripted timeline from the `data-at` (milliseconds) attributes, only while the hero is on screen and the tab is visible. The HTML holds the finished state, which is what people see without JavaScript or with reduced motion.
 - The tour ("A morning at Fieldstone") mockups are static HTML and use the seeded demo data only.
-- The top bar is shared with the docs: `renderHeader()` in `build.mjs` writes it where `index.html` has `<!-- @header -->`. On phones the links move into a full-screen menu.
+- The header (progressive blur and floating nav) is shared with the docs: `renderHeader()` in `build.mjs` writes it where `index.html` has `<!-- @header -->`.
 - Claims on the page come from the root README and the docs. Update the comparison table when the product changes, and keep it to claims you can check on each vendor's public pages ("Varies by plan" where it does).
 - Red (`--live`) marks live things only: recording, the speaking ring, the newest caption. Do not use it for decoration.
 
@@ -64,6 +64,6 @@ curl -s http://localhost:3001/api/agent/v1/openapi.json \
 - Colors follow `docs/BRAND.md`. Pages follow the system theme, and the toggle in the header overrides it for that browser (one setting for the landing page and the docs).
 - Check changes at 1440, 1024 and 375 to 430px wide, in light and dark, with no horizontal scroll and 44px tap targets on phones.
 - The site is served at the domain root, so docs use root-relative paths (`/docs/...`, `/images/...`). The landing page keeps relative paths.
-- Fonts are self-hosted from `src/fonts`: Bricolage Grotesque for headings and Instrument Sans for text (both SIL OFL, licenses next to the files), Latin subset, preloaded, with metric-matched fallbacks so the swap does not move text. The only outside request is the GitHub star count on the landing page, which shows once the API answers.
+- Pages use Switzer (Indian Type Foundry, ITF Free Font License) for headings and text, with an Arial fallback sized to its metrics so the swap does not move text. The license allows self-hosting on the site but not redistributing the files through a repository, so they are not committed: `build.mjs` fetches the 400, 500 and 600 weights from Fontshare into `dist/fonts` (cached in `apps/site/.cache/fonts`, gitignored). A build without network still succeeds and uses the fallback. The only outside request from a page is the GitHub star count on the landing page, shown from 50 stars.
 
 `.github/workflows/site.yml` installs the build packages, builds `dist/` and publishes it to GitHub Pages at https://openmeet.io (custom domain set in the repository's Pages settings; DNS for openmeet.io is on Cloudflare, DNS only, not proxied) on pushes to `main` that touch `apps/site/**`, `docs/images/**` or the agent gateway's tool list. Pages must be set to "GitHub Actions" as its source. Any other static host can serve `dist/` too.

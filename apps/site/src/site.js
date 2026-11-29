@@ -1,4 +1,4 @@
-// Theme toggle, top bar and phone menu, copy button, the hero call timeline
+// Theme toggle, floating nav and phone menu, copy button, the hero call timeline
 // and the GitHub star count. The page reads fine without this script.
 
 (function () {
@@ -27,35 +27,37 @@
     });
   }
 
-  // Top bar: a hairline once the page scrolls, and the phone menu.
+  // Nav: translucent once the page scrolls, and a menu on small screens.
   const nav = document.getElementById("nav");
   const menu = document.getElementById("nav-menu");
   const menuToggle = document.getElementById("menu-toggle");
 
-  const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 4);
+  function onScroll() {
+    nav.classList.toggle("is-scrolled", window.scrollY > 8);
+  }
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
   function setMenu(open) {
-    menu.hidden = !open;
-    nav.classList.toggle("is-open", open);
-    document.body.classList.toggle("menu-open", open);
+    menu.classList.toggle("is-open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
     menuToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
   }
 
   if (menuToggle && menu) {
-    menuToggle.addEventListener("click", () => setMenu(menu.hidden));
+    menuToggle.addEventListener("click", () => setMenu(menuToggle.getAttribute("aria-expanded") !== "true"));
     menu.addEventListener("click", (event) => {
       if (event.target.closest("a")) setMenu(false);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !menu.hidden) {
+      if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
         setMenu(false);
         menuToggle.focus();
       }
     });
-    window.matchMedia("(min-width: 960px)").addEventListener("change", () => setMenu(false));
+    document.addEventListener("click", (event) => {
+      if (!nav.contains(event.target)) setMenu(false);
+    });
   }
 
   // Copy the install command.

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>OpenMeet: meetings, chat and AI notes on your own server</title>
   <meta name="description" content="OpenMeet is an open-source, self-hosted replacement for Slack plus Zoom or Teams: chat, video calls with live captions, AI meeting notes, shared canvases and calendar. Install it on your own server with one command.">
-  <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="website">
   <meta property="og:title" content="OpenMeet">
   <meta property="og:description" content="Meetings, chat and AI notes for your team, on your own server. Open source under AGPL-3.0.">
@@ -15,8 +15,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="https://openmeet.io/">
   <link rel="icon" href="images/logo.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/switzer-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/switzer-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
   <script>
     // Apply the saved theme before first paint, so there is no flash.
@@ -52,8 +52,8 @@
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5Z"/></symbol>
   </svg>
 
-  <!-- Shared with the docs: renderHeader() in build.mjs writes the top bar
-       and the phone menu here. -->
+  <!-- Shared with the docs: renderHeader() in build.mjs writes the progressive
+       blur and the floating nav here. -->
   <!-- @header -->
 
   <main id="main">
@@ -62,12 +62,11 @@
       <div class="wrap hero-head">
         <h1 id="hero-title" class="hero-title">Meetings, chat and AI notes, running on your own server.</h1>
         <div class="hero-side">
-          <p class="hero-lede">OpenMeet is one open-source app for team chat, video calls with live captions, notes written from the call, and a shared canvas for every meeting. You install it on a server you control, with one command.</p>
+          <p class="hero-lede">One app for team chat, video calls with live captions, notes written from the call, and a shared canvas for every meeting. Open source under AGPL-3.0, installed on a server you control with one command.</p>
           <div class="hero-ctas">
             <a class="button button-primary" href="#install">Self-host in one command</a>
             <a class="button button-quiet" href="#apps">Download the app</a>
           </div>
-          <p class="hero-meta">Open source under AGPL-3.0, with no seat limits.</p>
         </div>
       </div>
 
@@ -225,24 +224,20 @@
         </div>
         <ul class="swap-list">
           <li class="swap">
-            <p class="swap-was">Instead of Slack</p>
             <h3>Chat</h3>
-            <p>Channels, direct messages, threads, file previews and search. Built on Rocket.Chat.</p>
+            <p><span class="swap-was">Replaces Slack.</span> Channels, direct messages, threads, file previews and search. Built on Rocket.Chat.</p>
           </li>
           <li class="swap">
-            <p class="swap-was">Instead of Zoom or Teams</p>
             <h3>Calls</h3>
-            <p>Video calls on LiveKit with screen share, a waiting room, guest links, recording, and live captions in English and Arabic.</p>
+            <p><span class="swap-was">Replaces Zoom or Teams.</span> Video calls on LiveKit with screen share, a waiting room, guest links, recording, and live captions in English and Arabic.</p>
           </li>
           <li class="swap">
-            <p class="swap-was">Instead of Miro</p>
             <h3>Spaces</h3>
-            <p>Each meeting gets a canvas with live docs, sheets, PDFs, sticky notes and comments. It stays after the call.</p>
+            <p><span class="swap-was">Replaces Miro.</span> Each meeting gets a canvas with live docs, sheets, PDFs, sticky notes and comments. It stays after the call.</p>
           </li>
           <li class="swap">
-            <p class="swap-was">Instead of Otter</p>
             <h3>Notes</h3>
-            <p>When a call ends, OpenMeet writes a summary, decisions and action items with owners from the transcript.</p>
+            <p><span class="swap-was">Replaces Granola.</span> When a call ends, OpenMeet writes a summary, decisions and action items with owners from the transcript.</p>
           </li>
         </ul>
         <p class="swap-foot">Plus a calendar with recurring events and time zones, and an AI assistant that reads only what you can read.</p>
@@ -543,15 +538,21 @@
             <a class="button button-primary" href="https://github.com/Kastarter/openmeet/releases/latest">Download from GitHub releases</a>
             <a class="text-link" href="/docs/desktop-app/">Desktop app guide<svg class="arrow"><use href="#i-arrow"/></svg></a>
           </div>
-          <div class="app">
-            <svg class="app-ico" aria-hidden="true"><use href="#i-phone"/></svg>
-            <h3>iOS and Android <span class="soon">Coming soon</span></h3>
-            <p>Native apps are being built now. Until they ship, the web app works in a phone browser.</p>
-          </div>
-          <div class="app">
-            <svg class="app-ico" aria-hidden="true"><use href="#i-globe"/></svg>
-            <h3>Web</h3>
-            <p>Any modern browser at your own address. Guests join calls from a link with no account.</p>
+          <div class="apps-side">
+            <div class="app-row">
+              <svg class="app-ico" aria-hidden="true"><use href="#i-phone"/></svg>
+              <div>
+                <h3>iOS and Android <span class="soon">Coming soon</span></h3>
+                <p>Native apps are being built now. Until they ship, the web app works in a phone browser.</p>
+              </div>
+            </div>
+            <div class="app-row">
+              <svg class="app-ico" aria-hidden="true"><use href="#i-globe"/></svg>
+              <div>
+                <h3>Web</h3>
+                <p>Any modern browser at your own address. Guests join calls from a link with no account.</p>
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -90,50 +90,40 @@ const themeToggle = `<button class="icon-button" type="button" id="theme-toggle"
         </button>`;
 
 /**
- * The top bar shared by the landing page and the docs: a full-width bar with
- * the logo, the section links, GitHub, the theme toggle and one action. On
- * phones the links move into a menu panel under the bar. `docs` swaps the
- * section links for the docs links and a search field.
+ * The floating nav shared by the landing page and the docs: the progressive
+ * blur, the logo, one translucent pill of links and the actions. `docs` swaps
+ * the section links for the docs links and a search field.
  */
 function renderHeader({ variant, url = "/" }) {
+  const blur = '<div class="nav-blur" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
   if (variant === "landing") {
-    const links = [
-      ["#replaces", "Product"],
-      ["#day", "Tour"],
-      ["#agents", "Agents"],
-      ["#install", "Self-host"],
-      ["#compare", "Compare"],
-      ["/docs/", "Docs"],
-    ];
-    return `<header class="topbar" id="nav">
-    <div class="wrap topbar-inner">
+    return `${blur}
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
       <a class="brand" href="#top" aria-label="OpenMeet home">
-        <img src="images/logo.svg" width="26" height="26" alt="">
+        <img src="images/logo.svg" width="28" height="28" alt="">
         <span>OpenMeet</span>
       </a>
-      <nav class="topbar-links" aria-label="Sections">
-        ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("\n        ")}
-      </nav>
-      <div class="topbar-actions">
-        <a class="gh-link" href="${GITHUB_URL}" aria-label="OpenMeet on GitHub">
+      <nav class="nav-pill" id="nav-menu" aria-label="Sections">
+        <a href="#replaces">Product</a>
+        <a href="#day">Tour</a>
+        <a href="#agents">Agents</a>
+        <a href="#compare">Compare</a>
+        <a href="/docs/">Docs</a>
+        <a class="nav-stars" href="${GITHUB_URL}" aria-label="OpenMeet on GitHub">
           ${ICONS.github}
-          <span class="gh-count" id="star-count"></span>
+          <span class="nav-stars-label">GitHub</span>
+          <span class="nav-stars-count" id="star-count"></span>
         </a>
+        <a class="nav-menu-only" href="#install">Self-host</a>
+        <a class="nav-menu-only" href="#apps">Apps</a>
+      </nav>
+      <div class="nav-actions">
         ${themeToggle}
-        <a class="button button-primary button-small topbar-cta" href="#install">Self-host</a>
+        <a class="button button-primary button-small nav-cta" href="#install">Get started</a>
         <button class="icon-button menu-button" type="button" id="menu-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">
           ${ICONS.menu}
         </button>
-      </div>
-    </div>
-    <div class="menu-panel" id="nav-menu" hidden>
-      <nav class="wrap menu-links" aria-label="Menu">
-        ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("\n        ")}
-        <a href="#apps">Apps</a>
-        <a href="${GITHUB_URL}">GitHub</a>
-      </nav>
-      <div class="wrap menu-cta">
-        <a class="button button-primary" href="#install">Self-host in one command</a>
       </div>
     </div>
   </header>`;
@@ -142,16 +132,17 @@ function renderHeader({ variant, url = "/" }) {
   const links = DOCS_LINKS.map(
     (link) => `<a href="${link.href}"${link.match(url) ? ' aria-current="true"' : ""}>${link.label}</a>`,
   ).join("\n        ");
-  return `<header class="topbar topbar-docs" id="nav">
-    <div class="wrap-docs topbar-inner">
+  return `${blur}
+  <header class="nav nav-docs" id="nav">
+    <div class="wrap-docs nav-inner">
       <div class="nav-brand-group">
         <a class="brand" href="/" aria-label="OpenMeet home">
-          <img src="/images/logo.svg" width="26" height="26" alt="">
+          <img src="/images/logo.svg" width="28" height="28" alt="">
           <span>OpenMeet</span>
         </a>
-        <a class="nav-docs-label" href="/docs/">Docs</a>
+        <a class="nav-docs-label" href="/docs/">Documentation</a>
       </div>
-      <nav class="topbar-links" aria-label="Documentation">
+      <nav class="nav-pill" aria-label="Documentation">
         <button class="search-trigger" type="button" data-search-open aria-haspopup="dialog" aria-controls="search-dialog">
           ${ICONS.search}
           <span>Search</span>
@@ -159,12 +150,12 @@ function renderHeader({ variant, url = "/" }) {
         </button>
         ${links}
       </nav>
-      <div class="topbar-actions">
+      <div class="nav-actions">
         <button class="icon-button search-icon-button" type="button" data-search-open aria-haspopup="dialog" aria-controls="search-dialog" aria-label="Search the docs">
           ${ICONS.search}
         </button>
-        <a class="icon-button gh-icon" href="${GITHUB_URL}" aria-label="OpenMeet on GitHub">${ICONS.github}</a>
         ${themeToggle}
+        <a class="button button-primary button-small nav-cta" href="${GITHUB_URL}">${ICONS.github}<span>GitHub</span></a>
         <button class="icon-button menu-button" type="button" id="sidebar-toggle" aria-expanded="false" aria-controls="docs-sidebar" aria-label="Open navigation">
           ${ICONS.menu}
         </button>
@@ -732,8 +723,8 @@ function renderPage(page, pages, index) {
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(page.description)}">
-  <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="article">
   <meta property="og:title" content="${escapeHtml(page.title)}">
   <meta property="og:description" content="${escapeHtml(page.description)}">
@@ -742,8 +733,8 @@ function renderPage(page, pages, index) {
   <link rel="canonical" href="${SITE_URL}${page.url}">
   <link rel="alternate" type="text/markdown" href="${page.mdUrl}">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
-  <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/instrument-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/switzer-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/switzer-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/docs/docs.css">
   <script>
@@ -823,6 +814,35 @@ ${html}
 // Build
 // ---------------------------------------------------------------------------
 
+const FONTS = {
+  "switzer-400.woff2": "https://cdn.fontshare.com/wf/BLNB4FAQFNK56DWWNF7PMGTCOTZHOEII/ST3WKSSDMBK2MIQQO3MAVYWLF4FTOLFV/6IN5WOLRCYP4G4MOCOHOMXNON6Q7MDAR.woff2",
+  "switzer-500.woff2": "https://cdn.fontshare.com/wf/OYB4CXKJQXKTNSLJMTDQOIVUL2V5EL7S/WYO2P7DQVV5RNXGMCUO2HL4RJP4VFUAS/6XPIMU23OJVRY676OG5YVJMWEHWICATX.woff2",
+  "switzer-600.woff2": "https://cdn.fontshare.com/wf/5SZVFDB7V52TI6ULVC6J3WQZQCIZVDV5/ODYPSTCUDMKSTYIPTV4CLQ7URIK7XYBJ/YS3VPNVO4B3TOJMEXDGFZQ4TLZGGSRZC.woff2",
+};
+
+async function fetchFonts() {
+  const cacheDir = path.join(siteDir, ".cache/fonts");
+  const outDir = path.join(distDir, "fonts");
+  await mkdir(cacheDir, { recursive: true });
+  await mkdir(outDir, { recursive: true });
+  for (const [name, url] of Object.entries(FONTS)) {
+    const cached = path.join(cacheDir, name);
+    try {
+      await readFile(cached);
+    } catch {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await writeFile(cached, Buffer.from(await response.arrayBuffer()));
+      } catch (error) {
+        process.stderr.write(`Warning: could not fetch ${name} (${error.message}); pages will use the fallback font.\n`);
+        continue;
+      }
+    }
+    await cp(cached, path.join(outDir, name));
+  }
+}
+
 await rm(distDir, { force: true, recursive: true });
 await mkdir(path.join(distDir, "images"), { recursive: true });
 
@@ -837,6 +857,13 @@ const landing = (await readFile(path.join(srcDir, "index.html"), "utf8")).replac
 );
 if (!landing.includes('id="nav"')) throw new Error("src/index.html needs the <!-- @header --> placeholder");
 await writeFile(path.join(distDir, "index.html"), landing);
+
+// Fonts: Switzer (Indian Type Foundry, ITF Free Font License, fontshare.com).
+// The license allows self-hosting on our site but not redistributing the
+// files through a repository, so they are not committed: the build fetches
+// them from Fontshare into dist/fonts (cached in .cache/fonts). Without
+// network the build still succeeds and pages use the metric-matched fallback.
+await fetchFonts();
 
 // Docs
 const openapi = JSON.parse(await readFile(path.join(docsDir, "agents/openapi.json"), "utf8"));
