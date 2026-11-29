@@ -52,8 +52,11 @@ flows/                   Maestro end-to-end flows
 - A 401 anywhere signs the person out (session expired banner on the sign-in screen) and clears the cache. Don't handle 401 in screens.
 - TanStack Query v5. Keys come only from `queryKeys` in `src/lib/query/keys.ts`; add new ones there, resource first (`["rooms", roomId, "messages"]`) so `invalidateQueries({ queryKey: queryKeys.rooms.all })` reaches everything below.
 - Defaults (`src/lib/query/client.ts`): `staleTime` 10 s, `networkMode: "offlineFirst"`, retry transient errors up to 3 times (never 4xx), refetch on reconnect (NetInfo) and on foreground (AppState). `refetchInterval` polling pauses in the background on its own.
-- The cache is persisted to AsyncStorage for 24 h and restored on launch (offline reading). It is cleared on sign-out and server change. Opt a query out with `meta: { persist: false }` (anything large or sensitive beyond chat text).
+- The cache is persisted to AsyncStorage for 24 h and restored on launch (offline reading). It is cleared on sign-out, server change and the first launch after an install. Opt a query out with `meta: { persist: false }` (anything large or sensitive beyond chat text). The snapshot is bounded (`src/lib/query/persist.ts`, `PERSIST_LIMITS`: newest 100 messages of the 30 most recent rooms, 10 short threads, 6 calendar ranges; written at most every 3 s); a new query kind that can grow without bound needs a limit there. Leaving a room trims it in memory to 150 messages (`trimRoomCache`).
 - Mutations: optimistic by default. Pattern: `onMutate` cancels the query, writes the new value with `setQueryData`, returns `{ previous }` (declare `onMutate` before `onError` so the context type infers); `onError` restores; `onSuccess` writes the server result and invalidates dependents. See `useSendMessage` (pending row with `local.status`, retry by client id) and `useMarkNotificationsRead`.
+- Sends and uploads: one at a time per conversation (`scope: sendScope(roomId, threadId)`), so a burst arrives in order; reactions use one scope per room. Every send and upload marks its client id in `src/lib/chat/send-queue.ts` while it runs: a "sending" row not in that set was orphaned by a restart and shows as failed (`settleStalePending`), and a retry of an id still in it is ignored. A failed row is replaced by its own echo (a timed-out request that reached the server).
+- `fetchOlderMessages` pages by offset and keeps reading (up to 30 pages) until 15 timeline rows arrive: history pages include thread replies the room hides. A newest page that shares nothing with the cache replaces it (`mergeLatest`), so offsets never skip a gap.
+- The client's timeout covers the whole response, body included.
 - Room timeline cache shape (`RoomMessages` in `src/lib/chat/message-cache.ts`): newest first, deduped by id, pending sends carry `local: { clientId, status }`. Write it only through those pure functions (`mergeLatest`, `appendOlder`, `applyRoomEvent`, `addPending`, `resolvePending`, `failPending`) and unit test new ones.
 
 ## Realtime
@@ -63,6 +66,7 @@ flows/                   Maestro end-to-end flows
 - `EventStream` (`src/lib/realtime/event-stream.ts`) is transport only: jittered exponential backoff 1 s to 30 s, reset after 5 s connected, reconnect after 45 s of silence, at least 10 s (or Retry-After) on 429, stop for good on 401/403/404. `pause()` on background or offline, `resume()` on foreground; every reconnect after the first calls `onOpen({ reconnected: true })` so the caller refetches what it missed.
 - For a new stream: reuse `EventStream` + `SseParser`, write a hook like `useRoomEvents`, and test the reducer, not the hook.
 - Development builds log `[realtime] message.created <id> at <ms>` so delivery latency can be measured from the Metro log.
+- `EXPO_PUBLIC_PERF_LOG=1` (development only, `src/lib/perf.ts`) adds `[perf]` lines: marks (`js-start`, `chat-list-rows`, `room-rows-<id>`, `meetings-rows`), JS stalls over 50 ms, older-page loads, timeline builds and persisted snapshot size. Compare a mark with the time `xcrun simctl launch` ran for cold start.
 
 ## Meetings and calls
 
@@ -77,7 +81,9 @@ flows/                   Maestro end-to-end flows
 
 - `useSession()`: `state` (`loading | signedOut{reason?} | signedIn{user}`), `serverUrl`, `signInMethods` (from `/api/health` `signIn`), `connect(url)`, `signInWithPassword`, `signInWithProvider(id)`, `signOut()`.
 - Social/SSO sign-in is Better Auth's Expo plugin: `signIn.social({ provider, callbackURL: "/" })` opens the provider in an auth browser session (expo-web-browser) through the server's `/api/auth/expo-authorization-proxy` and comes back to `openmeet:///?cookie=…`. The server must list the provider in `getClientSignInMethods` (`apps/web/lib/identity-config.ts`).
-- Cold start opens straight into the app with the stored user (works offline) and confirms the session in the background; an answered "no session" signs out with the expired banner.
+- Cold start opens straight into the app with the stored user (works offline) and confirms the session in the background (12 s timeout); an answered "no session" signs out with the expired banner.
+- The Keychain survives uninstalling on iOS: the first launch after an install (no `openmeet-install-marker` in AsyncStorage) clears the session, so a reinstall starts signed out.
+- Unknown `openmeet://` paths land on `+not-found`, which redirects to Chat or Connect.
 - Sign-out clears the server session, the Keychain cookie and session cache, the stored user and the persisted query cache.
 
 ## UI kit (`@/ui`)
@@ -111,10 +117,14 @@ flows/                   Maestro end-to-end flows
 - OpenMeet AI threads are Rocket.Chat rooms: messages come from the room cache and `useRoomEvents`; `useAiTurn` posts `/api/messaging/ai/room` and aborting it is Stop (the server keeps what streamed, marked "Stopped."). Meeting AI streams NDJSON with `expo/fetch` (`src/lib/ai/meeting-ai.ts`).
 - AI replies and Space docs render through `components/markdown.tsx` (parser `src/lib/markdown.ts`, unit tested; only http(s) and mailto links are live).
 - Server images (avatars, Space files) need the session cookie: `useAuthImage(path)` gives `{ uri, headers }` for `Avatar imageHeaders` or expo-image.
+- The session cookie goes only to the server's own origin: build every cookie-bearing URL with `serverUrl(api.baseUrl, path)` (`src/lib/urls.ts`; rejects `//host`, `@host` and other origins), never `${baseUrl}${path}` from a param. Chat file proxy paths are root-relative only (`proxyFileId`). Open links from content (messages, Markdown, AI sources) with `openExternalUrl` (`src/lib/browser.ts`: http(s) in the in-app browser, mailto, nothing else).
 - Pushed screens sit under a transparent iOS 26 header: give their scroll view `contentInsetAdjustmentBehavior="automatic"`, or set `headerTransparent: false` with a background (chat screens with an inverted list).
 - `src/lib/licenses.json` lists runtime dependencies for About; regenerate with `node scripts/generate-licenses.mjs` after changing dependencies.
 
 ## Testing
+
+- Stress data: `OPENMEET_SEED_STRESS=1 node scripts/seed-stress.mjs --base-url=<your dev server>` in `apps/web` creates `stress@example.com` (password from `devPassword`) with 300 channels, a 5,200-message room with a 500-reply thread, 20 MB files, 200 notifications and 100 meetings; `--cleanup` removes it all. Never seed load into the demo people.
+- Bad networks on a simulator: point the app at a local TCP proxy in front of your own dev server and switch it between pass, refused, stalled and slow; never throttle shared services.
 
 - Unit and component tests: `npm test` (jest-expo, `@testing-library/react-native` 14). Files are `src/**/*.test.ts(x)` next to the code. RNTL 14 is async: `await render(...)`, `await fireEvent.press(...)`. Native modules are mocked in `jest.setup.js`; add a mock there when a new native module breaks imports.
 - Never put a test file under `src/app`: expo-router bundles every file there as a route and `expo export` fails. Screen tests live in `src/*.test.tsx` and import `@/app/...`.
