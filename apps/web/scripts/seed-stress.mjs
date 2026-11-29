@@ -394,7 +394,11 @@ async function seedMeetings(db, session, userId) {
     log("  meetings: already seeded");
     return;
   }
+  // Meeting creation is limited to 20 an hour per person. This seed resets
+  // only the stress person's own counters (never anyone else's) as it goes.
+  const keyHash = crypto.createHash("sha256").update(`user:${userId}`).digest("hex");
   for (let i = existing.rows[0].n; i < MEETINGS; i += 1) {
+    await db.query(`DELETE FROM "RateLimitCounter" WHERE scope IN ('meeting-creation', 'meeting-invites') AND "keyHash" = $1`, [keyHash]);
     const startsAt = new Date();
     startsAt.setDate(startsAt.getDate() + 1 + Math.floor(i / 4));
     startsAt.setHours(8 + (i % 4) * 2, (i % 2) * 30, 0, 0);
