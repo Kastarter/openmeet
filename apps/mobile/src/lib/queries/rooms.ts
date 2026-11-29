@@ -11,6 +11,7 @@ import {
   type CachedMessage,
   type RoomMessages,
 } from "../chat/message-cache";
+import { inMainTimeline } from "../chat/timeline";
 import { isMeetingRoom } from "../format";
 import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
@@ -18,6 +19,9 @@ import { isSendInFlight, markSendInFlight, sendScope } from "../chat/send-queue"
 import { pendingMessage } from "./chat";
 
 export const MESSAGE_PAGE_SIZE = 50;
+/** One scroll-up load reads up to this many pages to find this many timeline rows. */
+const OLDER_PAGES_PER_LOAD = 6;
+const MIN_VISIBLE_PER_LOAD = 15;
 /** The web sidebar polls the room list every 15 s; so does the app. */
 export const ROOM_LIST_POLL_MS = 15_000;
 
@@ -71,14 +75,21 @@ export function useRoomMessagesQuery(roomId: string, options: RoomMessagesOption
 }
 
 /** Loads the next older page into the cache. Returns false when there is nothing more. */
-export async function fetchOlderMessages(api: ApiClient, queryClient: QueryClient, roomId: string) {
+export async function fetchOlderMessages(api: ApiClient, queryClient: QueryClient, roomId: string, signal?: AbortSignal) {
   const key = queryKeys.rooms.messages(roomId);
-  const current = queryClient.getQueryData<RoomMessages>(key);
-  if (!current?.hasMore) return false;
-  const offset = current.messages.filter((message) => !message.local).length;
-  const response = await api.get<MessagesResponse>(`${roomPath(roomId)}/messages?count=${MESSAGE_PAGE_SIZE}&offset=${offset}`);
-  queryClient.setQueryData<RoomMessages>(key, (latest) => appendOlder(latest, response.data));
-  return response.data.hasMore;
+  // History pages include thread replies, which the room timeline hides. A
+  // page of only replies (a long thread) grows nothing on screen, so the list
+  // never asks again; keep reading until something visible arrives.
+  for (let page = 0; page < OLDER_PAGES_PER_LOAD; page += 1) {
+    const current = queryClient.getQueryData<RoomMessages>(key);
+    if (!current?.hasMore) return false;
+    const offset = current.messages.filter((message) => !message.local).length;
+    const response = await api.get<MessagesResponse>(`${roomPath(roomId)}/messages?count=${MESSAGE_PAGE_SIZE}&offset=${offset}`, { signal });
+    queryClient.setQueryData<RoomMessages>(key, (latest) => appendOlder(latest, response.data));
+    if (!response.data.hasMore) return false;
+    if (response.data.messages.filter(inMainTimeline).length >= MIN_VISIBLE_PER_LOAD) return true;
+  }
+  return true;
 }
 
 export function markRoomRead(api: ApiClient, queryClient: QueryClient, roomId: string) {

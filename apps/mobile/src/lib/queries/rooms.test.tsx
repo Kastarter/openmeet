@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Message } from "../api/types";
 import { failPending, type RoomMessages } from "../chat/message-cache";
 import { queryKeys } from "../query/keys";
-import { trimRoomCache, useSendMessage } from "./rooms";
+import { fetchOlderMessages, trimRoomCache, useSendMessage } from "./rooms";
 
 const posts: { text: string; resolve: (message: Message) => void; reject: (error: Error) => void }[] = [];
 let inFlight = 0;
@@ -118,6 +118,28 @@ describe("trimRoomCache", () => {
     expect(room.messages).toHaveLength(150);
     expect(room.messages[0]!.id).toBe("s600");
     expect(room.hasMore).toBe(true);
+  });
+});
+
+describe("fetchOlderMessages", () => {
+  it("keeps reading past pages that hold only thread replies (nothing to show)", async () => {
+    const { queryClient } = setup();
+    const newest = Array.from({ length: 50 }, (_, i) => serverMessage(1000 - i, "visible"));
+    queryClient.setQueryData<RoomMessages>(queryKeys.rooms.messages("R1"), { hasMore: true, messages: newest });
+    const reply = (index: number) => ({ ...serverMessage(index, "reply"), threadId: "T1" });
+    const pages = [
+      Array.from({ length: 50 }, (_, i) => reply(900 - i)),
+      Array.from({ length: 50 }, (_, i) => reply(850 - i)),
+      Array.from({ length: 50 }, (_, i) => serverMessage(800 - i, "visible")),
+    ];
+    const offsets: number[] = [];
+    mockApi.get.mockImplementation(async (path: string) => {
+      offsets.push(Number(/offset=(\d+)/.exec(path)?.[1]));
+      return { data: { hasMore: true, messages: pages[offsets.length - 1] ?? [] } };
+    });
+    await expect(fetchOlderMessages(mockApi as never, queryClient, "R1")).resolves.toBe(true);
+    expect(offsets).toEqual([50, 100, 150]);
+    expect(queryClient.getQueryData<RoomMessages>(queryKeys.rooms.messages("R1"))!.messages).toHaveLength(200);
   });
 });
 
