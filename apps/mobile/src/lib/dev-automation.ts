@@ -17,7 +17,8 @@ export function useDevAutomation() {
     let stopped = false;
     const tick = async () => {
       try {
-        const response = await fetch(url, { cache: "no-store" });
+        // A cache-busting query: iOS revalidates with If-Modified-Since and a 1 s clock.
+        const response = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" });
         const command = (await response.json()) as { href?: string; mode?: "navigate" | "push" | "replace"; replace?: boolean; seq?: number };
         if (stopped || typeof command.seq !== "number" || command.seq === last || !command.href) return;
         const first = last === -1;

@@ -12,17 +12,15 @@ import {
   VideoTrack,
   type TrackReferenceOrPlaceholder,
 } from "@livekit/react-native";
-import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ConnectionState, Track, type Participant } from "livekit-client";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Avatar } from "@/components/avatar";
-import { Icon, type IconName } from "@/components/icon";
-import type { LiveKitGrant } from "@/lib/api";
-import { ApiError, useSession } from "@/lib/session";
+import { describeError, isApiError, type LiveKitGrant } from "@/lib/api";
+import { useApi } from "@/lib/session";
+import { Avatar, haptics, Icon, type IconName, Pressable } from "@/ui";
 
 const CALL = {
   background: "#0B0B0C",
@@ -45,7 +43,7 @@ const ERROR_COPY: Record<string, string> = {
 
 export default function CallScreen() {
   const { id, slug, title } = useLocalSearchParams<{ id: string; slug: string; title?: string }>();
-  const { api } = useSession();
+  const api = useApi();
   const insets = useSafeAreaInsets();
   const [grant, setGrant] = useState<LiveKitGrant | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,15 +55,12 @@ export default function CallScreen() {
         await AudioSession.startAudioSession();
         // Tokens come only from the server's access-checked route; the mobile
         // app authenticates with the Better Auth session cookie.
-        const next = await api<LiveKitGrant>(`/api/meetings/${encodeURIComponent(id)}/livekit/token`, {
-          body: { slug },
-          method: "POST",
-        });
+        const next = await api.post<LiveKitGrant>(`/api/meetings/${encodeURIComponent(id)}/livekit/token`, { slug });
         if (!cancelled) setGrant(next);
       } catch (caught) {
         if (cancelled) return;
-        const code = caught instanceof ApiError ? caught.code : undefined;
-        setError((code && ERROR_COPY[code]) || (caught instanceof Error ? caught.message : "Could not join the call."));
+        const code = isApiError(caught) ? caught.code : undefined;
+        setError((code && ERROR_COPY[code]) || describeError(caught));
       }
     })();
     return () => {
@@ -82,7 +77,7 @@ export default function CallScreen() {
         {error ? (
           <>
             <Text style={styles.connectingText}>{error}</Text>
-            <Pressable onPress={() => router.back()} style={[styles.pill, { backgroundColor: CALL.control }]}>
+            <Pressable accessibilityLabel="Close" onPress={() => router.back()} style={[styles.pill, { backgroundColor: CALL.control }]}>
               <Text style={styles.pillText}>Close</Text>
             </Pressable>
           </>
@@ -160,7 +155,7 @@ function CallStage({ title }: { title: string }) {
   const tileWidth = (width - 24 - gap * (columns - 1)) / columns;
 
   async function toggleMic() {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptics.tap();
     try {
       await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
     } catch {
@@ -169,7 +164,7 @@ function CallStage({ title }: { title: string }) {
   }
 
   async function toggleCamera() {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    haptics.tap();
     try {
       await localParticipant.setCameraEnabled(!isCameraEnabled, { facingMode: cameraFront ? "user" : "environment" });
     } catch {
@@ -186,7 +181,7 @@ function CallStage({ title }: { title: string }) {
   }
 
   async function leave() {
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    haptics.warning();
     await room.disconnect();
     if (router.canGoBack()) router.back();
   }
@@ -312,10 +307,7 @@ function ControlButton({
         accessibilityState={{ disabled, selected: active }}
         disabled={disabled}
         onPress={onPress}
-        style={({ pressed }) => [
-          styles.controlButton,
-          { backgroundColor: background, opacity: disabled ? 0.35 : pressed ? 0.75 : 1 },
-        ]}
+        style={[styles.controlButton, { backgroundColor: background, opacity: disabled ? 0.35 : 1 }]}
       >
         <Icon color={foreground} name={icon} size={24} />
       </Pressable>

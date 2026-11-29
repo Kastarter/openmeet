@@ -1,0 +1,31 @@
+# Signs in, opens a direct message and sends a uniquely tagged message, then
+# checks it was confirmed by the server (the pending row is gone).
+# Run: maestro test flows/send-message.yaml -e PASSWORD=<dev password> [-e PEER="Omar Haddad"]
+appId: io.openmeet.app
+name: Send a message
+env:
+  PEER: Omar Haddad
+tags:
+  - chat
+---
+- runFlow: sign-in.yaml
+- evalScript: ${output.token = 'Maestro check ' + Date.now().toString(36)}
+- tapOn:
+    text: ${PEER + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: composer-input
+    timeout: 15000
+- tapOn:
+    id: composer-input
+- inputText: ${output.token}
+- tapOn:
+    id: composer-send
+- extendedWaitUntil:
+    visible: ${'.*' + output.token + '.*'}
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible:
+      id: message-pending
+    timeout: 10000
+- assertVisible: ${'.*' + output.token + '.*'}

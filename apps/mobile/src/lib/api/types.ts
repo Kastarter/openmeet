@@ -125,6 +125,28 @@ export interface NotificationsResponse {
   ok: true;
 }
 
+/** Events on `GET /api/messaging/rooms/[roomId]/events` (SSE `message` events; mirrors MessagingRoomEventDto). */
+export type RoomEvent =
+  | { message: Message; type: "message.created" }
+  | { message: Message; type: "message.updated" }
+  | { deletedAt: string | null; messageId: string; roomId: string; type: "message.deleted" }
+  | { roomId: string; type: "typing.started"; user: { name: string; username: string } }
+  | { roomId: string; type: "typing.stopped"; user: { name: string; username: string } };
+
+export interface SignInProvider {
+  /** Better Auth social provider id (`microsoft`). */
+  id: string;
+  /** Button label ("Microsoft"). */
+  label: string;
+}
+
+/** `GET /api/health`. `signIn` is absent on servers older than mobile SSO. */
+export interface HealthResponse {
+  ok: boolean;
+  service: string;
+  signIn?: { password: boolean; providers: SignInProvider[] };
+}
+
 /** `/m/<slug>` or `/m/<slug>/notes` → `<slug>`. */
 export function meetingSlugFromPath(path: string | null | undefined) {
   const match = path?.match(/^\/m\/([^/?#]+)/);

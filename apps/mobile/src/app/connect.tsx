@@ -1,58 +1,55 @@
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
-import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Button } from "@/components/button";
+import { describeError, isApiError, type SignInProvider } from "@/lib/api";
 import { DEFAULT_SERVER_URL, normalizeServerUrl } from "@/lib/preferences";
 import { useSession } from "@/lib/session";
-import { useTheme } from "@/lib/theme";
+import { Banner, Button, haptics, hairline, Icon, icons, Pressable, radius, space, Text, TextField, useMotion, useTheme } from "@/ui";
+
+const PROVIDER_ICON: Record<string, { android: "business"; ios: "building.2.fill" }> = {
+  microsoft: { android: "business", ios: "building.2.fill" },
+};
 
 /**
- * First run: pick the OpenMeet server, then sign in with email and password.
- * `openmeet://connect?server=<url>&email=<address>` pre-fills both fields, so
- * an admin can hand out a setup link.
+ * First run: pick the OpenMeet server, then sign in with whatever it offers:
+ * the organization's single sign-on (Microsoft Entra) in the system browser,
+ * and email + password where the server allows it.
+ * `openmeet://connect?server=<url>&email=<address>` pre-fills both fields.
  */
 export default function ConnectScreen() {
   const { colors } = useTheme();
+  const { reduced } = useMotion();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ email?: string; password?: string; server?: string }>();
-  const { connect, serverUrl, signIn } = useSession();
+  const { connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, state } = useSession();
   const [step, setStep] = useState<"server" | "signIn">(serverUrl ? "signIn" : "server");
   const [server, setServer] = useState(serverUrl ?? DEFAULT_SERVER_URL);
-  const [email, setEmail] = useState(params.email ?? "");
+  const [email, setEmail] = useState(params.email ?? lastEmail);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [busy, setBusy] = useState<"server" | "password" | string | null>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const expired = state.status === "signedOut" && state.reason === "expired";
 
   useEffect(() => {
     if (params.email) setEmail(params.email);
     const linked = params.server ? normalizeServerUrl(params.server) : null;
     if (!linked) return;
     setServer(linked);
-    setBusy(true);
+    setBusy("server");
     connect(linked)
       .then(async () => {
         setStep("signIn");
         // Development builds only: a link carrying a password signs in at once,
-        // so simulator screenshots can be scripted (`xcrun simctl openurl`).
-        // `__DEV__` is false in release builds, which drop this branch.
-        if (__DEV__ && params.email && params.password) await signIn(params.email, params.password, linked);
+        // so simulator flows can be scripted. `__DEV__` is false in release builds.
+        if (__DEV__ && params.email && params.password) await signInWithPassword(params.email, params.password, linked);
       })
-      .catch((caught: Error) => setError(caught.message))
-      .finally(() => setBusy(false));
-    // signIn changes identity once the server is saved; run once per link.
+      .catch((caught: unknown) => setError(describeError(caught)))
+      .finally(() => setBusy(null));
+    // Run once per link; signIn changes identity once the server is saved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connect, params.email, params.password, params.server]);
 
@@ -60,37 +57,56 @@ export default function ConnectScreen() {
     const url = normalizeServerUrl(server);
     if (!url) {
       setError("Enter a server address, like openmeet.example.com.");
+      haptics.error();
       return;
     }
     setError(null);
-    setBusy(true);
+    setBusy("server");
     try {
       await connect(url);
       setServer(url);
       setStep("signIn");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not connect.");
+      setError(describeError(caught));
+      haptics.error();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function submitSignIn() {
+  async function submitPassword() {
     if (!email.trim() || !password) {
       setError("Enter your email and password.");
+      haptics.error();
       return;
     }
     setError(null);
-    setBusy(true);
+    setBusy("password");
     try {
-      await signIn(email, password);
+      await signInWithPassword(email, password);
+      haptics.success();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Sign-in failed.");
-      setBusy(false);
+      setError(describeError(caught));
+      haptics.error();
+      setBusy(null);
     }
   }
 
-  const inputStyle = [styles.input, { backgroundColor: colors.inputBackground, color: colors.text }];
+  async function submitProvider(provider: SignInProvider) {
+    setError(null);
+    setBusy(provider.id);
+    try {
+      await signInWithProvider(provider.id);
+      haptics.success();
+    } catch (caught) {
+      if (!(isApiError(caught) && caught.kind === "aborted")) {
+        setError(describeError(caught));
+        haptics.error();
+      }
+      setBusy(null);
+    }
+  }
+
   const host = (() => {
     try {
       return new URL(serverUrl ?? server).host;
@@ -98,131 +114,187 @@ export default function ConnectScreen() {
       return server;
     }
   })();
+  const methods = signInMethods ?? { password: true, providers: [] };
+  const enter = reduced ? FadeIn.duration(120) : FadeInDown.duration(260);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.flex, { backgroundColor: colors.background }]}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24, paddingTop: insets.top + 56 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxl, paddingTop: insets.top + space.huge }]}
         keyboardShouldPersistTaps="handled"
+        testID="connect-screen"
       >
-        <Image source={require("../../assets/brand-mark.png")} style={styles.mark} />
-        <Text style={[styles.title, { color: colors.text }]}>
+        <Image accessibilityIgnoresInvertColors source={require("../../assets/brand-mark.png")} style={styles.mark} />
+        <Text accessibilityRole="header" style={styles.title} variant="largeTitle">
           {step === "server" ? "Welcome to OpenMeet" : "Sign in"}
         </Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+        <Text style={styles.subtitle} tone="secondary" variant="body">
           {step === "server"
             ? "Chat, meetings and notes on your organization's own server."
-            : "Use the email and password for your workspace."}
+            : `Sign in to your workspace on ${host}.`}
         </Text>
 
+        {expired && step === "signIn" ? (
+          <Banner icon={icons.alert} style={styles.banner} title="Your session ended. Sign in again to continue." tone="warning" />
+        ) : null}
+
         {step === "server" ? (
-          <View style={styles.form}>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Server address</Text>
-            <TextInput
+          <Animated.View entering={enter} key="server" style={styles.form}>
+            <TextField
               autoCapitalize="none"
               autoComplete="url"
               autoCorrect={false}
+              error={error}
+              hint="Ask your admin if you don't know it."
+              icon={icons.server}
               keyboardType="url"
+              label="Server address"
               onChangeText={setServer}
               onSubmitEditing={submitServer}
               placeholder="openmeet.example.com"
-              placeholderTextColor={colors.textTertiary}
               returnKeyType="go"
-              style={inputStyle}
+              testID="server-input"
               textContentType="URL"
               value={server}
             />
-            {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
-            <Button label="Continue" loading={busy} onPress={submitServer} style={styles.submit} />
-          </View>
+            <Button label="Continue" loading={busy === "server"} onPress={submitServer} testID="server-continue" />
+          </Animated.View>
         ) : (
-          <View style={styles.form}>
+          <Animated.View entering={enter} key="signIn" style={styles.form}>
             <Pressable
               accessibilityHint="Choose a different server"
-              accessibilityRole="button"
+              accessibilityLabel={`Server ${host}. Change`}
+              feedback="opacity"
               onPress={() => {
                 setError(null);
                 setStep("server");
               }}
-              style={({ pressed }) => [styles.serverChip, { backgroundColor: colors.surfaceRaised, opacity: pressed ? 0.7 : 1 }]}
+              style={[styles.serverChip, { backgroundColor: colors.surfaceRaised }]}
+              testID="change-server"
             >
-              <SymbolView name="server.rack" size={15} tintColor={colors.textSecondary} />
-              <Text numberOfLines={1} style={[styles.serverChipText, { color: colors.text }]}>
+              <Icon color={colors.textSecondary} name={icons.server} size={14} />
+              <Text numberOfLines={1} style={styles.chipText} variant="subheadStrong">
                 {host}
               </Text>
-              <Text style={[styles.serverChipAction, { color: colors.accentText }]}>Change</Text>
+              <Text tone="accent" variant="subheadStrong">
+                Change
+              </Text>
             </Pressable>
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Email</Text>
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              placeholder="you@company.com"
-              placeholderTextColor={colors.textTertiary}
-              returnKeyType="next"
-              style={inputStyle}
-              textContentType="username"
-              value={email}
-            />
-            <Text style={[styles.label, { color: colors.textSecondary }]}>Password</Text>
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="current-password"
-              onChangeText={setPassword}
-              onSubmitEditing={submitSignIn}
-              placeholder="Password"
-              placeholderTextColor={colors.textTertiary}
-              ref={passwordRef}
-              returnKeyType="go"
-              secureTextEntry
-              style={inputStyle}
-              textContentType="password"
-              value={password}
-            />
-            {error ? <Text style={[styles.error, { color: colors.danger }]}>{error}</Text> : null}
-            <Button label="Sign in" loading={busy} onPress={submitSignIn} style={styles.submit} />
-          </View>
+
+            {methods.providers.map((provider) => (
+              <Button
+                disabled={Boolean(busy) && busy !== provider.id}
+                icon={PROVIDER_ICON[provider.id] ?? icons.server}
+                key={provider.id}
+                label={`Continue with ${provider.label}`}
+                loading={busy === provider.id}
+                onPress={() => void submitProvider(provider)}
+                testID={`sign-in-${provider.id}`}
+                variant={methods.password ? "secondary" : "primary"}
+              />
+            ))}
+
+            {methods.providers.length > 0 && methods.password ? (
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
+                <View style={[styles.rule, { backgroundColor: colors.separator }]} />
+                <Text tone="tertiary" variant="footnote">
+                  or
+                </Text>
+                <View style={[styles.rule, { backgroundColor: colors.separator }]} />
+              </View>
+            ) : null}
+
+            {methods.password ? (
+              <>
+                <TextField
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  label="Email"
+                  onChangeText={setEmail}
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  placeholder="you@company.com"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  testID="email-input"
+                  textContentType="username"
+                  value={email}
+                />
+                <TextField
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  label="Password"
+                  onChangeText={setPassword}
+                  onSubmitEditing={submitPassword}
+                  placeholder="Password"
+                  ref={passwordRef}
+                  returnKeyType="go"
+                  secureTextEntry
+                  testID="password-input"
+                  textContentType="password"
+                  value={password}
+                />
+              </>
+            ) : null}
+
+            {error ? (
+              <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.error}>
+                <Icon color={colors.danger} name={icons.alert} size={14} />
+                <Text style={styles.flex} tone="danger" variant="subhead">
+                  {error}
+                </Text>
+              </View>
+            ) : null}
+
+            {methods.password ? (
+              <Button
+                disabled={Boolean(busy) && busy !== "password"}
+                label="Sign in"
+                loading={busy === "password"}
+                onPress={submitPassword}
+                testID="sign-in-submit"
+              />
+            ) : methods.providers.length === 0 ? (
+              <Text tone="secondary" variant="subhead">
+                This server has no sign-in method the app can use. Ask your admin to enable single sign-on.
+              </Text>
+            ) : null}
+          </Animated.View>
         )}
 
-        <Text style={[styles.footnote, { color: colors.textTertiary }]}>
-          OpenMeet is open source and self-hosted. Your server, your data.
-        </Text>
+        <View style={[styles.footer, { borderTopColor: colors.separator }]}>
+          <Text style={styles.footnote} tone="tertiary" variant="footnote">
+            OpenMeet is open source and self-hosted. Your server, your data.
+          </Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, paddingHorizontal: 24 },
-  error: { fontSize: 14, lineHeight: 19, marginTop: 10 },
+  banner: { marginTop: space.xl },
+  chipText: { flexShrink: 1 },
+  content: { flexGrow: 1, paddingHorizontal: space.xxl },
+  divider: { alignItems: "center", flexDirection: "row", gap: space.md, marginVertical: space.xs },
+  error: { alignItems: "center", flexDirection: "row", gap: space.sm },
   flex: { flex: 1 },
-  footnote: { fontSize: 13, marginTop: "auto", paddingTop: 32, textAlign: "center" },
-  form: { marginTop: 36 },
-  input: {
-    borderCurve: "continuous",
-    borderRadius: 12,
-    fontSize: 17,
-    height: 50,
-    paddingHorizontal: 16,
-  },
-  label: { fontSize: 13, fontWeight: "500", marginBottom: 8, marginLeft: 4, marginTop: 16 },
-  mark: { borderCurve: "continuous", borderRadius: 18, height: 64, width: 64 },
+  footer: { borderTopWidth: hairline, marginTop: "auto", paddingTop: space.lg },
+  footnote: { textAlign: "center" },
+  form: { gap: space.lg, marginBottom: space.xxxl, marginTop: space.xxxl },
+  mark: { borderCurve: "continuous", borderRadius: radius.lg + 2, height: 60, width: 60 },
+  rule: { flex: 1, height: hairline },
   serverChip: {
     alignItems: "center",
     alignSelf: "flex-start",
-    borderRadius: 999,
+    borderRadius: radius.pill,
     flexDirection: "row",
-    gap: 8,
+    gap: space.sm,
     maxWidth: "100%",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 36,
+    paddingHorizontal: space.md + 2,
   },
-  serverChipAction: { fontSize: 15, fontWeight: "500" },
-  serverChipText: { flexShrink: 1, fontSize: 15, fontWeight: "500" },
-  submit: { marginTop: 28 },
-  subtitle: { fontSize: 17, lineHeight: 23, marginTop: 8 },
-  title: { fontSize: 32, fontWeight: "700", letterSpacing: -0.4, marginTop: 28 },
+  subtitle: { marginTop: space.sm },
+  title: { marginTop: space.xxl },
 });

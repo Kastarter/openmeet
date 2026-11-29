@@ -1,7 +1,7 @@
 import * as WebBrowser from "expo-web-browser";
 import { Fragment, type ReactNode } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
-import { fonts, useTheme, type Palette } from "@/lib/theme";
+import { fonts, useTheme, type Palette } from "@/ui";
 
 /**
  * Light Markdown for chat messages: paragraphs, ``` code blocks, > quotes,

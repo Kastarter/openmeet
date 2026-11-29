@@ -1,12 +1,25 @@
 import { router, Stack } from "expo-router";
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { EmptyState } from "@/components/empty-state";
-import { Icon, type IconName } from "@/components/icon";
-import { meetingSlugFromPath, type NotificationItem, type NotificationsResponse } from "@/lib/api";
+import { memo, useCallback, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { describeError, meetingSlugFromPath, type NotificationItem } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
-import { useSession } from "@/lib/session";
-import { useTheme } from "@/lib/theme";
-import { useApiQuery } from "@/lib/use-api-query";
+import { useMarkNotificationsRead, useNotificationsQuery } from "@/lib/queries/notifications";
+import {
+  Dot,
+  EmptyState,
+  ErrorState,
+  gutter,
+  hairline,
+  Icon,
+  icons,
+  type IconName,
+  ListSkeleton,
+  Pressable,
+  radius,
+  space,
+  Text,
+  useTheme,
+} from "@/ui";
 
 const TYPE_ICON: Record<string, IconName> = {
   ai_notes_ready: { android: "auto_awesome", ios: "sparkles" },
@@ -20,35 +33,24 @@ const FALLBACK_ICON: IconName = { android: "notifications", ios: "bell.fill" };
 
 export default function ActivityScreen() {
   const { colors } = useTheme();
-  const { api } = useSession();
-  const { data, error, loading, refresh, refreshing, setData } = useApiQuery<NotificationsResponse>(
-    "/api/notifications?limit=50",
-    { pollMs: 30_000 },
+  const notifications = useNotificationsQuery();
+  const markRead = useMarkNotificationsRead();
+  const [refreshing, setRefreshing] = useState(false);
+  const items = notifications.data?.notifications ?? [];
+  const unread = notifications.data?.unreadCount ?? 0;
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await notifications.refetch().finally(() => setRefreshing(false));
+  }, [notifications]);
+
+  const open = useCallback(
+    (item: NotificationItem) => {
+      if (!item.readAt) markRead.mutate([item.id]);
+      if (meetingSlugFromPath(item.href)) router.navigate("/(tabs)/meetings");
+    },
+    [markRead],
   );
-  const items = data?.data.notifications ?? [];
-  const unread = data?.data.unreadCount ?? 0;
-
-  function markRead(ids: string[] | "all") {
-    const body = ids === "all" ? { all: true } : { ids };
-    void api("/api/notifications/read", { body, method: "POST" }).catch(() => undefined);
-    setData((current) => {
-      if (!current) return current;
-      const stamp = new Date().toISOString();
-      const notifications = current.data.notifications.map((item) =>
-        ids === "all" || ids.includes(item.id) ? { ...item, readAt: item.readAt ?? stamp } : item,
-      );
-      return {
-        ...current,
-        data: { ...current.data, notifications, unreadCount: notifications.filter((item) => !item.readAt).length },
-      };
-    });
-  }
-
-  function open(item: NotificationItem) {
-    if (!item.readAt) markRead([item.id]);
-    const slug = meetingSlugFromPath(item.href);
-    if (slug) router.push("/(tabs)/meetings");
-  }
 
   return (
     <>
@@ -56,8 +58,10 @@ export default function ActivityScreen() {
         options={{
           headerRight: () =>
             unread > 0 ? (
-              <Pressable accessibilityRole="button" hitSlop={8} onPress={() => markRead("all")}>
-                <Text style={[styles.headerAction, { color: colors.accent }]}>Mark all read</Text>
+              <Pressable accessibilityLabel="Mark all as read" feedback="opacity" haptic="selection" hitSlop={10} onPress={() => markRead.mutate("all")}>
+                <Text tone="accent" variant="bodyStrong">
+                  Mark all read
+                </Text>
               </Pressable>
             ) : null,
         }}
@@ -67,62 +71,75 @@ export default function ActivityScreen() {
         data={items}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator style={styles.loading} />
-          ) : (
-            <EmptyState
-              icon={{ android: "notifications", ios: "bell" }}
-              message={error ? error.message : "Mentions, invites and meeting notes show up here."}
-              title={error ? "Could not load activity" : "You're all caught up"}
+          notifications.isPending ? (
+            <ListSkeleton avatar={36} rows={8} square />
+          ) : notifications.isError && !notifications.data ? (
+            <ErrorState
+              message={describeError(notifications.error)}
+              onRetry={() => void notifications.refetch()}
+              retrying={notifications.isFetching}
+              title="Couldn't load activity"
             />
+          ) : (
+            <EmptyState icon={icons.bell} message="Mentions, meeting invites and AI notes show up here." title="You're all caught up" />
           )
         }
         refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
-        renderItem={({ item }) => <ActivityRow item={item} onPress={() => open(item)} />}
+        renderItem={({ index, item }) => <ActivityRow item={item} last={index === items.length - 1} onPress={open} />}
         style={{ backgroundColor: colors.background }}
+        testID="activity-list"
       />
     </>
   );
 }
 
-function ActivityRow({ item, onPress }: { item: NotificationItem; onPress: () => void }) {
+const ActivityRow = memo(function ActivityRow({ item, last, onPress }: { item: NotificationItem; last: boolean; onPress: (item: NotificationItem) => void }) {
   const { colors } = useTheme();
   const unread = !item.readAt;
   return (
     <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceRaised }]}
+      accessibilityLabel={`${unread ? "Unread. " : ""}${item.title}. ${item.body}. ${formatRelative(item.createdAt)}`}
+      feedback="highlight"
+      onPress={() => onPress(item)}
+      style={styles.row}
     >
       <View style={[styles.iconTile, { backgroundColor: unread ? colors.accentSoft : colors.surfaceRaised }]}>
-        <Icon color={unread ? colors.accentText : colors.textSecondary} name={TYPE_ICON[item.type] ?? FALLBACK_ICON} size={18} />
+        <Icon color={unread ? colors.accentText : colors.textSecondary} name={TYPE_ICON[item.type] ?? FALLBACK_ICON} size={17} />
       </View>
-      <View style={[styles.body, { borderBottomColor: colors.separator }]}>
+      <View style={[styles.body, !last && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
         <View style={styles.top}>
-          <Text numberOfLines={2} style={[styles.title, { color: colors.text, fontWeight: unread ? "600" : "400" }]}>
+          <Text numberOfLines={2} style={styles.flex} variant={unread ? "headline" : "bodyStrong"}>
             {item.title}
           </Text>
-          <Text style={[styles.time, { color: colors.textTertiary }]}>{formatRelative(item.createdAt)}</Text>
+          <Text tabular tone="tertiary" variant="footnote">
+            {formatRelative(item.createdAt)}
+          </Text>
+          <View style={styles.dotSlot}>{unread ? <Dot /> : null}</View>
         </View>
-        <Text numberOfLines={2} style={[styles.message, { color: colors.textSecondary }]}>
-          {item.body}
-        </Text>
+        {item.body ? (
+          <Text numberOfLines={2} tone="secondary" variant="subhead">
+            {item.body}
+          </Text>
+        ) : null}
       </View>
-      {unread ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : <View style={styles.dotSpace} />}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  body: { borderBottomWidth: StyleSheet.hairlineWidth, flex: 1, gap: 3, paddingVertical: 13 },
-  dot: { borderRadius: 4, height: 8, marginRight: 14, width: 8 },
-  dotSpace: { marginRight: 14, width: 8 },
-  headerAction: { fontSize: 16, fontWeight: "500" },
-  iconTile: { alignItems: "center", alignSelf: "flex-start", borderRadius: 12, height: 38, justifyContent: "center", marginTop: 12, width: 38 },
-  loading: { marginTop: 48 },
-  message: { fontSize: 15, lineHeight: 20 },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, paddingLeft: 16 },
-  time: { fontSize: 13 },
-  title: { flex: 1, fontSize: 15, lineHeight: 20 },
-  top: { flexDirection: "row", gap: 8 },
+  body: { flex: 1, gap: 3, paddingRight: gutter, paddingVertical: space.md },
+  dotSlot: { alignItems: "center", justifyContent: "center", width: 8 },
+  flex: { flex: 1 },
+  iconTile: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderCurve: "continuous",
+    borderRadius: radius.md - 2,
+    height: 36,
+    justifyContent: "center",
+    marginTop: space.md,
+    width: 36,
+  },
+  row: { flexDirection: "row", gap: space.md, paddingLeft: gutter },
+  top: { alignItems: "center", flexDirection: "row", gap: space.sm },
 });

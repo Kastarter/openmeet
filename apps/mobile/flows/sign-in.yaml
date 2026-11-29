@@ -1,0 +1,56 @@
+# Signs in from a clean install: server address, then email + password.
+# Run: maestro test flows/sign-in.yaml -e PASSWORD=<dev password> (see README "End-to-end tests").
+appId: io.openmeet.app
+name: Sign in with email and password
+env:
+  SERVER: http://localhost:3001
+  EMAIL: maya@example.com
+tags:
+  - auth
+---
+- clearKeychain
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: server-input
+    timeout: 30000
+- tapOn:
+    id: server-input
+- eraseText: 60
+- inputText: ${SERVER}
+- tapOn:
+    id: server-continue
+- extendedWaitUntil:
+    visible:
+      id: email-input
+    timeout: 15000
+- tapOn:
+    id: email-input
+- eraseText: 60
+- inputText: ${EMAIL}
+- tapOn:
+    id: password-input
+- inputText: ${PASSWORD}
+- tapOn:
+    id: sign-in-submit
+# iOS may offer to save the password. That alert belongs to another process,
+# so Maestro can't see its buttons and the app's tree is hidden while it shows:
+# when the room list isn't visible after sign-in, tap "Not Now" by position.
+- extendedWaitUntil:
+    visible:
+      id: room-list
+    timeout: 6000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: room-list
+    commands:
+      - tapOn:
+          point: 33%,62%
+- extendedWaitUntil:
+    visible:
+      id: room-list
+    timeout: 20000
+- assertVisible: Direct messages

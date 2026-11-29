@@ -1,170 +1,229 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createOpenMeetAuthClient, type OpenMeetAuthClient } from "./auth-client";
-import { loadServerUrl, saveServerUrl } from "./preferences";
+import { ApiError, createApiClient, fallbackMessage, type ApiClient, type HealthResponse, type SignInProvider } from "./api";
+import { clearAuthStorage, createOpenMeetAuthClient, type OpenMeetAuthClient } from "./auth-client";
+import {
+  loadLastEmail,
+  loadServerUrl,
+  loadStoredUser,
+  saveLastEmail,
+  saveServerUrl,
+  saveStoredUser,
+  type StoredUser,
+} from "./preferences";
+import { queryPersister } from "./query/client";
 
-export interface SessionUser {
-  email: string;
-  id: string;
-  image?: string | null;
-  name: string;
-}
+export type SessionUser = StoredUser;
 
-type SessionState =
+export type SessionState =
   | { status: "loading" }
-  | { status: "signedOut"; serverUrl: string | null }
+  | { status: "signedOut"; serverUrl: string | null; reason?: "expired" }
   | { status: "signedIn"; serverUrl: string; user: SessionUser };
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-  ) {
-    super(message);
-  }
+/** What the server offers on its sign-in screen (from `/api/health`). */
+export interface SignInMethods {
+  password: boolean;
+  providers: SignInProvider[];
 }
 
-export type ApiFetch = <T>(path: string, init?: { body?: unknown; method?: string; signal?: AbortSignal }) => Promise<T>;
+/** Servers from before mobile SSO don't report methods; they only had password sign-in for the app. */
+const LEGACY_METHODS: SignInMethods = { password: true, providers: [] };
 
 interface SessionContextValue {
-  api: ApiFetch;
-  /** Checks that the URL is an OpenMeet server and remembers it. */
-  connect: (serverUrl: string) => Promise<void>;
+  /** API client for the current server; null before a server is chosen. */
+  api: ApiClient | null;
+  /** Checks that the URL is an OpenMeet server, remembers it, and loads its sign-in methods. */
+  connect: (serverUrl: string) => Promise<SignInMethods>;
+  lastEmail: string;
   serverUrl: string | null;
-  /** `server` overrides the remembered server (for a sign-in right after connect). */
-  signIn: (email: string, password: string, server?: string) => Promise<void>;
+  signInMethods: SignInMethods | null;
+  /** `server` overrides the remembered server (a sign-in right after connect). */
+  signInWithPassword: (email: string, password: string, server?: string) => Promise<void>;
+  /** Browser-based sign-in (Microsoft Entra and any other configured provider). */
+  signInWithProvider: (providerId: string) => Promise<void>;
+  /** Ends the session on the server, then clears the cookie, the cached user and the query cache. */
   signOut: () => Promise<void>;
   state: SessionState;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-async function readError(response: Response) {
-  const body = (await response.json().catch(() => null)) as
-    | { error?: unknown; message?: unknown; code?: unknown }
-    | null;
-  const message =
-    (typeof body?.message === "string" && body.message) ||
-    (typeof body?.error === "string" && body.error) ||
-    `Request failed (${response.status})`;
-  const code = typeof body?.code === "string" ? body.code : typeof body?.error === "string" ? body.error : undefined;
-  return new ApiError(message, response.status, code);
+async function fetchHealth(url: string): Promise<HealthResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetch(`${url}/api/health`, { credentials: "omit", signal: controller.signal });
+    const body = (await response.json().catch(() => null)) as HealthResponse | null;
+    if (body?.service !== "openmeet") throw new ApiError("invalid", "That address is not an OpenMeet server.", { status: response.status });
+    return body;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("network", "Could not reach that server. Check the address and your connection.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function methodsFrom(health: HealthResponse): SignInMethods {
+  if (!health.signIn) return LEGACY_METHODS;
+  return {
+    password: health.signIn.password === true,
+    providers: Array.isArray(health.signIn.providers)
+      ? health.signIn.providers.filter((provider) => typeof provider?.id === "string" && typeof provider?.label === "string")
+      : [],
+  };
+}
+
+function toUser(user: { email: string; id: string; image?: string | null; name: string }): SessionUser {
+  return { email: user.email, id: user.id, image: user.image ?? null, name: user.name };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [state, setState] = useState<SessionState>({ status: "loading" });
   const [serverUrl, setServerUrl] = useState<string | null>(null);
+  const [signInMethods, setSignInMethods] = useState<SignInMethods | null>(null);
+  const [lastEmail, setLastEmail] = useState("");
   const clientRef = useRef<{ client: OpenMeetAuthClient; url: string } | null>(null);
 
   const clientFor = useCallback((url: string) => {
-    if (clientRef.current?.url !== url) {
-      clientRef.current = { client: createOpenMeetAuthClient(url), url };
-    }
+    if (clientRef.current?.url !== url) clientRef.current = { client: createOpenMeetAuthClient(url), url };
     return clientRef.current.client;
   }, []);
 
-  const restore = useCallback(
-    async (url: string) => {
-      const client = clientFor(url);
-      const { data } = await client.getSession();
-      if (data?.user) {
-        setState({ serverUrl: url, status: "signedIn", user: data.user });
-      } else {
-        setState({ serverUrl: url, status: "signedOut" });
-      }
-    },
-    [clientFor],
-  );
+  const clearLocalSession = useCallback(async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await Promise.all([queryPersister.removeClient(), clearAuthStorage(), saveStoredUser(null)]);
+  }, [queryClient]);
 
+  const markSignedIn = useCallback(async (url: string, user: SessionUser) => {
+    await Promise.all([saveStoredUser(user), saveLastEmail(user.email)]);
+    setLastEmail(user.email);
+    setState({ serverUrl: url, status: "signedIn", user });
+  }, []);
+
+  // Cold start: open straight into the app with the stored user (works offline),
+  // then confirm the session with the server in the background.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const saved = await loadServerUrl();
+      const [saved, storedUser, email] = await Promise.all([loadServerUrl(), loadStoredUser(), loadLastEmail()]);
       if (cancelled) return;
       setServerUrl(saved);
+      setLastEmail(email);
       if (!saved) {
         setState({ serverUrl: null, status: "signedOut" });
         return;
       }
+      const client = clientFor(saved);
+      const cookie = await client.getCookie();
+      if (storedUser && cookie) setState({ serverUrl: saved, status: "signedIn", user: storedUser });
+
+      void fetchHealth(saved)
+        .then((health) => !cancelled && setSignInMethods(methodsFrom(health)))
+        .catch(() => undefined);
+
       try {
-        await restore(saved);
+        const { data, error } = await client.getSession();
+        if (cancelled) return;
+        if (data?.user) {
+          await markSignedIn(saved, toUser(data.user));
+        } else if (!error || error.status === 401) {
+          // The server answered: there is no session any more.
+          if (storedUser) await clearLocalSession();
+          setState({ reason: storedUser ? "expired" : undefined, serverUrl: saved, status: "signedOut" });
+        } else if (!storedUser) {
+          setState({ serverUrl: saved, status: "signedOut" });
+        }
       } catch {
-        // Offline or server down: show the sign-in screen with the saved server.
-        if (!cancelled) setState({ serverUrl: saved, status: "signedOut" });
+        // Offline or the server is down: keep the stored session if there is one.
+        if (!cancelled && !storedUser) setState({ serverUrl: saved, status: "signedOut" });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [restore]);
+  }, [clearLocalSession, clientFor, markSignedIn]);
 
-  const connect = useCallback(async (url: string) => {
-    const response = await fetch(`${url}/api/health`, { credentials: "omit" }).catch(() => null);
-    if (!response) throw new ApiError("Could not reach that server. Check the address and your connection.", 0);
-    const body = (await response.json().catch(() => null)) as { service?: unknown } | null;
-    if (body?.service !== "openmeet") throw new ApiError("That address is not an OpenMeet server.", response.status);
-    await saveServerUrl(url);
-    setServerUrl(url);
-  }, []);
+  const connect = useCallback(
+    async (url: string) => {
+      const health = await fetchHealth(url);
+      const methods = methodsFrom(health);
+      if (url !== serverUrl) await clearLocalSession();
+      await saveServerUrl(url);
+      setServerUrl(url);
+      setSignInMethods(methods);
+      return methods;
+    },
+    [clearLocalSession, serverUrl],
+  );
 
-  const signIn = useCallback(
+  const signInWithPassword = useCallback(
     async (email: string, password: string, server?: string) => {
       const target = server ?? serverUrl;
-      if (!target) throw new ApiError("Choose a server first.", 0);
-      const client = clientFor(target);
-      const { data, error } = await client.signIn.email({ email: email.trim().toLowerCase(), password });
+      if (!target) throw new ApiError("invalid", "Choose a server first.");
+      const { data, error } = await clientFor(target).signIn.email({ email: email.trim().toLowerCase(), password });
       if (error || !data?.user) {
         const status = error?.status ?? 0;
         throw new ApiError(
+          status === 429 ? "rateLimited" : status === 401 || status === 400 ? "unauthorized" : status ? "server" : "network",
           status === 429
             ? "Too many attempts. Wait a moment and try again."
             : status === 401 || status === 400
               ? "Email or password is incorrect."
-              : error?.message || "Sign-in failed.",
-          status,
+              : status === 403
+                ? "This server doesn't allow app sign-in with a password."
+                : error?.message || fallbackMessage("network"),
+          { status },
         );
       }
-      setState({ serverUrl: target, status: "signedIn", user: data.user });
+      await markSignedIn(target, toUser(data.user));
     },
-    [clientFor, serverUrl],
+    [clientFor, markSignedIn, serverUrl],
+  );
+
+  const signInWithProvider = useCallback(
+    async (providerId: string) => {
+      if (!serverUrl) throw new ApiError("invalid", "Choose a server first.");
+      const client = clientFor(serverUrl);
+      // The Expo plugin opens the provider in an auth browser session and stores
+      // the cookie the server hands back on `openmeet:///?cookie=…`.
+      const { error } = await client.signIn.social({ callbackURL: "/", provider: providerId });
+      if (error) throw new ApiError(error.status === 429 ? "rateLimited" : "server", error.message || "Sign-in failed.", { status: error.status });
+      const { data } = await client.getSession();
+      if (!data?.user) throw new ApiError("aborted", "Sign-in was cancelled.");
+      await markSignedIn(serverUrl, toUser(data.user));
+    },
+    [clientFor, markSignedIn, serverUrl],
   );
 
   const signOut = useCallback(async () => {
-    if (serverUrl) {
-      await clientFor(serverUrl).signOut().catch(() => undefined);
-    }
+    if (serverUrl) await clientFor(serverUrl).signOut().catch(() => undefined);
+    await clearLocalSession();
     setState({ serverUrl, status: "signedOut" });
-  }, [clientFor, serverUrl]);
+  }, [clearLocalSession, clientFor, serverUrl]);
 
-  const api = useCallback<ApiFetch>(
-    async (path, init) => {
-      if (!serverUrl) throw new ApiError("Not connected", 0);
-      const cookie = await clientFor(serverUrl).getCookie();
-      const headers: Record<string, string> = { accept: "application/json" };
-      if (cookie) headers.cookie = cookie;
-      if (init?.body !== undefined) headers["content-type"] = "application/json";
-      const response = await fetch(`${serverUrl}${path}`, {
-        body: init?.body === undefined ? undefined : JSON.stringify(init.body),
-        // The session travels in the cookie header from secure storage, never
-        // in the platform cookie jar.
-        credentials: "omit",
-        headers,
-        method: init?.method ?? "GET",
-        signal: init?.signal,
-      });
-      if (response.status === 401) {
-        setState({ serverUrl, status: "signedOut" });
-        throw new ApiError("Your session has ended. Sign in again.", 401);
-      }
-      if (!response.ok) throw await readError(response);
-      return (await response.json()) as never;
-    },
-    [clientFor, serverUrl],
-  );
+  const expireSession = useCallback(() => {
+    setState((current) => {
+      if (current.status !== "signedIn") return current;
+      void clearLocalSession();
+      return { reason: "expired", serverUrl: current.serverUrl, status: "signedOut" };
+    });
+  }, [clearLocalSession]);
+
+  const api = useMemo(() => {
+    if (!serverUrl) return null;
+    return createApiClient({
+      baseUrl: serverUrl,
+      getCookie: () => clientFor(serverUrl).getCookie(),
+      onUnauthorized: expireSession,
+    });
+  }, [clientFor, expireSession, serverUrl]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ api, connect, serverUrl, signIn, signOut, state }),
-    [api, connect, serverUrl, signIn, signOut, state],
+    () => ({ api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state }),
+    [api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -174,6 +233,13 @@ export function useSession() {
   const value = useContext(SessionContext);
   if (!value) throw new Error("useSession must be used inside SessionProvider");
   return value;
+}
+
+/** The API client. Only call under signed-in routes (it throws before a server is chosen). */
+export function useApi(): ApiClient {
+  const { api } = useSession();
+  if (!api) throw new Error("useApi needs a connected server");
+  return api;
 }
 
 export function useSignedInUser() {

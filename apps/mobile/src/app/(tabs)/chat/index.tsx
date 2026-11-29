@@ -1,12 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from "react-native";
-import { EmptyState } from "@/components/empty-state";
+import { memo, useCallback, useMemo, useState } from "react";
+import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { RoomIcon } from "@/components/room-icon";
-import type { Room, RoomsResponse } from "@/lib/api";
+import { describeError, type Room } from "@/lib/api";
 import { formatListTimestamp, isMeetingRoom, roomTitle } from "@/lib/format";
-import { useTheme } from "@/lib/theme";
-import { useApiQuery } from "@/lib/use-api-query";
+import { markRoomRead, roomBadgeCount, useRoomsQuery } from "@/lib/queries/rooms";
+import { useApi } from "@/lib/session";
+import { CountBadge, Dot, EmptyState, ErrorState, icons, ListRow, ListSkeleton, SectionHeader, Text, useMenu, useTheme, space } from "@/ui";
 
 interface Section {
   data: Room[];
@@ -26,27 +27,40 @@ function byRecent(a: Room, b: Room) {
   return (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "");
 }
 
-/** Web rules (lib/messaging/unread-badge.ts): DMs count unread, channels count @mentions and go bold. */
-function unreadBadge(room: Room) {
-  if (room.kind === "direct") return room.unread;
-  return room.mentions;
+function openRoom(room: Room) {
+  router.push({ params: { kind: room.kind, roomId: room.id, title: roomTitle(room) }, pathname: "/room/[roomId]" });
 }
 
 export default function ChatListScreen() {
   const { colors } = useTheme();
   const [query, setQuery] = useState("");
-  // Polls every 15 s while visible, like the web sidebar.
-  const { data, error, loading, refresh, refreshing } = useApiQuery<RoomsResponse>("/api/messaging/rooms", { pollMs: 15_000 });
+  const rooms = useRoomsQuery();
+  const [refreshing, setRefreshing] = useState(false);
 
   const sections = useMemo<Section[]>(() => {
     const needle = query.trim().toLowerCase();
-    const rooms = (data?.data.rooms ?? []).filter((room) => !needle || roomTitle(room).toLowerCase().includes(needle));
-    return SECTION_ORDER.map((section) => ({
-      data: rooms.filter(section.match).sort(byRecent),
-      key: section.key,
-      title: section.title,
-    })).filter((section) => section.data.length > 0);
-  }, [data, query]);
+    const list = (rooms.data?.rooms ?? []).filter((room) => !needle || roomTitle(room).toLowerCase().includes(needle));
+    return SECTION_ORDER.map((section) => ({ data: list.filter(section.match).sort(byRecent), key: section.key, title: section.title })).filter(
+      (section) => section.data.length > 0,
+    );
+  }, [query, rooms.data]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await rooms.refetch().finally(() => setRefreshing(false));
+  }, [rooms]);
+
+  const empty = rooms.isPending ? (
+    <ListSkeleton rows={10} />
+  ) : rooms.isError && !rooms.data ? (
+    <ErrorState message={describeError(rooms.error)} onRetry={() => void rooms.refetch()} retrying={rooms.isFetching} title="Couldn't load your chats" />
+  ) : (
+    <EmptyState
+      icon={query ? icons.search : icons.chat}
+      message={query ? `Nothing matches “${query.trim()}”.` : "Channels and direct messages you're part of show up here."}
+      title={query ? "No matches" : "No conversations yet"}
+    />
+  );
 
   return (
     <>
@@ -62,90 +76,80 @@ export default function ChatListScreen() {
       />
       <SectionList
         contentInsetAdjustmentBehavior="automatic"
+        initialNumToRender={16}
+        keyboardDismissMode="on-drag"
         keyExtractor={(room) => room.id}
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator style={styles.loading} />
-          ) : (
-            <EmptyState
-              icon={{ android: "chat_bubble", ios: "bubble.left.and.bubble.right" }}
-              message={error ? error.message : query ? "No conversations match your search." : "Channels and direct messages show up here."}
-              title={error ? "Could not load chats" : "No conversations"}
-            />
-          )
-        }
+        ListEmptyComponent={empty}
+        ListFooterComponent={<View style={styles.footer} />}
         refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
-        renderItem={({ item }) => <RoomRow room={item} />}
+        renderItem={({ index, item, section }) => <RoomRow last={index === section.data.length - 1} room={item} />}
         renderSectionHeader={({ section }) => (
-          <Text style={[styles.sectionHeader, { color: colors.textSecondary }]}>{section.title}</Text>
+          <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
+            <SectionHeader title={section.title} />
+          </View>
         )}
         sections={sections}
         stickySectionHeadersEnabled={false}
         style={{ backgroundColor: colors.background }}
+        testID="room-list"
       />
     </>
   );
 }
 
-function RoomRow({ room }: { room: Room }) {
+const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Room }) {
   const { colors } = useTheme();
-  const badge = unreadBadge(room);
-  const bold = room.unread > 0 || badge > 0;
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const menu = useMenu();
+  const badge = roomBadgeCount(room);
+  const unread = room.unread > 0 || badge > 0;
   const title = roomTitle(room);
+  const preview = room.lastMessageText?.trim() || room.topic || room.description || "No messages yet";
+
   return (
-    <Pressable
-      accessibilityLabel={`${title}${badge ? `, ${badge} unread` : ""}`}
-      accessibilityRole="button"
-      onPress={() => router.push({ params: { kind: room.kind, roomId: room.id, title }, pathname: "/room/[roomId]" })}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceRaised }]}
-    >
-      <RoomIcon room={room} />
-      <View style={[styles.rowBody, { borderBottomColor: colors.separator }]}>
-        <View style={styles.rowTop}>
-          <Text numberOfLines={1} style={[styles.rowTitle, { color: colors.text, fontWeight: bold ? "700" : "500" }]}>
-            {title}
+    <ListRow
+      accessibilityHint="Opens the conversation"
+      accessibilityLabel={`${title}${badge ? `, ${badge} unread` : unread ? ", new messages" : ""}. ${preview}`}
+      detail={
+        <View style={styles.detail}>
+          <Text numberOfLines={1} style={styles.preview} tone={unread ? "primary" : "secondary"} variant="subhead">
+            {preview}
           </Text>
-          <Text style={[styles.rowTime, { color: badge > 0 ? colors.accentText : colors.textTertiary }]}>
-            {formatListTimestamp(room.lastMessageAt)}
-          </Text>
+          {badge > 0 ? <CountBadge count={badge} /> : unread ? <Dot /> : null}
         </View>
-        <View style={styles.rowBottom}>
-          <Text
-            numberOfLines={1}
-            style={[styles.rowPreview, { color: bold ? colors.text : colors.textSecondary }]}
-          >
-            {room.lastMessageText?.trim() || room.topic || room.description || " "}
-          </Text>
-          {badge > 0 ? (
-            <View style={[styles.badge, { backgroundColor: colors.accent }]}>
-              <Text style={[styles.badgeText, { color: colors.onAccent }]}>{badge > 99 ? "99+" : badge}</Text>
-            </View>
-          ) : room.unread > 0 ? (
-            <View style={[styles.dot, { backgroundColor: colors.accent }]} />
-          ) : null}
-        </View>
-      </View>
-    </Pressable>
+      }
+      emphasized={unread}
+      last={last}
+      leading={<RoomIcon room={room} />}
+      meta={
+        <Text color={badge > 0 ? colors.accentText : undefined} tabular tone="tertiary" variant="footnote">
+          {formatListTimestamp(room.lastMessageAt)}
+        </Text>
+      }
+      onLongPress={() =>
+        menu.open({
+          actions: [
+            { icon: icons.chat, label: "Open", onPress: () => openRoom(room) },
+            { disabled: !unread, icon: icons.check, label: "Mark as read", onPress: () => void markRoomRead(api, queryClient, room.id) },
+          ],
+          title,
+        })
+      }
+      onPress={() => openRoom(room)}
+      testID={`room-${room.id}`}
+      title={
+        <Text numberOfLines={1} variant={unread ? "headline" : "bodyStrong"}>
+          {title}
+        </Text>
+      }
+    />
   );
-}
+});
 
 const styles = StyleSheet.create({
-  badge: { alignItems: "center", borderRadius: 10, height: 20, justifyContent: "center", minWidth: 20, paddingHorizontal: 6 },
-  badgeText: { fontSize: 12, fontVariant: ["tabular-nums"], fontWeight: "700" },
-  dot: { borderRadius: 5, height: 10, width: 10 },
-  loading: { marginTop: 48 },
-  row: { alignItems: "center", flexDirection: "row", gap: 12, paddingLeft: 16 },
-  rowBody: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    flex: 1,
-    gap: 3,
-    paddingRight: 16,
-    paddingVertical: 12,
-  },
-  rowBottom: { alignItems: "center", flexDirection: "row", gap: 8 },
-  rowPreview: { flex: 1, fontSize: 15 },
-  rowTime: { fontSize: 13, fontVariant: ["tabular-nums"] },
-  rowTitle: { flex: 1, fontSize: 16 },
-  rowTop: { alignItems: "center", flexDirection: "row", gap: 8 },
-  sectionHeader: { fontSize: 13, fontWeight: "600", letterSpacing: 0.2, paddingBottom: 6, paddingHorizontal: 16, paddingTop: 20, textTransform: "uppercase" },
+  footer: { height: space.xxxl },
+  sectionHeader: { paddingTop: space.lg },
+  detail: { alignItems: "center", flexDirection: "row", gap: space.sm },
+  preview: { flex: 1 },
 });

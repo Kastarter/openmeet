@@ -37,6 +37,46 @@ export async function saveServerUrl(url: string) {
   await SecureStore.setItemAsync(SERVER_URL_KEY, url);
 }
 
+const USER_KEY = "openmeet_user";
+const LAST_EMAIL_KEY = "openmeet_last_email";
+
+export interface StoredUser {
+  email: string;
+  id: string;
+  image?: string | null;
+  name: string;
+}
+
+/** The signed-in person, so a cold start (or an offline one) opens straight into the app. */
+export async function loadStoredUser(): Promise<StoredUser | null> {
+  const raw = await SecureStore.getItemAsync(USER_KEY).catch(() => null);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<StoredUser>;
+    return typeof value.id === "string" && typeof value.email === "string" && typeof value.name === "string"
+      ? { email: value.email, id: value.id, image: value.image ?? null, name: value.name }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveStoredUser(user: StoredUser | null) {
+  if (!user) {
+    await SecureStore.deleteItemAsync(USER_KEY).catch(() => undefined);
+    return;
+  }
+  await SecureStore.setItemAsync(USER_KEY, JSON.stringify({ email: user.email, id: user.id, image: user.image ?? null, name: user.name }));
+}
+
+export async function loadLastEmail() {
+  return (await SecureStore.getItemAsync(LAST_EMAIL_KEY).catch(() => null)) ?? "";
+}
+
+export async function saveLastEmail(email: string) {
+  await SecureStore.setItemAsync(LAST_EMAIL_KEY, email).catch(() => undefined);
+}
+
 export async function loadThemePreference(): Promise<ThemePreference> {
   const value = await SecureStore.getItemAsync(THEME_KEY);
   return value === "light" || value === "dark" ? value : "system";

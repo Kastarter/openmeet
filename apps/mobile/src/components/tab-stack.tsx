@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { useTheme } from "@/lib/theme";
+import { type as typeScale, useTheme } from "@/ui";
 
 /** Each tab is its own native stack with an iOS large title. */
 export function TabStack({ title }: { title: string }) {
@@ -7,12 +7,13 @@ export function TabStack({ title }: { title: string }) {
   return (
     <Stack
       screenOptions={{
+        contentStyle: { backgroundColor: colors.background },
         headerLargeTitle: true,
         headerLargeTitleShadowVisible: false,
+        headerLargeTitleStyle: { color: colors.text, fontSize: typeScale.largeTitle.fontSize, fontWeight: "700" },
         headerShadowVisible: false,
-        headerLargeTitleStyle: { color: colors.text },
-        headerTintColor: colors.accent,
-        headerTitleStyle: { color: colors.text },
+        headerTintColor: colors.accentText,
+        headerTitleStyle: { color: colors.text, fontSize: typeScale.headline.fontSize, fontWeight: "600" },
       }}
     >
       <Stack.Screen name="index" options={{ title }} />

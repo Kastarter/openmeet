@@ -1,0 +1,27 @@
+# Signs in, then You > Sign out clears the session and returns to sign-in
+# with the server remembered.
+appId: io.openmeet.app
+name: Sign out
+tags:
+  - auth
+---
+- runFlow: sign-in.yaml
+- tapOn: You
+- extendedWaitUntil:
+    visible:
+      id: sign-out
+    timeout: 10000
+- tapOn:
+    id: sign-out
+# The confirmation alert's destructive button sits right of Cancel.
+- tapOn:
+    text: Sign out
+    rightOf: Cancel
+- extendedWaitUntil:
+    visible:
+      id: email-input
+    timeout: 10000
+- assertVisible:
+    id: change-server
+- assertNotVisible:
+    id: room-list
