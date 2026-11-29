@@ -185,14 +185,14 @@
     });
   }
 
-  // GitHub stars, shown only once there are some.
+  // GitHub stars, shown only once there are enough to mean something.
   const starCount = document.getElementById("star-count");
   if (starCount && window.fetch) {
     fetch("https://api.github.com/repos/Kastarter/openmeet", { headers: { Accept: "application/vnd.github+json" } })
       .then((response) => (response.ok ? response.json() : null))
       .then((repo) => {
         const stars = repo && repo.stargazers_count;
-        if (!stars) return;
+        if (!stars || stars < 50) return;
         starCount.textContent = stars >= 1000 ? `${(stars / 1000).toFixed(1).replace(/\.0$/, "")}K` : String(stars);
       })
       .catch(() => {});
