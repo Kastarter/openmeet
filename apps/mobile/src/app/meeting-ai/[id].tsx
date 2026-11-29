@@ -1,4 +1,4 @@
-import * as WebBrowser from "expo-web-browser";
+import { openExternalUrl } from "@/lib/browser";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
@@ -32,7 +32,7 @@ function AnswerExtras({ parts }: { parts: MeetingAiParts | null }) {
         </View>
       ) : null}
       {parts.sources?.map((source) => (
-        <Pressable accessibilityRole="link" feedback="opacity" key={source.url} onPress={() => void WebBrowser.openBrowserAsync(source.url)}>
+        <Pressable accessibilityRole="link" feedback="opacity" key={source.url} onPress={() => openExternalUrl(source.url)}>
           <Text numberOfLines={1} tone="accent" variant="footnote">
             {source.title || source.url}
           </Text>

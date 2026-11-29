@@ -1,4 +1,4 @@
-import * as WebBrowser from "expo-web-browser";
+import { openExternalUrl } from "@/lib/browser";
 import { memo, useMemo, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text as NativeText, View } from "react-native";
 import { parseInline, parseMarkdown, type Block, type Inline } from "@/lib/markdown";
@@ -43,7 +43,7 @@ function InlineNodes({ nodes }: { nodes: Inline[] }) {
               <NativeText
                 accessibilityRole="link"
                 key={index}
-                onPress={() => void WebBrowser.openBrowserAsync(node.url)}
+                onPress={() => openExternalUrl(node.url)}
                 style={[styles.link, { color: colors.accentText }]}
                 suppressHighlighting={false}
               >

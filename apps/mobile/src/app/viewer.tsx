@@ -10,6 +10,7 @@ import { describeError } from "@/lib/api";
 import { downloadChatFile, shareChatFile, useAuthHeaders } from "@/lib/chat/files";
 import { proxyFileId } from "@/lib/chat/message-content";
 import { useApi } from "@/lib/session";
+import { serverUrl } from "@/lib/urls";
 import { Icon, icons, Pressable, space, Text, useToast } from "@/ui";
 
 /** The image viewer is always dark, like calls. */
@@ -26,7 +27,8 @@ export default function ImageViewerScreen() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const valid = Boolean(url && proxyFileId(url));
+  const source = url && proxyFileId(url) ? serverUrl(api.baseUrl, url) : null;
+  const valid = Boolean(source);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace("/chat"));
 
@@ -64,7 +66,7 @@ export default function ImageViewerScreen() {
                 setFailed(true);
               }}
               onLoad={() => setLoading(false)}
-              source={{ headers, uri: `${api.baseUrl}${url}` }}
+              source={{ headers, uri: source ?? undefined }}
               style={{ height, width }}
               testID="viewer-image"
             />

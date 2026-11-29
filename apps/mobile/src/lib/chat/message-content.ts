@@ -30,7 +30,8 @@ export interface FileMedia {
 
 export type MessageMedia = FileMedia | ImageMedia;
 
-const PROXY_PATH = /\/api\/messaging\/rooms\/[^/]+\/messages\/[^/]+\/files\/([^/?#]+)/;
+// Root-relative only: an absolute or "@host/…" URL would send the session cookie elsewhere.
+const PROXY_PATH = /^\/api\/messaging\/rooms\/[^/?#@\\]+\/messages\/[^/?#@\\]+\/files\/([^/?#@\\]+)(?:[/?#]|$)/;
 
 /** File id from a portal proxy path, or null for anything else (never fetch an arbitrary URL). */
 export function proxyFileId(url: string | null | undefined) {

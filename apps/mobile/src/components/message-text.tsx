@@ -1,4 +1,5 @@
-import * as WebBrowser from "expo-web-browser";
+import { openExternalUrl } from "@/lib/browser";
+import { serverUrl as toServerUrl } from "@/lib/urls";
 import { memo, useMemo, type ReactNode } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
 import { isSafeUrl, parseMarkdown, type InlineNode } from "@/lib/chat/markdown";
@@ -73,14 +74,11 @@ interface InlineContext {
 export function openChatLink(url: string, serverUrl: string | null) {
   if (!isSafeUrl(url)) return;
   if (url.startsWith("/")) {
-    if (serverUrl) void WebBrowser.openBrowserAsync(`${serverUrl}${url}`);
+    const absolute = serverUrl ? toServerUrl(serverUrl, url) : null;
+    if (absolute) openExternalUrl(absolute);
     return;
   }
-  if (/^mailto:/i.test(url)) {
-    void import("expo-linking").then((Linking) => Linking.openURL(url));
-    return;
-  }
-  void WebBrowser.openBrowserAsync(url, { dismissButtonStyle: "close", presentationStyle: WebBrowser.WebBrowserPresentationStyle.AUTOMATIC });
+  openExternalUrl(url);
 }
 
 function renderInline(nodes: InlineNode[], ctx: InlineContext): ReactNode[] {

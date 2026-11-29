@@ -2,6 +2,7 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useEffect, useState } from "react";
 import type { ApiClient } from "../api";
+import { serverUrl } from "../urls";
 import { proxyFileId } from "./message-content";
 
 /**
@@ -15,12 +16,14 @@ function safeName(name: string) {
 }
 
 export async function downloadChatFile(api: ApiClient, url: string, name: string, onProgress?: (fraction: number) => void): Promise<File> {
-  const id = proxyFileId(url) ?? `${Date.now()}`;
+  const id = proxyFileId(url);
+  const absolute = id ? serverUrl(api.baseUrl, url) : null;
+  // The session cookie goes only to the server's own file proxy.
+  if (!id || !absolute) throw new Error("That file link isn't on this server.");
   const folder = new Directory(Paths.cache, "chat-files", safeName(id));
   const target = new File(folder, safeName(name));
   if (target.exists && target.size > 0) return target;
   if (!folder.exists) folder.create({ idempotent: true, intermediates: true });
-  const absolute = url.startsWith("http") ? url : `${api.baseUrl}${url}`;
   return File.downloadFileAsync(absolute, target, {
     headers: await api.authHeaders(),
     idempotent: true,

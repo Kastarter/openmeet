@@ -55,6 +55,14 @@ describe("messageMedia", () => {
     expect(proxyFileId("/other/path")).toBeNull();
   });
 
+  it("accepts only root-relative proxy paths (the session cookie goes with them)", () => {
+    expect(proxyFileId(`https://evil.example${base}/f1`)).toBeNull();
+    expect(proxyFileId(`@evil.example${base}/f1`)).toBeNull();
+    expect(proxyFileId(`//evil.example${base}/f1`)).toBeNull();
+    expect(proxyFileId(`/x${base}/f1`)).toBeNull();
+    expect(proxyFileId("/api/messaging/rooms/r@evil/messages/m/files/f")).toBeNull();
+  });
+
   it("describes files", () => {
     expect(fileDetail("dispatch-2-launch-brief.pdf", 36061)).toBe("PDF · 35 KB");
     expect(fileDetail("notes", 3 * 1024 * 1024)).toBe("3.0 MB");

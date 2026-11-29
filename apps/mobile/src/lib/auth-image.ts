@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApi } from "./session";
+import { serverUrl } from "./urls";
 
 /**
  * A server image (avatars, Space files) as `{ uri, headers }`: absolute URL
@@ -18,6 +19,8 @@ export function useAuthImage(path: string | null | undefined) {
     };
   }, [api]);
   if (!path) return { headers, uri: null };
-  const uri = /^https?:\/\//.test(path) ? path : `${api.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
-  return { headers, uri: headers ? uri : null };
+  const own = serverUrl(api.baseUrl, path.startsWith("/") || /^https?:\/\//i.test(path) ? path : `/${path}`);
+  // A photo hosted elsewhere loads without the session cookie.
+  if (!own) return { headers: undefined, uri: /^https:\/\//i.test(path) ? path : null };
+  return { headers, uri: headers ? own : null };
 }
