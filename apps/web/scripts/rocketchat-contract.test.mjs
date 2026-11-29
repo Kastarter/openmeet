@@ -1482,6 +1482,42 @@ test("thread pages, follow state, and broadcast metadata normalize to portal DTO
   );
 });
 
+test("message history reports older pages although Rocket.Chat's *.history sends no total", async () => {
+  const history = Array.from({ length: 5 }, (_, index) => ({
+    _id: `history-${index}`,
+    msg: `Message ${index}`,
+    rid: "room-private",
+    // Newest first, as Rocket.Chat returns it.
+    ts: Date.parse("2026-07-13T12:00:00.000Z") - index * 60_000,
+    u: { _id: "u2", name: "Colleague", username: "colleague" },
+  }));
+  const { calls, client } = mockRocketChat({
+    "GET /api/v1/groups.history": ({ query }) => {
+      const offset = Number(query.offset ?? 0);
+      return json({ messages: history.slice(offset, offset + Number(query.count)), success: true });
+    },
+  });
+  const credentials = { authToken: "token", userId: "rc-user-1", username: "employee" };
+  const room = { id: "room-private", kind: "private" };
+
+  const first = await client.listMessages(credentials, room, { count: 2 });
+  assert.equal(Number(calls.at(-1).query.count), 3, "asks for one probe row past the page");
+  assert.deepEqual(first.messages.map((message) => message.id), ["history-1", "history-0"]);
+  assert.equal(first.hasMore, true);
+
+  const middle = await client.listMessages(credentials, room, { count: 2, offset: 2 });
+  assert.deepEqual(middle.messages.map((message) => message.id), ["history-3", "history-2"]);
+  assert.equal(middle.hasMore, true);
+
+  const last = await client.listMessages(credentials, room, { count: 2, offset: 4 });
+  assert.deepEqual(last.messages.map((message) => message.id), ["history-4"]);
+  assert.equal(last.hasMore, false);
+
+  const exact = await client.listMessages(credentials, room, { count: 5 });
+  assert.equal(exact.messages.length, 5);
+  assert.equal(exact.hasMore, false);
+});
+
 test("message windows resolve the target and fetch history on both sides of its timestamp", async () => {
   const target = {
     _id: "message-target",

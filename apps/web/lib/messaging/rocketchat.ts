@@ -1409,22 +1409,34 @@ export class RocketChatClient {
   ): Promise<RocketChatMessagePage> {
     const count = Math.min(Math.max(options.count ?? 50, 1), 100);
     const offset = Math.max(options.offset ?? 0, 0);
+    // Rocket.Chat's *.history routes return no `total`, so ask for one row
+    // more than the page: getting it means there is older history. (Without
+    // this, hasMore was always false and no client could load past the
+    // newest page.) 100 is Rocket.Chat's own page cap.
+    const probe = Math.min(count + 1, 100);
     const response = await this.fetchMessageHistory(credentials, room, {
-      count,
+      count: probe,
       latest: options.latest,
       offset,
     });
-    const total = response.total ?? response.messages?.length ?? 0;
     const responseOffset = response.offset ?? offset;
-    const messages = (response.messages ?? [])
+    // Newest first from Rocket.Chat: the probe row is the oldest one.
+    const rows = (response.messages ?? []).slice(0, count);
+    const received = response.messages?.length ?? 0;
+    const hasMore =
+      typeof response.total === "number"
+        ? responseOffset + rows.length < response.total
+        : received > count || (probe === count && received === count);
+    const messages = rows
       .map((message) => normalizeMessage(message, credentials))
       .sort((left, right) => left.sentAt.localeCompare(right.sentAt));
     return {
-      count: response.count ?? messages.length,
-      hasMore: responseOffset + messages.length < total,
+      count: messages.length,
+      hasMore,
       messages,
       offset: responseOffset,
-      total,
+      // A lower bound when Rocket.Chat does not report one.
+      total: response.total ?? responseOffset + messages.length + (hasMore ? 1 : 0),
     };
   }
 
