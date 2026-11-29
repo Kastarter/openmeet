@@ -187,8 +187,11 @@ npx @modelcontextprotocol/inspector
 # Streamable HTTP, URL https://meet.example.com/api/mcp, then Connect and approve.
 
 # Or from a terminal, with a personal token:
-npx @modelcontextprotocol/inspector --cli https://meet.example.com/api/mcp --transport http \
+npx -y @modelcontextprotocol/inspector --cli https://meet.example.com/api/mcp --transport http \
   --method tools/list --header "Authorization: Bearer $OPENMEET_TOKEN"
+# Call a tool the same way:
+npx -y @modelcontextprotocol/inspector --cli https://meet.example.com/api/mcp --transport http \
+  --method tools/call --tool-name list_meetings --header "Authorization: Bearer $OPENMEET_TOKEN"
 ```
 
 A client that runs only local (stdio) servers can use the bridge: `npx -y mcp-remote https://meet.example.com/api/mcp`.

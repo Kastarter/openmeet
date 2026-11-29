@@ -12,7 +12,7 @@ OpenMeet is an MCP server, so an AI client can work with your meetings, calendar
 | --- | --- |
 | URL | `https://<your-server>/api/mcp` |
 | Transport | Streamable HTTP |
-| Auth | Bearer access token from OpenMeet's OAuth server |
+| Auth | Bearer access token from OpenMeet's OAuth server, or a [personal access token](#personal-access-tokens) |
 | Tools | The full [tool catalog](/docs/agents/tools/), each gated by its scope |
 
 **Settings > Agent connections** shows the MCP URL, the REST base URL and the OpenAPI document for your server. The URLs come from the server's configured public address (`BETTER_AUTH_URL` or another trusted origin), not from request headers.
