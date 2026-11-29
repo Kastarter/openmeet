@@ -24,6 +24,7 @@
     "test:messaging": "node --conditions=react-server --test scripts/rocketchat-contract.test.mjs scripts/messaging-bridge-contract.test.mjs",
     "test:notifications": "node --conditions=react-server --test scripts/notifications-contract.test.mjs",
     "test:mobile-push": "node --conditions=react-server --test scripts/mobile-push.test.mjs",
+    "test:mobile-routes": "node --test scripts/mobile-route-auth.test.mjs",
     "test:search": "node --conditions=react-server --test scripts/global-search-contract.test.mjs",
     "test:messaging-ai": "node --conditions=react-server --test scripts/messaging-ai-assistant.test.mjs scripts/ai-conversation-contract.test.mjs",
     "test:ai-proposals": "node --conditions=react-server --test scripts/ai-proposal-integrity.test.mjs",
