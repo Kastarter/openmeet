@@ -67,6 +67,8 @@ export interface MatchedUserMeetingNotificationInput {
 }
 
 export interface ParticipantJoinedNotificationInput {
+  /** A personal room's call session; each session may notify once. */
+  callGeneration?: number;
   meetingId: string;
   meetingSlug: string;
   meetingTitle: string;
@@ -208,6 +210,7 @@ const PARTICIPANT_JOINED_COPY = {
 export async function createParticipantJoinedNotification(
   transaction: NotificationTransaction,
   {
+    callGeneration = 0,
     meetingId,
     meetingSlug,
     meetingTitle,
@@ -223,7 +226,13 @@ export async function createParticipantJoinedNotification(
 
   return createNotification(transaction, {
     body: copy.body(participantName, participantCount),
-    dedupeKey: notificationDedupeKey(type, meetingId, recipient.id),
+    // Per call session: a personal room is one reusable meeting row, so a key
+    // on the meeting alone notified for its first session ever and never again.
+    dedupeKey: notificationDedupeKey(
+      type,
+      callGeneration > 0 ? `${meetingId}:${callGeneration}` : meetingId,
+      recipient.id,
+    ),
     href: `/m/${meetingSlug}`,
     meta: { meetingId, participantCount },
     title: copy.title(meetingTitle),

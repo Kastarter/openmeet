@@ -110,7 +110,7 @@ export async function POST(
   }
 
   const meeting = await prisma.meeting.findFirst({
-    select: { id: true, slug: true, title: true },
+    select: { callGeneration: true, id: true, slug: true, title: true },
     where: {
       cancelledAt: null,
       endedAt: null,
@@ -125,6 +125,7 @@ export async function POST(
   try {
     const notification = await prisma.$transaction((transaction) =>
       createParticipantJoinedNotification(transaction, {
+        callGeneration: meeting.callGeneration,
         meetingId: meeting.id,
         meetingSlug: meeting.slug,
         meetingTitle: meeting.title,

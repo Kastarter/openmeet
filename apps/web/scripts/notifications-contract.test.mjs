@@ -253,7 +253,9 @@ test("participant joins produce one durable in-app notification per recipient an
     "export async function createAiNotesReadyNotification",
   );
   assert.match(producer, /createNotification\(transaction/);
-  assert.match(producer, /notificationDedupeKey\(type, meetingId, recipient\.id\)/);
+  // Per call session, so a reused personal room can notify again next session.
+  assert.match(producer, /callGeneration > 0 \? `\$\{meetingId\}:\$\{callGeneration\}` : meetingId/u);
+  assert.match(sources.participantJoinedRoute, /callGeneration: meeting\.callGeneration/u);
   assert.doesNotMatch(producer, /enqueueNotificationEmailOutboxJob/);
   assert.match(sources.participantJoinedRoute, /inviteScopeViolation/);
   assert.match(sources.participantJoinedRoute, /participantNames/);
