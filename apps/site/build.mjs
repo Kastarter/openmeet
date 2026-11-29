@@ -105,9 +105,9 @@ function renderHeader({ variant, url = "/" }) {
         <span>OpenMeet</span>
       </a>
       <nav class="nav-pill" id="nav-menu" aria-label="Sections">
-        <a href="#features">Features</a>
-        <a href="#how">How it works</a>
-        <a href="#spaces">Spaces</a>
+        <a href="#replaces">Product</a>
+        <a href="#day">Tour</a>
+        <a href="#agents">Agents</a>
         <a href="#compare">Compare</a>
         <a href="/docs/">Docs</a>
         <a class="nav-stars" href="${GITHUB_URL}" aria-label="OpenMeet on GitHub">
@@ -115,8 +115,8 @@ function renderHeader({ variant, url = "/" }) {
           <span class="nav-stars-label">GitHub</span>
           <span class="nav-stars-count" id="star-count"></span>
         </a>
-        <a class="nav-menu-only" href="#open-source">Open source</a>
-        <a class="nav-menu-only" href="${GITHUB_URL}/releases/latest">Download</a>
+        <a class="nav-menu-only" href="#install">Self-host</a>
+        <a class="nav-menu-only" href="#apps">Apps</a>
       </nav>
       <div class="nav-actions">
         ${themeToggle}
@@ -720,7 +720,7 @@ function renderPage(page, pages, index) {
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(page.description)}">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -733,9 +733,8 @@ function renderPage(page, pages, index) {
   <link rel="canonical" href="${SITE_URL}${page.url}">
   <link rel="alternate" type="text/markdown" href="${page.mdUrl}">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://api.fontshare.com">
-  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,300i,400i&display=swap">
+  <link rel="preload" href="/fonts/switzer-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/switzer-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/docs/docs.css">
   <script>
@@ -815,6 +814,37 @@ ${html}
 // Build
 // ---------------------------------------------------------------------------
 
+const FONTS = {
+  "switzer-300.woff2": "https://cdn.fontshare.com/wf/EW5HJEX6O4L64XUWQA2XU7Q6BZ3B4JA4/ZWUP4SQYHHMMSS5LFHFFBX6DXL7C3DTU/H5EOHLIZH5K7IZK6SGYJI75L4KV6FUO7.woff2",
+  "switzer-300-italic.woff2": "https://cdn.fontshare.com/wf/4VXBC3FEORAU76DL5BGHFNI55RKWXZSX/G66T76FX64HG5CN7K5FPYPNZUZ73U2XV/VIBEJS7WAALPI7YO7IOVGRTLMVQJ5RTQ.woff2",
+  "switzer-400.woff2": "https://cdn.fontshare.com/wf/BLNB4FAQFNK56DWWNF7PMGTCOTZHOEII/ST3WKSSDMBK2MIQQO3MAVYWLF4FTOLFV/6IN5WOLRCYP4G4MOCOHOMXNON6Q7MDAR.woff2",
+  "switzer-500.woff2": "https://cdn.fontshare.com/wf/OYB4CXKJQXKTNSLJMTDQOIVUL2V5EL7S/WYO2P7DQVV5RNXGMCUO2HL4RJP4VFUAS/6XPIMU23OJVRY676OG5YVJMWEHWICATX.woff2",
+  "switzer-600.woff2": "https://cdn.fontshare.com/wf/5SZVFDB7V52TI6ULVC6J3WQZQCIZVDV5/ODYPSTCUDMKSTYIPTV4CLQ7URIK7XYBJ/YS3VPNVO4B3TOJMEXDGFZQ4TLZGGSRZC.woff2",
+};
+
+async function fetchFonts() {
+  const cacheDir = path.join(siteDir, ".cache/fonts");
+  const outDir = path.join(distDir, "fonts");
+  await mkdir(cacheDir, { recursive: true });
+  await mkdir(outDir, { recursive: true });
+  for (const [name, url] of Object.entries(FONTS)) {
+    const cached = path.join(cacheDir, name);
+    try {
+      await readFile(cached);
+    } catch {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await writeFile(cached, Buffer.from(await response.arrayBuffer()));
+      } catch (error) {
+        process.stderr.write(`Warning: could not fetch ${name} (${error.message}); pages will use the fallback font.\n`);
+        continue;
+      }
+    }
+    await cp(cached, path.join(outDir, name));
+  }
+}
+
 await rm(distDir, { force: true, recursive: true });
 await mkdir(path.join(distDir, "images"), { recursive: true });
 
@@ -830,6 +860,13 @@ const landing = (await readFile(path.join(srcDir, "index.html"), "utf8")).replac
 if (!landing.includes('id="nav"')) throw new Error("src/index.html needs the <!-- @header --> placeholder");
 await writeFile(path.join(distDir, "index.html"), landing);
 
+// Fonts: Switzer (Indian Type Foundry, ITF Free Font License, fontshare.com).
+// The license allows self-hosting on our site but not redistributing the
+// files through a repository, so they are not committed: the build fetches
+// them from Fontshare into dist/fonts (cached in .cache/fonts). Without
+// network the build still succeeds and pages use the metric-matched fallback.
+await fetchFonts();
+
 // Docs
 const openapi = JSON.parse(await readFile(path.join(docsDir, "agents/openapi.json"), "utf8"));
 await checkToolSnapshot(openapi);
@@ -844,6 +881,8 @@ const collectImages = (html) => {
   for (const match of html.matchAll(/(?<![a-z0-9.-]\/)images\/([\w.-]+\.(?:png|gif|svg|jpg|webp))/g)) usedImages.add(match[1]);
 };
 collectImages(landing);
+// og:image on every page points here with an absolute URL, which collectImages skips.
+usedImages.add("hero-chat.png");
 
 for (const [index, page] of pages.entries()) {
   const html = renderPage(page, pages, index);
