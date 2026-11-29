@@ -150,9 +150,9 @@ interface CallSessionContextValue {
    * raise hand). False on a hosted LiveKit reached through a token endpoint.
    */
   roomAdminAvailable: boolean;
-  /** Hosted LiveKit only: HUMAIN voice agent state, null when not offered. */
+  /** Hosted LiveKit only: test voice agent state, null when not offered. */
   voiceAgent: { enabled: boolean } | null;
-  /** Host: add or remove the HUMAIN voice agent (moves the call to a fresh room). */
+  /** Host: add or remove the test voice agent (moves the call to a fresh room). */
   setVoiceAgentEnabled: (enabled: boolean) => Promise<boolean>;
   isScreenSharing: boolean;
   layout: MeetingStageLayout;
@@ -347,7 +347,7 @@ interface CallGrant {
   roomAdmin: boolean;
   /** Who may publish media: webinar attendees may not, even where the token allows it. */
   role: string | null;
-  /** Hosted LiveKit: HUMAIN voice agent test participant, null elsewhere. */
+  /** Hosted LiveKit: test voice agent participant, null elsewhere. */
   voiceAgent: { enabled: boolean } | null;
   token: string;
   url: string;

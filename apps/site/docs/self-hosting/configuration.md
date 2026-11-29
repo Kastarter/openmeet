@@ -44,15 +44,14 @@ The installer generates these. When you write `.env` by hand, fill each with `op
 | `LLM_OPENAI_BASE_URL`, `LLM_OPENAI_API_KEY`, `LLM_OPENAI_MODEL`, `LLM_OPENAI_FAST_MODEL` | Any OpenAI-compatible server, such as vLLM, Ollama or LiteLLM |
 | `WEB_SEARCH_PROVIDER` | Web research for OpenMeet AI and Meeting AI: `searxng` (default, the bundled private SearXNG), `brave`, `tavily` or `off` |
 | `SEARXNG_URL`, `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY` | Settings for the search provider you picked |
-| `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode. `off` by default. |
+| `VOICE_PROVIDER` | "Talk to OpenMeet AI" voice mode. `off` by default; `livekit-agent` with `VOICE_AGENT_TOKEN_URL`, `VOICE_AGENT_CLIENT_KEY`, `VOICE_AGENT_CLIENT_SECRET` and `VOICE_AGENT_NAME`. |
 
 ## Live captions
 
 | Variable | What it does |
 | --- | --- |
 | `COMPOSE_PROFILES` | Add `captions` to start the `meeting-agent` service. Comma-separated, for example `captions,recording`. |
-| `SPEECH_PROVIDER` | `humain` (HUMAIN Voice), `aws` (Transcribe and Polly) or `openai-compatible` (a Whisper server). Empty means captions are off. |
-| `HUMAIN_STT_API_KEY`, `HUMAIN_STT_URL` | HUMAIN Voice |
+| `SPEECH_PROVIDER` | `aws` (Transcribe and Polly) or `openai-compatible` (a Whisper server). Empty means captions are off. |
 | `SPEECH_OPENAI_BASE_URL`, `SPEECH_OPENAI_API_KEY` | An OpenAI-compatible speech server |
 
 See [Live captions](/docs/self-hosting/live-captions/).
@@ -87,7 +86,7 @@ Without SMTP, sharing falls back to copying the link.
 | `LIVEKIT_TURN_ENABLED` | Embedded TURN on 3478/udp for clients behind strict NAT |
 | `HTTP_PORT`, `HTTPS_PORT` | Host ports for Caddy, default 80 and 443 |
 | `LIVEKIT_TCP_PORT`, `LIVEKIT_UDP_PORT`, `LIVEKIT_TURN_PORT` | Host ports for LiveKit media, default 7881, 7882 and 3478 |
-| `LIVEKIT_TOKEN_PROVIDER` | `humain-endpoint` for a [hosted LiveKit](/docs/self-hosting/hosted-livekit/). Empty for the bundled server. |
+| `LIVEKIT_TOKEN_PROVIDER` | `token-endpoint` for a [hosted LiveKit](/docs/self-hosting/hosted-livekit/) (with `LIVEKIT_ENDPOINT_URL`, `LIVEKIT_ENDPOINT_TOKEN_URL`, `LIVEKIT_ENDPOINT_KEY`, `LIVEKIT_ENDPOINT_SECRET`). Empty for the bundled server. |
 
 See [Networking](/docs/self-hosting/networking/).
 

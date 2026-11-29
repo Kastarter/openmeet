@@ -10,8 +10,14 @@ on:
     paths:
       - apps/site/**
       - docs/images/**
-      # The tool reference is checked against the gateway's tool list.
+      # The tool reference and agents.md are generated from, and checked
+      # against, these app sources (see renderAgentsGuide in build.mjs).
       - apps/web/lib/agent-gateway/tools.ts
+      - apps/web/lib/agent-gateway/scopes.ts
+      - apps/web/lib/agents/catalog.ts
+      - apps/web/lib/agents/triggers.ts
+      - apps/web/lib/agents/webhook.ts
+      - apps/web/app/api/agent/oauth/token/route.ts
       - .github/workflows/site.yml
   workflow_dispatch:
 

@@ -19,7 +19,6 @@ const vad = await jiti.import(path.join(portalRoot, "lib/speech/vad.ts"));
 const protocol = await jiti.import(path.join(portalRoot, "lib/speech/protocol.ts"));
 const openai = await jiti.import(path.join(portalRoot, "lib/speech/openai-compatible.ts"));
 const filter = await jiti.import(path.join(portalRoot, "lib/speech/transcript-filter.ts"));
-const humain = await jiti.import(path.join(portalRoot, "lib/speech/humain.ts"));
 
 const RATE = 16_000;
 
@@ -283,206 +282,10 @@ test("final utterance language: restricted to ar/en, sticky per speaker, double-
   assert.equal(openai.promptFromHistory([{ language: "ar", text: "مرحبا" }], "en"), undefined);
 });
 
-class FakeSocket {
-  connected = false;
-  handlers = new Map();
-  sent = [];
-  on(event, handler) {
-    this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
-    return this;
-  }
-  emit(event, data) {
-    this.sent.push({ data, event });
-    return this;
-  }
-  removeAllListeners() {
-    this.handlers.clear();
-    return this;
-  }
-  disconnect() {
-    this.connected = false;
-    return this;
-  }
-  fire(event, ...args) {
-    if (event === "connect") this.connected = true;
-    for (const handler of this.handlers.get(event) ?? []) handler(...args);
-  }
-}
-
-function packetInfo(packet) {
-  return {
-    flags: packet[16],
-    id: packet.subarray(0, 16).toString("hex"),
-    language: packet[17],
-    pcmBytes: packet.length - 18,
-  };
-}
-
-test("HUMAIN Voice config defaults and language ids", () => {
-  assert.equal(humain.readHumainVoiceConfig({}), null);
-  const config = humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "k" });
-  assert.equal(config.httpUrl, "https://api.voice.humain.com/realtime/http/stt");
-  assert.equal(config.socketUrl, "https://api.voice.humain.com");
-  assert.equal(config.socketPath, "/realtime/socket.io/");
-  assert.equal(config.language, "codeswitch");
-  assert.equal(humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "k", HUMAIN_STT_URL: "https://voice.example/stt" }).socketUrl, "https://voice.example");
-  assert.deepEqual(["ar", "en", "codeswitch", "auto"].map(humain.humainLanguageId), [0, 1, 2, 255]);
-  assert.equal(humain.humainResultLanguage({ language: "Arabic" }, "hello", "en"), "ar");
-  assert.equal(humain.humainResultLanguage({}, "الميزانية جاهزة", "en"), "ar");
-});
-
-function humainHarness(options = {}) {
-  const sockets = [];
-  const config = humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "k" });
-  const asr = humain.createHumainVoiceAsr(config, {
-    createSocket: () => {
-      const socket = new FakeSocket();
-      sockets.push(socket);
-      return socket;
-    },
-    ...options,
-  });
-  const events = [];
-  const errors = [];
-  const session = asr.open({ language: null, onError: (error) => errors.push(error.message), onEvent: (event) => events.push(event) });
-  return { errors, events, session, sockets };
-}
-
-const audioPackets = (socket) => socket.sent.filter((item) => item.event === "audio_stream").map((item) => packetInfo(item.data));
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-test("HUMAIN Voice realtime: 100 ms packets, partials and finals, reconnects, end of stream on close", async () => {
-  const { errors, events, session, sockets } = humainHarness();
-
-  // Audio before the connection opens is queued, then drained.
-  session.write(tone(250));
-  sockets[0].fire("connect");
-  await sleep(150);
-  let packets = audioPackets(sockets[0]);
-  assert.equal(packets.length, 2);
-  assert.equal(packets[0].flags & 1, 1, "first packet starts the stream");
-  assert.equal(packets[1].flags & 1, 0);
-  assert.equal(packets[0].language, 2, "codeswitch");
-  assert.equal(packets[0].pcmBytes, 3200);
-  const firstId = packets[0].id;
-  const uuid = `${firstId.slice(0, 8)}-${firstId.slice(8, 12)}-${firstId.slice(12, 16)}-${firstId.slice(16, 20)}-${firstId.slice(20)}`;
-
-  sockets[0].fire("transcription_result", { id: uuid, transcription: "The budget" });
-  sockets[0].fire("transcription_result", { id: "someone-else", transcription: "ignored" });
-  sockets[0].fire("transcription_result", { id: uuid, is_speech_final: true, transcription: "The budget is ready." });
-  sockets[0].fire("transcription_result", { id: uuid, is_speech_final: true, transcription: "Hmm." });
-  sockets[0].fire("transcription_result", { id: uuid, transcription: "مِيزَانِيَّةُ الْمَرْحَلَةِ" });
-  assert.deepEqual(
-    events.map((event) => [event.final, event.language, event.text]),
-    [
-      [false, "en", "The budget"],
-      [true, "en", "The budget is ready."],
-      [false, "ar", "ميزانية المرحلة"],
-    ],
-  );
-  assert.equal(events[0].id, events[1].id);
-  assert.notEqual(events[1].id, events[2].id);
-
-  // A dropped connection promotes the partial and reconnects on a new stream.
-  sockets[0].fire("disconnect", "transport close");
-  assert.deepEqual([events.at(-1).final, events.at(-1).text], [true, "ميزانية المرحلة"]);
-  session.write(tone(100));
-  await sleep(600);
-  assert.equal(sockets.length, 2);
-  sockets[1].fire("connect");
-  packets = audioPackets(sockets[1]);
-  assert.equal(packets.length, 1);
-  assert.notEqual(packets[0].id, firstId);
-  assert.equal(packets[0].flags & 1, 1);
-  assert.equal(errors.length, 1);
-
-  // close() puts the end-of-stream flag on a packet with audio (an empty one is
-  // rejected) and resolves on the terminal result.
-  const closing = session.close();
-  const last = packetInfo(sockets[1].sent.at(-1).data);
-  assert.equal(last.flags & 2, 2);
-  assert.ok(last.pcmBytes > 0);
-  sockets[1].fire("transcription_result", { is_final: true, transcription: "" });
-  await closing;
-});
-
-test("HUMAIN Voice realtime fails over to the fallback recognizer and back", async () => {
-  const fallbackWrites = [];
-  let fallbackClosed = 0;
-  const fallback = {
-    open: (options) => ({
-      async close() {
-        fallbackClosed += 1;
-        options.onEvent({ final: true, id: "fb-1", language: "en", startedAt: 0, text: "From the fallback." });
-      },
-      write: (pcm) => fallbackWrites.push(pcm.length),
-    }),
-  };
-  const switches = [];
-  const { events, session, sockets } = humainHarness({ failoverMs: 100, fallback, onSwitch: (to) => switches.push(to) });
-
-  // Never connects: queued audio moves to the fallback, later audio follows.
-  session.write(tone(300));
-  sockets[0].fire("connect_error", new Error("xhr poll error 404"));
-  await sleep(200);
-  assert.deepEqual(switches, ["fallback"]);
-  assert.equal(fallbackWrites[0], 4800, "audio queued while connecting is handed over");
-  session.write(tone(100));
-  assert.equal(fallbackWrites.length, 2);
-
-  // HUMAIN Voice comes back: the fallback is flushed and audio goes to HUMAIN again.
-  await sleep(600);
-  sockets.at(-1).fire("connect");
-  assert.deepEqual(switches, ["fallback", "humain"]);
-  await sleep(10);
-  assert.equal(fallbackClosed, 1);
-  assert.equal(events.at(-1).text, "From the fallback.");
-  session.write(tone(100));
-  assert.equal(fallbackWrites.length, 2);
-  assert.equal(audioPackets(sockets.at(-1)).length, 1);
-  void session.close();
-  sockets.at(-1).fire("transcription_result", { is_final: true, transcription: "" });
-});
-
-test("HUMAIN Voice HTTP recognition sends id, language and x-api-key and reads NDJSON", async () => {
-  const config = humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "secret" });
-  let seen;
-  const fetchStub = async (url, init) => {
-    seen = { auth: init.headers["x-api-key"], form: init.body, url: new URL(url) };
-    const lines = [
-      { seq: 0, transcription: "Good" },
-      { seq: 0, transcription: "Good morning." },
-      { seq: 1, transcription: "نَحْتَاجُ خطة" },
-      "keep-alive",
-    ];
-    const body = lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n");
-    // Split mid-line to exercise incremental reading.
-    const bytes = new TextEncoder().encode(body);
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(bytes.subarray(0, 25));
-        controller.enqueue(bytes.subarray(25));
-        controller.close();
-      },
-    });
-    return new Response(stream, { headers: { "Content-Type": "application/x-ndjson" } });
-  };
-  const text = await humain.transcribeHumainFile(config, vad.pcmToWav(tone(200)), "codeswitch", AbortSignal.timeout(1000), fetchStub);
-  assert.equal(text, "Good morning. نحتاج خطة");
-  assert.equal(seen.auth, "secret");
-  assert.equal(seen.url.searchParams.get("language"), "codeswitch");
-  assert.match(seen.url.searchParams.get("id"), /^[0-9a-f-]{36}$/u);
-  assert.ok(seen.form.get("file"));
-
-  const failing = async () => new Response("Not Found", { status: 404 });
-  await assert.rejects(humain.transcribeHumainFile(config, vad.pcmToWav(tone(200)), "en", AbortSignal.timeout(1000), failing), /HTTP 404/u);
-});
-
-test("dictation transcribeFile: HUMAIN Voice first, Whisper fallback, any WAV rate, noise is empty", async () => {
+test("dictation transcribeFile: OpenAI-compatible server, any WAV rate, noise is empty", async () => {
   const transcribe = await jiti.import(path.join(portalRoot, "lib/speech/transcribe.ts"));
   const saved = { ...process.env };
   const hits = [];
-  let humainStatus = 200;
   let whisperText = "Thank you for watching!";
   await withStubServer(
     (request, response) => {
@@ -490,80 +293,31 @@ test("dictation transcribeFile: HUMAIN Voice first, Whisper fallback, any WAV ra
       request.on("data", (chunk) => chunks.push(chunk));
       request.on("end", () => {
         hits.push(request.url.split("?")[0]);
-        if (request.url.startsWith("/stt")) {
-          response.writeHead(humainStatus, { "Content-Type": "application/x-ndjson" });
-          response.end(humainStatus === 200 ? `${JSON.stringify({ seq: 0, transcription: "أنا موافق" })}\n` : "Not Found");
-          return;
-        }
         response.writeHead(200, { "Content-Type": "application/json" });
         response.end(JSON.stringify({ language: "english", language_probability: 0.99, text: whisperText }));
       });
     },
     async (base) => {
-      const origin = base.replace(/\/v1$/u, "");
       try {
-        process.env.HUMAIN_STT_API_KEY = "k";
-        process.env.HUMAIN_STT_URL = `${origin}/stt`;
         process.env.SPEECH_OPENAI_BASE_URL = base;
         assert.equal(transcribe.isTranscriptionConfigured(), true);
         // 22.05 kHz input is converted before it is sent.
         const wav = vad.pcmToWav(vad.resamplePcm(tone(800), 16_000, 22_050), 22_050);
-        let result = await transcribe.transcribeFile(wav, { language: "codeswitch" });
-        assert.deepEqual(result, { language: "ar", provider: "humain", text: "أنا موافق" });
-
-        humainStatus = 404;
-        result = await transcribe.transcribeFile(wav);
+        let result = await transcribe.transcribeFile(wav);
         assert.deepEqual([result.provider, result.text], ["openai-compatible", ""], "silence phrase dropped");
         whisperText = "Send the deck to Sarah.";
         result = await transcribe.transcribeFile(wav, { language: "en" });
         assert.deepEqual(result, { language: "en", provider: "openai-compatible", text: "Send the deck to Sarah." });
 
         await assert.rejects(transcribe.transcribeFile(new Uint8Array([1, 2, 3])), (error) => error.code === "unsupported_audio");
-        delete process.env.HUMAIN_STT_API_KEY;
         delete process.env.SPEECH_OPENAI_BASE_URL;
+        assert.equal(transcribe.isTranscriptionConfigured(), false);
         await assert.rejects(transcribe.transcribeFile(wav), (error) => error.code === "not_configured");
-        assert.ok(hits.includes("/stt") && hits.includes("/v1/audio/transcriptions"));
+        assert.ok(hits.includes("/v1/audio/transcriptions"));
       } finally {
-        for (const key of ["HUMAIN_STT_API_KEY", "HUMAIN_STT_URL", "SPEECH_OPENAI_BASE_URL"]) {
-          if (saved[key] === undefined) delete process.env[key];
-          else process.env[key] = saved[key];
-        }
+        if (saved.SPEECH_OPENAI_BASE_URL === undefined) delete process.env.SPEECH_OPENAI_BASE_URL;
+        else process.env.SPEECH_OPENAI_BASE_URL = saved.SPEECH_OPENAI_BASE_URL;
       }
     },
   );
-});
-
-test("HUMAIN Voice utterance mode: HTTP per utterance, Whisper when HUMAIN cannot answer", async () => {
-  let humainUp = true;
-  const calls = [];
-  const fetchStub = async (url) => {
-    const target = String(url);
-    calls.push(target.includes("/stt") ? "humain" : "whisper");
-    if (target.includes("/stt")) {
-      if (!humainUp) return new Response("Not Found", { status: 404 });
-      return new Response(`${JSON.stringify({ seq: 0, transcription: "أنا موافق على الميزانية" })}\n`);
-    }
-    return Response.json({ language: "english", language_probability: 0.99, text: "We need a clear plan." });
-  };
-  const humainConfig = humain.readHumainVoiceConfig({ HUMAIN_STT_API_KEY: "k" });
-  const whisper = openai.readOpenAiCompatibleSpeechConfig({ SPEECH_OPENAI_BASE_URL: "http://whisper.test/v1", SPEECH_OPENAI_INTERIM_MS: "0" });
-  const asr = humain.createHumainUtteranceAsr(humainConfig, whisper, fetchStub);
-
-  const run = async () => {
-    const events = [];
-    const session = asr.open({ language: null, onError: (error) => assert.fail(error), onEvent: (event) => events.push(event) });
-    session.write(silence(300));
-    session.write(tone(1600));
-    session.write(silence(1200));
-    await session.close();
-    return events.filter((event) => event.final);
-  };
-
-  let finals = await run();
-  assert.deepEqual(finals.map((event) => [event.language, event.text]), [["ar", "أنا موافق على الميزانية"]]);
-  humainUp = false;
-  calls.length = 0;
-  finals = await run();
-  assert.deepEqual(finals.map((event) => [event.language, event.text]), [["en", "We need a clear plan."]]);
-  assert.equal(calls.filter((call) => call === "humain").length, 1, "one HUMAIN failure, then straight to Whisper");
 });

@@ -1,9 +1,9 @@
 import "server-only";
 
 /**
- * System prompt for the voice agent. The HUMAIN agent applies `system_prompt`
- * from room metadata (verified by probe), so this is what makes it introduce
- * itself as OpenMeet AI instead of its default persona.
+ * System prompt for the voice agent, sent as `system_prompt` in the room
+ * metadata, so the agent introduces itself as OpenMeet AI instead of its
+ * default persona.
  *
  * The voice agent runs on the provider's side and has no OpenMeet tools: it
  * cannot read the user's calendar, chats or meetings. The prompt says so, so it

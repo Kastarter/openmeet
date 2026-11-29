@@ -91,7 +91,7 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose. Live captions 
 ### AI features locally
 
 - **LLM.** Set `LLM_PROVIDER=bedrock` with AWS credentials and `BEDROCK_*` model ids, or `LLM_PROVIDER=openai-compatible` with `LLM_OPENAI_BASE_URL` and `LLM_OPENAI_MODEL` pointing at a local server such as Ollama.
-- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon. With a HUMAIN Voice key, `SPEECH_PROVIDER=humain` and `HUMAIN_STT_API_KEY` use HUMAIN Voice realtime recognition instead; keep `SPEECH_OPENAI_BASE_URL` set so local Whisper takes over when HUMAIN Voice is unreachable and speaks the translations.
+- **Live captions.** Set `SPEECH_PROVIDER=openai-compatible` and `SPEECH_OPENAI_BASE_URL=http://127.0.0.1:8792/v1`. `scripts/dev-services.sh` then starts `apps/web/scripts/dev-speech-server.py`, which uses local Whisper and the system voices on Apple Silicon. The same server handles chat dictation.
 
 ## Checks to run
 

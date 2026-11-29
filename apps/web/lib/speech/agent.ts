@@ -106,7 +106,7 @@ async function mintAgentToken(config: LiveKitAgentConfig, room: string) {
       participantName: MEETING_AGENT_NAME,
       roomName: room,
     });
-    if (!hosted) throw new Error("HUMAIN_VOICE_AGENT_TOKEN_URL, _KEY and _SECRET are required.");
+    if (!hosted) throw new Error("LIVEKIT_ENDPOINT_TOKEN_URL, _KEY and _SECRET are required.");
     return hosted;
   }
   const token = new AccessToken(config.apiKey, config.apiSecret, {

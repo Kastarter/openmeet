@@ -1,21 +1,21 @@
 import "server-only";
 
-import { humainVoiceProvider } from "@/lib/voice/humain";
+import { liveKitAgentVoiceProvider } from "@/lib/voice/livekit-agent";
 import type { VoiceProvider } from "@/lib/voice/types";
 
 export { VoiceProviderError } from "@/lib/voice/types";
 export type { VoiceProvider, VoiceSessionRequest } from "@/lib/voice/types";
 
 const PROVIDERS: Record<string, VoiceProvider> = {
-  humain: humainVoiceProvider,
+  "livekit-agent": liveKitAgentVoiceProvider,
 };
 
 /**
  * The configured provider, or null when voice is off. `VOICE_PROVIDER`
- * defaults to `humain` so existing HUMAIN_AGENT_* setups work unchanged.
+ * defaults to `livekit-agent` (configured with the VOICE_AGENT_* variables).
  */
 export function getVoiceProvider(): VoiceProvider | null {
-  const id = (process.env.VOICE_PROVIDER ?? "humain").trim().toLowerCase();
+  const id = (process.env.VOICE_PROVIDER ?? "livekit-agent").trim().toLowerCase();
   if (!id || id === "none" || id === "off") return null;
   const provider = PROVIDERS[id];
   return provider?.isConfigured() ? provider : null;

@@ -2,24 +2,22 @@ import "server-only";
 
 import { spawn } from "node:child_process";
 
-import { readHumainVoiceConfig, transcribeHumainFile } from "./humain";
 import {
   readOpenAiCompatibleSpeechConfig,
   recognizeFinal,
   transcribeUtterance,
 } from "./openai-compatible";
 import type { SpeechLanguage } from "./protocol";
-import { isNoiseTranscript, languageFromScript } from "./transcript-filter";
-import { pcmToWav, resamplePcm, wavToPcm } from "./vad";
+import { isNoiseTranscript } from "./transcript-filter";
+import { resamplePcm, wavToPcm } from "./vad";
 
 /**
  * One-shot transcription of a short recording (chat dictation). Separate from
  * the streaming caption providers; the meeting agent never uses this.
  *
- * HUMAIN Voice HTTP recognition (HUMAIN_STT_API_KEY, HUMAIN_STT_URL) first;
- * when it is not configured or fails, the OpenAI-compatible
- * /audio/transcriptions server (SPEECH_OPENAI_BASE_URL) with the same ar/en
- * language checks the captions use. Fillers and Whisper's silence phrases come
+ * Uses the OpenAI-compatible /audio/transcriptions server
+ * (SPEECH_OPENAI_BASE_URL) with the same ar/en language checks the captions
+ * use. Fillers and Whisper's silence phrases come
  * back as empty text.
  *
  * Input: 16 kHz mono 16-bit WAV is sent as is. Other WAV rates and channel
@@ -31,7 +29,7 @@ export type TranscribeLanguage = "ar" | "codeswitch" | "en";
 
 export interface TranscribeResult {
   language: SpeechLanguage | null;
-  provider: "humain" | "openai-compatible";
+  provider: "openai-compatible";
   text: string;
 }
 
@@ -54,7 +52,7 @@ const MAX_SECONDS = 180;
 const RATE = 16_000;
 
 export function isTranscriptionConfigured() {
-  return Boolean(readHumainVoiceConfig() || readOpenAiCompatibleSpeechConfig());
+  return Boolean(readOpenAiCompatibleSpeechConfig());
 }
 
 function isWav(bytes: Uint8Array) {
@@ -122,9 +120,7 @@ export async function transcribeFile(
   audio: Buffer | Uint8Array,
   options: { language?: TranscribeLanguage; mimeType?: string; signal?: AbortSignal } = {},
 ): Promise<TranscribeResult> {
-  const humain = readHumainVoiceConfig();
-  const openAi = readOpenAiCompatibleSpeechConfig();
-  if (!humain && !openAi) throw new TranscriptionError("not_configured", "Dictation is not set up on this server.");
+  if (!readOpenAiCompatibleSpeechConfig()) throw new TranscriptionError("not_configured", "Dictation is not set up on this server.");
 
   const language = options.language ?? "codeswitch";
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
@@ -133,20 +129,6 @@ export async function transcribeFile(
   const pcm = await toPcm16k(bytes, signal);
   if (pcm.length > MAX_SECONDS * RATE) {
     throw new TranscriptionError("too_long", `Recordings can be up to ${MAX_SECONDS / 60} minutes.`);
-  }
-  const audioMs = (pcm.length / RATE) * 1000;
-
-  if (humain) {
-    try {
-      const text = await transcribeHumainFile(humain, pcmToWav(pcm, RATE), language, signal);
-      const clean = isNoiseTranscript(text, null, audioMs) ? "" : text;
-      return { language: clean ? languageFromScript(clean) : null, provider: "humain", text: clean };
-    } catch (error) {
-      if (signal.aborted || !openAi) {
-        throw new TranscriptionError("failed", "Could not transcribe that. Try again.", { cause: error });
-      }
-      console.warn("HUMAIN Voice transcription failed; using the OpenAI-compatible speech server.", String(error));
-    }
   }
 
   try {

@@ -1,18 +1,22 @@
 ---
 title: Hosted LiveKit
-description: Run calls on HUMAIN's managed LiveKit through its token endpoint instead of the bundled server, and what changes.
+description: Run calls on a managed LiveKit through a token endpoint instead of the bundled server, and what changes.
 order: 7
 ---
 
-Calls can run on HUMAIN's managed LiveKit instead of the bundled server. Set these in `.env` and run `docker compose up -d`:
+Calls can run on a managed LiveKit that hands out join tokens from an HTTP endpoint, instead of the bundled server. Set these in `.env` and run `docker compose up -d`:
 
 ```dotenv title=".env"
-LIVEKIT_TOKEN_PROVIDER=humain-endpoint
-HUMAIN_VOICE_AGENT_URL=wss://...          # from HUMAIN
-HUMAIN_VOICE_AGENT_TOKEN_URL=https://...  # from HUMAIN
-HUMAIN_VOICE_AGENT_KEY=...
-HUMAIN_VOICE_AGENT_SECRET=...
+LIVEKIT_TOKEN_PROVIDER=token-endpoint
+LIVEKIT_ENDPOINT_URL=wss://...          # LiveKit URL clients connect to
+LIVEKIT_ENDPOINT_TOKEN_URL=https://...  # POST endpoint that mints join tokens
+LIVEKIT_ENDPOINT_KEY=...
+LIVEKIT_ENDPOINT_SECRET=...
 ```
+
+The app sends `Authorization: Bearer KEY:SECRET` and a JSON body with `identity`, `roomName`, `participantName` and `attributes`, and expects `{ token, url }` back.
+
+To let hosts add a voice agent from the provider as a test participant, also set `LIVEKIT_ENDPOINT_TEST_AGENT_NAME` to the agent name the endpoint dispatches (and optionally `LIVEKIT_ENDPOINT_TEST_AGENT_VOICE`). Adding or removing it moves the call to a fresh room. Leave it empty to hide the option.
 
 OpenMeet still runs every access check (waiting room, guest scope, ended meetings) and then asks the endpoint for the join token. Rooms are named `om-<HMAC(slug, secret)>` with `LIVEKIT_ROOM_NAME_SECRET`, or `BETTER_AUTH_SECRET` when that is unset, so they cannot be guessed on the shared server. The bundled `livekit` service then sits idle.
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
-import { setHostedVoiceAgent } from "@/lib/livekit-hosted-rooms";
+import { hostedTestAgent, setHostedVoiceAgent } from "@/lib/livekit-hosted-rooms";
 import { isHostedLiveKit } from "@/lib/livekit-token-endpoint";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 
@@ -16,12 +16,13 @@ const bodySchema = z
 type RouteContext = { params: Promise<{ id: string }> };
 
 /**
- * Host only, hosted LiveKit only: add or remove HUMAIN's voice agent as a
- * test participant. The agent is dispatched only when a room is created, so
- * the call moves to a fresh room; the host's client tells everyone to follow.
+ * Host only, hosted LiveKit with LIVEKIT_ENDPOINT_TEST_AGENT_NAME only: add
+ * or remove the test voice agent participant. The agent is dispatched only
+ * when a room is created, so the call moves to a fresh room; the host's
+ * client tells everyone to follow.
  */
 export async function POST(request: Request, { params }: RouteContext) {
-  if (!isHostedLiveKit()) {
+  if (!isHostedLiveKit() || !hostedTestAgent()) {
     return NextResponse.json({ error: "not_available" }, { headers: NO_STORE_HEADERS, status: 404 });
   }
   const user = await getCurrentUser();
