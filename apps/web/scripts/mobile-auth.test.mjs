@@ -12,7 +12,9 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import {
   BETTER_AUTH_COOKIE_PREFIX,
+  ENTRA_CALLBACK_PATH,
   getBetterAuthTrustedOrigins,
+  getClientSignInMethods,
   MOBILE_APP_ORIGIN,
 } from "../lib/identity-config.ts";
 
@@ -88,4 +90,95 @@ test("an untrusted expo-origin is still refused", async () => {
     }),
   );
   assert.equal(response.status, 403);
+});
+
+const ENTRA_TENANT = "11111111-2222-4333-8444-555555555555";
+const ENTRA_CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+test("health reports the sign-in methods the mobile app can offer", () => {
+  assert.deepEqual(getClientSignInMethods({ NODE_ENV: "production" }), { password: false, providers: [] });
+  assert.deepEqual(getClientSignInMethods({ NODE_ENV: "production", OPENMEET_DEV_LOGIN: "1" }), { password: true, providers: [] });
+  const entra = getClientSignInMethods({
+    BETTER_AUTH_URL: "https://meet.example.com",
+    ENTRA_CLIENT_ID: ENTRA_CLIENT,
+    ENTRA_CLIENT_SECRET: "secret",
+    ENTRA_REDIRECT_URI: `https://meet.example.com${ENTRA_CALLBACK_PATH}`,
+    ENTRA_TENANT_ID: ENTRA_TENANT,
+    NODE_ENV: "production",
+  });
+  assert.deepEqual(entra, { password: false, providers: [{ id: "microsoft", label: "Microsoft" }] });
+  // Nothing secret or identifying leaves the server.
+  assert.doesNotMatch(JSON.stringify(entra), /secret|aaaaaaaa|11111111/);
+
+  const route = readFileSync(new URL("../app/api/health/route.ts", import.meta.url), "utf8");
+  assert.match(route, /signIn: getClientSignInMethods\(\)/);
+  assert.match(route, /service: "openmeet"/);
+});
+
+function createEntraAuth() {
+  return betterAuth({
+    advanced: { cookiePrefix: BETTER_AUTH_COOKIE_PREFIX },
+    baseURL: BASE_URL,
+    database: memoryAdapter({ account: [], session: [], user: [], verification: [] }),
+    logger: { disabled: true },
+    plugins: [expo()],
+    secret: "mobile-auth-test-secret-0123456789abcdef",
+    socialProviders: {
+      microsoft: {
+        clientId: ENTRA_CLIENT,
+        clientSecret: "test-secret",
+        disableDefaultScope: true,
+        redirectURI: `${BASE_URL}${ENTRA_CALLBACK_PATH}`,
+        scope: ["openid", "profile", "email"],
+        tenantId: ENTRA_TENANT,
+      },
+    },
+    trustedOrigins: getBetterAuthTrustedOrigins({ BETTER_AUTH_URL: BASE_URL }),
+  });
+}
+
+function socialRequest(callbackURL) {
+  return new Request(`${BASE_URL}/api/auth/sign-in/social`, {
+    body: JSON.stringify({ callbackURL, provider: "microsoft" }),
+    headers: { "content-type": "application/json", "expo-origin": MOBILE_APP_ORIGIN },
+    method: "POST",
+  });
+}
+
+test("mobile Microsoft sign-in starts with an app callback and passes the authorization proxy", async () => {
+  const auth = createEntraAuth();
+  // The Expo client turns callbackURL "/" into Linking.createURL("/"), i.e. "openmeet:///".
+  const response = await auth.handler(socialRequest("openmeet:///"));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.redirect, true);
+  const authorize = new URL(body.url);
+  assert.equal(authorize.origin, "https://login.microsoftonline.com");
+  assert.ok(authorize.pathname.startsWith(`/${ENTRA_TENANT}/`));
+  assert.equal(authorize.searchParams.get("redirect_uri"), `${BASE_URL}${ENTRA_CALLBACK_PATH}`);
+  assert.ok(authorize.searchParams.get("state"), "the authorization URL carries a state");
+
+  // The app opens the authorization URL through the server's proxy, so the
+  // state cookie lands in the auth browser session before Microsoft.
+  const proxy = await auth.handler(
+    new Request(`${BASE_URL}/api/auth/expo-authorization-proxy?${new URLSearchParams({ authorizationURL: body.url })}`),
+  );
+  assert.equal(proxy.status, 302);
+  assert.equal(proxy.headers.get("location"), body.url);
+  assert.match(proxy.headers.get("set-cookie") ?? "", new RegExp(`${BETTER_AUTH_COOKIE_PREFIX}\\.state=`));
+});
+
+test("mobile social sign-in refuses a callback outside the trusted origins", async () => {
+  const auth = createEntraAuth();
+  const response = await auth.handler(socialRequest("evil-app://steal"));
+  assert.equal(response.status, 403);
+});
+
+test("the authorization proxy refuses a URL that is not the provider's", async () => {
+  const auth = createEntraAuth();
+  const authorizationURL = "https://attacker.example/authorize?state=x";
+  const response = await auth.handler(
+    new Request(`${BASE_URL}/api/auth/expo-authorization-proxy?${new URLSearchParams({ authorizationURL })}`),
+  );
+  assert.equal(response.status, 400);
 });

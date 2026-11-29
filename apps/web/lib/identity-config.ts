@@ -107,6 +107,29 @@ export function isDevLoginEnabled(
   );
 }
 
+export interface ClientSignInMethods {
+  /** Email and password sign-in (developer login) is on. */
+  password: boolean;
+  /** Browser-based providers, in the order the sign-in screen shows them. */
+  providers: { id: string; label: string }[];
+}
+
+/**
+ * The sign-in methods a native client (apps/mobile) can offer. Public: the web
+ * sign-in page shows the same buttons, and no ids or secrets are included.
+ * `/api/health` returns it as `signIn`.
+ */
+export function getClientSignInMethods(
+  environment: RuntimeEnvironment = process.env,
+): ClientSignInMethods {
+  return {
+    password: isDevLoginEnabled(environment),
+    providers: getEntraConfig(environment)
+      ? [{ id: ENTRA_PROVIDER_ID, label: "Microsoft" }]
+      : [],
+  };
+}
+
 export function getBetterAuthSecret(
   environment: RuntimeEnvironment = process.env,
 ) {
