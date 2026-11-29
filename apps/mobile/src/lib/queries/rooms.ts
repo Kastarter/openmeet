@@ -19,8 +19,8 @@ import { isSendInFlight, markSendInFlight, sendScope } from "../chat/send-queue"
 import { pendingMessage } from "./chat";
 
 export const MESSAGE_PAGE_SIZE = 50;
-/** One scroll-up load reads up to this many pages to find this many timeline rows. */
-const OLDER_PAGES_PER_LOAD = 6;
+/** One scroll-up load reads up to this many pages (a long thread is hundreds of replies) to find this many timeline rows. */
+const OLDER_PAGES_PER_LOAD = 30;
 const MIN_VISIBLE_PER_LOAD = 15;
 /** The web sidebar polls the room list every 15 s; so does the app. */
 export const ROOM_LIST_POLL_MS = 15_000;
@@ -80,6 +80,7 @@ export async function fetchOlderMessages(api: ApiClient, queryClient: QueryClien
   // History pages include thread replies, which the room timeline hides. A
   // page of only replies (a long thread) grows nothing on screen, so the list
   // never asks again; keep reading until something visible arrives.
+  let visible = 0;
   for (let page = 0; page < OLDER_PAGES_PER_LOAD; page += 1) {
     const current = queryClient.getQueryData<RoomMessages>(key);
     if (!current?.hasMore) return false;
@@ -87,7 +88,8 @@ export async function fetchOlderMessages(api: ApiClient, queryClient: QueryClien
     const response = await api.get<MessagesResponse>(`${roomPath(roomId)}/messages?count=${MESSAGE_PAGE_SIZE}&offset=${offset}`, { signal });
     queryClient.setQueryData<RoomMessages>(key, (latest) => appendOlder(latest, response.data));
     if (!response.data.hasMore) return false;
-    if (response.data.messages.filter(inMainTimeline).length >= MIN_VISIBLE_PER_LOAD) return true;
+    visible += response.data.messages.filter(inMainTimeline).length;
+    if (visible >= MIN_VISIBLE_PER_LOAD) return true;
   }
   return true;
 }

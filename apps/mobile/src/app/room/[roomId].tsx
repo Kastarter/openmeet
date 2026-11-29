@@ -17,7 +17,7 @@ import { useStartRoomCall, useUploadFile } from "@/lib/queries/chat";
 import { fetchOlderMessages, findRoom, markRoomRead, trimRoomCache, useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { queryKeys } from "@/lib/query/keys";
-import { perfMark, perfValue } from "@/lib/perf";
+import { perfMark, perfValue, timed } from "@/lib/perf";
 import { useApi, useSession } from "@/lib/session";
 import { EmptyState, ErrorState, IconButton, icons, ListSkeleton, type as typeScale, useMenu, useTheme, useToast } from "@/ui";
 
@@ -183,7 +183,7 @@ export default function RoomScreen() {
   }, [messages.isPending, params.draft, params.send, submit]);
 
   const rows = useMemo(
-    () => buildTimeline(settleStalePending(messages.data?.messages ?? []), { firstUnreadId }),
+    () => timed("timeline", () => buildTimeline(settleStalePending(messages.data?.messages ?? []), { firstUnreadId }), (built) => built.length),
     [firstUnreadId, messages.data],
   );
   if (rows.length) perfMark(`room-rows-${roomId}`);

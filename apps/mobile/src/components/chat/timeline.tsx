@@ -127,7 +127,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
           </View>
         }
         maintainVisibleContentPosition={{ autoscrollToTopThreshold: 120, minIndexForVisible: 0 }}
-        maxToRenderPerBatch={12}
+        maxToRenderPerBatch={6}
+        updateCellsBatchingPeriod={40}
         onEndReached={() => {
           if (hasMore && !loadingOlder) onLoadOlder();
         }}
@@ -144,7 +145,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
         scrollEventThrottle={64}
         testID={testID}
         viewabilityConfig={viewability.current}
-        windowSize={11}
+        windowSize={9}
       />
       {showUnreadPill ? (
         <Animated.View entering={reduced ? undefined : FadeIn.duration(160)} exiting={reduced ? undefined : FadeOut.duration(120)} style={styles.unreadPillWrap}>
