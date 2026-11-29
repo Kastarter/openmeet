@@ -9,6 +9,7 @@ import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { MessagingError } from "@/lib/messaging/errors";
 import {
   ensureMessagingIdentity,
+  withMessagingAdmin,
   getMessagingUserSession,
   setMessagingUserActiveStatusBestEffort,
   type MessagingIdentityUser,
@@ -311,14 +312,20 @@ async function requirePrivateRoomMembership(
   let room = await findSubscription();
   if (!room) {
     try {
-      const inviterCredentials = inviter
-        ? (await inviter()).credentials
-        : await session.client.authenticateAdmin();
-      await session.client.inviteUserToRoom(
-        inviterCredentials,
-        { id: roomId, kind: "private" },
-        session.identity.rcUserId,
-      );
+      const target = { id: roomId, kind: "private" } as const;
+      if (inviter) {
+        await session.client.inviteUserToRoom(
+          (await inviter()).credentials,
+          target,
+          session.identity.rcUserId,
+        );
+      } else {
+        // The shared admin session can expire; withMessagingAdmin logs in
+        // again once and retries instead of failing the room repair.
+        await withMessagingAdmin((client, credentials) =>
+          client.inviteUserToRoom(credentials, target, session.identity.rcUserId),
+        );
+      }
     } catch (error) {
       throw new MeetingMessagingRoomRepairError({ cause: error });
     }
@@ -487,6 +494,31 @@ export async function listMeetingChatMembers(meetingId: string) {
     }),
     roomId: room.id,
   };
+}
+
+/**
+ * Recent messages of a meeting's chat, oldest first, read through the
+ * organizer (always a member). For callers that already checked the viewer may
+ * see the meeting's chat (Meeting AI: organizer and invitees). Null when the
+ * meeting has no chat yet.
+ */
+export async function listMeetingChatMessages(meetingId: string, count: number) {
+  const meeting = await prisma.meeting.findUnique({
+    select: visibleMeetingRoomSelect,
+    where: { id: meetingId },
+  });
+  if (!meeting?.messagingRoomId) return null;
+  const organizerSession = await getMessagingUserSession({
+    email: meeting.organizer.email,
+    id: meeting.organizer.id,
+    name: meeting.organizer.name,
+  });
+  const page = await organizerSession.client.listMessages(
+    organizerSession.credentials,
+    { id: meeting.messagingRoomId, kind: "private" },
+    { count },
+  );
+  return [...page.messages].sort((left, right) => left.sentAt.localeCompare(right.sentAt));
 }
 
 /** Adds a Rocket.Chat account (the meeting agent's bot) to the meeting's group through an owner. */

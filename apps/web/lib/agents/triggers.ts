@@ -8,6 +8,7 @@ import {
   type AgentTranscriptLine,
   type RuntimeAgent,
 } from "@/lib/agents/runtime";
+import { privateAgentRefusal } from "@/lib/agents/visibility.mjs";
 import { buildAgentWebhookEvent, deliverAgentWebhook, type AgentWebhookEventType } from "@/lib/agents/webhook";
 import type { RocketChatMessage } from "@/lib/messaging/rocketchat";
 import { prisma } from "@/lib/prisma";
@@ -179,6 +180,25 @@ export async function dispatchAgentTriggers({
         roomName: install.roomName,
         threadId: message.threadId ?? null,
       };
+      // A private agent serves only its creator, whatever its kind. Refuse
+      // here, before a run slot, a placeholder or a webhook delivery.
+      const refusal = privateAgentRefusal(agent, user.id);
+      if (refusal) {
+        // Ordinary channel traffic is not addressed to the agent: stay quiet.
+        if (eventType === "agent.message") return;
+        // Tell the person once a minute, not once per message.
+        const notice = await consumeRateLimit({
+          limit: 1,
+          scope: "agent-private-notice",
+          userId: `${agent.id}:${roomId}:${user.id}`,
+          windowMs: 60_000,
+        }).catch(() => null);
+        if (!notice?.allowed) return;
+        await runAsAgentBot(agent, ({ client, credentials }) =>
+          client.sendMessage(credentials, roomId, refusal, { threadId: conversation.threadId ?? undefined }),
+        ).catch(() => undefined);
+        return;
+      }
       const retryAfter = await allowRun(agent.id, user.id);
       if (retryAfter !== null) {
         // Ordinary channel traffic is dropped quietly; only someone who asked

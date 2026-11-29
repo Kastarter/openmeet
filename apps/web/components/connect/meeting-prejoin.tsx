@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import {
   Badge,
   Button,
@@ -193,7 +194,7 @@ function useLocalStartTime(scheduledAt: string | null | undefined) {
       if (!scheduledAt) return null;
       const date = new Date(scheduledAt);
       return Number.isFinite(date.getTime())
-        ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(date)
+        ? new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { hour: "numeric", minute: "2-digit" }).format(date)
         : null;
     },
     () => null,

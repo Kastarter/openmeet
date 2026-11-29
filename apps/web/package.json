@@ -34,7 +34,7 @@
     "collab": "node scripts/collab-server.mjs",
     "test:guest-scope": "node --conditions=react-server --test scripts/guest-scope-contract.test.mjs",
     "test:meeting-ai": "node --conditions=react-server --experimental-strip-types --test scripts/meeting-ai-contract.test.mjs scripts/notes-chat-contract.test.mjs scripts/notes-evidence-contract.test.mjs",
-    "test:identity": "node --experimental-strip-types --test scripts/identity-config.test.mjs",
+    "test:identity": "node --experimental-strip-types --test scripts/identity-config.test.mjs scripts/time-zone-contract.test.mjs",
     "test:seed-safety": "node --test scripts/seed-demo-safety.test.mjs",
     "seed:demo": "OPENMEET_SEED_DEMO=1 node scripts/seed-demo.mjs",
     "test:session-security": "node --experimental-strip-types --test scripts/session-security.test.mjs",

@@ -14,6 +14,7 @@ import {
   notificationDedupeKey,
 } from "../lib/notifications/contracts.mjs";
 import { parseMeetingEmailOutboxPayload } from "../lib/meeting-email-outbox-policy.mjs";
+import { personalRoomSessionKey } from "../lib/meeting-lifecycle.mjs";
 
 const portalRoot = fileURLToPath(new URL("..", import.meta.url));
 process.env.DATABASE_URL ??=
@@ -253,7 +254,21 @@ test("participant joins produce one durable in-app notification per recipient an
     "export async function createAiNotesReadyNotification",
   );
   assert.match(producer, /createNotification\(transaction/);
-  assert.match(producer, /notificationDedupeKey\(type, meetingId, recipient\.id\)/);
+  // Per call session, so a reused personal room can notify again next session.
+  assert.match(producer, /callSessionKey \? `\$\{meetingId\}:\$\{callSessionKey\}` : meetingId/u);
+  assert.match(
+    sources.participantJoinedRoute,
+    /callSessionKey: isPersonalRoomMeeting\(meeting\) \? personalRoomSessionKey\(meeting\) : null/u,
+  );
+  assert.match(sources.participantJoinedRoute, /createdAt: true/u);
+  // callGeneration alone only changes on "End for all"; a revival after idle
+  // expiry keeps it and resets createdAt, so the session key covers both.
+  const firstSession = { callGeneration: 2, createdAt: new Date("2026-11-28T09:00:00Z") };
+  const revived = { ...firstSession, createdAt: new Date("2026-11-28T15:00:00Z") };
+  const endedForAll = { ...revived, callGeneration: 3 };
+  assert.notEqual(personalRoomSessionKey(firstSession), personalRoomSessionKey(revived));
+  assert.notEqual(personalRoomSessionKey(revived), personalRoomSessionKey(endedForAll));
+  assert.equal(personalRoomSessionKey(firstSession), personalRoomSessionKey({ ...firstSession }));
   assert.doesNotMatch(producer, /enqueueNotificationEmailOutboxJob/);
   assert.match(sources.participantJoinedRoute, /inviteScopeViolation/);
   assert.match(sources.participantJoinedRoute, /participantNames/);

@@ -330,3 +330,44 @@ test("deploy: Egress and Redis are opt-in behind the recording profile", async (
   assert.match(install, /LIVEKIT_EGRESS_ENABLED/);
   assert.match(envExample, /^LIVEKIT_EGRESS_ENABLED=/m);
 });
+
+test("a completed egress without fileResults is checked against the bucket before failing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/recording/live-recordings.ts", import.meta.url), "utf8");
+  // LiveKit Cloud reported COMPLETE with no fileResults while the MP4 was stored.
+  assert.match(source, /!outcome\.ok && egressNeedsBucketCheck\(info\)[\s\S]*?recordingObjectSize\(row\.objectKey\)/u);
+  assert.match(source, /if \(stored && stored > 0\) \{\s*outcome = bucketEgressOutcome\(info, stored, row\.startedAt\?\.getTime\(\)\);/u);
+  const storage = await readFile(new URL("../lib/storage.ts", import.meta.url), "utf8");
+  assert.match(storage, /export async function recordingObjectSize\(objectKey: string\): Promise<number \| null>/u);
+});
+
+test("the bucket check covers empty and zero-size file results and keeps limit reached", async () => {
+  const { bucketEgressOutcome, egressNeedsBucketCheck } = await import(
+    "../lib/recording/live-recording.mjs"
+  );
+  const complete = EGRESS_STATUS.COMPLETE;
+  const limit = EGRESS_STATUS.LIMIT_REACHED;
+  assert.equal(egressNeedsBucketCheck({ fileResults: [], status: complete }), true);
+  assert.equal(egressNeedsBucketCheck({ status: complete }), true);
+  // A file entry of size 0 used to skip the check and fail the recording.
+  assert.equal(egressNeedsBucketCheck({ fileResults: [{ size: 0 }], status: complete }), true);
+  assert.equal(egressNeedsBucketCheck({ fileResults: [{ size: 0n }], status: limit }), true);
+  assert.equal(egressNeedsBucketCheck({ fileResults: [{ size: 10 }], status: complete }), false);
+  assert.equal(egressNeedsBucketCheck({ fileResults: [], status: EGRESS_STATUS.ABORTED }), false);
+
+  // Limit reached is reported, not hard-coded false.
+  const limited = bucketEgressOutcome(
+    { endedAt: 7_000_000_000n, fileResults: [{ size: 0 }], startedAt: 1_000_000_000n, status: limit },
+    2048,
+    null,
+  );
+  assert.deepEqual(limited, { durationSeconds: 6, limitReached: true, ok: true, sizeBytes: 2048 });
+  assert.equal(bucketEgressOutcome({ status: complete }, 10, null).limitReached, false);
+  // A file duration wins; without times the row start is used.
+  assert.equal(
+    bucketEgressOutcome({ fileResults: [{ duration: 42_000_000_000n, size: 0 }], status: complete }, 1, null)
+      .durationSeconds,
+    42,
+  );
+  assert.equal(bucketEgressOutcome({ status: complete }, 1, 1_000, 31_000).durationSeconds, 30);
+});

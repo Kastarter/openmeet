@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { parseAdmissionDecision } from "@/lib/meeting-admission";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
-import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { getJoinLifecycleStatus, isJoinLifecycleClosed } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -58,6 +58,7 @@ export async function PATCH(
       },
       meetingType: true,
       lastActiveAt: true,
+      organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
       slug: true,
@@ -75,11 +76,8 @@ export async function PATCH(
     return jsonError("Only a meeting host can decide admission.", 403);
   }
 
-  if (
-    ["cancelled", "ended", "expired"].includes(
-      getMeetingLifecycleStatus(meeting),
-    )
-  ) {
+  // Same rule as the knock and call token routes (idle personal room = open).
+  if (isJoinLifecycleClosed(getJoinLifecycleStatus(meeting))) {
     return jsonError("Admission is closed for this meeting.", 409);
   }
 

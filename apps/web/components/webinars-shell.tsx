@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { useCallback, useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -118,7 +119,7 @@ function formatScheduledAt(webinar: WebinarSummary) {
     return "Not scheduled";
   }
 
-  const formatter = new Intl.DateTimeFormat(undefined, {
+  const formatter = new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",

@@ -1069,10 +1069,19 @@ async function listRecentActivity(
       const page = await listMessagingMessages(user, room.id, {
         count: RECENT_ACTIVITY_MESSAGES_PER_ROOM,
         offset: 0,
-      }).catch(() => null);
-      const messages = (page?.messages ?? [])
-        .filter((message) => !message.system && message.text.trim() && Date.parse(message.sentAt) > since)
-        .sort((left, right) => Date.parse(left.sentAt) - Date.parse(right.sentAt))
+      }).catch((error: unknown) => {
+        // A swallowed failure looked like a room with unread messages but no
+        // text, and the assistant told people it could not see what they said.
+        console.error("[messaging-ai] list_recent_activity could not read a room", error);
+        return null;
+      });
+      const userMessages = (page?.messages ?? [])
+        .filter((message) => !message.system && message.text.trim())
+        .sort((left, right) => Date.parse(left.sentAt) - Date.parse(right.sentAt));
+      // Unread messages count even when they are older than the window.
+      const firstUnread = room.unread > 0 ? Math.max(0, userMessages.length - room.unread) : userMessages.length;
+      const messages = userMessages
+        .filter((message, index) => index >= firstUnread || Date.parse(message.sentAt) > since)
         .map((message) => ({
           from: message.sender.name || message.sender.username,
           fromYou: message.sender.id === self.rcUserId,
@@ -1085,6 +1094,7 @@ async function listRecentActivity(
         kind: room.kind,
         mentions: room.mentions,
         messages,
+        ...(page ? {} : { messagesUnavailable: true }),
         room: room.displayName,
         roomId: room.id,
         unread: room.unread,

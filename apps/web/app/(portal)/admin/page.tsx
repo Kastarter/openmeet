@@ -5,6 +5,7 @@ import { requireCurrentUser } from "@/lib/auth";
 import { getAdminOrganizationForUser } from "@/lib/org-admin/access";
 import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale";
 import { prisma } from "@/lib/prisma";
+import { getUserTimeZone } from "@/lib/user-time-zone";
 import { recordingMode } from "@/lib/recording/config";
 import {
   getOrgSettings,
@@ -59,7 +60,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
 
   const params = await searchParams;
   const query = (first(params.q) ?? "").trim();
-  const [data, feedback, profile, activeAdminCount, settings] = await Promise.all([
+  const [data, feedback, savedTimeZone, activeAdminCount, settings] = await Promise.all([
     listOrgAdminMembers({
       organizationId: adminMembership.organizationId,
       page: parsePage(first(params.page)),
@@ -70,10 +71,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       organizationId: adminMembership.organizationId,
       userId: user.id,
     }),
-    prisma.user.findUnique({
-      select: { timeZone: true },
-      where: { id: user.id },
-    }),
+    getUserTimeZone(user.id),
     // Same count the demote guard uses on the server.
     prisma.membership.count({
       where: {
@@ -87,7 +85,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       userId: user.id,
     }),
   ]);
-  const timeZone = resolveDisplayTimeZone(profile?.timeZone);
+  const timeZone = resolveDisplayTimeZone(savedTimeZone);
 
   return (
     <AdminShell

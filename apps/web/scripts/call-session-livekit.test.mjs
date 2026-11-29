@@ -93,7 +93,9 @@ test("only an authorized token request creates the room", () => {
 });
 
 test("the waiting room is enforced before a token is minted", () => {
-  assert.match(access, /if \(!isHost && meeting\.lobbyEnabled\)/);
+  // lobbyEnabled is read back after a personal room revival applied the owner's setting.
+  assert.match(access, /let lobbyEnabled = meeting\.lobbyEnabled;/);
+  assert.match(access, /if \(!isHost && lobbyEnabled\)/);
   assert.match(access, /admission !== "admitted"/);
   assert.match(access, /user\.sessionScope === "invite" && user\.invitedMeetingSlug !== slug/);
   assert.match(tokenRoute, /resolveMeetingCallAccess\(user, meetingId, parsed\.data\.slug\)/);

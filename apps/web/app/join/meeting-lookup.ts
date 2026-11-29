@@ -4,7 +4,8 @@ import { timingSafeEqual } from "node:crypto";
 
 import type { CurrentUser } from "@/lib/auth";
 import {
-  getMeetingLifecycleStatus,
+  getJoinLifecycleStatus,
+  isJoinLifecycleClosed,
   type MeetingLifecycleStatus,
 } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
@@ -101,6 +102,7 @@ const joinMeetingSelect = {
       aiNotesDefaultEnabled: true,
       id: true,
       name: true,
+      personalRoomSlug: true,
       recordingDefaultEnabled: true,
     },
   },
@@ -178,7 +180,10 @@ export async function resolveJoinMeeting({
     id: meeting.id,
     isHost,
     isInvited,
-    lifecycle: getMeetingLifecycleStatus(meeting),
+    // Same rule as the knock and call token routes: an idle personal room is
+    // open (revived on arrival), so a guest arriving before the host is not
+    // told "This meeting has ended".
+    lifecycle: getJoinLifecycleStatus(meeting),
     lobbyEnabled: meeting.lobbyEnabled,
     organizerName:
       Boolean(user) || isInvited ? meeting.organizer.name : null,
@@ -193,7 +198,7 @@ export async function resolveJoinMeeting({
 }
 
 export function isJoinMeetingClosed(meeting: Pick<JoinMeeting, "lifecycle">) {
-  return ["cancelled", "ended", "expired"].includes(meeting.lifecycle);
+  return isJoinLifecycleClosed(meeting.lifecycle);
 }
 
 export function joinMeetingDisplayTitle(meeting: JoinMeeting) {

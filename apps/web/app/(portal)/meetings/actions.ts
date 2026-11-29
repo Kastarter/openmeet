@@ -8,6 +8,7 @@ import {
   projectMeetingSearchDocumentBestEffort,
 } from "@/lib/search/projection";
 import { requireCurrentUser } from "@/lib/auth";
+import { isValidIanaTimeZone } from "@/lib/calendar/working-hours";
 import { canCancelMeeting } from "@/lib/meeting-cancellation";
 import { normalizeMeetingAgenda } from "@/lib/meeting-agenda";
 import { enqueueMeetingEmailOutboxJobs } from "@/lib/meeting-email-outbox";
@@ -24,6 +25,7 @@ import {
 } from "@/lib/meeting-creation";
 import { RateLimitExceededError } from "@/lib/rate-limit";
 import { lockMeetingLifecycle } from "@/lib/meeting-update";
+import { syncPersonalRoomMeetingSettings } from "@/lib/personal-room";
 
 const DEFAULT_DURATION_MINUTES = DEFAULT_MEETING_DURATION_MINUTES;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -53,19 +55,6 @@ function parseDurationMinutes(value: string) {
   }
 
   return parsed;
-}
-
-function isValidIanaTimeZone(value: string) {
-  if (!value || value.length > 100) {
-    return false;
-  }
-
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function parseScheduledInstant(value: string, timeZone: string) {
@@ -482,6 +471,7 @@ export async function updatePersonalRoomSettingsAction(input: {
     },
     where: { id: user.id },
   });
+  await syncPersonalRoomMeetingSettings(user.id, { passcode, requirePasscode, waitingRoom });
 
   revalidatePath("/meetings");
   revalidatePath("/settings");

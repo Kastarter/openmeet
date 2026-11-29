@@ -151,7 +151,9 @@ const AlertDialogFooter = React.forwardRef<HTMLDivElement, AlertDialogFooterProp
         ref={ref}
         data-slot="alert-dialog-footer"
         className={cn(
-          "flex w-full flex-row items-center gap-3",
+          // Wraps when the actions do not fit: three buttons pushed Cancel
+          // past the dialog edge (Regenerate notes with a download option).
+          "flex w-full flex-row flex-wrap items-center gap-3",
           align === "center" ? "justify-center" : "justify-end",
           className,
         )}

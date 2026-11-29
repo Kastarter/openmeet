@@ -10,7 +10,7 @@ import { AGENT_SCOPE_DETAILS, type AgentScope } from "@/lib/agent-gateway/scopes
 import { getAgentToolCatalog } from "@/lib/agent-gateway/tools";
 import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
 import { EN_DISPLAY_LOCALE, resolveDisplayTimeZone } from "@/lib/display-locale";
-import { prisma } from "@/lib/prisma";
+import { getUserTimeZone } from "@/lib/user-time-zone";
 
 export const metadata: Metadata = {
   title: "Agent connections",
@@ -33,14 +33,11 @@ export default async function AgentSettingsPage({
   searchParams,
 }: AgentSettingsPageProps) {
   const user = await requireCurrentUser();
-  const [{ error: errorCode, status }, profile] = await Promise.all([
+  const [{ error: errorCode, status }, savedTimeZone] = await Promise.all([
     searchParams,
-    prisma.user.findUnique({
-      select: { timeZone: true },
-      where: { id: user.id },
-    }),
+    getUserTimeZone(user.id),
   ]);
-  const timeZone = resolveDisplayTimeZone(profile?.timeZone);
+  const timeZone = resolveDisplayTimeZone(savedTimeZone);
   const portalOrigin = await getRequestAgentOrigin();
   const urls = getAgentGatewayUrls(portalOrigin);
   const restBaseUrl = new URL("/api/agent/v1", portalOrigin).toString();

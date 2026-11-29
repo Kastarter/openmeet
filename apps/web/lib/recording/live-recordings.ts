@@ -23,6 +23,8 @@ import { enqueueRecordingReadyEmailOutboxJob } from "@/lib/meeting-email-outbox"
 import { prisma } from "@/lib/prisma";
 import { egressLayout, maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
 import {
+  bucketEgressOutcome,
+  egressNeedsBucketCheck,
   egressOutcome,
   isRecordingStale,
   normalizeRecordingContentType,
@@ -40,6 +42,7 @@ import {
   getEgressStorageConfig,
   openRecordingObject,
   putRecordingPartObject,
+  recordingObjectSize,
   uploadRecordingObject,
 } from "@/lib/storage";
 
@@ -714,7 +717,10 @@ async function markFailed(recordingId: string, reason: string) {
 }
 
 /** Applies a finished egress (webhook or a status query) to its Recording row. */
-export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error" | "fileResults" | "status">) {
+export async function applyEgressInfo(
+  info: Pick<EgressInfo, "egressId" | "error" | "fileResults" | "status"> &
+    Partial<Pick<EgressInfo, "endedAt" | "startedAt">>,
+) {
   const ended =
     info.status === EgressStatus.EGRESS_COMPLETE ||
     info.status === EgressStatus.EGRESS_FAILED ||
@@ -723,7 +729,7 @@ export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error
   if (!ended || !info.egressId) return false;
 
   const row = await prisma.recording.findUnique({
-    select: { id: true, meetingId: true, status: true },
+    select: { id: true, meetingId: true, objectKey: true, startedAt: true, status: true },
     where: { egressId: info.egressId },
   });
   if (!row || row.status === "uploaded") return false;
@@ -735,7 +741,20 @@ export async function applyEgressInfo(info: Pick<EgressInfo, "egressId" | "error
     where: { endedAt: null, id: row.id },
   });
 
-  const outcome = egressOutcome(info);
+  let outcome = egressOutcome(info);
+  // LiveKit Cloud can report a completed egress with no fileResults (or a
+  // file entry of size 0) although the MP4 is in the bucket; a 20 MB
+  // recording was marked "finished without any media". Trust the bucket
+  // before failing a finished egress.
+  if (!outcome.ok && egressNeedsBucketCheck(info)) {
+    const stored = await recordingObjectSize(row.objectKey).catch((error: unknown) => {
+      console.error("LiveKit Egress result check failed", { error, recordingId: row.id });
+      return null;
+    });
+    if (stored && stored > 0) {
+      outcome = bucketEgressOutcome(info, stored, row.startedAt?.getTime());
+    }
+  }
   if (outcome.ok) {
     await markUploaded(row.id, {
       contentType: "video/mp4",

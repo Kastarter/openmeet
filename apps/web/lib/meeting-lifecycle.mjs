@@ -44,6 +44,35 @@ export function getMeetingLifecycleStatus(meeting, now = new Date()) {
   return "live";
 }
 
+export function isPersonalRoomMeeting(meeting) {
+  return Boolean(meeting.organizer?.personalRoomSlug)
+    && meeting.slug === meeting.organizer.personalRoomSlug;
+}
+
+/**
+ * The lifecycle every join path uses (join page, waiting room knock, call
+ * token). A personal room is a reusable link: idle expiry is not an end, so
+ * it reads as "upcoming" (open, waiting for its next session) and is revived
+ * on arrival. Explicit end or cancellation still closes it.
+ */
+export function getJoinLifecycleStatus(meeting, now = new Date()) {
+  const lifecycle = getMeetingLifecycleStatus(meeting, now);
+  return lifecycle === "expired" && isPersonalRoomMeeting(meeting) ? "upcoming" : lifecycle;
+}
+
+/**
+ * Identifies one call session of a personal room. "End for all" bumps
+ * `callGeneration`; a revival after idle expiry resets `createdAt` (the
+ * generation stays), so both are part of the key.
+ */
+export function personalRoomSessionKey(meeting) {
+  return `${meeting.callGeneration ?? 0}:${new Date(meeting.createdAt).getTime()}`;
+}
+
+export function isJoinLifecycleClosed(lifecycle) {
+  return lifecycle === "cancelled" || lifecycle === "ended" || lifecycle === "expired";
+}
+
 export function isMeetingUpcoming(meeting, now = new Date()) {
   if (!meeting.scheduledAt) {
     return false;

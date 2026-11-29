@@ -742,3 +742,12 @@ test("slot suggestion only reads availability; scheduling stays behind a proposa
   // The prep tool points at the proposal path rather than implying it books.
   assert.match(suggest.description, /before propose_meeting/);
 });
+
+test("list_recent_activity reports unreadable rooms and keeps older unread messages", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/messaging/ai-assistant.ts", import.meta.url), "utf8");
+  // A swallowed read failure looked like an unread room with no text.
+  assert.match(source, /\.\.\.\(page \? \{\} : \{ messagesUnavailable: true \}\)/u);
+  assert.match(source, /console\.error\("\[messaging-ai\] list_recent_activity could not read a room", error\)/u);
+  assert.match(source, /\.filter\(\(message, index\) => index >= firstUnread \|\| Date\.parse\(message\.sentAt\) > since\)/u);
+});

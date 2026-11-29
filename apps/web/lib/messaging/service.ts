@@ -73,7 +73,9 @@ import { validateMessagingUpload } from "@/lib/messaging/upload-validation";
 import {
   ensureMessagingIdentity,
   getMessagingRocketChatClient,
+  getMessagingAdminCredentials,
   getMessagingUserSession,
+  invalidateMessagingAdminCredentials,
   invalidateMessagingUserCredentials,
   type MessagingIdentityUser,
 } from "@/lib/messaging/identity";
@@ -253,6 +255,17 @@ function isTokenExpired(error: unknown) {
 function toMessagingError(error: unknown): never {
   if (error instanceof MessagingError) throw error;
   if (error instanceof RocketChatError) {
+    if (error.code === "rocketchat_rate_limited") {
+      // Rocket.Chat's text ("Error, too many requests... [error-too-many-requests]")
+      // is not for people.
+      console.error("[messaging] Rocket.Chat rate limited a request", error.message);
+      throw new MessagingError(
+        "Chat is busy right now. Try again in a few seconds.",
+        429,
+        error.code,
+        { cause: error },
+      );
+    }
     // Rocket.Chat's own rejection text ("Not authorized [error-not-authorized]")
     // means nothing to people; log it and show a plain message instead.
     if (error.code === "rocketchat_request_failed" && /\[error-[a-z0-9-]+\]\s*$/iu.test(error.message)) {
@@ -328,6 +341,8 @@ async function runAsMessagingUser<T>(
     } catch (error) {
       if (!isTokenExpired(error)) throw error;
       invalidateMessagingUserCredentials(context.identity.rcUserId);
+      // The expired token may be the shared admin session an action used.
+      invalidateMessagingAdminCredentials();
       return action(await getMessagingUserSession(actor, true), organizationId);
     }
   } catch (error) {
@@ -1063,7 +1078,7 @@ export async function listMessagingMessages(
     const listed = await context.client.listMessages(context.credentials, room, options);
     const page = { ...listed, messages: await withSystemMessageNames(listed.messages) };
     if (!(await aiConversationForRoom(actor, room))) return page;
-    const assistantCredentials = await context.client.authenticateAdmin();
+    const assistantCredentials = await getMessagingAdminCredentials(context.client);
     return {
       ...page,
       messages: page.messages.map((message) =>
@@ -1216,7 +1231,7 @@ export async function getMessagingAiMessage(
       target.messageId,
     );
     if (!(await aiConversationForRoom(actor, room))) return message;
-    const assistantCredentials = await context.client.authenticateAdmin();
+    const assistantCredentials = await getMessagingAdminCredentials(context.client);
     return mapMessagingAiMessage(message, assistantCredentials.userId);
   });
 }
@@ -1234,7 +1249,7 @@ export async function getMessagingAiRoomHistory(
     });
     const conversation = await aiConversationForRoom(actor, room);
     const assistantCredentials = conversation
-      ? await context.client.authenticateAdmin()
+      ? await getMessagingAdminCredentials(context.client)
       : null;
     return {
       fetchedMessageCount: page.messages.length,
@@ -1423,7 +1438,7 @@ export async function sendAiConversationMessage(
         organizationId,
         conversationId,
       );
-      const assistantCredentials = await context.client.authenticateAdmin();
+      const assistantCredentials = await getMessagingAdminCredentials(context.client);
       const history = await context.client.listMessages(context.credentials, room, {
         count: 30,
         offset: 0,
@@ -1570,7 +1585,7 @@ async function recordAiProposalOutcome(
         organizationId,
         conversationId,
       );
-      const assistantCredentials = await context.client.authenticateAdmin();
+      const assistantCredentials = await getMessagingAdminCredentials(context.client);
       const posted = await context.client.sendMessage(
         assistantCredentials,
         room.id,
@@ -3315,7 +3330,7 @@ export async function addChannelMembers(
       room.actorRoles.some((role) => role === "owner" || role === "moderator");
     let inviterCredentials = canInviteAsSelf
       ? context.credentials
-      : await context.client.authenticateAdmin();
+      : await getMessagingAdminCredentials(context.client);
     for (const targetIdentity of targetIdentities) {
       try {
         await context.client.inviteUserToRoom(
@@ -3325,7 +3340,7 @@ export async function addChannelMembers(
         );
       } catch (error) {
         if (room.kind === "private" || inviterCredentials !== context.credentials) throw error;
-        inviterCredentials = await context.client.authenticateAdmin();
+        inviterCredentials = await getMessagingAdminCredentials(context.client);
         await context.client.inviteUserToRoom(
           inviterCredentials,
           room,
@@ -3464,6 +3479,21 @@ async function searchResultRoomLabels(actor: MessagingActor, rooms: RocketChatRo
   return labels;
 }
 
+/**
+ * Rocket.Chat's search matches any word, so "job board" also returned
+ * "advisory board". Keep only messages that contain every word of the query.
+ */
+export function messageMatchesEveryWord(text: string, query: string) {
+  const fold = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
+  const haystack = fold(text);
+  return fold(query)
+    .split(/\s+/u)
+    // Quotes and punctuation around a word ("job, board.) are not part of it.
+    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ""))
+    .filter((word) => word.length > 1)
+    .every((word) => haystack.includes(word));
+}
+
 export async function searchMessagingMessages(
   actor: MessagingActor,
   query: string,
@@ -3480,11 +3510,14 @@ export async function searchMessagingMessages(
     const searchableRooms = normalizedRoomId
       ? [findJoinedRoom(joinedRooms, normalizedRoomId)]
       : joinedRooms;
+    // Filtered inside searchMessages, before its limit: filtering the
+    // limited page could leave nothing although later matches qualified.
     const matches = await context.client.searchMessages(
       context.credentials,
       searchableRooms,
       normalized,
       limit,
+      (message) => messageMatchesEveryWord(message.text, normalized),
     );
     const labels = await searchResultRoomLabels(
       actor,
@@ -3523,7 +3556,7 @@ export async function subscribeToMessagingRoom(
     // In an OpenMeet AI thread the reply streams by edits; present it as the
     // assistant, as history does.
     const assistantUserId = (await aiConversationForRoom(actor, room))
-      ? (await context.client.authenticateAdmin()).userId
+      ? (await getMessagingAdminCredentials(context.client)).userId
       : null;
     const asAssistant = (event: Parameters<typeof onEvent>[0]): Parameters<typeof onEvent>[0] =>
       assistantUserId && (event.type === "message.created" || event.type === "message.updated")

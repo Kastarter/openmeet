@@ -35,10 +35,12 @@ import {
 } from "lucide-react";
 import {
   formatElapsedSeconds,
+  type MeetingDeviceLabels,
   useCallSession,
 } from "@/components/call-session-provider";
 import { BrandLogo } from "@/components/brand-logo";
 import { MeetingCallEmbed } from "@/components/meeting-call-embed";
+import { MiniCallControls } from "@/components/meeting/mini-call";
 import type { CurrentUser } from "@/lib/auth";
 
 export type WebinarLiveStatus =
@@ -94,6 +96,10 @@ interface WebinarLiveShellProps {
 const QUESTION_POLL_INTERVAL_MS = 12_000;
 const STATUS_POLL_INTERVAL_MS = 15_000;
 const STAGE_CLOCK_INTERVAL_MS = 10_000;
+// Stable on purpose: MeetingCallEmbed restarts the session whenever a prop
+// changes identity, and a fresh {} per render re-joined the call right after
+// "End webinar" tore it down.
+const NO_DEVICES: MeetingDeviceLabels = {};
 const QUESTION_MAX_LENGTH = 600;
 
 function isClosedStatus(status: WebinarLiveStatus) {
@@ -170,9 +176,11 @@ export function WebinarLiveShell({
 
   const hasStarted = scheduledAtMs === null || now >= scheduledAtMs;
 
-  // Advance the derived clock so an attendee's lobby flips to live on its own.
+  // Advance the derived clock until the start passes, so an attendee's lobby
+  // and the host's "Not started" badge both flip to live on their own.
+  const needsClock = stage !== "ended" && !hasStarted;
   useEffect(() => {
-    if (stage !== "lobby") {
+    if (!needsClock) {
       return;
     }
 
@@ -182,7 +190,7 @@ export function WebinarLiveShell({
     );
 
     return () => window.clearInterval(interval);
-  }, [stage]);
+  }, [needsClock]);
 
   // Let every viewer observe closure without granting them any meeting data:
   // the shared status endpoint returns only `endedAt`.
@@ -255,8 +263,19 @@ export function WebinarLiveShell({
       void refreshQuestions();
     };
 
+    // A background tab skips polls, so catch up the moment it is shown again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshQuestions();
+      }
+    };
+
     const interval = window.setInterval(poll, QUESTION_POLL_INTERVAL_MS);
-    return () => window.clearInterval(interval);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refreshQuestions, stage]);
 
   // Reaching the live stage as a registered attendee is what "attended" means.
@@ -626,7 +645,7 @@ export function WebinarLiveShell({
                 aria-hidden="true"
                 className="size-2 animate-pulse rounded-full bg-warning"
               />
-              Waiting for the host to start the webinar…
+              The webinar opens at its start time. This page joins on its own…
             </p>
           </div>
         ) : (
@@ -792,12 +811,16 @@ export function WebinarLiveShell({
             a token that cannot publish media, so they are an audience.
           */}
           <MeetingCallEmbed
+            // Webinars have no notes page: after the call ends, come back here
+            // so the ended stage shows the wrap-up (the default appended
+            // "/notes" to this query-string path and landed on a 404).
+            afterCallPath={`/webinar/live?slug=${encodeURIComponent(meeting.slug)}`}
             aiNotesDefaultEnabled={false}
             canPublishCaptions={isHost}
             canRecord={isHost}
             captionUiLanguage={user.preferredLanguage === "ar" ? "ar" : "en"}
             className="min-h-0 flex-1"
-            devices={{}}
+            devices={NO_DEVICES}
             displayName={user.name}
             email={user.email}
             isHost={isHost}
@@ -809,11 +832,20 @@ export function WebinarLiveShell({
             organizerName={meeting.organizerName}
             recordingDefaultEnabled={false}
             roomName={meeting.slug}
-            startWithAudioMuted={!isHost}
-            startWithVideoMuted={!isHost}
+            // There is no pre-join here: the host joins on "Start". Joining
+            // with a live camera and microphone published them with no chance
+            // to check first, so everyone starts muted; presenters turn them on.
+            startWithAudioMuted
+            startWithVideoMuted
             title={meeting.title}
             userId={user.id}
           />
+          {/* The webinar page has no meeting dock; presenters need mic,
+              camera and share here (the floating card used to be the only
+              place they lived). Attendees cannot publish, so they get none. */}
+          {isHost && hasJoined ? (
+            <MiniCallControls className="pt-3" showReturn={false} />
+          ) : null}
         </div>
 
         <aside

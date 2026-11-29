@@ -2342,12 +2342,12 @@ test("the portal persists only the OpenMeet-to-Rocket.Chat identity bridge", asy
   );
   assert.match(
     service,
-    /let inviterCredentials = canInviteAsSelf\s*\? context\.credentials\s*: await context\.client\.authenticateAdmin\(\);/,
+    /let inviterCredentials = canInviteAsSelf\s*\? context\.credentials\s*: await getMessagingAdminCredentials\(context\.client\);/,
   );
   assert.match(service, /context\.client\.inviteUserToRoom\(\s*inviterCredentials,/);
   assert.match(
     service,
-    /if \(room\.kind === "private" \|\| inviterCredentials !== context\.credentials\) throw error;\s*inviterCredentials = await context\.client\.authenticateAdmin\(\);/,
+    /if \(room\.kind === "private" \|\| inviterCredentials !== context\.credentials\) throw error;\s*inviterCredentials = await getMessagingAdminCredentials\(context\.client\);/,
   );
   assert.match(service, /context\.client\.joinPublicChannel\(\s*context\.credentials,/);
   assert.match(service, /const rooms = await roomsForContext\(context\)/);
@@ -2403,4 +2403,85 @@ test("source files upload as text and queued files stay in their conversation", 
   // One failed file no longer stops the rest of the queue.
   const send = workspace.slice(workspace.indexOf("async function sendPendingUploads"));
   assert.match(send.slice(0, 1200), /if \(failure === copy\.uploadRateLimited\) break;\s*continue;/);
+});
+
+test("portal code reuses the cached admin session instead of logging in per request", async () => {
+  // Rocket.Chat rate limits /api/v1/login per IP (about 10 a minute); a fresh
+  // admin login per request surfaced error-too-many-requests in normal use.
+  for (const file of ["lib/messaging/service.ts", "lib/messaging/meeting-room.ts"]) {
+    const source = await readFile(`${portalRoot}/${file}`, "utf8");
+    assert.doesNotMatch(source, /client\.authenticateAdmin\(\)/u, file);
+  }
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /export function getMessagingAdminCredentials\(client: RocketChatClient\)/u);
+});
+
+test("meeting chat repair re-logs the admin session when it expired", async () => {
+  // requirePrivateRoomMembership runs outside runAsMessagingUser's retry, so
+  // a bare cached admin session failed the repair once it expired.
+  const meetingRoom = await readFile(`${portalRoot}/lib/messaging/meeting-room.ts`, "utf8");
+  const repair = meetingRoom.slice(
+    meetingRoom.indexOf("async function requirePrivateRoomMembership"),
+    meetingRoom.indexOf("function meetingRoomName"),
+  );
+  assert.match(repair, /await withMessagingAdmin\(\(client, credentials\) =>\s*client\.inviteUserToRoom\(credentials, target, session\.identity\.rcUserId\)/u);
+  assert.doesNotMatch(meetingRoom, /getMessagingAdminCredentials/u);
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /error\.code !== "rocketchat_token_expired"[\s\S]*?return action\(await getAdminCredentials\(client, true\)\);/u);
+});
+
+test("message search keeps only messages containing every query word", async () => {
+  const { messageMatchesEveryWord } = await jiti.import("../lib/messaging/service.ts");
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "job board"), true);
+  assert.equal(messageMatchesEveryWord("Customer advisory board is next Thursday", "job board"), false);
+  assert.equal(messageMatchesEveryWord("Launch PLAN for Q4", "launch plan"), true);
+  assert.equal(messageMatchesEveryWord("anything", "a"), true);
+  // Punctuation around a query word is not part of it.
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "\"job board\""), true);
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "job, board."), true);
+  assert.equal(messageMatchesEveryWord("Customer advisory board", "\"job board\""), false);
+});
+
+test("message search filters before the limit, so later matches still fill the page", async () => {
+  const { messageMatchesEveryWord } = await jiti.import("../lib/messaging/service.ts");
+  const at = (minute) => ({ $date: Date.parse(`2026-07-13T11:${String(minute).padStart(2, "0")}:00.000Z`) });
+  const docs = [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      _id: `noise-${index}`,
+      msg: "Customer advisory board",
+      rid: "room-channel",
+      ts: at(50 - index),
+      u: { _id: "u2", name: "Colleague", username: "colleague" },
+    })),
+    {
+      _id: "match",
+      msg: "Keep the job board",
+      rid: "room-channel",
+      ts: at(10),
+      u: { _id: "u2", name: "Colleague", username: "colleague" },
+    },
+  ];
+  const { calls, client } = mockRocketChat({
+    "GET /api/v1/chat.search": (call) =>
+      json({ messages: { docs: docs.slice(0, Number(call.query.count)) }, success: true }),
+  });
+  const room = { displayName: "general", id: "room-channel", kind: "channel" };
+  const credentials = { authToken: "user-token", userId: "rc-user-1" };
+  const results = await client.searchMessages(credentials, [room], "job board", 5, (message) =>
+    messageMatchesEveryWord(message.text, "job board"),
+  );
+  assert.deepEqual(results.map(({ message }) => message.id), ["match"]);
+  // A filtered search reads deeper than the page it returns.
+  assert.equal(calls[0].query.count, "20");
+  // Without a filter the request and the result are unchanged.
+  const plain = await client.searchMessages(credentials, [room], "job board", 5);
+  assert.equal(plain.length, 5);
+  assert.equal(calls[1].query.count, "5");
+});
+
+test("link guests' chat accounts never join the workspace's default channels", async () => {
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /joinDefaultChannels: !isGuestIdentityEmail\(user\.email\)/u);
+  const client = await readFile(`${portalRoot}/lib/messaging/rocketchat.ts`, "utf8");
+  assert.match(client, /joinDefaultChannels: input\.joinDefaultChannels \?\? true/u);
 });

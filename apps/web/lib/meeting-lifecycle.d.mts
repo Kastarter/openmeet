@@ -37,6 +37,25 @@ export function getMeetingLifecycleStatus(
   now?: Date,
 ): MeetingLifecycleStatus;
 
+export interface PersonalRoomAwareMeeting {
+  organizer?: { personalRoomSlug: string | null } | null;
+  slug: string;
+}
+
+export function isPersonalRoomMeeting(meeting: PersonalRoomAwareMeeting): boolean;
+
+export function getJoinLifecycleStatus(
+  meeting: MeetingLifecycleInput & PersonalRoomAwareMeeting,
+  now?: Date,
+): MeetingLifecycleStatus;
+
+export function personalRoomSessionKey(meeting: {
+  callGeneration?: number | null;
+  createdAt: Date | string;
+}): string;
+
+export function isJoinLifecycleClosed(lifecycle: MeetingLifecycleStatus): boolean;
+
 export function isMeetingUpcoming(
   meeting: MeetingLifecycleInput,
   now?: Date,

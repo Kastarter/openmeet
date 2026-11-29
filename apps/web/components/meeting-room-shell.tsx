@@ -50,6 +50,7 @@ import type { AiNotesPayload } from "@/components/ai-notes-types";
 import {
   formatElapsedSeconds,
   type CallConnectionState,
+  type MeetingDeviceLabels,
   type RecordingStatus,
   useCallSession,
 } from "@/components/call-session-provider";
@@ -105,6 +106,9 @@ import {
   type MeetingRsvpStatus,
 } from "@/lib/meeting-rsvp";
 import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
+
+// A fresh {} per render would re-run MeetingCallEmbed's startSession effect.
+const NO_DEVICES: MeetingDeviceLabels = {};
 
 interface MeetingRoomShellProps {
   aiNotes: AiNotesPayload;
@@ -1642,7 +1646,7 @@ export function MeetingRoomShell({
       canPublishCaptions={canPublishCaptions}
       canRecord={isHost}
       captionUiLanguage={user.preferredLanguage === "ar" ? "ar" : "en"}
-      devices={prejoinSettings?.devices ?? session?.devices ?? {}}
+      devices={prejoinSettings?.devices ?? session?.devices ?? NO_DEVICES}
       displayName={user.name}
       email={user.email}
       isHost={isHost}

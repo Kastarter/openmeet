@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { Badge, Card } from "@openmeet/ui";
 import { Check, ChevronRight, FileText, ListChecks, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -34,7 +35,7 @@ function relativeDate(value: string, generatedAt: string) {
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(value));
+  return hours < 24 ? `${hours}h ago` : new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { day: "numeric", month: "short" }).format(new Date(value));
 }
 
 function fallbackStatus(notes: NotesMeetingSummary) {

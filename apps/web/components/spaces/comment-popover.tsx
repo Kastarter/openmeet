@@ -71,6 +71,27 @@ export function CommentPopover({
     return () => cancelAnimationFrame(frame);
   }, [open, root]);
 
+  // The card under the click takes focus after the composer's autoFocus ran,
+  // so typing went nowhere. Focus the new comment box once things settle.
+  const hasDraft = Boolean(controller.draft);
+  const placed = position !== null;
+  useEffect(() => {
+    if (!hasDraft || !placed) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const input = popoverRef.current?.querySelector<HTMLElement>(
+          "textarea, [contenteditable='true'], input:not([type='hidden'])",
+        );
+        if (input && document.activeElement !== input) input.focus({ preventScroll: true });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [hasDraft, placed]);
+
   // A click anywhere else closes it; a click on another pin of this card switches.
   useEffect(() => {
     if (!open) return;

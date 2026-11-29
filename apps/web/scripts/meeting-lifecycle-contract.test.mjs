@@ -4,9 +4,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  getJoinLifecycleStatus,
   getServerAnchoredNow,
   getMeetingLifecycleStatus,
+  isJoinLifecycleClosed,
   isMeetingUpcoming,
+  isPersonalRoomMeeting,
   MEETING_EXPIRY_GRACE_MINUTES,
   splitMeetingLifecycleGroups,
 } from "../lib/meeting-lifecycle.mjs";
@@ -28,6 +31,7 @@ const files = {
   lifecycle: "lib/meeting-lifecycle.mjs",
   meetingPage: "app/m/[slug]/page.tsx",
   meetingsShell: "components/meetings-shell.tsx",
+  personalRoom: "lib/personal-room.ts",
   notesPage: "app/m/[slug]/notes/page.tsx",
   searchProjection: "lib/search/projection.ts",
   statusRoute: "app/api/meetings/[id]/status/route.ts",
@@ -356,17 +360,24 @@ test("personal rooms revive after idle expiry for owners and link holders withou
     revival,
     /meeting\.slug !== meeting\.organizer\.personalRoomSlug[\s\S]*?getMeetingLifecycleStatus\(meeting\) !== "expired"/,
   );
+  assert.match(revival, /await reviveIdlePersonalRoomMeeting\(meeting\.id\);/);
+  const reset = section(
+    sources.personalRoom,
+    "export async function reviveIdlePersonalRoomMeeting",
+    "\nexport async function syncPersonalRoomMeetingSettings",
+  );
   assert.match(
-    revival,
+    reset,
     /UPDATE "Meeting" AS meeting[\s\S]*?SET[\s\S]*?"createdAt" = \$\{now\},[\s\S]*?"lastActiveAt" = NULL/,
   );
   assert.match(
-    revival,
+    reset,
     /organizer\."personalRoomSlug" = meeting\."slug"/,
     "the atomic reset is restricted to the organizer's personal-room alias",
   );
+  assert.match(reset, /meeting\."cancelledAt" IS NULL[\s\S]*?meeting\."endedAt" IS NULL/);
   assert.doesNotMatch(
-    revival,
+    reset,
     /SET[\s\S]*?"(?:endedAt|cancelledAt)" = NULL/,
     "explicit host end and cancellation remain terminal",
   );
@@ -570,4 +581,198 @@ test("meeting status route confines invite-scoped sessions to their invited slug
     postBody.indexOf("inviteScopeViolation") < postBody.indexOf("$executeRaw"),
     "guard must run before the heartbeat write",
   );
+});
+
+test("personal room meetings carry the owner's waiting room and passcode settings", async () => {
+  // The call access check reads Meeting.lobbyEnabled; the setting lives on the
+  // User row, so it must reach the meeting row or the waiting room never applies.
+  const personalRoom = sources.personalRoom;
+  assert.match(personalRoom, /lobbyEnabled: settings\?\.personalRoomWaitingRoom \?\? true/u);
+  assert.match(personalRoom, /passcodeRequired: settings\?\.personalRoomRequirePasscode \?\? false/u);
+  assert.match(personalRoom, /export async function syncPersonalRoomMeetingSettings/u);
+  const actions = await readFile(path.join(portalRoot, "app/(portal)/meetings/actions.ts"), "utf8");
+  assert.match(
+    actions,
+    /personalRoomWaitingRoom: waitingRoom,[\s\S]*?await syncPersonalRoomMeetingSettings\(user\.id, \{ passcode, requirePasscode, waitingRoom \}\);/u,
+  );
+  const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
+  assert.match(access, /if \(!isHost && lobbyEnabled\)/u);
+  // A revival that turned the waiting room on is read back before deciding.
+  assert.match(access, /if \(await reviveIdlePersonalRoomMeeting\(meeting\.id\)\) \{\s*lobbyEnabled = /u);
+});
+
+test("personal room settings change the waiting room through the host toggle's helper", async () => {
+  const personalRoom = sources.personalRoom;
+  const sync = section(
+    personalRoom,
+    "export async function syncPersonalRoomMeetingSettings",
+    "\nasync function applyOwnerSettingsToRevivedRoom",
+  );
+  // Writing lobbyEnabled directly skipped admitting people already in the call
+  // and denying requests left waiting.
+  assert.doesNotMatch(sync, /meeting\.updateMany/u);
+  assert.match(sync, /await setMeetingLobbyEnabled\(\{/u);
+  const lobby = await readFile(path.join(portalRoot, "lib/meeting-lobby.ts"), "utf8");
+  assert.match(lobby, /if \(result\.lobbyEnabled\) \{[\s\S]*?await admitPeopleAlreadyInCall\(/u);
+  assert.match(lobby, /lobbyEnabled\s*\? 0\s*: \(\s*await transaction\.meetingAdmissionRequest\.updateMany\(\{[\s\S]*?status: "denied"[\s\S]*?status: "waiting"/u);
+  const admission = await readFile(
+    path.join(portalRoot, "app/api/meetings/[id]/admission/route.ts"),
+    "utf8",
+  );
+  assert.match(admission, /await setMeetingLobbyEnabled\(\{/u);
+  assert.doesNotMatch(admission, /transaction\.meeting\.update\(/u);
+
+  // Revival (nobody in the call) applies the owner's settings; the migration
+  // leaves rooms that are live while it runs alone.
+  assert.match(personalRoom, /if \(revived\) \{[\s\S]*?applyOwnerSettingsToRevivedRoom\(meetingId\)/u);
+  const migration = await readFile(
+    path.join(
+      portalRoot,
+      "prisma/migrations/20261129090000_personal_room_meeting_settings/migration.sql",
+    ),
+    "utf8",
+  );
+  assert.match(migration, /OR now\(\) > GREATEST\(/u);
+  assert.match(migration, /"lastActiveAt" \+ 15 \* INTERVAL '1 minute'/u);
+});
+
+test("the join funnel keeps an idle personal room open for guests who arrive before the host", async () => {
+  const lookup = await readFile(path.join(portalRoot, "app/join/meeting-lookup.ts"), "utf8");
+  assert.match(lookup, /lifecycle: getJoinLifecycleStatus\(meeting\)/u);
+});
+
+test("join page, waiting room and call token share one lifecycle rule for personal rooms", async () => {
+  const now = new Date("2026-11-28T12:00:00.000Z");
+  const idle = {
+    cancelledAt: null,
+    createdAt: new Date(now.getTime() - 3 * 60 * 60_000),
+    durationMinutes: 30,
+    endedAt: null,
+    lastActiveAt: null,
+    organizer: { personalRoomSlug: "maya-room" },
+    scheduledAt: null,
+    slug: "maya-room",
+  };
+  assert.equal(getMeetingLifecycleStatus(idle, now), "expired");
+  assert.equal(isPersonalRoomMeeting(idle), true);
+  assert.equal(getJoinLifecycleStatus(idle, now), "upcoming");
+  assert.equal(isJoinLifecycleClosed(getJoinLifecycleStatus(idle, now)), false);
+  // Explicit end and cancellation stay terminal.
+  assert.equal(getJoinLifecycleStatus({ ...idle, endedAt: now }, now), "ended");
+  assert.equal(getJoinLifecycleStatus({ ...idle, cancelledAt: now }, now), "cancelled");
+  // A scheduled meeting past its window is still closed.
+  const scheduled = { ...idle, organizer: { personalRoomSlug: "other" }, slug: "standup" };
+  assert.equal(getJoinLifecycleStatus(scheduled, now), "expired");
+  assert.equal(isJoinLifecycleClosed("expired"), true);
+  assert.equal(isPersonalRoomMeeting({ organizer: { personalRoomSlug: null }, slug: "" }), false);
+
+  for (const relative of [
+    "lib/meeting-call-access.ts",
+    "app/api/meetings/[id]/admission/route.ts",
+    "app/api/meetings/[id]/admission/[requestId]/route.ts",
+  ]) {
+    const source = await readFile(path.join(portalRoot, relative), "utf8");
+    assert.match(source, /isJoinLifecycleClosed\(getJoinLifecycleStatus\(meeting\)\)/u, relative);
+    assert.match(source, /organizer: \{ select: \{ personalRoomSlug: true \} \}/u, relative);
+    assert.doesNotMatch(source, /\["cancelled", "ended", "expired"\]\.includes/u, relative);
+  }
+  const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
+  assert.match(access, /await reviveIdlePersonalRoomMeeting\(meeting\.id\)/u);
+  const admission = await readFile(
+    path.join(portalRoot, "app/api/meetings/[id]/admission/route.ts"),
+    "utf8",
+  );
+  assert.match(admission, /if \(!\(await reviveIdlePersonalRoom\(meeting\)\)\) \{/u);
+});
+
+test("a webinar host joins with camera and microphone off", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  // "Start" joins without a pre-join; the host's camera and mic went live at once.
+  assert.doesNotMatch(shell, /startWithAudioMuted=\{!isHost\}/u);
+  assert.doesNotMatch(shell, /startWithVideoMuted=\{!isHost\}/u);
+  assert.match(shell, /startWithAudioMuted\n\s*startWithVideoMuted/u);
+});
+
+test("the call docks on its page even when meetingPath has a query string", async () => {
+  const provider = await readFile(path.join(portalRoot, "components/call-session-provider.tsx"), "utf8");
+  // The webinar's /webinar/live?slug=… never equalled usePathname(), so the
+  // call always floated and the webinar stage stayed empty.
+  assert.match(provider, /pathname !== session\?\.meetingPath\.split\("\?"\)\[0\]/u);
+});
+
+test("webinar presenters have mic, camera and share controls on the stage", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  assert.match(shell, /\{isHost && hasJoined \? \(\s*<MiniCallControls className="pt-3" showReturn=\{false\} \/>/u);
+});
+
+test("ending a webinar returns to the webinar page, and the host clock advances to LIVE", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  // Without afterCallPath the provider appended "/notes" to the query-string
+  // path: /webinar/live?slug=x/notes?feedback=1 is a 404 after "End webinar".
+  assert.match(shell, /afterCallPath=\{`\/webinar\/live\?slug=\$\{encodeURIComponent\(meeting\.slug\)\}`\}/u);
+  // The clock only ticked in the attendee lobby, so a host who opened the
+  // console early saw "Not started" for the whole webinar.
+  assert.match(shell, /const needsClock = stage !== "ended" && !hasStarted;/u);
+  assert.doesNotMatch(shell, /if \(stage !== "lobby"\) \{\n\s*return;\n\s*\}\n\n\s*const interval = window\.setInterval\(\n\s*\(\) => setNow/u);
+  // A hidden host tab skipped every Q&A poll and showed nothing until reload.
+  assert.match(shell, /document\.addEventListener\("visibilitychange", onVisible\)/u);
+});
+
+test("call embeds get a stable devices object so End does not re-join", async () => {
+  const webinar = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  const room = await readFile(path.join(portalRoot, "components/meeting-room-shell.tsx"), "utf8");
+  // devices={{}} is a new object per render; the embed's startSession effect
+  // re-ran on every render and started a fresh call after "End webinar".
+  assert.doesNotMatch(webinar, /devices=\{\{\}\}/u);
+  assert.match(webinar, /devices=\{NO_DEVICES\}/u);
+  assert.doesNotMatch(room, /devices \?\? \{\}\}/u);
+});
+
+test("turning the camera or mic on later uses the device picked before joining", async () => {
+  const provider = await readFile(path.join(portalRoot, "components/call-session-provider.tsx"), "utf8");
+  // Joining with the camera off created no track; the toggle then called
+  // setCameraEnabled(next) with no deviceId and opened the default camera.
+  // The options are read at the toggle, not frozen at join, so a device or
+  // noise suppression picked mid-call is honoured too.
+  assert.match(provider, /setCameraEnabled\(next, currentCaptureOptions\(roomRef\.current\)\.video\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(next, currentCaptureOptions\(roomRef\.current\)\.audio\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(true, currentCaptureOptions\(room\)\.audio\)/u);
+  assert.match(provider, /rememberCaptureChoice\(room, \{ audioInput, noiseSuppression, videoInput \}\)/u);
+  assert.doesNotMatch(provider, /CaptureRef/u);
+  assert.doesNotMatch(provider, /set(Camera|Microphone)Enabled\((next|true)\)/u);
+  const dialogs = await readFile(path.join(portalRoot, "components/meeting/meeting-dialogs.tsx"), "utf8");
+  assert.match(dialogs, /rememberCaptureChoice\(room, \{ noiseSuppression: checked \}\)/u);
+});
+
+test("capture options follow the device picked mid-call", async () => {
+  const { currentCaptureOptions, rememberCaptureChoice } = await import(
+    "../components/meeting/capture-options.mjs"
+  );
+  const active = new Map();
+  const room = {
+    getActiveDevice: (kind) => active.get(kind),
+    options: {
+      audioCaptureDefaults: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+      videoCaptureDefaults: { resolution: { height: 720, width: 1280 } },
+    },
+  };
+  rememberCaptureChoice(room, { audioInput: "mic-prejoin", noiseSuppression: false, videoInput: "cam-prejoin" });
+  let capture = currentCaptureOptions(room);
+  assert.equal(capture.audio.deviceId, "mic-prejoin");
+  assert.equal(capture.audio.noiseSuppression, false);
+  assert.equal(capture.video.deviceId, "cam-prejoin");
+  assert.deepEqual(capture.video.resolution, { height: 720, width: 1280 });
+
+  // Device settings: switchActiveDevice updates the active device; noise
+  // suppression is remembered on the room.
+  active.set("videoinput", "cam-midcall");
+  active.set("audioinput", "mic-midcall");
+  rememberCaptureChoice(room, { noiseSuppression: true });
+  capture = currentCaptureOptions(room);
+  assert.equal(capture.video.deviceId, "cam-midcall");
+  assert.equal(capture.audio.deviceId, "mic-midcall");
+  assert.equal(capture.audio.noiseSuppression, true);
+  // An empty choice keeps what was there.
+  rememberCaptureChoice(room, {});
+  assert.equal(room.options.videoCaptureDefaults.deviceId, "cam-prejoin");
 });

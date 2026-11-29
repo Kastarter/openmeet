@@ -1399,8 +1399,10 @@ export function MeetingNotesPageShell({
                   </TabsContent>
 
                   <TabsContent className="mt-4" value="ask">
+                    {/* Fits under the page header and tab bar (about 15rem); at 75dvh the
+                        input sat below the fold and typing scrolled the page, hiding the tabs. */}
                     <MeetingChatPanel
-                      className="h-[min(720px,75dvh)] overflow-clip rounded-xl border border-border"
+                      className="h-[clamp(360px,calc(100dvh-15rem),720px)] overflow-clip rounded-xl border border-border"
                       evidenceSegmentIndexes={evidenceSegmentIndexes}
                       hasMeetingRecord={Boolean(
                         hasTranscript ||

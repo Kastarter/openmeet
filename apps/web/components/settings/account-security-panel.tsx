@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { useEffect, useState, useTransition } from "react";
 import {
   AlertDialog,
@@ -51,7 +52,7 @@ function formatInstant(value: string) {
     return "Unknown";
   }
 
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);

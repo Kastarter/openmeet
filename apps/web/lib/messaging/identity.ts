@@ -1,4 +1,5 @@
 import "server-only";
+import { isGuestIdentityEmail } from "@/lib/guest-identity";
 
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
@@ -81,6 +82,20 @@ async function withAdmin<T>(
   }
 }
 
+/**
+ * The cached admin (service account) session. Every caller shares one
+ * Rocket.Chat login: Rocket.Chat rate limits /api/v1/login per IP, so logging
+ * in per request returned error-too-many-requests under normal use.
+ */
+export function getMessagingAdminCredentials(client: RocketChatClient) {
+  return getAdminCredentials(client);
+}
+
+/** Drops the cached admin session so the next caller logs in again. */
+export function invalidateMessagingAdminCredentials() {
+  state.adminCredentials = undefined;
+}
+
 /** Runs an admin Rocket.Chat call with the cached admin session (re-login on expiry). */
 export async function withMessagingAdmin<T>(
   action: (client: RocketChatClient, credentials: RocketChatCredentials) => Promise<T>,
@@ -155,6 +170,9 @@ export async function ensureMessagingIdentity(user: MessagingIdentityUser) {
     try {
       return await client.createUser(adminCredentials, {
         email: user.email,
+        // A link guest's chat account must not land in the workspace's
+        // default channels: a guest showed up in #general.
+        joinDefaultChannels: !isGuestIdentityEmail(user.email),
         name: user.name,
         password: provisioningPassword(),
         username,

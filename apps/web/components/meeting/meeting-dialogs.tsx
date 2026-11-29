@@ -17,6 +17,7 @@ import { AppWindow, Mic, Monitor, PanelsTopLeft, Video, Volume2 } from "lucide-r
 
 import { Room, Track } from "livekit-client";
 
+import { currentCaptureOptions, rememberCaptureChoice } from "@/components/meeting/capture-options.mjs";
 import { getActiveMeetingRoom } from "@/components/meeting/livekit-room";
 
 type ShareSource = "screen" | "tab" | "window";
@@ -144,6 +145,8 @@ export function DeviceSettingsDialog({
         const settings = microphone?.track?.mediaStreamTrack.getSettings();
         if (typeof settings?.noiseSuppression === "boolean") {
           setNoiseSuppression(settings.noiseSuppression);
+        } else if (room) {
+          setNoiseSuppression(currentCaptureOptions(room).audio.noiseSuppression !== false);
         }
       })
       .catch(() => {
@@ -181,6 +184,9 @@ export function DeviceSettingsDialog({
   function applyNoiseSuppression(checked: boolean) {
     setNoiseSuppression(checked);
     const room = getActiveMeetingRoom();
+    // Remembered on the room, so a microphone turned on later (no track yet
+    // while muted from the start) uses it too.
+    if (room) rememberCaptureChoice(room, { noiseSuppression: checked });
     const track = room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
 
     if (!track) {

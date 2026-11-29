@@ -3,7 +3,13 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import type { MeetingCallRole } from "@/lib/livekit";
-import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import {
+  getJoinLifecycleStatus,
+  getMeetingLifecycleStatus,
+  isJoinLifecycleClosed,
+  isPersonalRoomMeeting,
+} from "@/lib/meeting-lifecycle.mjs";
+import { reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -64,6 +70,7 @@ export async function resolveMeetingCallAccess(
       lastActiveAt: true,
       lobbyEnabled: true,
       meetingType: true,
+      organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
       slug: true,
@@ -75,8 +82,20 @@ export async function resolveMeetingCallAccess(
     return { error: "not_found", ok: false };
   }
 
-  if (["cancelled", "ended", "expired"].includes(getMeetingLifecycleStatus(meeting))) {
+  // Same rule as the join page and the waiting room knock: an idle personal
+  // room is open and gets a new session window, so its heartbeat works.
+  if (isJoinLifecycleClosed(getJoinLifecycleStatus(meeting))) {
     return { error: "ended", ok: false };
+  }
+  let lobbyEnabled = meeting.lobbyEnabled;
+  if (isPersonalRoomMeeting(meeting) && getMeetingLifecycleStatus(meeting) === "expired") {
+    // Revival applies the owner's saved waiting room setting; read it back so
+    // this request cannot slip past a waiting room it just turned on.
+    if (await reviveIdlePersonalRoomMeeting(meeting.id)) {
+      lobbyEnabled = (
+        await prisma.meeting.findUnique({ select: { lobbyEnabled: true }, where: { id: meeting.id } })
+      )?.lobbyEnabled ?? true;
+    }
   }
 
   const isOrganizer = meeting.organizerId === user.id;
@@ -84,7 +103,7 @@ export async function resolveMeetingCallAccess(
     meeting.meetingType === "webinar" && meeting.invites[0]?.isCoHost === true;
   const isHost = isOrganizer || isCoHost;
 
-  if (!isHost && meeting.lobbyEnabled) {
+  if (!isHost && lobbyEnabled) {
     const admission = meeting.admissionRequests[0]?.status ?? null;
 
     if (admission === "denied") {

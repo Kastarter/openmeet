@@ -1,12 +1,13 @@
 import "server-only";
 
+import * as XLSX from "xlsx";
 import { convertMessagingFile } from "@/lib/messaging/file-conversion";
 import { prisma } from "@/lib/prisma";
 import { openMeetingAttachmentObject } from "@/lib/storage";
 
 import type { FilePages } from "./file-pages";
 import { cleanPage, extractPdfPages } from "./pdf-text";
-import { fileExtension, filePreviewMode } from "./shared";
+import { attachmentTextKind, fileExtension } from "./shared";
 
 /**
  * The text of a meeting file on a Space card, page by page, for OpenMeet AI.
@@ -21,9 +22,9 @@ export { formatFilePages, type FilePages } from "./file-pages";
 
 
 const MAX_TOTAL_CHARS = 600_000;
+const SPREADSHEET_EXTENSIONS = new Set(["ods", "xls", "xlsx"]);
 const MAX_PAGE_CHARS = 20_000;
 const MAX_BYTES = 60 * 1024 * 1024;
-const TEXT_EXTENSIONS = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "log"]);
 
 export interface AttachmentRef {
   contentType: string;
@@ -38,15 +39,7 @@ async function readBytes(storageKey: string) {
   return new Uint8Array(await new Response(object.body as BodyInit).arrayBuffer());
 }
 
-/** Whether OpenMeet AI can read this file's words at all. */
-export function attachmentTextKind(attachment: Pick<AttachmentRef, "contentType" | "filename">) {
-  const mode = filePreviewMode(attachment.contentType, attachment.filename);
-  if (mode === "pdf") return "pdf" as const;
-  if (mode === "office") return "office" as const;
-  const extension = fileExtension(attachment.filename);
-  if (TEXT_EXTENSIONS.has(extension) || attachment.contentType.startsWith("text/")) return "text" as const;
-  return null;
-}
+export { attachmentTextKind };
 
 async function extract(attachment: AttachmentRef): Promise<FilePages> {
   const kind = attachmentTextKind(attachment);
@@ -58,6 +51,14 @@ async function extract(attachment: AttachmentRef): Promise<FilePages> {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(await readBytes(attachment.storageKey));
     pages = [cleanPage(text)];
     pageCount = 1;
+  } else if (SPREADSHEET_EXTENSIONS.has(fileExtension(attachment.filename))) {
+    // Read cells directly, one page per sheet: through a LibreOffice PDF, text
+    // wider than its column was cut ("Contract value" became "Contract v").
+    const workbook = XLSX.read(await readBytes(attachment.storageKey), { cellDates: true, type: "array" });
+    pages = workbook.SheetNames.map((name) =>
+      cleanPage(`Sheet: ${name}\n${XLSX.utils.sheet_to_csv(workbook.Sheets[name], { blankrows: false })}`),
+    );
+    pageCount = pages.length;
   } else {
     const bytes =
       kind === "pdf"

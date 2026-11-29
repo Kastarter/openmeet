@@ -257,3 +257,52 @@ test("guests may open only their own meeting's Space", () => {
   assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/threads/t1/comments", { guest: true }), true);
   assert.equal(scope.scopedApiAllowed("/api/meetings/abc/space/../../messaging", { guest: true }), false);
 });
+
+test("reviewing an AI suggestion closes the answers and scrolls the card to it", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const box = await readFile(new URL("../components/spaces/space-ai.tsx", import.meta.url), "utf8");
+  assert.match(box, /setOpen\(false\);\s*onShowItem\(entry\.itemId, entry\.suggestionId\);/u);
+  const shell = await readFile(new URL("../components/spaces/space-shell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /if \(suggestionId\) revealSuggestion\(itemId, suggestionId\);/u);
+  // Only the card's own scroller moves; scrollIntoView could shift the clipped canvas.
+  assert.doesNotMatch(shell.slice(shell.indexOf("function revealSuggestion"), shell.indexOf("function revealSuggestion") + 1500), /scrollIntoView/u);
+});
+
+test("Word and Excel files are readable by OpenMeet AI but still open as co-edited cards", async () => {
+  const { attachmentTextKind } = shared;
+  const docx = {
+    contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    filename: "Launch Review Agenda.docx",
+  };
+  const xlsx = {
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    filename: "Regions.xlsx",
+  };
+  // read_meeting_file used to say a .docx had "no readable text".
+  assert.equal(attachmentTextKind(docx), "office");
+  assert.equal(attachmentTextKind(xlsx), "office");
+  assert.equal(attachmentTextKind({ contentType: "application/octet-stream", filename: "notes.docx" }), "office");
+  assert.equal(attachmentTextKind({ contentType: "image/png", filename: "shot.png" }), null);
+  // Display is unchanged: they still become doc and sheet cards.
+  assert.equal(shared.filePreviewMode(docx.contentType, docx.filename), "none");
+});
+
+test("Save a version stores a restorable snapshot", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const route = await readFile(new URL("../app/api/meetings/[id]/space/items/[itemId]/export/route.ts", import.meta.url), "utf8");
+  // It used to store an export file that Version history could not restore.
+  assert.match(route, /if \(body\.saveOnly\) \{[\s\S]*?saveSnapshotVersion\(\{/u);
+});
+
+test("a new comment box takes focus after the card under the click", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const popover = await readFile(new URL("../components/spaces/comment-popover.tsx", import.meta.url), "utf8");
+  assert.match(popover, /if \(input && document\.activeElement !== input\) input\.focus\(\{ preventScroll: true \}\);/u);
+});
+
+test("spreadsheets are read cell by cell, not through a clipped PDF", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/spaces/file-text.ts", import.meta.url), "utf8");
+  // Through LibreOffice's PDF a header wider than its column read "Contract v".
+  assert.match(source, /SPREADSHEET_EXTENSIONS\.has\(fileExtension\(attachment\.filename\)\)[\s\S]*?XLSX\.utils\.sheet_to_csv/u);
+});

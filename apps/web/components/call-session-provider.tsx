@@ -30,6 +30,7 @@ import {
   Maximize2,
   PhoneOff,
 } from "lucide-react";
+import { currentCaptureOptions, rememberCaptureChoice } from "@/components/meeting/capture-options.mjs";
 import { useCompactDock } from "@/components/meeting/meeting-dock";
 import {
   useLiveCaptions,
@@ -1293,7 +1294,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       toast.info("Attendees listen in this webinar; the hosts speak.");
       return;
     }
-    void participant.setMicrophoneEnabled(next).catch(() => {
+    void participant.setMicrophoneEnabled(next, currentCaptureOptions(roomRef.current).audio).catch(() => {
       toast.error("Your microphone could not be turned on. Check the browser permission.");
     });
   }, []);
@@ -1311,7 +1312,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
       toast.info("Attendees listen in this webinar; the hosts speak.");
       return;
     }
-    void participant.setCameraEnabled(next).catch(() => {
+    void participant.setCameraEnabled(next, currentCaptureOptions(roomRef.current).video).catch(() => {
       toast.error("Your camera could not be turned on. Check the browser permission.");
     });
   }, []);
@@ -1873,7 +1874,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
               label: "Unmute",
               onClick: () => {
                 if (canPublishRef.current) {
-                  void local.setMicrophoneEnabled(true).catch(() => undefined);
+                  void local.setMicrophoneEnabled(true, currentCaptureOptions(room).audio).catch(() => undefined);
                 }
               },
             },
@@ -1969,21 +1970,17 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         const startAudioMuted = sessionRef.current?.startWithAudioMuted ?? false;
         const startVideoMuted = sessionRef.current?.startWithVideoMuted ?? false;
 
+        // The pre-join choice becomes the room's capture default. A track that
+        // starts muted is created later by a toggle, which reads the current
+        // choice (this one, or a device picked mid-call in Device settings)
+        // through currentCaptureOptions instead of opening the default device.
+        rememberCaptureChoice(room, { audioInput, noiseSuppression, videoInput });
+
         if (canPublish) {
+          const capture = currentCaptureOptions(room);
           await Promise.allSettled([
-            room.localParticipant.setMicrophoneEnabled(
-              !startAudioMuted,
-              {
-                autoGainControl: true,
-                deviceId: audioInput,
-                echoCancellation: true,
-                noiseSuppression,
-              },
-            ),
-            room.localParticipant.setCameraEnabled(
-              !startVideoMuted,
-              { deviceId: videoInput, resolution: VideoPresets.h720.resolution },
-            ),
+            room.localParticipant.setMicrophoneEnabled(!startAudioMuted, capture.audio),
+            room.localParticipant.setCameraEnabled(!startVideoMuted, capture.video),
           ]);
         }
 
@@ -2039,7 +2036,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const shouldFloat =
     Boolean(session) &&
     (viewMode === "minimized" ||
-      pathname !== session?.meetingPath ||
+      // usePathname() has no query string; a webinar's meetingPath does
+      // (/webinar/live?slug=…), so comparing them whole always floated the
+      // call and left the webinar stage empty.
+      pathname !== session?.meetingPath.split("?")[0] ||
       (!hasStageTarget && !connectionFailure));
 
   // Pages read this to leave room below their content for the floating call.

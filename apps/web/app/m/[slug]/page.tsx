@@ -8,11 +8,9 @@ import { getCurrentUser, requireCurrentUser, type CurrentUser } from "@/lib/auth
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import {
   getMeetingLifecycleStatus,
-  MEETING_EXPIRY_GRACE_MINUTES,
 } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
-import { ensurePersonalRoomMeeting } from "@/lib/personal-room";
-import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
+import { ensurePersonalRoomMeeting, reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
 import { recordingPlaybackPath } from "@/lib/recording-playback.mjs";
 import {
   buildNotesTemplateOptions,
@@ -165,38 +163,8 @@ async function reviveExpiredPersonalRoomMeeting(
     return meeting;
   }
 
-  const now = new Date();
-  await prisma.$transaction(async (transaction) => {
-    // Personal-room URLs are stable aliases for one reusable row. Revive only
-    // derived idle expiry; explicit end/cancellation remains terminal, and the
-    // stable meeting id preserves notes, recordings, invites, and transcripts.
-    const revivedCount = await transaction.$executeRaw`
-      UPDATE "Meeting" AS meeting
-      SET
-        "createdAt" = ${now},
-        "lastActiveAt" = NULL
-      FROM "User" AS organizer
-      WHERE meeting."id" = ${meeting.id}
-        AND organizer."id" = meeting."organizerId"
-        AND organizer."personalRoomSlug" = meeting."slug"
-        AND meeting."cancelledAt" IS NULL
-        AND meeting."endedAt" IS NULL
-        AND ${now} > GREATEST(
-          COALESCE(meeting."scheduledAt", meeting."createdAt")
-            + (meeting."durationMinutes" + ${MEETING_EXPIRY_GRACE_MINUTES})
-              * INTERVAL '1 minute',
-          COALESCE(
-            meeting."lastActiveAt"
-              + ${MEETING_EXPIRY_GRACE_MINUTES} * INTERVAL '1 minute',
-            '-infinity'::timestamptz
-          )
-        )
-    `;
-
-    if (revivedCount > 0) {
-      await projectMeetingSearchDocumentBestEffort(transaction, meeting.id);
-    }
-  });
+  // Personal-room URLs are stable aliases for one reusable row.
+  await reviveIdlePersonalRoomMeeting(meeting.id);
 
   // Another request may have won the atomic revival, so always re-read the row.
   return queryMeetingPageData(meeting.slug, user);

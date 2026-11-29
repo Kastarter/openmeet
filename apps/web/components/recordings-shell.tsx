@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -98,7 +99,7 @@ function formatDuration(seconds: number | null) {
 }
 
 function recordingDate(recording: RecordingSummary) {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+  return new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { dateStyle: "medium" }).format(
     new Date(recording.scheduledAt ?? recording.createdAt),
   );
 }

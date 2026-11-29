@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { isPersonalRoomMeeting, personalRoomSessionKey } from "@/lib/meeting-lifecycle.mjs";
 import { createParticipantJoinedNotification } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
 
@@ -110,7 +111,14 @@ export async function POST(
   }
 
   const meeting = await prisma.meeting.findFirst({
-    select: { id: true, slug: true, title: true },
+    select: {
+      callGeneration: true,
+      createdAt: true,
+      id: true,
+      organizer: { select: { personalRoomSlug: true } },
+      slug: true,
+      title: true,
+    },
     where: {
       cancelledAt: null,
       endedAt: null,
@@ -125,6 +133,8 @@ export async function POST(
   try {
     const notification = await prisma.$transaction((transaction) =>
       createParticipantJoinedNotification(transaction, {
+        // A personal room is one reusable row: notify once per call session.
+        callSessionKey: isPersonalRoomMeeting(meeting) ? personalRoomSessionKey(meeting) : null,
         meetingId: meeting.id,
         meetingSlug: meeting.slug,
         meetingTitle: meeting.title,

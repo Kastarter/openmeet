@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { useSyncExternalStore } from "react";
 
 const FORMAT: Intl.DateTimeFormatOptions = {
@@ -27,10 +28,10 @@ export function LocalDateTime({ iso }: { iso: string }) {
 
 function formatLocal(iso: string) {
   const date = new Date(iso);
-  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+  const zone = new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { timeZoneName: "short" })
     .formatToParts(date)
     .find((part) => part.type === "timeZoneName")?.value;
-  return `${new Intl.DateTimeFormat(undefined, FORMAT).format(date)}${zone ? ` ${zone}` : ""}`;
+  return `${new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, FORMAT).format(date)}${zone ? ` ${zone}` : ""}`;
 }
 
 function formatUtc(iso: string) {
