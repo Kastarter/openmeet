@@ -6,6 +6,7 @@ export const NOTIFICATION_TYPES = Object.freeze([
   "mention",
   "ai_notes_ready",
   "action_item_assigned",
+  "call_invite",
 ]);
 
 export const EMAIL_NOTIFICATION_TYPES = Object.freeze([

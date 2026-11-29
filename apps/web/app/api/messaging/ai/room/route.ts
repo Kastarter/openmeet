@@ -32,6 +32,8 @@ export async function POST(request: Request) {
       user,
       stringInput(body, "text", { max: 5_000 }),
       stringInput(body, "conversationId", { max: 200, optional: true }) || undefined,
+      // Closing the request (Stop in the app) ends the reply where it is.
+      request.signal,
     );
     return messagingJson({ data: result, ok: true }, { status: 201 });
   }, {

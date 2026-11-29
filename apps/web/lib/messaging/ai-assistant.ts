@@ -1152,12 +1152,21 @@ async function runToolBeforeDeadline(
   }
 }
 
+/** Thrown when the person stopped the reply; the caller keeps what streamed so far. */
+export class AssistantStoppedError extends Error {
+  constructor() {
+    super("The reply was stopped.");
+    this.name = "AssistantStoppedError";
+  }
+}
+
 export async function runAssistantConversation(
   {
     conversation,
     latestText,
     onText,
     priorTurns,
+    signal,
     user,
     workspaceContext = EMPTY_ASSISTANT_WORKSPACE_CONTEXT,
   }: {
@@ -1169,6 +1178,8 @@ export async function runAssistantConversation(
      */
     onText?: (text: string) => void;
     priorTurns: AssistantConversationTurn[];
+    /** The person pressed Stop (their request was aborted): end the turn now. */
+    signal?: AbortSignal;
     user: AssistantConversationUser;
     workspaceContext?: AssistantWorkspaceContext;
   },
@@ -1228,8 +1239,11 @@ export async function runAssistantConversation(
     );
     if (timeout <= 0) throw deadlineError();
 
+    if (signal?.aborted) throw new AssistantStoppedError();
     const controller = new AbortController();
     const abortTimeout = setTimeout(() => controller.abort(), timeout);
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
     try {
       return await createMessage({
         maxTokens: 1_600,
@@ -1240,8 +1254,12 @@ export async function runAssistantConversation(
         tier: "quality",
         ...(allowTools ? { tools: assistantTools } : {}),
       });
+    } catch (error) {
+      if (signal?.aborted) throw new AssistantStoppedError();
+      throw error;
     } finally {
       clearTimeout(abortTimeout);
+      signal?.removeEventListener("abort", stop);
     }
   };
 
@@ -1250,7 +1268,7 @@ export async function runAssistantConversation(
     try {
       response = await requestModel(true);
     } catch (error) {
-      if (error instanceof MessagingError) throw error;
+      if (error instanceof MessagingError || error instanceof AssistantStoppedError) throw error;
       if (deadlineAt - now() <= FINAL_RESPONSE_RESERVE_MS) break;
       throw error;
     }

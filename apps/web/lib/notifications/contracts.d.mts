@@ -6,6 +6,7 @@ export const NOTIFICATION_TYPES: readonly [
   "mention",
   "ai_notes_ready",
   "action_item_assigned",
+  "call_invite",
 ];
 export const EMAIL_NOTIFICATION_TYPES: readonly [
   "ai_notes_ready",

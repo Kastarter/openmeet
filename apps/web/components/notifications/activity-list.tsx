@@ -16,6 +16,7 @@ import {
   CalendarX,
   Clock,
   ListChecks,
+  Phone,
   Sparkles,
   UserPlus,
 } from "lucide-react";
@@ -61,7 +62,7 @@ const GROUPED_TYPES = new Set([
   "meeting_starting_soon",
 ]);
 // Things a person asked of you, listed above system updates while unread.
-const NEEDS_YOU_TYPES = new Set(["action_item_assigned", "meeting_invited", "mention"]);
+const NEEDS_YOU_TYPES = new Set(["action_item_assigned", "call_invite", "meeting_invited", "mention"]);
 
 /** Newest-first items, with repeats of a grouped type for the same place merged. */
 export function groupActivity(items: NotificationItemData[]) {
@@ -95,6 +96,7 @@ export function groupActivity(items: NotificationItemData[]) {
 const TYPE_ICONS: Record<string, ReactNode> = {
   action_item_assigned: <ListChecks />,
   ai_notes_ready: <Sparkles />,
+  call_invite: <Phone />,
   meeting_cancelled: <CalendarX />,
   meeting_invited: <CalendarPlus />,
   meeting_participant_joined: <UserPlus />,

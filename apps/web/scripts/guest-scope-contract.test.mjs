@@ -100,6 +100,7 @@ const GUEST_APIS = new Set([
   "/api/meetings/placeholder-id/space/files",
   "/api/meetings/placeholder-id/space/items",
   "/api/meetings/placeholder-id/space/items/placeholder-id",
+  "/api/meetings/placeholder-id/space/items/placeholder-id/content",
   "/api/meetings/placeholder-id/space/items/placeholder-id/export",
   "/api/meetings/placeholder-id/space/items/placeholder-id/file",
   "/api/meetings/placeholder-id/space/people",

@@ -6,12 +6,16 @@ import {
   readMessagingJson,
   stringInput,
 } from "@/lib/messaging/http";
+import { after } from "next/server";
 import {
   listMessagingMessagesAround,
   listMessagingMessages,
   createMessagingMentionNotifications,
+  resolveDirectMessagePushRecipients,
   sendMessagingMessage,
 } from "@/lib/messaging/service";
+import { pushDirectMessageBestEffort } from "@/lib/push/service";
+import { displayMentionText } from "@/lib/messaging/system-names";
 import { scheduleAgentTriggers } from "@/lib/agents/after-message";
 import { checkMeetingAgentAsk, startMeetingAgentRun } from "@/lib/meeting-agent/service";
 
@@ -74,6 +78,22 @@ export async function POST(request: Request, context: RoomRouteContext) {
       // let the dedupe key make a later repair safe instead of encouraging a resend.
       console.error("Could not create mention notifications:", error);
     }
+    // Phones of the other people in a DM; after the response so sending stays fast.
+    after(async () => {
+      try {
+        const recipientUserIds = await resolveDirectMessagePushRecipients(user, roomId, text);
+        if (recipientUserIds.length === 0) return;
+        await pushDirectMessageBestEffort({
+          messageId: message.id,
+          recipientUserIds,
+          roomId,
+          senderName: user.name,
+          text: await displayMentionText(text),
+        });
+      } catch (error) {
+        console.error("Could not push a direct message:", error);
+      }
+    });
     return messagingJson({ data: { agent, message }, ok: true }, { status: 201 });
   }, { write: true });
 }

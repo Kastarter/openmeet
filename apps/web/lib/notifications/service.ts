@@ -8,6 +8,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { enqueueNotificationEmailOutboxJob } from "@/lib/meeting-email-outbox";
 import { messagePermalinkPath } from "@/lib/messaging/permalink";
+import { pushNotificationsBestEffort } from "@/lib/push/service";
 import {
   isNotificationType,
   normalizeNotificationEmail,
@@ -352,6 +353,51 @@ export async function createMentionNotifications(
   return created.filter(Boolean).length;
 }
 
+/**
+ * "<caller> is calling you" for the other people in a direct message when a
+ * call starts there. Pushed to their phones right after the commit.
+ */
+export async function createCallInviteNotificationsBestEffort({
+  actor,
+  meeting,
+  mode,
+  recipientIds,
+  roomId,
+}: {
+  actor: { id: string; name: string };
+  meeting: { href: string; id: string };
+  mode: "audio" | "video";
+  recipientIds: string[];
+  roomId: string;
+}) {
+  const type = "call_invite" as const;
+  const recipients = [...new Set(recipientIds)].filter((id) => id && id !== actor.id);
+  if (recipients.length === 0) return 0;
+  try {
+    const created = await prisma.$transaction((transaction) =>
+      Promise.all(
+        recipients.map((userId) =>
+          createNotification(transaction, {
+            body: mode === "audio" ? "Audio call. Tap to join." : "Video call. Tap to join.",
+            dedupeKey: notificationDedupeKey(type, meeting.id, userId),
+            href: meeting.href,
+            meta: { actorId: actor.id, meetingId: meeting.id, mode, roomId },
+            title: `${actor.name} is calling you`,
+            type,
+            userId,
+          }),
+        ),
+      ),
+    );
+    const keys = created.flatMap((row) => (row?.dedupeKey ? [row.dedupeKey] : []));
+    await pushNotificationsBestEffort(keys);
+    return keys.length;
+  } catch (error) {
+    console.error(`Could not create call invite notifications for meeting ${meeting.id}:`, error);
+    return 0;
+  }
+}
+
 export async function createStartingSoonNotifications({
   limit = 100,
   now = new Date(),
@@ -444,6 +490,8 @@ export async function createStartingSoonNotifications({
   let created = 0;
   let emailsEnqueued = 0;
   let calendarOccurrences = 0;
+  // Filled inside each transaction; pushed once all of them committed.
+  const createdDedupeKeys: string[] = [];
 
   for (const candidate of meetings) {
     const result = await prisma.$transaction(async (transaction) => {
@@ -517,6 +565,7 @@ export async function createStartingSoonNotifications({
         }
 
         transactionCreated += 1;
+        if (notification.dedupeKey) createdDedupeKeys.push(notification.dedupeKey);
 
         if (recipient.emailNotificationsEnabled) {
           await enqueueNotificationEmailOutboxJob(transaction, {
@@ -674,6 +723,7 @@ export async function createStartingSoonNotifications({
           }
 
           transactionCreated += 1;
+          if (notification.dedupeKey) createdDedupeKeys.push(notification.dedupeKey);
 
           if (recipient.emailNotificationsEnabled) {
             await enqueueNotificationEmailOutboxJob(transaction, {
@@ -698,6 +748,8 @@ export async function createStartingSoonNotifications({
     emailsEnqueued += result.emailsEnqueued;
     calendarOccurrences += result.occurrences;
   }
+
+  await pushNotificationsBestEffort(createdDedupeKeys);
 
   return {
     calendarEvents: calendarCandidates.length,

@@ -91,8 +91,10 @@ import { messagePermalinkPath } from "@/lib/messaging/permalink";
 import {
   extractMentionUsernames,
   isRoomNotificationSuppressed,
+  notificationDedupeKey,
 } from "@/lib/notifications/contracts.mjs";
 import { createMentionNotifications } from "@/lib/notifications/service";
+import { pushNotificationsBestEffort } from "@/lib/push/service";
 import { prisma } from "@/lib/prisma";
 import {
   displayMentionText,
@@ -507,6 +509,10 @@ function streamAiReply(
       return messageId
         ? client.updateMessage(credentials, roomId, messageId, text)
         : client.sendMessage(credentials, roomId, text);
+    },
+    /** The reply text streamed so far. */
+    text() {
+      return latest;
     },
     write(text: string) {
       latest = text;
@@ -1397,6 +1403,7 @@ export async function sendAiConversationMessage(
   actor: MessagingActor,
   text: string,
   conversationId?: string,
+  signal?: AbortSignal,
 ) {
   const normalized = normalizeMessagingAiConversationText(text);
 
@@ -1467,12 +1474,14 @@ export async function sendAiConversationMessage(
       let replyText: string;
       let turnArtifacts = { draftIds: [] as string[], proposalIds: [] as string[] };
       const streamed = streamAiReply(context.client, assistantCredentials, room.id);
+      const assistant = await import("@/lib/messaging/ai-assistant");
       try {
-        const { runAssistantConversation } = await import("@/lib/messaging/ai-assistant");
+        const { runAssistantConversation } = assistant;
         const result = await runAssistantConversation({
           conversation: { id: conversation.id, title: conversation.title },
           latestText: normalized,
           onText: streamed.write,
+          signal,
           priorTurns: history.messages
             .filter((message) => message.id !== userMessage.id)
             .map((message) => ({
@@ -1495,14 +1504,23 @@ export async function sendAiConversationMessage(
         replyText = result.text;
         turnArtifacts = result.artifacts;
       } catch (error) {
-        await streamed.discard();
-        if (error instanceof MessagingError) throw error;
-        throw new MessagingError(
-          "The AI conversation is unavailable right now. Try again.",
-          503,
-          "messaging_ai_unavailable",
-          { cause: error },
-        );
+        // Stop keeps what already streamed, marked as stopped; nothing streamed
+        // yet means there is no reply to keep.
+        if (error instanceof assistant.AssistantStoppedError && streamed.text().trim()) {
+          replyText = `${streamed.text().trim()}\n\n_Stopped._`;
+        } else {
+          await streamed.discard();
+          if (error instanceof assistant.AssistantStoppedError) {
+            throw new MessagingError("The reply was stopped.", 409, "messaging_ai_stopped");
+          }
+          if (error instanceof MessagingError) throw error;
+          throw new MessagingError(
+            "The AI conversation is unavailable right now. Try again.",
+            503,
+            "messaging_ai_unavailable",
+            { cause: error },
+          );
+        }
       }
 
       const sentAssistantMessage = await streamed.finish(replyText);
@@ -1784,16 +1802,63 @@ export async function createMessagingMentionNotifications(
 
   // The body is shown as plain text, so generated usernames become names.
   const displayText = await displayMentionText(text);
-  return prisma.$transaction((transaction) =>
+  const notified = targets.filter((target): target is { id: string } => Boolean(target));
+  const created = await prisma.$transaction((transaction) =>
     createMentionNotifications(transaction, {
       actorId: actor.id,
       actorName: actor.name,
       messageId: message.id,
       roomId,
-      targets: targets.filter((target): target is { id: string } => Boolean(target)),
+      targets: notified,
       text: displayText,
     }),
   );
+  // After the commit; each row is claimed once, so older duplicates never re-push.
+  await pushNotificationsBestEffort(
+    notified
+      .filter((target) => target.id !== actor.id)
+      .map((target) => notificationDedupeKey("mention", message.id, target.id)),
+  );
+  return created;
+}
+
+/**
+ * Who gets a phone push for a direct message: the other people in the DM,
+ * except anyone who muted it ("nothing") and anyone @mentioned in it (the
+ * mention push covers them). Guests and deactivated accounts never.
+ */
+export async function resolveDirectMessagePushRecipients(
+  actor: MessagingActor,
+  roomId: string,
+  text: string,
+): Promise<string[]> {
+  const { rooms } = await listMessagingRooms(actor);
+  const room = rooms.find((candidate) => candidate.id === roomId);
+  if (!room || room.kind !== "direct" || room.peerUserIds.length === 0) return [];
+  const mentioned = new Set(extractMentionUsernames(text));
+  const peers = await prisma.user.findMany({
+    select: { email: true, id: true, messagingIdentity: { select: { rcUsername: true } }, name: true },
+    take: 20,
+    where: {
+      deactivatedAt: null,
+      email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
+      id: { not: actor.id },
+      messagingIdentity: { rcUserId: { in: room.peerUserIds } },
+    },
+  });
+  const recipients = await mapWithConcurrency(peers, 4, async (peer) => {
+    if (peer.messagingIdentity && mentioned.has(peer.messagingIdentity.rcUsername.toLowerCase())) return null;
+    try {
+      const peerContext = await getMessagingUserSession(peer);
+      const peerRoom = (await roomsForContext(peerContext)).find((candidate) => candidate.id === roomId);
+      if (!peerRoom || isRoomNotificationSuppressed(peerRoom.notificationPreference.level)) return null;
+    } catch (error) {
+      console.warn(`Could not resolve Rocket.Chat notification preference for ${peer.id}:`, error);
+      return null;
+    }
+    return peer.id;
+  });
+  return recipients.filter((id): id is string => Boolean(id));
 }
 
 interface MessagingUploadInput {

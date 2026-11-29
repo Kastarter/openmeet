@@ -23,6 +23,7 @@ import {
   listMessagingRooms,
   sendMessagingMessage,
 } from "@/lib/messaging/service";
+import { createCallInviteNotificationsBestEffort } from "@/lib/notifications/service";
 import { prisma } from "@/lib/prisma";
 import { RATE_LIMIT_POLICIES, refundRateLimit } from "@/lib/rate-limit";
 import {
@@ -61,7 +62,7 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
     const peers =
       room.kind === "direct" && room.peerUserIds.length > 0
         ? await prisma.user.findMany({
-            select: { email: true, name: true },
+            select: { email: true, id: true, name: true },
             where: {
               deactivatedAt: null,
               email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
@@ -160,6 +161,15 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
         // check immediately before Rocket.Chat publication.
         return sendMessagingMessage(user, roomId, meetingMessage);
       },
+    });
+
+    // The people called from a DM see "<caller> is calling you" (ledger + push).
+    await createCallInviteNotificationsBestEffort({
+      actor: { id: user.id, name: user.name },
+      meeting: { href: meetingPath, id: meeting.id },
+      mode,
+      recipientIds: peers.map((peer) => peer.id),
+      roomId,
     });
 
     return messagingJson(

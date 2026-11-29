@@ -28,10 +28,13 @@ model User {
   recordingDefaultEnabled Boolean                 @default(true)
   aiNotesDefaultEnabled   Boolean                 @default(true)
   emailNotificationsEnabled Boolean               @default(true)
+  /// Mobile push categories the person turned off ({ dm, mention, call, meeting }: false). Null = all on.
+  pushPreferences         Json?
   preferredLanguage       String                  @default("en")
   calendarWorkingHours    Json?
   deactivatedAt           DateTime?               @db.Timestamptz(3)
   sessions                Session[]
+  mobilePushDevices       MobilePushDevice[]
   accounts                Account[]
   memberships             Membership[]
   externalIdentities      ExternalIdentity[]
@@ -82,9 +85,31 @@ model Session {
   userAgent String?
   userId    String
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mobilePushDevices MobilePushDevice[]
 
   @@index([userId])
+}
+
+/// An Expo push token of the mobile app, bound to the Better Auth session that
+/// registered it: signing out (or revoking the session) deletes the row, so a
+/// phone never gets pushes for an account it is no longer signed in to.
+model MobilePushDevice {
+  id         String    @id @default(cuid())
+  userId     String
+  sessionId  String
+  token      String    @unique @db.VarChar(255)
+  platform   String    @db.VarChar(16)
+  appVersion String?   @db.VarChar(32)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+  lastPushAt DateTime? @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
 }
 
 model Account {
@@ -562,6 +587,8 @@ model Notification {
   href      String    @db.VarChar(1000)
   readAt    DateTime? @db.Timestamptz(3)
   emailedAt DateTime? @db.Timestamptz(3)
+  /// Set when the mobile push for this notification was claimed (sent once).
+  pushedAt  DateTime? @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @db.Timestamptz(3)
   meta      Json?
   dedupeKey String?   @unique @db.VarChar(255)
