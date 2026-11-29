@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ApiError, createApiClient, fallbackMessage, type ApiClient, type HealthResponse, type SignInProvider } from "./api";
 import { clearAuthStorage, createOpenMeetAuthClient, type OpenMeetAuthClient } from "./auth-client";
 import {
+  claimFreshInstall,
   loadLastEmail,
   loadServerUrl,
   loadStoredUser,
@@ -67,6 +68,24 @@ async function fetchHealth(url: string): Promise<HealthResponse> {
   }
 }
 
+const SESSION_CHECK_TIMEOUT_MS = 12_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ApiError("timeout", fallbackMessage("timeout"))), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 function methodsFrom(health: HealthResponse): SignInMethods {
   if (!health.signIn) return LEGACY_METHODS;
   return {
@@ -111,6 +130,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // A reinstall starts signed out (the Keychain outlives the app on iOS).
+      if (await claimFreshInstall()) await Promise.all([clearAuthStorage(), saveStoredUser(null)]);
       const [saved, storedUser, email] = await Promise.all([loadServerUrl(), loadStoredUser(), loadLastEmail()]);
       if (cancelled) return;
       setServerUrl(saved);
@@ -128,7 +149,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         .catch(() => undefined);
 
       try {
-        const { data, error } = await client.getSession();
+        // Without a stored user the splash waits on this answer; a stalled
+        // network must not hold it forever.
+        const { data, error } = await withTimeout(client.getSession(), SESSION_CHECK_TIMEOUT_MS);
         if (cancelled) return;
         if (data?.user) {
           await markSignedIn(saved, toUser(data.user));

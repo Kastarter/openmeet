@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
@@ -45,6 +46,24 @@ export interface StoredUser {
   id: string;
   image?: string | null;
   name: string;
+}
+
+const INSTALL_MARKER_KEY = "openmeet-install-marker";
+
+/**
+ * True on the first launch after an install. The Keychain (SecureStore)
+ * survives uninstalling on iOS, AsyncStorage does not: without this check a
+ * reinstalled app opened straight into the previous person's session.
+ */
+export async function claimFreshInstall(): Promise<boolean> {
+  try {
+    if (await AsyncStorage.getItem(INSTALL_MARKER_KEY)) return false;
+    await AsyncStorage.setItem(INSTALL_MARKER_KEY, "1");
+    return true;
+  } catch {
+    // Storage unreadable: keep the session rather than sign out on every launch.
+    return false;
+  }
 }
 
 /** The signed-in person, so a cold start (or an offline one) opens straight into the app. */
