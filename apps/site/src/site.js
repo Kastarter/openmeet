@@ -200,3 +200,31 @@
       .catch(() => {});
   }
 })();
+
+// A closer look: filters and the full-size viewer.
+(() => {
+  const filters = [...document.querySelectorAll(".filter")];
+  const cards = [...document.querySelectorAll(".gcard")];
+  for (const filter of filters) {
+    filter.addEventListener("click", () => {
+      const value = filter.dataset.filter;
+      filters.forEach((other) => other.setAttribute("aria-pressed", String(other === filter)));
+      cards.forEach((card) => {
+        card.hidden = value !== "all" && card.dataset.cat !== value;
+      });
+    });
+  }
+  const dialog = document.getElementById("zoom");
+  const image = document.getElementById("zoom-img");
+  if (!dialog || !image || typeof dialog.showModal !== "function") return;
+  for (const button of document.querySelectorAll(".gcard-zoom")) {
+    button.addEventListener("click", () => {
+      image.src = button.dataset.zoom;
+      image.alt = button.dataset.zoomAlt || "";
+      dialog.showModal();
+    });
+  }
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+})();

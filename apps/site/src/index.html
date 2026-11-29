@@ -60,14 +60,12 @@
     <!-- Hero: the headline, then a working OpenMeet window. -->
     <section class="hero" id="top" aria-labelledby="hero-title">
       <div class="wrap hero-head">
-        <h1 id="hero-title" class="hero-title">Meetings, chat and AI notes, running on your own server.</h1>
-        <div class="hero-side">
+        <h1 id="hero-title" class="hero-title"><span>Meetings, chat and AI notes.</span><span class="hero-title-soft">On your own server.</span></h1>
           <p class="hero-lede">One app for team chat, video calls with live captions, notes written from the call, and a shared canvas for every meeting. Open source under AGPL-3.0, installed on a server you control with one command.</p>
           <div class="hero-ctas">
             <a class="button button-primary" href="#install">Self-host in one command</a>
             <a class="button button-quiet" href="#apps">Download the app</a>
           </div>
-        </div>
       </div>
 
       <div class="wrap">
@@ -356,6 +354,97 @@
       </div>
     </section>
 
+    <!-- A closer look: real screenshots, each opens full size -->
+    <section class="section gallery" id="gallery" aria-labelledby="gallery-title">
+      <div class="wrap gallery-layout">
+        <div class="gallery-side">
+          <h2 id="gallery-title" class="h2">
+            <span class="line-solid">Real screens.</span>
+            <span class="line-soft">Demo data.</span>
+          </h2>
+          <p class="lede">Every image here is the app running a seeded demo workspace. Nothing is a mockup. Open any screen to see it full size.</p>
+          <a class="button button-primary" href="/docs/">Read the feature list</a>
+          <div class="filters" role="group" aria-label="Filter screens">
+            <button type="button" class="filter" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="filter" data-filter="chat" aria-pressed="false">Chat</button>
+            <button type="button" class="filter" data-filter="meetings" aria-pressed="false">Meetings</button>
+            <button type="button" class="filter" data-filter="ai" aria-pressed="false">AI and agents</button>
+            <button type="button" class="filter" data-filter="plan" aria-pressed="false">Calendar</button>
+          </div>
+        </div>
+        <ul class="gallery-grid">
+          <li class="gcard" data-cat="chat">
+            <button type="button" class="gcard-zoom" data-zoom="images/file-preview.png" data-zoom-alt="File viewer showing a PDF next to its thread" aria-label="View File viewer full size"><img src="images/file-preview.png" width="1440" height="900" loading="lazy" alt="File viewer showing a PDF next to its thread"></button>
+            <a class="gcard-body" href="/docs/using/chat/">
+            <span class="gcard-title">File viewer</span>
+            <span class="gcard-text">PDFs, Office files, video and code open in the browser. Office files convert on your server.</span>
+            <span class="gcard-foot"><span>Chat</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="chat">
+            <button type="button" class="gcard-zoom" data-zoom="images/call-card.png" data-zoom-alt="An ended call card in a DM with a Notes link" aria-label="View Call cards full size"><img src="images/call-card.png" width="1095" height="480" loading="lazy" alt="An ended call card in a DM with a Notes link"></button>
+            <a class="gcard-body" href="/docs/using/chat/">
+            <span class="gcard-title">Call cards</span>
+            <span class="gcard-text">A call posts a card in the conversation. When it ends, the card opens the notes.</span>
+            <span class="gcard-foot"><span>Chat</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="chat">
+            <button type="button" class="gcard-zoom" data-zoom="images/chat-dark.png" data-zoom-alt="Chat in the dark theme" aria-label="View Light and dark full size"><img src="images/chat-dark.png" width="1440" height="900" loading="lazy" alt="Chat in the dark theme"></button>
+            <a class="gcard-body" href="https://github.com/Kastarter/openmeet#light-and-dark-desktop-and-phone">
+            <span class="gcard-title">Light and dark</span>
+            <span class="gcard-text">Every screen works in both themes and down to 390px wide.</span>
+            <span class="gcard-foot"><span>Chat</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="meetings">
+            <button type="button" class="gcard-zoom" data-zoom="images/recording.png" data-zoom-alt="A call with the REC badge and the Recording indicator" aria-label="View Recording full size"><img src="images/recording.png" width="1440" height="900" loading="lazy" alt="A call with the REC badge and the Recording indicator"></button>
+            <a class="gcard-body" href="/docs/using/meetings/">
+            <span class="gcard-title">Recording</span>
+            <span class="gcard-text">Hosts record from the More menu. Everyone sees the REC badge, and the file plays from the notes.</span>
+            <span class="gcard-foot"><span>Meetings</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="ai">
+            <button type="button" class="gcard-zoom" data-zoom="images/meeting-ai.png" data-zoom-alt="Meeting AI answering a question about the call" aria-label="View Meeting AI full size"><img src="images/meeting-ai.png" width="1440" height="900" loading="lazy" alt="Meeting AI answering a question about the call"></button>
+            <a class="gcard-body" href="/docs/using/meetings/">
+            <span class="gcard-title">Meeting AI</span>
+            <span class="gcard-text">A private panel in the call that answers from what was said and cites the lines it used.</span>
+            <span class="gcard-foot"><span>AI and agents</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="ai">
+            <button type="button" class="gcard-zoom" data-zoom="images/openmeet-ai.png" data-zoom-alt="An OpenMeet AI thread answering from chat and meeting notes" aria-label="View OpenMeet AI full size"><img src="images/openmeet-ai.png" width="1440" height="900" loading="lazy" alt="An OpenMeet AI thread answering from chat and meeting notes"></button>
+            <a class="gcard-body" href="/docs/using/openmeet-ai/">
+            <span class="gcard-title">OpenMeet AI</span>
+            <span class="gcard-text">Searches your messages, meetings, notes and calendar. It asks before it sends anything.</span>
+            <span class="gcard-foot"><span>AI and agents</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="ai">
+            <button type="button" class="gcard-zoom" data-zoom="images/agents.png" data-zoom-alt="The agents directory" aria-label="View Agents full size"><img src="images/agents.png" width="1440" height="900" loading="lazy" alt="The agents directory"></button>
+            <a class="gcard-body" href="/docs/agents/">
+            <span class="gcard-title">Agents</span>
+            <span class="gcard-text">Build one without code, connect your own over signed webhooks, or use OpenMeet over MCP.</span>
+            <span class="gcard-foot"><span>AI and agents</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+          <li class="gcard" data-cat="plan">
+            <button type="button" class="gcard-zoom" data-zoom="images/calendar.png" data-zoom-alt="Week view of the calendar" aria-label="View Calendar full size"><img src="images/calendar.png" width="1440" height="900" loading="lazy" alt="Week view of the calendar"></button>
+            <a class="gcard-body" href="/docs/using/calendar/">
+            <span class="gcard-title">Calendar</span>
+            <span class="gcard-text">Day, week, month and list views, recurring events, availability and time zones.</span>
+            <span class="gcard-foot"><span>Calendar</span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></span>
+          </a>
+          </li>
+        </ul>
+      </div>
+      <dialog class="zoom" id="zoom" aria-label="Screenshot">
+        <form method="dialog"><button class="zoom-close" aria-label="Close">&times;</button></form>
+        <img alt="" id="zoom-img">
+      </dialog>
+    </section>
+
     <!-- Agents -->
     <section class="section" id="agents" aria-labelledby="agents-title">
       <div class="wrap agents">
@@ -558,16 +647,6 @@
       </div>
     </section>
 
-    <!-- Closing -->
-    <section class="section section-end" aria-labelledby="end-title">
-      <div class="wrap end">
-        <h2 id="end-title" class="h2">Run your first standup on your own server today.</h2>
-        <div class="end-ctas">
-          <a class="button button-primary" href="#install">Self-host in one command</a>
-          <a class="button button-quiet" href="/docs/self-hosting/local-test/">Try the full stack locally</a>
-        </div>
-      </div>
-    </section>
   </main>
 
   <footer class="footer">
