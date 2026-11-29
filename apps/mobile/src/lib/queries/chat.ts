@@ -37,6 +37,7 @@ import {
   type ThreadMessages,
 } from "../chat/message-cache";
 import { rankCandidates } from "../chat/mentions";
+import { isSendInFlight, markSendInFlight, sendScope } from "../chat/send-queue";
 import { uploadChatFile } from "../chat/upload";
 import { roomTitle } from "../format";
 import { queryKeys } from "../query/keys";
@@ -176,6 +177,7 @@ export function useSendThreadReply(roomId: string, threadId: string) {
     mutationFn: ({ text }: SendVariables) =>
       api.post<SendMessageResponse>(`${roomPath(roomId)}/threads/${encodeURIComponent(threadId)}`, { text }).then((response) => response.data.message),
     onMutate: async ({ clientId, text }) => {
+      markSendInFlight(clientId, true);
       await queryClient.cancelQueries({ queryKey: key });
       const pending = pendingMessage(queryClient, { clientId, roomId, text, threadId });
       queryClient.setQueryData<ThreadMessages>(key, (current) => (current ? { ...current, ...addPending(current, pending) } : current));
@@ -193,12 +195,14 @@ export function useSendThreadReply(roomId: string, threadId: string) {
         return thread?.parent ? updateMessage(withReply, threadId, { replyCount: thread.parent.replyCount }) : withReply;
       });
     },
+    onSettled: (_data, _error, { clientId }) => markSendInFlight(clientId, false),
+    scope: sendScope(roomId, threadId),
   });
 
   return {
     ...mutation,
     retry: (message: CachedMessage) => {
-      if (message.local) mutation.mutate({ clientId: message.local.clientId, text: message.text });
+      if (message.local && !isSendInFlight(message.local.clientId)) mutation.mutate({ clientId: message.local.clientId, text: message.text });
     },
     send: (text: string) => mutation.mutate({ clientId: createClientId(), text }),
   };
@@ -270,7 +274,9 @@ export function useDeleteMessage(roomId: string) {
   return useMutation({
     mutationFn: ({ message }: { message: CachedMessage }) =>
       message.local ? Promise.resolve(null) : api.delete(`${roomPath(roomId)}/messages/${encodeURIComponent(message.id)}`),
-    onMutate: ({ message }) => {
+    onMutate: async ({ message }) => {
+      // A fetch already in flight would bring the message back.
+      await queryClient.cancelQueries({ exact: true, queryKey: queryKeys.rooms.messages(roomId) });
       const snapshot = {
         room: queryClient.getQueryData<RoomMessages>(queryKeys.rooms.messages(roomId)),
         threads: queryClient.getQueriesData<ThreadMessages>({ queryKey: queryKeys.rooms.threads(roomId) }),
@@ -301,6 +307,8 @@ export function useToggleReaction(roomId: string) {
     onError: (_error, { emoji, messageId, react }, context) => {
       writeEverywhere(queryClient, roomId, (current) => applyReaction(current, messageId, emoji, context?.username ?? "", !react));
     },
+    // Rapid toggles reach the server in the order they were tapped, so it ends where the screen does.
+    scope: { id: `reactions:${roomId}` },
   });
 }
 

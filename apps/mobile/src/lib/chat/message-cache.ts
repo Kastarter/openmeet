@@ -1,4 +1,5 @@
 import type { Message, RoomEvent } from "../api/types";
+import { isSendInFlight } from "./send-queue";
 
 /** A file being uploaded with a pending message. */
 export interface LocalUpload {
@@ -38,7 +39,8 @@ function newestFirst(a: CachedMessage, b: CachedMessage) {
   // Pending messages always sit at the bottom of the timeline (newest).
   if (a.local && !b.local) return -1;
   if (b.local && !a.local) return 1;
-  return b.sentAt.localeCompare(a.sentAt);
+  // Plain comparison: ISO strings sort by time, and localeCompare is slow on Hermes.
+  return a.sentAt < b.sentAt ? 1 : a.sentAt > b.sentAt ? -1 : 0;
 }
 
 function upsertAll(messages: CachedMessage[], incoming: Message[]) {
@@ -54,7 +56,32 @@ export function mergeLatest(current: RoomMessages | undefined, page: { hasMore: 
   }
   // A pending copy whose server twin has arrived is dropped.
   const pending = dropEchoedPending(current.messages, page.messages);
+  if (leavesGap(pending, page)) {
+    // More than a page arrived while we were away: what we had is no longer
+    // adjacent, and offset paging from it would skip the messages between.
+    // Start again from this page (local rows stay).
+    return { hasMore: true, messages: upsertAll(pending.filter((message) => message.local), page.messages) };
+  }
   return { hasMore: current.hasMore, messages: upsertAll(pending, page.messages) };
+}
+
+/** The newest page shares no message with the cache and is entirely newer than it. */
+function leavesGap(cached: CachedMessage[], page: { hasMore: boolean; messages: Message[] }) {
+  if (!page.hasMore || page.messages.length === 0) return false;
+  let newestCached = "";
+  const ids = new Set<string>();
+  for (const message of cached) {
+    if (message.local) continue;
+    ids.add(message.id);
+    if (message.sentAt > newestCached) newestCached = message.sentAt;
+  }
+  if (ids.size === 0) return false;
+  let oldestPage = page.messages[0]!.sentAt;
+  for (const message of page.messages) {
+    if (ids.has(message.id)) return false;
+    if (message.sentAt < oldestPage) oldestPage = message.sentAt;
+  }
+  return newestCached < oldestPage;
 }
 
 /** An older page arrived (scrolling up). */
@@ -69,9 +96,13 @@ function echoKey(message: Pick<Message, "text" | "threadId">) {
 function dropEchoedPending(messages: CachedMessage[], incoming: Message[]) {
   const texts = new Map<string, number>();
   for (const message of incoming) texts.set(echoKey(message), (texts.get(echoKey(message)) ?? 0) + 1);
+  const senders = new Set(incoming.map((message) => message.sender.id));
   return messages.filter((message) => {
     // Uploads resolve only through their own request (their echo has no matching text).
-    if (!message.local || message.local.status !== "sending" || message.local.upload) return true;
+    if (!message.local || message.local.upload) return true;
+    // A send that timed out may still have reached the server: its echo from
+    // us replaces the failed row, so a retry can't post it twice.
+    if (message.local.status === "failed" && !senders.has(message.sender.id)) return true;
     const left = texts.get(echoKey(message)) ?? 0;
     if (left === 0) return true;
     texts.set(echoKey(message), left - 1);
@@ -211,10 +242,32 @@ export function removePending(current: RoomMessages | undefined, clientId: strin
   return { ...current, messages: current.messages.filter((message) => message.local?.clientId !== clientId) };
 }
 
+/** Keeps the `limit` newest messages and every local (pending/failed) one; a trimmed room has more to load. */
+export function trimRoomMessages<T extends RoomMessages>(data: T, limit: number): T {
+  if (!data || !Array.isArray(data.messages)) return data;
+  let kept = 0;
+  let trimmed = false;
+  const messages = data.messages.filter((message) => {
+    if (message.local) return true;
+    if (kept < limit) {
+      kept += 1;
+      return true;
+    }
+    trimmed = true;
+    return false;
+  });
+  return trimmed ? { ...data, hasMore: true, messages } : data;
+}
+
 /** Sends interrupted by a restart come back from the persisted cache as "sending"; show them as failed. */
-export function settleStalePending(messages: CachedMessage[], now = Date.now(), maxAgeMs = 30_000): CachedMessage[] {
+export function settleStalePending(
+  messages: CachedMessage[],
+  now = Date.now(),
+  maxAgeMs = 30_000,
+  inFlight: (clientId: string) => boolean = isSendInFlight,
+): CachedMessage[] {
   return messages.map((message) =>
-    message.local?.status === "sending" && now - new Date(message.sentAt).getTime() > maxAgeMs
+    message.local?.status === "sending" && !inFlight(message.local.clientId) && now - new Date(message.sentAt).getTime() > maxAgeMs
       ? { ...message, local: { ...message.local, status: "failed" as const } }
       : message,
   );

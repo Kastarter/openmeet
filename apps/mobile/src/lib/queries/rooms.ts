@@ -7,12 +7,14 @@ import {
   failPending,
   mergeLatest,
   resolvePending,
+  trimRoomMessages,
   type CachedMessage,
   type RoomMessages,
 } from "../chat/message-cache";
 import { isMeetingRoom } from "../format";
 import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
+import { isSendInFlight, markSendInFlight, sendScope } from "../chat/send-queue";
 import { pendingMessage } from "./chat";
 
 export const MESSAGE_PAGE_SIZE = 50;
@@ -92,6 +94,17 @@ interface SendVariables {
   text: string;
 }
 
+/** Older pages of a room you left are dropped from memory (they load again on scroll). */
+export const ROOM_MEMORY_MESSAGES = 150;
+
+export function trimRoomCache(queryClient: QueryClient, roomId: string, limit = ROOM_MEMORY_MESSAGES) {
+  const key = queryKeys.rooms.messages(roomId);
+  const current = queryClient.getQueryData<RoomMessages>(key);
+  if (!current || current.messages.length <= limit) return;
+  const next = trimRoomMessages(current, limit);
+  if (next !== current) queryClient.setQueryData<RoomMessages>(key, next, { updatedAt: queryClient.getQueryState(key)?.dataUpdatedAt });
+}
+
 /**
  * Optimistic send: the message shows at once with `local.status = "sending"`,
  * becomes the server's message on success, and turns `failed` (tap to retry)
@@ -109,6 +122,7 @@ export function useSendMessage(roomId: string) {
       queryClient.setQueryData<RoomMessages>(key, (current) => failPending(current, clientId));
     },
     onMutate: async ({ clientId, text }) => {
+      markSendInFlight(clientId, true);
       await queryClient.cancelQueries({ queryKey: key });
       const pending = pendingMessage(queryClient, { clientId, roomId, text });
       queryClient.setQueryData<RoomMessages>(key, (current) => addPending(current, pending));
@@ -117,6 +131,8 @@ export function useSendMessage(roomId: string) {
       queryClient.setQueryData<RoomMessages>(key, (current) => resolvePending(current, clientId, message));
       void queryClient.invalidateQueries({ queryKey: queryKeys.rooms.list() });
     },
+    onSettled: (_data, _error, { clientId }) => markSendInFlight(clientId, false),
+    scope: sendScope(roomId),
   });
 
   return {
@@ -124,7 +140,7 @@ export function useSendMessage(roomId: string) {
     /** Retries a failed message with the same row. */
     retry: (message: CachedMessage) => {
       // onMutate replaces the failed row (same client id) with a sending one.
-      if (message.local) mutation.mutate({ clientId: message.local.clientId, text: message.text });
+      if (message.local && !isSendInFlight(message.local.clientId)) mutation.mutate({ clientId: message.local.clientId, text: message.text });
     },
     send: (text: string) => mutation.mutate({ clientId: createClientId(), text }),
   };

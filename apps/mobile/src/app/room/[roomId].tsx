@@ -14,7 +14,7 @@ import { draftKey } from "@/lib/chat/drafts";
 import { settleStalePending, type CachedMessage } from "@/lib/chat/message-cache";
 import { buildTimeline, firstUnreadMessageId } from "@/lib/chat/timeline";
 import { useStartRoomCall, useUploadFile } from "@/lib/queries/chat";
-import { fetchOlderMessages, findRoom, markRoomRead, useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
+import { fetchOlderMessages, findRoom, markRoomRead, trimRoomCache, useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { queryKeys } from "@/lib/query/keys";
 import { useApi, useSession } from "@/lib/session";
@@ -52,6 +52,8 @@ export default function RoomScreen() {
       return () => setFocused(false);
     }, [queryClient, roomId]),
   );
+  // Leaving the room drops the older pages read into memory (they reload on scroll).
+  useEffect(() => () => trimRoomCache(queryClient, roomId), [queryClient, roomId]);
   const realtime = useRoomEvents(roomId, { enabled: focused });
   const messages = useRoomMessagesQuery(roomId, { refetchInterval: realtime.live ? false : FALLBACK_POLL_MS });
   const send = useSendMessage(roomId);
