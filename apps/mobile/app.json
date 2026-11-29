@@ -68,7 +68,9 @@
         { "android": { "usesCleartextTraffic": true } }
       ],
       "@livekit/react-native-expo-plugin",
-      "@config-plugins/react-native-webrtc"
+      "@config-plugins/react-native-webrtc",
+      ["expo-video", { "supportsBackgroundPlayback": true, "supportsPictureInPicture": true }],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true

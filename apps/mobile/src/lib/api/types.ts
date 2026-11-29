@@ -64,8 +64,11 @@ export interface SendMessageResponse {
 export interface CalendarAttendee {
   email: string;
   name: string | null;
+  optionality?: "optional" | "required";
   rsvpStatus: string | null;
 }
+
+export type RsvpStatus = "accepted" | "declined" | "tentative";
 
 export interface CalendarEvent {
   allDay: boolean;
@@ -80,7 +83,18 @@ export interface CalendarEvent {
     location: string | null;
     meetingId: string | null;
     meetingPath: string | null;
+    /** "busy": someone else's event you may only see as busy (no title or details). */
+    detailsVisibility?: "busy" | "full";
+    meetingVersion?: number | null;
+    ownerEmail?: string | null;
     ownerName: string | null;
+    recurrenceInstanceDate?: string | null;
+    recurrenceRule?: string | null;
+    viewerCanDelete?: boolean;
+    viewerCanEdit?: boolean;
+    viewerCanEditSchedule?: boolean;
+    viewerCanRsvp?: boolean;
+    viewerRsvpStatus?: RsvpStatus | null;
   };
   id: string;
   start: string;
@@ -102,6 +116,9 @@ export interface CreateMeetingResponse {
 }
 
 export interface LiveKitGrant {
+  /** `roomAdmin` false on a hosted LiveKit: hide host mute/remove. */
+  capabilities?: { roomAdmin: boolean };
+  generation?: number;
   identity: string;
   role: string;
   room: string;

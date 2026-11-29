@@ -1,0 +1,86 @@
+# Signs in, schedules a meeting with Omar from the Meetings tab (people
+# picker, waiting room on), checks it is on the calendar and its detail shows
+# the invitee, then cancels it so the run leaves nothing behind.
+# Run: maestro test flows/create-meeting.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Schedule and cancel a meeting
+env:
+  PEER: Omar
+  PEER_EMAIL: omar@example.com
+tags:
+  - meetings
+---
+- runFlow: sign-in.yaml
+- evalScript: ${output.title = 'Maestro sync ' + Date.now().toString(36)}
+- tapOn: "Meetings"
+- extendedWaitUntil:
+    visible:
+      id: schedule-meeting
+    timeout: 15000
+- tapOn:
+    id: schedule-meeting
+- extendedWaitUntil:
+    visible:
+      id: meeting-title
+    timeout: 10000
+- tapOn:
+    id: meeting-title
+- inputText: ${output.title}
+- pressKey: Enter
+- tapOn:
+    id: duration-45
+- tapOn:
+    id: add-people
+- extendedWaitUntil:
+    visible:
+      id: people-search
+    timeout: 10000
+- inputText: ${PEER}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: ${'person-' + PEER_EMAIL}
+    timeout: 10000
+- tapOn:
+    id: ${'person-' + PEER_EMAIL}
+- tapOn:
+    id: people-done
+- extendedWaitUntil:
+    notVisible:
+      id: people-search
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      id: meeting-lobby
+    direction: DOWN
+- tapOn:
+    id: meeting-lobby
+- scrollUntilVisible:
+    element:
+      id: meeting-save
+    direction: DOWN
+- tapOn:
+    id: meeting-save
+# Back on the calendar: the new meeting is listed.
+- extendedWaitUntil:
+    visible: ${output.title + '.*'}
+    timeout: 20000
+- tapOn: ${output.title + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: meeting-detail
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*Omar Haddad.*"
+    timeout: 15000
+- assertVisible: "Waiting room"
+# Clean up: cancel it (the native action sheet, then the confirm alert).
+- tapOn:
+    id: meeting-menu
+- tapOn: "Cancel meeting"
+- tapOn:
+    text: "Cancel"
+    index: 0
+- extendedWaitUntil:
+    notVisible: ${output.title + '.*'}
+    timeout: 20000

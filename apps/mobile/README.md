@@ -8,8 +8,10 @@ Status: in development. It is not in the App Store or Google Play; build it from
 
 - **Connect**: enter the server address (checked with `GET /api/health`, remembered on the device). The server reports which sign-in methods it offers: **Continue with Microsoft** (Microsoft Entra through the system browser, Better Auth's Expo plugin) and, where developer login is on, email and password. The session cookie lives in the Keychain / Keystore (`expo-secure-store`). A cold start opens straight into the app (also offline) and confirms the session in the background; an ended session signs out with a notice.
 - **Chat**: direct messages, channels, groups, OpenMeet AI threads and meeting chats with unread and mention badges (same rules as the web sidebar). The open room updates live over the server's event stream (new, edited and deleted messages, typing), falls back to polling while the stream is down, and resyncs after the app returns to the foreground. Sends are optimistic with retry; long-press a message to copy it. Older messages load as you scroll up.
-- **Meetings**: today and the next 14 days from the calendar, a detail screen (time, agenda, people, RSVP), **Start a meeting** for an instant call, and **Join** for meetings with a video call.
-- **Calls**: LiveKit through `@livekit/react-native` with participant tiles, speaking indicator, mute, camera, flip and leave. You join with mic and camera off.
+- **Meetings**: day and week agenda with a swipeable week strip, **Today**, pull to refresh; times in your OpenMeet time zone (`/api/profile`, else the device's). Detail (time, agenda, invitees and RSVPs, your reply, waiting room switch for hosts, share link), **Meet now**, schedule or edit a meeting with a people picker (directory search or any email), repeat, duration and waiting room, cancel or delete (one occurrence or the series).
+- **Joining**: a pre-join screen with camera preview and mic/camera choices. With the waiting room on you knock and wait (admitted, denied and "ask again" as on the web's `/join/waiting`), then go straight into the call.
+- **Calls**: LiveKit through `@livekit/react-native`. Speaker view (FaceTime-style self view you can drag, filmstrip, screen share spotlighted and fitted) and grid; people list with raised hands first; in-call chat (the meeting's chat room) with an unread badge; live captions from the captions agent; raise hand and the web's reactions; audio output (speaker, phone, Bluetooth and AirPlay through the system picker); network bars and a reconnecting state; picture in picture of the active speaker on iOS when you leave the app; background audio. Hosts get the knock banner (admit or deny in place), the waiting room queue and switch, mute, mute all, ask to unmute, lower hand, remove and end for all.
+- **After the call**: summary, action items, full notes, your own notes and the transcript, plus recordings with native playback (AirPlay, picture in picture; password-protected recordings unlock with their password).
 - **Activity**: the notification ledger grouped by day, unread dots, swipe left to mark one read, Mark all read, and a Mentions / Calls / Meetings filter.
 - **Push notifications**: DMs, mentions, calls from a DM and meetings starting soon (see Push notifications below). Tapping one opens the room (at the message), joins the call, or opens the meeting; while the app is open a push shows as a toast with Open.
 - **OpenMeet AI** (You > OpenMeet AI): the same threads as the web, new chat, rename, archive, replies that stream in as the server writes them, Stop, and Markdown. **Meeting AI**: ask about a recent meeting (transcript, notes and files), streamed with steps, sources, citations and Stop.
@@ -19,7 +21,7 @@ Status: in development. It is not in the App Store or Google Play; build it from
 
 Live updates: the open room streams `GET /api/messaging/rooms/[roomId]/events` (Server-Sent Events read with `expo/fetch` streaming), so a message sent from the web appears in the app as soon as the server has it. The room list polls every 15 seconds (as the web sidebar does), activity every 30 seconds, meetings every 60 seconds, and all of them refetch when the app comes back to the foreground.
 
-Not built yet: CallKit / ConnectionService, the waiting-room knock (a waiting-room meeting shows a message instead), editing Spaces, and screen sharing.
+Not built yet: editing Spaces. In calls: CallKit / ConnectionService (so no `voip` background mode and no lock-screen call UI), sharing your own screen (needs a broadcast upload extension), translated speech audio, recording control (hosts start and stop recordings on the web), and editing a series' repeat rule after it is created.
 
 ## Push notifications
 
@@ -122,7 +124,8 @@ src/app/              routes (Expo Router)
   connect.tsx         server + sign-in
   (tabs)/             native tabs: chat, meetings, activity, profile
   room/[roomId].tsx   messages and composer (live)
-  meeting/[id].tsx    meeting detail
+  meeting/[id].tsx    meeting detail; meeting/edit, meeting/notes, meeting/recording
+  join/[id].tsx       pre-join and waiting room
   call/[id].tsx       LiveKit call
 src/ui/               design system: tokens, Text, Button, ListRow, Sheet, Menu, Toast, …
 src/lib/api/          typed API client and error model

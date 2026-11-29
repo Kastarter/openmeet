@@ -103,10 +103,17 @@ function RootNavigator() {
           <Stack.Screen name="settings/time-zone" options={{ title: "Time zone" }} />
           <Stack.Screen name="settings/notifications" options={{ title: "Notifications" }} />
           <Stack.Screen name="settings/about" options={{ title: "About" }} />
+          <Stack.Screen name="meeting/edit" options={{ presentation: "modal", title: "New meeting" }} />
+          <Stack.Screen name="meeting/notes" options={{ title: "Notes" }} />
+          <Stack.Screen name="meeting/recording" options={{ animation: "fade", headerShown: false, presentation: "fullScreenModal" }} />
+          <Stack.Screen
+            name="join/[id]"
+            options={{ animation: "slide_from_bottom", gestureEnabled: false, headerShown: false, presentation: "fullScreenModal", statusBarStyle: "light" }}
+          />
           <Stack.Screen
             name="call/[id]"
             options={{
-              animation: "slide_from_bottom",
+              animation: "fade",
               gestureEnabled: false,
               headerShown: false,
               presentation: "fullScreenModal",

@@ -25,6 +25,17 @@ export const queryKeys = {
   calendar: {
     all: ["calendar"] as const,
     range: (startIso: string, endIso: string) => ["calendar", "range", startIso, endIso] as const,
+    /** The person's profile time zone (meeting times show in it). */
+    timeZone: () => ["calendar", "time-zone"] as const,
+  },
+  meetings: {
+    all: ["meetings"] as const,
+    admission: (meetingId: string) => ["meetings", meetingId, "admission"] as const,
+    captions: (meetingId: string) => ["meetings", meetingId, "captions"] as const,
+    detail: (meetingId: string) => ["meetings", meetingId, "detail"] as const,
+    notes: (meetingId: string) => ["meetings", meetingId, "notes"] as const,
+    people: (query: string) => ["meetings", "people", query] as const,
+    room: (meetingId: string) => ["meetings", meetingId, "room"] as const,
   },
   notifications: {
     all: ["notifications"] as const,

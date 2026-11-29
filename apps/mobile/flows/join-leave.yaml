@@ -1,0 +1,53 @@
+# Signs in, starts an instant meeting ("Meet now"), goes through the pre-join
+# screen into the call, checks the call connected, then ends it for everyone
+# (the organizer's Leave menu) so the run leaves no live meeting behind.
+# Run: maestro test flows/join-leave.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Meet now, join and leave
+tags:
+  - meetings
+  - call
+---
+- runFlow: sign-in.yaml
+- tapOn: "Meetings"
+- extendedWaitUntil:
+    visible:
+      id: start-meeting
+    timeout: 15000
+- tapOn:
+    id: start-meeting
+# Pre-join: preview, mic and camera choices.
+- extendedWaitUntil:
+    visible:
+      id: join-now
+    timeout: 20000
+- assertVisible:
+    id: prejoin-mic
+- tapOn:
+    id: join-now
+# iOS asks for the microphone the first time.
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- extendedWaitUntil:
+    visible:
+      id: call-screen
+    timeout: 30000
+# The clock starts once LiveKit is connected ("0:0x").
+- extendedWaitUntil:
+    visible:
+      id: call-status
+      text: "\\d+:\\d\\d · 1 person"
+    timeout: 30000
+- tapOn:
+    id: call-mic
+- assertVisible: "Unmute"
+- tapOn:
+    id: call-leave
+- tapOn: "End meeting for all"
+- extendedWaitUntil:
+    visible:
+      id: start-meeting
+    timeout: 20000

@@ -19,7 +19,9 @@ src/app/                 routes only (expo-router); no shared exports from route
   connect.tsx            server + sign-in (password and SSO)
   (tabs)/<tab>/          one native stack per tab (TabStack), large titles
   room/[roomId].tsx      timeline + composer; realtime
-  meeting/[id].tsx       meeting detail (from the calendar cache)
+  meeting/[id].tsx       meeting detail (calendar cache + GET /api/meetings/[id]/detail)
+  meeting/edit.tsx       schedule / edit (modal); meeting/notes.tsx, meeting/recording.tsx
+  join/[id].tsx          pre-join + waiting room (lobby reducer)
   call/[id].tsx          LiveKit call (always dark)
 src/ui/                  design system; imports nothing from src/lib
 src/lib/api/             typed API client, error model, response types
@@ -27,6 +29,8 @@ src/lib/query/           QueryClient, persistence, query keys
 src/lib/queries/         one file per domain: hooks + fetchers + optimistic mutations
 src/lib/realtime/        SSE parser, reconnecting EventStream, React hooks
 src/lib/chat/            pure timeline/cache logic (unit tested)
+src/lib/meetings/        pure meeting logic: time zones, agenda, lobby, notes Markdown, people matching
+src/lib/call/            call protocol (web interop), call UI reducer, audio route, participant hooks
 src/lib/session.tsx      auth (Better Auth Expo), API client instance
 src/components/          app-specific composites (RoomIcon, MessageText, ConnectionBanner)
 flows/                   Maestro end-to-end flows
@@ -59,6 +63,15 @@ flows/                   Maestro end-to-end flows
 - `EventStream` (`src/lib/realtime/event-stream.ts`) is transport only: jittered exponential backoff 1 s to 30 s, reset after 5 s connected, reconnect after 45 s of silence, at least 10 s (or Retry-After) on 429, stop for good on 401/403/404. `pause()` on background or offline, `resume()` on foreground; every reconnect after the first calls `onOpen({ reconnected: true })` so the caller refetches what it missed.
 - For a new stream: reuse `EventStream` + `SseParser`, write a hook like `useRoomEvents`, and test the reducer, not the hook.
 - Development builds log `[realtime] message.created <id> at <ms>` so delivery latency can be measured from the Metro log.
+
+## Meetings and calls
+
+- Show meeting times with `src/lib/meetings/time.ts` and the zone from `useMeetingTimeZone()` (profile zone, else device). Never `toLocaleString` without a zone. Day keys (`"2026-11-29"`) are calendar dates in that zone; `agenda.ts` groups events by them.
+- Open a call with `openJoin(meetingId, slug, title)` (`/join/[id]`), not `/call/[id]`: the join screen runs the lobby (`lobbyReducer`: token -> `admission_required` -> knock -> poll every 4 s -> token) and hands its token to the call through `grant-cache`. `/call/[id]` opened directly redirects to the join screen on `admission_required`.
+- The call speaks the web's data protocol (`src/lib/call/protocol.ts`): `openmeet.control` for reactions, options, ask-unmute, lower-hand, meeting-ended; `openmeet.captions` only from the captions agent. Trust rules (host-only kinds, agent-only captions) live in the decoders; keep them in step with `apps/web/components/meeting/livekit-room.ts` and `lib/speech/protocol.ts`. Hand raise and host moderation go through the server routes, never participant attributes.
+- One `Sheet` in the call whose content switches (more, people, chat): iOS can't present a second modal while one is dismissing, and a stuck one blocks every later alert. `ForceScheme scheme="dark"` keeps sheets and menus dark in calls.
+- In-call chat is the meeting's Rocket.Chat room (`POST /api/meetings/[id]/room`), streamed by `ChatWatcher` for the whole call (unread badge); bottom sheets with text inputs lift themselves with `useKeyboardHeight()`.
+- Test calls with a silent fake microphone. Simulator audio plays through the Mac speakers.
 
 ## Auth
 
