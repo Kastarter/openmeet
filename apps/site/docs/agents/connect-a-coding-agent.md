@@ -222,6 +222,7 @@ An external OpenMeet agent is a small web service: OpenMeet POSTs signed JSON ev
 to it when someone @mentions it or messages it, and it replies through OpenMeet's REST API.
 
 Read these docs (Markdown) before you write code:
+- Everything in one file: auth, MCP, webhooks, REST, scopes, tools, errors, limits: https://openmeet.io/agents.md
 - Tutorial with a complete working example: https://openmeet.io/docs/agents/create-your-first-agent.md
 - Webhook events, headers and the signature check: https://openmeet.io/docs/agents/webhooks.md
 - Agent API: tokens, replying, streaming, limits and errors: https://openmeet.io/docs/agents/api.md
@@ -231,4 +232,4 @@ Read these docs (Markdown) before you write code:
 ...
 ```
 
-Fill in the two bracketed parts and paste it into Claude Code, Cursor, Codex or Copilot. Every docs page is also available as Markdown: add `.md` to its address, or use **View Markdown**.
+Fill in the two bracketed parts and paste it into Claude Code, Cursor, Codex or Copilot. For a shorter prompt, hand it [agents.md](/docs/agents/agents-md/) alone. Every docs page is also available as Markdown: add `.md` to its address, or use **View Markdown**.

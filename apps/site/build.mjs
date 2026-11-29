@@ -120,7 +120,6 @@ function renderHeader({ variant, url = "/" }) {
       </nav>
       <div class="nav-actions">
         ${themeToggle}
-        <a class="nav-quiet" href="${GITHUB_URL}/releases/latest">Download</a>
         <a class="button button-primary button-small nav-cta" href="#install">Get started</a>
         <button class="icon-button menu-button" type="button" id="menu-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">
           ${ICONS.menu}
@@ -443,6 +442,133 @@ async function checkToolSnapshot(openapi) {
 }
 
 // ---------------------------------------------------------------------------
+// agents.md: the one-file guide for coding agents, served at /agents.md
+// ---------------------------------------------------------------------------
+
+/** Reads one value out of an app source file, or fails the build. */
+async function sourceFact(file, pattern, label) {
+  const source = await readFile(path.join(repoDir, file), "utf8");
+  const match = pattern.exec(source);
+  if (!match) throw new Error(`agents.md: could not read ${label} from ${file}. Update the pattern in build.mjs.`);
+  return match[1];
+}
+
+const parseStringList = (text) => [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+
+/**
+ * Fills apps/site/agents.md from the app's source: the tool list (checked
+ * against AGENT_TOOL_DEFINITIONS by checkToolSnapshot), the scopes with their
+ * descriptions, and the limits. A placeholder without a value fails the build.
+ */
+async function renderAgentsGuide(openapi) {
+  const scopesFile = "apps/web/lib/agent-gateway/scopes.ts";
+  const scopesSource = await readFile(path.join(repoDir, scopesFile), "utf8");
+  const listAfter = (name) => {
+    const match = new RegExp(`export const ${name}[^=]*= \\[([\\s\\S]*?)\\]`).exec(scopesSource);
+    if (!match) throw new Error(`agents.md: ${name} not found in ${scopesFile}`);
+    return parseStringList(match[1]);
+  };
+  const allScopes = listAfter("AGENT_SCOPES");
+  const agentBaseScopes = listAfter("AGENT_CONVERSATION_SCOPES");
+  const defaultScopes = listAfter("DEFAULT_AGENT_SCOPES");
+  const details = new Map();
+  for (const match of scopesSource.matchAll(/^  "?([a-z:_-]+)"?: \{\s*description:\s*"([^"]+)",\s*label: "[^"]*",\s*write: (true|false)/gm)) {
+    details.set(match[1], { description: match[2], write: match[3] === "true" });
+  }
+  const undocumented = allScopes.filter((scope) => !details.has(scope));
+  if (undocumented.length) throw new Error(`agents.md: no AGENT_SCOPE_DETAILS entry parsed for ${undocumented.join(", ")}`);
+  const optionalAgentScopes = parseStringList(
+    await sourceFact("apps/web/lib/agents/catalog.ts", /export const AGENT_WEBHOOK_OPTIONAL_SCOPES = \[([\s\S]*?)\]/, "AGENT_WEBHOOK_OPTIONAL_SCOPES"),
+  );
+
+  const toolsByScope = new Map();
+  for (const [tool, scope] of toolScopes) toolsByScope.set(scope, [...(toolsByScope.get(scope) ?? []), tool].sort());
+  const unknownScope = [...toolsByScope.keys()].filter((scope) => !allScopes.includes(scope));
+  if (unknownScope.length) throw new Error(`agents.md: tools use scopes missing from AGENT_SCOPES: ${unknownScope.join(", ")}`);
+  const code = (value) => `\`${value}\``;
+  const scopeRows = allScopes.map((scope) => {
+    const { description, write } = details.get(scope);
+    const externalAgent = agentBaseScopes.includes(scope) ? "Always" : optionalAgentScopes.includes(scope) ? "Optional" : "No";
+    const personal = agentBaseScopes.includes(scope) ? "No" : "Yes";
+    const tools = (toolsByScope.get(scope) ?? []).map(code).join(", ") || "None";
+    return `| ${code(scope)} | ${description.replace(/\|/g, "\\|")} | ${write ? "Write" : "Read"} | ${personal} | ${externalAgent} | ${tools} |`;
+  });
+  const scopesTable = [
+    "| Scope | Allows | Kind | OAuth and personal tokens | External agent | Tools |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...scopeRows,
+  ].join("\n");
+
+  const firstSentence = (text) => (/^(.*?[.!?])(\s|$)/.exec(text)?.[1] ?? text).replace(/\|/g, "\\|");
+  const toolRows = Object.values(openapi.paths)
+    .map(({ post }) => post)
+    .sort((a, b) => a.operationId.localeCompare(b.operationId))
+    .map((post) => {
+      const name = post.operationId;
+      const schema = post.requestBody.content["application/json"].schema;
+      const kind = !post.tags.includes("writes") ? "Read" : schema.properties?.dryRun ? "Write, dry run first" : "Write, acts at once";
+      const agentsOnly = /^Registered agents only \(client-credentials token\)\.\s*/;
+      const description = `${agentsOnly.test(post.description) ? "External agents only. " : ""}${firstSentence(post.description.replace(agentsOnly, ""))}`;
+      return `| ${code(name)} | ${code(toolScopes.get(name))} | ${kind} | ${description} |`;
+    });
+  const toolsTable = ["| Tool | Scope | Kind | What it does |", "| --- | --- | --- | --- |", ...toolRows].join("\n");
+
+  const values = {
+    defaultScopes: defaultScopes.map(code).join(", "),
+    readLimit: await sourceFact("apps/web/lib/agent-gateway/tools.ts", /const READ_LIMIT = \{ limit: (\d+), windowMs: 60_000 \}/, "READ_LIMIT"),
+    writeLimit: await sourceFact("apps/web/lib/agent-gateway/tools.ts", /const WRITE_LIMIT = \{ limit: (\d+), windowMs: 60_000 \}/, "WRITE_LIMIT"),
+    editLimit: await sourceFact("apps/web/lib/agent-gateway/tools.ts", /const AGENT_EDIT_LIMIT = \{ limit: (\d+), windowMs: 60_000 \}/, "AGENT_EDIT_LIMIT"),
+    tokenLimit: await sourceFact("apps/web/app/api/agent/oauth/token/route.ts", /limit: (\d+),\s*scope: "agent-token-exchange",\s*windowMs: 60_000/, "token rate limit"),
+    runsPerAgent: await sourceFact("apps/web/lib/agents/triggers.ts", /const AGENT_RUNS_PER_MINUTE = (\d+);/, "AGENT_RUNS_PER_MINUTE"),
+    runsPerPerson: await sourceFact("apps/web/lib/agents/triggers.ts", /const AGENT_RUNS_PER_PERSON_PER_MINUTE = (\d+);/, "AGENT_RUNS_PER_PERSON_PER_MINUTE"),
+    webhookMaxAttempts: await sourceFact("apps/web/lib/agents/catalog.ts", /export const AGENT_WEBHOOK_MAX_ATTEMPTS = (\d+);/, "AGENT_WEBHOOK_MAX_ATTEMPTS"),
+    webhookRetryDelays: (await sourceFact("apps/web/lib/agents/webhook.ts", /const RETRY_DELAYS_SECONDS = \[([\d,\s]+)\];/, "RETRY_DELAYS_SECONDS"))
+      .split(",")
+      .map((value) => value.trim())
+      .join(", "),
+  };
+
+  let guide = (await readFile(path.join(siteDir, "agents.md"), "utf8"))
+    .replace("<!-- @scopes -->", scopesTable)
+    .replace("<!-- @tools -->", toolsTable)
+    .replace(/\{\{(\w+)\}\}/g, (_, name) => {
+      if (!(name in values)) throw new Error(`agents.md: unknown placeholder {{${name}}}`);
+      return values[name];
+    });
+  if (/<!-- @\w+ -->/.test(guide)) throw new Error("agents.md: a <!-- @... --> placeholder was not filled");
+  // Every tool name the prose mentions must exist, so a rename fails here.
+  // (Tool names start with a verb; error codes and OAuth fields do not.)
+  const toolLike = /`((?:add|book|create|delete|edit|get|list|post|read|rsvp|search|send|update)(?:_[a-z]+)+)`/g;
+  const mentioned = new Set([...guide.matchAll(toolLike)].map((match) => match[1]));
+  const unknownTools = [...mentioned].filter((name) => !toolScopes.has(name));
+  if (unknownTools.length) throw new Error(`agents.md mentions tools that do not exist: ${unknownTools.join(", ")}`);
+  return guide;
+}
+
+/** /llms.txt (llmstxt.org): what the site is, the agents guide, and every docs page's Markdown. */
+function renderLlmsTxt(pages) {
+  const lines = [
+    "# OpenMeet",
+    "",
+    "> OpenMeet is a self-hosted, open-source (AGPL-3.0) workspace for chat, video meetings, calendar and AI meeting notes. Each company runs its own server; agents connect to it over MCP (/api/mcp), REST (/api/agent/v1) or signed webhooks.",
+    "",
+    `Coding agents: read ${SITE_URL}/agents.md first. It covers authentication, MCP setup, webhook agents, REST, scopes, tools, errors and limits in one file. Every docs page below is also available as Markdown.`,
+    "",
+    "## Agents guide",
+    "",
+    `- [agents.md](${SITE_URL}/agents.md): One-file guide for coding agents that connect to OpenMeet or build an OpenMeet agent`,
+  ];
+  for (const section of SECTIONS) {
+    const members = pages.filter((page) => page.section === section);
+    if (!members.length) continue;
+    lines.push("", `## ${section.title}`, "");
+    for (const page of members) lines.push(`- [${page.title}](${SITE_URL}${page.mdUrl}): ${page.description}`);
+  }
+  lines.push("", "## Optional", "", `- [Source code](${GITHUB_URL})`, `- [Agent starters](${GITHUB_URL}/tree/main/examples/agents)`);
+  return `${lines.join("\n")}\n`;
+}
+
+// ---------------------------------------------------------------------------
 // Docs pages
 // ---------------------------------------------------------------------------
 
@@ -546,6 +672,7 @@ function renderToc(headings, extraClass = "") {
 // "Copy prompt": a ready-made request for a coding agent (Claude Code, Cursor,
 // Codex...) that links the Markdown of every page it needs to build an agent.
 const PROMPT_DOCS = [
+  ["Everything in one file: auth, MCP, webhooks, REST, scopes, tools, errors, limits", "/agents.md"],
   ["Tutorial with a complete working example", "/docs/agents/create-your-first-agent.md"],
   ["Webhook events, headers and the signature check", "/docs/agents/webhooks.md"],
   ["Agent API: tokens, replying, streaming, limits and errors", "/docs/agents/api.md"],
@@ -738,6 +865,10 @@ for (const [index, page] of pages.entries()) {
 }
 await writeFile(path.join(docsOut, "search.json"), JSON.stringify(searchIndex));
 
+// The coding-agent guide and the llms.txt index, served as-is from the root.
+await writeFile(path.join(distDir, "agents.md"), await renderAgentsGuide(openapi));
+await writeFile(path.join(distDir, "llms.txt"), renderLlmsTxt(pages));
+
 // Check internal links, so a renamed page cannot leave a dead link behind.
 const known = new Set(pages.map((page) => page.url));
 const broken = [];
@@ -764,5 +895,5 @@ for (const name of usedImages) {
 }
 
 process.stdout.write(
-  `Built ${path.relative(process.cwd(), distDir)}: landing page, ${pages.length} docs pages, ${searchIndex.length} search entries, ${usedImages.size} images.\n`,
+  `Built ${path.relative(process.cwd(), distDir)}: landing page, agents.md, llms.txt, ${pages.length} docs pages, ${searchIndex.length} search entries, ${usedImages.size} images.\n`,
 );

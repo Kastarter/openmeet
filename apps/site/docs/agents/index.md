@@ -15,6 +15,8 @@ There are three ways to connect code to OpenMeet:
 | An assistant made from instructions and OpenMeet tools | A [no-code agent](#no-code-agents) | OpenMeet |
 | Use OpenMeet from Claude Desktop, Cursor or another AI client, as yourself | The [MCP server](#openmeet-as-an-mcp-server) | Your AI client |
 
+Using a coding agent? Hand it [agents.md](/docs/agents/agents-md/), one Markdown file with everything it needs to connect to OpenMeet or build an agent.
+
 <!-- cards -->
 - [Create your first agent](/docs/agents/create-your-first-agent/): Register an agent, receive a mention and stream a reply, step by step.
 - [Webhook events and signatures](/docs/agents/webhooks/): The events OpenMeet sends and how to check they are genuine.
