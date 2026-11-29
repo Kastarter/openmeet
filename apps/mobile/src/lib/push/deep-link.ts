@@ -43,12 +43,13 @@ export interface DeepLinkContext {
 
 /**
  * Where a tapped push (or Activity row) opens, using routes that exist in
- * the app: a room for DMs and mentions, the call for a call invite, the
+ * the app: a room for DMs and mentions, the pre-join screen for a call invite, the
  * meeting for "starting soon", Activity for everything else.
  */
 export function hrefForPush(data: PushData, context: DeepLinkContext = {}): Href {
   if (data.type === "call_invite" && data.meetingId && data.meetingSlug) {
-    return { params: { id: data.meetingId, slug: data.meetingSlug, title: "" }, pathname: "/call/[id]" };
+    // The pre-join screen: preview, then the waiting room when the meeting has one.
+    return { params: { id: data.meetingId, slug: data.meetingSlug, title: "" }, pathname: "/join/[id]" };
   }
   if (data.roomId) {
     return data.messageId
@@ -58,6 +59,8 @@ export function hrefForPush(data: PushData, context: DeepLinkContext = {}): Href
   if (data.meetingId || data.meetingSlug) {
     const eventId = data.meetingId ? context.calendarEventIdForMeeting?.(data.meetingId) : null;
     if (eventId) return { params: { id: eventId }, pathname: "/meeting/[id]" };
+    // Not in the calendar cache: the detail screen loads it by meeting id.
+    if (data.meetingId) return { params: { id: data.meetingId, meetingId: data.meetingId }, pathname: "/meeting/[id]" };
     return "/(tabs)/meetings";
   }
   return "/(tabs)/activity";

@@ -14,6 +14,7 @@ import {
   gutter,
   hairline,
   Icon,
+  IconButton,
   icons,
   Pressable,
   radius,
@@ -157,7 +158,19 @@ export default function MeetingNotesScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Notes" }} />
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <IconButton
+              accessibilityLabel="Ask about this meeting"
+              icon={icons.sparkles}
+              onPress={() => router.push({ params: { id: meetingId, title: data?.title ?? title ?? "" }, pathname: "/meeting-ai/[id]" })}
+              testID="ask-meeting-ai"
+            />
+          ),
+          title: "Notes",
+        }}
+      />
       <ScrollView
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"

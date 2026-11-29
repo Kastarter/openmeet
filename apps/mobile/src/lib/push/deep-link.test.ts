@@ -9,20 +9,21 @@ describe("push deep links", () => {
     expect(hrefForPush(readPushData({ roomId: "r1", type: "direct_message" }))).toEqual({ params: { roomId: "r1" }, pathname: "/room/[roomId]" });
   });
 
-  it("joins the call for a call invite", () => {
+  it("opens the pre-join screen for a call invite", () => {
     expect(hrefForPush(readPushData({ meetingId: "mt1", meetingSlug: "abc-def", type: "call_invite" }))).toEqual({
       params: { id: "mt1", slug: "abc-def", title: "" },
-      pathname: "/call/[id]",
+      pathname: "/join/[id]",
     });
   });
 
-  it("opens the meeting when the calendar knows it, else the Meetings tab", () => {
+  it("opens the meeting from the calendar cache, else by meeting id, else the Meetings tab", () => {
     const data = readPushData({ meetingId: "mt1", meetingSlug: "abc", type: "meeting_starting_soon" });
     expect(hrefForPush(data, { calendarEventIdForMeeting: (meetingId) => (meetingId === "mt1" ? "ev9" : null) })).toEqual({
       params: { id: "ev9" },
       pathname: "/meeting/[id]",
     });
-    expect(hrefForPush(data)).toBe("/(tabs)/meetings");
+    expect(hrefForPush(data)).toEqual({ params: { id: "mt1", meetingId: "mt1" }, pathname: "/meeting/[id]" });
+    expect(hrefForPush(readPushData({ meetingSlug: "abc", type: "meeting_starting_soon" }))).toBe("/(tabs)/meetings");
   });
 
   it("falls back to Activity and drops malformed values", () => {
