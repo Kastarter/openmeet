@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import {
   Avatar,
   Button,
@@ -127,7 +128,7 @@ export function compactTime(value: string, now = Date.now()) {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
-  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(timestamp);
+  return new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { day: "numeric", month: "short" }).format(timestamp);
 }
 
 function isToday(value: string) {

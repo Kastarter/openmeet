@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -127,7 +128,7 @@ export function relativeTime(value: string) {
   if (Math.abs(hours) < 24) return formatter.format(hours, "hour");
   const days = Math.round(hours / 24);
   if (Math.abs(days) < 7) return formatter.format(days, "day");
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(timestamp);
+  return new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { dateStyle: "medium" }).format(timestamp);
 }
 
 export function safeNotificationHref(value: string) {

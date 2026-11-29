@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { Button, DropdownMenu, toast } from "@openmeet/ui";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -54,7 +55,7 @@ export function useLocalTime(zone: string | null) {
     const update = () => {
       try {
         setValue(
-          new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date()),
+          new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date()),
         );
       } catch {
         setValue(null);

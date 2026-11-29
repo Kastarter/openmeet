@@ -1,6 +1,7 @@
 "use client";
 
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { MeetingAgentStatusLine } from "@/components/meeting-agent/meeting-agent-ui";
 import { OpenChatFileInSpaceButton, spacePath } from "@/components/spaces/entry-points";
 import { ChatFileCard, ChatImageAttachment, FileTypeIcon, toast } from "@openmeet/ui";
@@ -70,8 +71,8 @@ interface MeetingPreview {
   title: string;
 }
 
-const meetingTimeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const meetingDayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+const meetingTimeFormat = new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { hour: "numeric", minute: "2-digit" });
+const meetingDayFormat = new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, { weekday: "short", hour: "numeric", minute: "2-digit" });
 
 /** "12 min", "1 h 5 min"; null when the span is unknown or implausible. */
 function meetingDurationLabel(startsAt: string | null, endedAt: string | null) {

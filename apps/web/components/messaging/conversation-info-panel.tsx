@@ -1,5 +1,6 @@
 "use client";
 
+import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import {
   CalendarClock,
   ChevronLeft,
@@ -118,7 +119,7 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
   const mayManageMembers = memberRoom && canManageMembers(room);
   const dateTimeFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(undefined, {
+      new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, {
         dateStyle: "medium",
         timeStyle: "short",
       }),

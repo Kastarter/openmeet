@@ -35,3 +35,18 @@ test("the notes Markdown export and pre-join time use the reader's zone and a fi
   const prejoin = await read("components/connect/meeting-prejoin.tsx");
   assert.doesNotMatch(prejoin, /new Intl\.DateTimeFormat\(undefined/u);
 });
+
+test("no component formats dates with the browser's default locale", async () => {
+  const { readdir } = await import("node:fs/promises");
+  const offenders = [];
+  async function walk(dir) {
+    for (const entry of await readdir(`${portalRoot}/${dir}`, { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) await walk(rel);
+      else if (/\.tsx?$/u.test(entry.name) && (await read(rel)).includes("Intl.DateTimeFormat(undefined")) offenders.push(rel);
+    }
+  }
+  // A browser locale like en-CA showed "19:19" next to "7:17 PM" (AGENTS: fixed locale).
+  await walk("components");
+  assert.deepEqual(offenders, []);
+});
