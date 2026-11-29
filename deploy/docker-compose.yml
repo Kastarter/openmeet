@@ -351,7 +351,7 @@ services:
   # Meeting agent: live captions, the live transcript and spoken translation
   # (apps/web/scripts/meeting-agent.mjs). Off by default. Turn it on in .env:
   #   COMPOSE_PROFILES=captions
-  #   SPEECH_PROVIDER=humain        plus HUMAIN_STT_API_KEY (or aws / openai-compatible)
+  #   SPEECH_PROVIDER=openai-compatible  plus SPEECH_OPENAI_BASE_URL (or aws)
   #   LLM settings (Bedrock)        for caption translation
   # then run: docker compose up -d
   meeting-agent:

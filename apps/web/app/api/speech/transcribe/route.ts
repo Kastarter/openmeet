@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       language: language as "ar" | "codeswitch" | "en",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
-    // Which provider answered (not a secret); lets ops and e2e tell HUMAIN from the fallback.
+    // Which provider answered (not a secret); useful to ops and e2e.
     const provider = result.provider;
     return json({ text: result.text.trim() }, 200, { "X-Transcription-Provider": provider });
   } catch (error) {

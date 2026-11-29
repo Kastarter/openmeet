@@ -1,32 +1,32 @@
 import "server-only";
 
 /**
- * Hosted LiveKit with a token endpoint (HUMAIN's managed LiveKit) instead of a
+ * Hosted LiveKit with a token endpoint (a managed LiveKit) instead of a
  * LiveKit server we hold the API secret for. Turned on with
- * LIVEKIT_TOKEN_PROVIDER=humain-endpoint.
+ * LIVEKIT_TOKEN_PROVIDER=token-endpoint.
  *
  * The endpoint mints a join token for any identity and room name we ask for
  * (publish, subscribe and data, never roomAdmin). We have no server API there,
  * so room creation, deletion, moderation and listing are unavailable; every
  * OpenMeet access check still runs before we ask for a token. `agentName`
- * dispatches HUMAIN's voice agent and is sent only when a host asked for it
- * (lib/livekit-hosted-rooms.ts).
+ * dispatches the optional test voice agent and is sent only when a host asked
+ * for it (lib/livekit-hosted-rooms.ts).
  *
- * HUMAIN_VOICE_AGENT_TOKEN_URL  POST endpoint
- * HUMAIN_VOICE_AGENT_KEY / _SECRET  sent as "Authorization: Bearer KEY:SECRET"
- * HUMAIN_VOICE_AGENT_URL        LiveKit URL clients connect to (wss://...)
+ * LIVEKIT_ENDPOINT_TOKEN_URL      POST endpoint
+ * LIVEKIT_ENDPOINT_KEY / _SECRET  sent as "Authorization: Bearer KEY:SECRET"
+ * LIVEKIT_ENDPOINT_URL            LiveKit URL clients connect to (wss://...)
  */
 
-export type LiveKitTokenProvider = "local" | "humain-endpoint";
+export type LiveKitTokenProvider = "local" | "token-endpoint";
 
 export function liveKitTokenProvider(): LiveKitTokenProvider {
-  return process.env.LIVEKIT_TOKEN_PROVIDER?.trim().toLowerCase() === "humain-endpoint"
-    ? "humain-endpoint"
+  return process.env.LIVEKIT_TOKEN_PROVIDER?.trim().toLowerCase() === "token-endpoint"
+    ? "token-endpoint"
     : "local";
 }
 
 export function isHostedLiveKit() {
-  return liveKitTokenProvider() === "humain-endpoint";
+  return liveKitTokenProvider() === "token-endpoint";
 }
 
 interface EndpointConfig {
@@ -37,11 +37,11 @@ interface EndpointConfig {
 }
 
 export function hostedLiveKitConfig(): EndpointConfig | null {
-  const tokenUrl = process.env.HUMAIN_VOICE_AGENT_TOKEN_URL?.trim();
-  const key = process.env.HUMAIN_VOICE_AGENT_KEY?.trim();
-  const secret = process.env.HUMAIN_VOICE_AGENT_SECRET?.trim();
+  const tokenUrl = process.env.LIVEKIT_ENDPOINT_TOKEN_URL?.trim();
+  const key = process.env.LIVEKIT_ENDPOINT_KEY?.trim();
+  const secret = process.env.LIVEKIT_ENDPOINT_SECRET?.trim();
   if (!tokenUrl || !key || !secret) return null;
-  return { key, secret, tokenUrl, url: process.env.HUMAIN_VOICE_AGENT_URL?.trim() || null };
+  return { key, secret, tokenUrl, url: process.env.LIVEKIT_ENDPOINT_URL?.trim() || null };
 }
 
 function toWebSocketUrl(value: string) {
@@ -57,7 +57,7 @@ export class HostedLiveKitTokenError extends Error {
 
 /** Asks the hosted endpoint for a join token. Throws when it is not configured or refuses. */
 export async function requestHostedLiveKitToken(input: {
-  /** Only for the HUMAIN voice agent test participant; dispatches on room creation. */
+  /** Only for the test voice agent participant; dispatches on room creation. */
   agent?: { name: string; roomMetadata: Record<string, string> };
   attributes?: Record<string, string>;
   identity: string;

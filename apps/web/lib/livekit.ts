@@ -17,9 +17,8 @@ import { listHostedCallIdentities } from "@/lib/livekit-presence";
 import {
   claimVoiceAgentDispatch,
   hostedRoomName,
+  hostedTestAgent,
   hostedVoiceAgentEnabled,
-  HUMAIN_VOICE_AGENT_METADATA,
-  HUMAIN_VOICE_AGENT_NAME,
 } from "@/lib/livekit-hosted-rooms";
 
 /**
@@ -146,9 +145,7 @@ export async function mintMeetingAccessToken({
     // The hosted endpoint takes attributes but no metadata: the avatar rides
     // in an attribute, which readParticipantProfile also reads.
     const hosted = await requestHostedLiveKitToken({
-      agent: claimVoiceAgentDispatch(slug)
-        ? { name: HUMAIN_VOICE_AGENT_NAME, roomMetadata: HUMAIN_VOICE_AGENT_METADATA }
-        : undefined,
+      agent: claimVoiceAgentDispatch(slug) ?? undefined,
       attributes: {
         "openmeet.role": role,
         ...(metadata.avatarUrl ? { "openmeet.avatarUrl": metadata.avatarUrl } : {}),
@@ -215,8 +212,9 @@ export function liveKitCapabilities(slug?: string) {
   const hosted = isHostedLiveKit();
   return {
     roomAdmin: !hosted,
-    // HUMAIN's voice agent as a test participant (hosted LiveKit only).
-    voiceAgent: hosted ? { enabled: slug ? hostedVoiceAgentEnabled(slug) : false } : null,
+    // A test voice agent participant (hosted LiveKit with
+    // LIVEKIT_ENDPOINT_TEST_AGENT_NAME only).
+    voiceAgent: hosted && hostedTestAgent() ? { enabled: slug ? hostedVoiceAgentEnabled(slug) : false } : null,
   };
 }
 

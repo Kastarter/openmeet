@@ -50,7 +50,7 @@ Both are built for `linux/amd64` and `linux/arm64`. Image builds install `xlsx` 
 | Feature | Needs |
 | --- | --- |
 | AI notes, OpenMeet AI, Meeting AI | An LLM: Amazon Bedrock or any OpenAI-compatible server |
-| Live captions and translation | A speech provider: HUMAIN Voice, AWS, or an OpenAI-compatible Whisper server |
+| Live captions and translation | A speech provider: AWS, or an OpenAI-compatible Whisper server |
 | Invite email | An SMTP server |
 | Microsoft sign-in | A Microsoft Entra ID app registration |
 

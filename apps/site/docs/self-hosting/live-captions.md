@@ -16,11 +16,8 @@ Set three things in `.env`, then run `docker compose up -d`:
 
 | `SPEECH_PROVIDER` | Service | Settings |
 | --- | --- | --- |
-| `humain` | HUMAIN Voice realtime recognition | `HUMAIN_STT_API_KEY`, and `HUMAIN_STT_URL` if you use another host |
 | `aws` | Amazon Transcribe for recognition and Polly for the translated voice | The `AWS_*` credentials. The key needs Transcribe streaming and Polly permissions. |
 | `openai-compatible` | A Whisper-style server with `/audio/transcriptions`, and `/audio/speech` for the voice | `SPEECH_OPENAI_BASE_URL`, `SPEECH_OPENAI_API_KEY` |
-
-With `humain`, keep `SPEECH_OPENAI_BASE_URL` set if you can. When HUMAIN Voice cannot be reached, captions fall back to that server.
 
 ## How it works
 

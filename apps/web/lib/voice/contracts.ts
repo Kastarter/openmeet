@@ -18,7 +18,7 @@ export interface VoiceAvailabilityDto {
 }
 
 /**
- * LiveKit agent conventions the client relies on. The HUMAIN agent publishes
+ * LiveKit agent conventions the client relies on. The agent publishes
  * its state on the `lk.agent.state` participant attribute and transcripts of
  * both sides on the `lk.transcription` text stream topic.
  */

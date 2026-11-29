@@ -242,14 +242,14 @@ export function isAgentParticipant(participant: Pick<Participant, "identity" | "
 
 /**
  * Agents that should show in the call as a tile: everything but OpenMeet AI
- * (our captions agent), for example HUMAIN's voice agent added as a test
+ * (our captions agent), for example a voice agent added as a test
  * participant. They still never count as people (attendance, counts, notes).
  */
 export function isVisibleAgent(participant: Pick<Participant, "identity" | "isAgent">) {
   return isAgentParticipant(participant) && participant.identity !== MEETING_AGENT_IDENTITY;
 }
 
-export const VOICE_AGENT_LABEL = "HUMAIN voice agent";
+export const VOICE_AGENT_LABEL = "Voice agent";
 
 export const HAND_RAISED_ATTRIBUTE = "openmeet.handRaisedAt";
 

@@ -10,19 +10,15 @@ import {
 } from "@/lib/voice/types";
 
 /**
- * HUMAIN voice agent (LiveKit Agents on livekit.sanad.ink).
+ * A LiveKit Agents voice agent behind a token endpoint.
  *
- * Protocol, verified by probing the live service (Nov 2026):
- * - POST HUMAIN_AGENT_TOKEN_URL with `Authorization: Bearer <key>:<secret>` and
+ * - POST VOICE_AGENT_TOKEN_URL with `Authorization: Bearer <key>:<secret>` and
  *   `{ identity, roomName, agentName, roomMetadata }` returns
  *   `{ token, url, identity, roomName }`.
- * - `agentName` is required for dispatch: without it the token carries no
- *   `roomConfig.agents` entry and no agent ever joins. `name` is ignored.
- * - `roomMetadata` is merged into the room metadata. The agent honours
- *   `voice`, `tts_mode` and `system_prompt`, and reports what it applied as
- *   `{ requested, effective: { ..., ignored_metadata } }` in the room metadata.
- *   `instructions`, `prompt`, `persona`, `language`, `greeting` and
- *   participant attributes are ignored.
+ * - `agentName` (VOICE_AGENT_NAME) is required for dispatch: without it the
+ *   token carries no `roomConfig.agents` entry and no agent joins.
+ * - `roomMetadata` is merged into the room metadata. The agent is expected to
+ *   read `voice`, `tts_mode` and `system_prompt` from it.
  */
 
 const DEFAULT_TIMEOUT_SECONDS = 20;
@@ -34,13 +30,13 @@ const tokenResponseSchema = z.object({
 });
 
 function readConfig() {
-  const tokenUrl = process.env.HUMAIN_AGENT_TOKEN_URL?.trim();
-  const clientKey = process.env.HUMAIN_AGENT_CLIENT_KEY?.trim();
-  const clientSecret = process.env.HUMAIN_AGENT_CLIENT_SECRET?.trim();
-  const agentName = process.env.HUMAIN_AGENT_NAME?.trim();
+  const tokenUrl = process.env.VOICE_AGENT_TOKEN_URL?.trim();
+  const clientKey = process.env.VOICE_AGENT_CLIENT_KEY?.trim();
+  const clientSecret = process.env.VOICE_AGENT_CLIENT_SECRET?.trim();
+  const agentName = process.env.VOICE_AGENT_NAME?.trim();
   if (!tokenUrl || !clientKey || !clientSecret || !agentName) return null;
 
-  const timeoutSeconds = Number(process.env.HUMAIN_AGENT_REQUEST_TIMEOUT_SECONDS);
+  const timeoutSeconds = Number(process.env.VOICE_AGENT_REQUEST_TIMEOUT_SECONDS);
   return {
     agentName,
     clientKey,
@@ -50,8 +46,8 @@ function readConfig() {
         ? Math.min(timeoutSeconds, 60)
         : DEFAULT_TIMEOUT_SECONDS) * 1_000,
     tokenUrl,
-    ttsMode: process.env.HUMAIN_AGENT_TTS_MODE?.trim() || undefined,
-    voice: process.env.HUMAIN_AGENT_VOICE?.trim() || undefined,
+    ttsMode: process.env.VOICE_AGENT_TTS_MODE?.trim() || undefined,
+    voice: process.env.VOICE_AGENT_VOICE?.trim() || undefined,
   };
 }
 
@@ -94,7 +90,7 @@ async function createSession(request: VoiceSessionRequest): Promise<VoiceSession
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
-    console.error("[voice] HUMAIN token request failed", timedOut ? "timeout" : error);
+    console.error("[voice] Token request failed", timedOut ? "timeout" : error);
     throw new VoiceProviderError(
       timedOut
         ? "The voice service took too long to answer. Try again."
@@ -105,13 +101,13 @@ async function createSession(request: VoiceSessionRequest): Promise<VoiceSession
 
   if (!response.ok) {
     // Never log the body verbatim: some services echo request headers.
-    console.error("[voice] HUMAIN token request rejected", response.status);
+    console.error("[voice] Token request rejected", response.status);
     throw new VoiceProviderError("The voice service refused the session. Try again later.");
   }
 
   const parsed = tokenResponseSchema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) {
-    console.error("[voice] HUMAIN token response had an unexpected shape");
+    console.error("[voice] Token response had an unexpected shape");
     throw new VoiceProviderError("The voice service returned an unexpected answer.");
   }
 
@@ -122,8 +118,8 @@ async function createSession(request: VoiceSessionRequest): Promise<VoiceSession
   };
 }
 
-export const humainVoiceProvider: VoiceProvider = {
+export const liveKitAgentVoiceProvider: VoiceProvider = {
   createSession,
-  id: "humain",
+  id: "livekit-agent",
   isConfigured: () => readConfig() !== null,
 };
