@@ -81,14 +81,16 @@ describe("message cache", () => {
     let room: RoomMessages | undefined = addPending(undefined, pending("local-1", "lost"));
     room = failPending(room, "local-1");
     expect(room?.messages[0]?.local?.status).toBe("failed");
-    const stale = { ...pending("local-2", "stale"), sentAt: new Date(Date.now() - 60_000).toISOString() };
-    expect(settleStalePending([stale])[0]?.local?.status).toBe("failed");
-    expect(settleStalePending([pending("local-3", "fresh")])[0]?.local?.status).toBe("sending");
+    // After a restart nothing is in flight: every "sending" row is orphaned.
+    expect(settleStalePending([pending("local-2", "orphaned")])[0]?.local?.status).toBe("failed");
+    expect(settleStalePending([pending("local-3", "running")], (id) => id === "local-3")[0]?.local?.status).toBe("sending");
   });
 
   it("does not show a queued send as failed while its request still runs (a retry would post it twice)", () => {
     const queued = { ...pending("local-4", "queued offline"), sentAt: new Date(Date.now() - 60_000).toISOString() };
-    expect(settleStalePending([queued], Date.now(), 30_000, (id) => id === "local-4")[0]?.local?.status).toBe("sending");
+    expect(settleStalePending([queued], (id) => id === "local-4")[0]?.local?.status).toBe("sending");
+    const settled = [message("m1", "2026-11-29T10:00:00Z")];
+    expect(settleStalePending(settled)).toBe(settled);
   });
 
   it("replaces a failed send with its echo from us (the request timed out but reached the server)", () => {

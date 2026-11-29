@@ -1,7 +1,7 @@
 /**
- * Client ids whose send is queued or in flight. A row can look failed (a
- * paused send while offline is "stale" after 30 s, see settleStalePending)
- * while its mutation still runs; retrying it then would post it twice.
+ * Client ids whose send or upload is queued or in flight. Rows not in here
+ * that still say "sending" were orphaned by a restart (settleStalePending),
+ * and a retry of an id in here is ignored, so nothing posts twice.
  */
 const sendsInFlight = new Set<string>();
 export const isSendInFlight = (clientId: string) => sendsInFlight.has(clientId);

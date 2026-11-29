@@ -259,15 +259,16 @@ export function trimRoomMessages<T extends RoomMessages>(data: T, limit: number)
   return trimmed ? { ...data, hasMore: true, messages } : data;
 }
 
-/** Sends interrupted by a restart come back from the persisted cache as "sending"; show them as failed. */
-export function settleStalePending(
-  messages: CachedMessage[],
-  now = Date.now(),
-  maxAgeMs = 30_000,
-  inFlight: (clientId: string) => boolean = isSendInFlight,
-): CachedMessage[] {
+/**
+ * A "sending" row whose request is not running is orphaned: the app was
+ * killed or restarted mid-send or mid-upload (the in-flight set lives in
+ * memory, the rows in the persisted cache). Show it as failed so it can be
+ * retried. A send that is queued or paused offline stays "sending".
+ */
+export function settleStalePending(messages: CachedMessage[], inFlight: (clientId: string) => boolean = isSendInFlight): CachedMessage[] {
+  if (!messages.some((message) => message.local?.status === "sending" && !inFlight(message.local.clientId))) return messages;
   return messages.map((message) =>
-    message.local?.status === "sending" && !inFlight(message.local.clientId) && now - new Date(message.sentAt).getTime() > maxAgeMs
+    message.local?.status === "sending" && !inFlight(message.local.clientId)
       ? { ...message, local: { ...message.local, status: "failed" as const } }
       : message,
   );

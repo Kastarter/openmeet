@@ -227,6 +227,7 @@ export function useUploadFile(roomId: string, threadId?: string | null) {
 
   const start = useCallback(
     async (clientId: string, file: LocalUpload, text = "") => {
+      markSendInFlight(clientId, true);
       write((current) => addPending(current, pendingMessage(queryClient, { clientId, roomId, text, threadId, upload: file })));
       try {
         const message = await uploadChatFile(api, { clientId, file, roomId, text, threadId });
@@ -237,13 +238,16 @@ export function useUploadFile(roomId: string, threadId?: string | null) {
       } catch (error) {
         write((current) => failPending(current, clientId));
         throw error;
+      } finally {
+        markSendInFlight(clientId, false);
       }
     },
     [api, queryClient, roomId, threadId, write],
   );
 
   return {
-    retry: (message: CachedMessage) => (message.local?.upload ? start(message.local.clientId, message.local.upload, message.text) : Promise.resolve(undefined)),
+    retry: (message: CachedMessage) =>
+      message.local?.upload && !isSendInFlight(message.local.clientId) ? start(message.local.clientId, message.local.upload, message.text) : Promise.resolve(undefined),
     upload: (file: LocalUpload, text?: string) => start(createClientId(), file, text),
   };
 }
