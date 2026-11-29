@@ -39,6 +39,7 @@ import {
 } from "@/components/call-session-provider";
 import { BrandLogo } from "@/components/brand-logo";
 import { MeetingCallEmbed } from "@/components/meeting-call-embed";
+import { MiniCallControls } from "@/components/meeting/mini-call";
 import type { CurrentUser } from "@/lib/auth";
 
 export type WebinarLiveStatus =
@@ -817,6 +818,12 @@ export function WebinarLiveShell({
             title={meeting.title}
             userId={user.id}
           />
+          {/* The webinar page has no meeting dock; presenters need mic,
+              camera and share here (the floating card used to be the only
+              place they lived). Attendees cannot publish, so they get none. */}
+          {isHost && hasJoined ? (
+            <MiniCallControls className="pt-3" showReturn={false} />
+          ) : null}
         </div>
 
         <aside

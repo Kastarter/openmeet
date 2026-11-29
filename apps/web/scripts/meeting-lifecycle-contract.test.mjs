@@ -608,3 +608,8 @@ test("the call docks on its page even when meetingPath has a query string", asyn
   // call always floated and the webinar stage stayed empty.
   assert.match(provider, /pathname !== session\?\.meetingPath\.split\("\?"\)\[0\]/u);
 });
+
+test("webinar presenters have mic, camera and share controls on the stage", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  assert.match(shell, /\{isHost && hasJoined \? \(\s*<MiniCallControls className="pt-3" showReturn=\{false\} \/>/u);
+});
