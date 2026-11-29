@@ -36,6 +36,9 @@ tags:
     visible:
       id: emoji-sheet
     timeout: 5000
+# The sheet is still sliding up when it becomes visible; a tap computed
+# mid-slide lands on an emoji in the grid instead of the search field.
+- waitForAnimationToEnd
 - tapOn:
     id: emoji-search
 - inputText: rocket

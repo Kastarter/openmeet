@@ -176,7 +176,9 @@ function ChatMessage({
       >
         {compact ? (
           <View style={styles.compactBody}>
-            <View {...a11y}>
+            {/* A grouped row with only a photo, file or call card has no text: an
+                empty element is dropped by VoiceOver, so stretch it under the row. */}
+            <View {...a11y} style={text || message.editedAt ? undefined : StyleSheet.absoluteFill}>
               {text}
               {message.editedAt ? (
                 <Text tone="tertiary" variant="caption">

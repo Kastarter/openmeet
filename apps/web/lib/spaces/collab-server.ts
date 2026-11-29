@@ -5,11 +5,9 @@ import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 
 import { prisma } from "@/lib/prisma";
-import { openMeetingAttachmentObject } from "@/lib/storage";
 
-import { seedDocFromFile, seedSheetFromFile } from "./import";
+import { seedItemDocument } from "./attachment-seed";
 import { parseDocName, parseSpaceSignal, sanitizeRect, type SpaceSignal } from "./shared";
-import { ensureSheetDoc } from "./sheet-model";
 import { type CollabClaims, verifyCollabToken, verifyInternalSignalToken } from "./token";
 
 /**
@@ -34,40 +32,6 @@ import { type CollabClaims, verifyCollabToken, verifyInternalSignalToken } from 
 interface CollabContext {
   /** Absent for the server's own direct connections (OpenMeet AI). */
   user?: CollabClaims;
-}
-
-const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
-
-async function readAttachmentBytes(storageKey: string) {
-  const object = await openMeetingAttachmentObject(storageKey);
-  const bytes = new Uint8Array(await new Response(object.body as BodyInit).arrayBuffer());
-  if (bytes.byteLength > MAX_IMPORT_BYTES) throw new Error("File is too large to import.");
-  return bytes;
-}
-
-async function seedItemDocument(document: Y.Doc, itemId: string) {
-  const item = await prisma.spaceItem.findUnique({
-    select: {
-      attachment: { select: { contentType: true, filename: true, storageKey: true } },
-      kind: true,
-    },
-    where: { id: itemId },
-  });
-  if (!item) return;
-  if (item.attachment) {
-    try {
-      const bytes = await readAttachmentBytes(item.attachment.storageKey);
-      const file = { bytes, contentType: item.attachment.contentType, filename: item.attachment.filename };
-      if (item.kind === "doc") await seedDocFromFile(document, file);
-      if (item.kind === "sheet") seedSheetFromFile(document, file);
-    } catch (error) {
-      console.error("[collab] import failed; starting empty", {
-        error: error instanceof Error ? error.message : String(error),
-        itemId,
-      });
-    }
-  }
-  if (item.kind === "sheet") ensureSheetDoc(document);
 }
 
 async function mirrorLayout(spaceId: string, document: Y.Doc) {

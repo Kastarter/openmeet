@@ -1,3 +1,6 @@
+import * as Y from "yjs";
+
+import { seedItemDocument } from "@/lib/spaces/attachment-seed";
 import { loadItemDoc } from "@/lib/spaces/export";
 import { openSpaceRequest, spaceError, spaceJson } from "@/lib/spaces/http";
 import { docReadView, sheetReadView } from "@/lib/spaces/read-view";
@@ -36,6 +39,9 @@ export async function GET(request: Request, { params }: RouteContext) {
   try {
     const doc = await loadItemDoc(context.spaceId, item.id);
     try {
+      // Never opened on the web: the file it was made from is not imported
+      // yet. Import it in memory (nothing is saved) so it doesn't read as empty.
+      if (item.attachment && Y.encodeStateVector(doc).byteLength <= 1) await seedItemDocument(doc, item.id);
       return item.kind === "doc"
         ? spaceJson({ ...base, ...docReadView(doc) })
         : spaceJson({ ...base, sheets: await sheetReadView(doc) });

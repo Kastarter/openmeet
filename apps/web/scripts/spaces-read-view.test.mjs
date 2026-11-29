@@ -72,3 +72,24 @@ test("the content route keeps Space access and never writes versions", async () 
   assert.match(list, /visibleMeetingWhereForUser\(user\)/);
   assert.match(list, /user\.sessionScope !== "full" \|\| user\.guest/);
 });
+
+test("a card made from a file that nobody opened yet reads as the file, imported in memory", async () => {
+  const { seedDocFromFile } = await jiti.import("../lib/spaces/import.ts");
+  const doc = new Y.Doc();
+  assert.ok(Y.encodeStateVector(doc).byteLength <= 1, "a never-saved doc has an empty state vector");
+  await seedDocFromFile(doc, {
+    bytes: new TextEncoder().encode("# Checklist\n\n- [x] Sync fix\n- [ ] Rollback plan\n"),
+    contentType: "text/markdown",
+    filename: "Checklist.md",
+  });
+  assert.ok(Y.encodeStateVector(doc).byteLength > 1, "a seeded doc is no longer empty, so it is never seeded twice");
+  const { markdown } = view.docReadView(doc);
+  assert.match(markdown, /^# Checklist$/m);
+  assert.match(markdown, /Rollback plan/);
+  doc.destroy();
+
+  const route = await readFile(path.join(portalRoot, "app/api/meetings/[id]/space/items/[itemId]/content/route.ts"), "utf8");
+  assert.match(route, /item\.attachment && Y\.encodeStateVector\(doc\)\.byteLength <= 1\) await seedItemDocument\(doc, item\.id\)/);
+  const collab = await readFile(path.join(portalRoot, "lib/spaces/collab-server.ts"), "utf8");
+  assert.match(collab, /from "\.\/attachment-seed"/);
+});

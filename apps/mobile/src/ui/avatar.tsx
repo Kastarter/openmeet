@@ -13,7 +13,11 @@ export interface AvatarProps {
   name: string;
   /** Presence dot in the corner; omit to show none. */
   presence?: Presence | null;
-  /** Color seed (a user id) so renamed people keep their color. */
+  /**
+   * Color seed used only when there is no name. The color comes from the
+   * display name, the one thing every screen has (chat, meetings, calls and
+   * the profile know people by different ids), so a person keeps one color.
+   */
   seed?: string;
   size?: number;
   /** Rounded square (channels, apps) instead of a circle (people). */
@@ -48,7 +52,7 @@ export function Avatar({ imageHeaders, imageUrl, name, presence, seed, size = 40
       accessible={Boolean(presence)}
       style={{ height: size, width: size }}
     >
-      <View style={[styles.fill, { backgroundColor: avatarColor(seed ?? name), borderRadius: corner, height: size, width: size }]}>
+      <View style={[styles.fill, { backgroundColor: avatarColor(name.trim() || seed || "?"), borderRadius: corner, height: size, width: size }]}>
         <NativeText allowFontScaling={false} style={[styles.initials, { fontSize: Math.round(size * 0.38) }]}>
           {initials(name)}
         </NativeText>
