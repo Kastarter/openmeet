@@ -1,0 +1,132 @@
+/**
+ * Response shapes of the OpenMeet web API the app uses. They mirror the DTOs
+ * in apps/web/lib/messaging/contracts.ts, apps/web/lib/calendar and
+ * apps/web/lib/notifications, narrowed to the fields the app reads.
+ */
+
+export type RoomKind = "ai" | "channel" | "direct" | "group" | "private";
+export type Presence = "away" | "busy" | "offline" | "online";
+
+export interface Room {
+  description: string;
+  displayName: string;
+  id: string;
+  kind: RoomKind;
+  lastMessageAt: string | null;
+  lastMessageText: string | null;
+  mentions: number;
+  name: string;
+  peerUserIds: string[];
+  presence: Presence | null;
+  topic: string;
+  unread: number;
+}
+
+export interface RoomsResponse {
+  data: {
+    rooms: Room[];
+    self: { name: string; presence: Presence; rcUserId: string; rcUsername: string; statusText: string };
+  };
+  ok: true;
+}
+
+export interface MessageFile {
+  id?: string;
+  name: string;
+  size?: number;
+  type?: string;
+}
+
+export interface Message {
+  editedAt: string | null;
+  files: MessageFile[];
+  id: string;
+  reactions: Record<string, { count?: number; usernames?: string[] }>;
+  replyCount: number;
+  roomId: string;
+  sender: { id: string; name: string; username: string };
+  sentAt: string;
+  system: { type: string } | null;
+  text: string;
+  threadId: string | null;
+}
+
+export interface MessagesResponse {
+  data: { hasMore: boolean; messages: Message[]; offset: number; total: number };
+  ok: true;
+}
+
+export interface SendMessageResponse {
+  data: { message: Message };
+  ok: true;
+}
+
+export interface CalendarAttendee {
+  email: string;
+  name: string | null;
+  rsvpStatus: string | null;
+}
+
+export interface CalendarEvent {
+  allDay: boolean;
+  end: string;
+  extendedProps: {
+    attendees: CalendarAttendee[];
+    description: string | null;
+    eventId: string;
+    isOwner: boolean;
+    isRecurring: boolean;
+    kind: string;
+    location: string | null;
+    meetingId: string | null;
+    meetingPath: string | null;
+    ownerName: string | null;
+  };
+  id: string;
+  start: string;
+  title: string;
+}
+
+export interface CalendarEventsResponse {
+  events: CalendarEvent[];
+}
+
+export interface CreatedMeeting {
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export interface CreateMeetingResponse {
+  meeting: CreatedMeeting;
+}
+
+export interface LiveKitGrant {
+  identity: string;
+  role: string;
+  room: string;
+  token: string;
+  url: string;
+}
+
+export interface NotificationItem {
+  actor: { name?: string | null } | null;
+  body: string;
+  createdAt: string;
+  href: string | null;
+  id: string;
+  readAt: string | null;
+  title: string;
+  type: string;
+}
+
+export interface NotificationsResponse {
+  data: { nextCursor: string | null; notifications: NotificationItem[]; unreadCount: number };
+  ok: true;
+}
+
+/** `/m/<slug>` or `/m/<slug>/notes` → `<slug>`. */
+export function meetingSlugFromPath(path: string | null | undefined) {
+  const match = path?.match(/^\/m\/([^/?#]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}

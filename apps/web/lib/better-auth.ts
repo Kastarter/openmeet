@@ -1,5 +1,6 @@
 import "server-only";
 
+import { expo } from "@better-auth/expo";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
@@ -253,7 +254,9 @@ export const auth = betterAuth({
     disableSignUp: true,
     enabled: isDevLoginEnabled(),
   },
-  plugins: [nextCookies()],
+  // expo() lets the mobile app sign in: it maps its `expo-origin` header to
+  // Origin. nextCookies() must stay last.
+  plugins: [expo(), nextCookies()],
   ...(betterAuthSecret ? { secret: betterAuthSecret } : {}),
   socialProviders,
   trustedOrigins: getBetterAuthTrustedOrigins(),

@@ -1,6 +1,13 @@
 export const BETTER_AUTH_COOKIE_PREFIX = "openmeet-identity";
 export const ENTRA_PROVIDER_ID = "microsoft";
 export const ENTRA_CALLBACK_PATH = "/api/auth/callback/microsoft";
+/**
+ * Origin the OpenMeet mobile app (apps/mobile, URL scheme `openmeet`) sends in
+ * the `expo-origin` header. The Better Auth expo() plugin copies it into
+ * `Origin` for requests that have none, so it must be a trusted origin. A
+ * browser cannot send this origin, so trusting it does not weaken CSRF checks.
+ */
+export const MOBILE_APP_ORIGIN = "openmeet://";
 
 interface RuntimeEnvironment {
   BETTER_AUTH_SECRET?: string;
@@ -144,6 +151,7 @@ export function getBetterAuthTrustedOrigins(
     getBetterAuthBaseUrl(environment),
     parseUrl(readEnvironmentValue(environment.OPENMEET_PORTAL_URL))?.origin,
     parseUrl(readEnvironmentValue(environment.NEXT_PUBLIC_PORTAL_URL))?.origin,
+    MOBILE_APP_ORIGIN,
   ].filter((origin): origin is string => Boolean(origin));
 
   return [...new Set(origins)];

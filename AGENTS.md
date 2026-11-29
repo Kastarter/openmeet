@@ -42,6 +42,7 @@ apps/web/
   e2e/                 Playwright specs
 packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
+apps/mobile/           Expo iOS/Android proof of concept; own package-lock, not a workspace (apps/mobile/README.md)
 apps/site/             openmeet.io: landing page (src/) and docs (docs/**/*.md), built by build.mjs
 docker/messaging/      Rocket.Chat + MongoDB compose
 docker/livekit/        local LiveKit server config + compose (dev only)
@@ -101,6 +102,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Invite-scoped sessions can only enter their own meeting. `proxy.ts` must not auto-forward them from `/login`, or navigation loops.
 - Guest users are identified by the generated `@guest.openmeet.local` email suffix and are excluded server-side from directories, mentions, and email.
 - Link guests are meeting-scoped like invite sessions, in every mode (with or without `OPENMEET_ACCESS_CODE`): `loginWithFormData` mints a name-only session as `invite-scoped` with `meetingScope` = the joined slug and no org membership, and `getCurrentUser` reports any guest identity as `sessionScope: "invite"` (`guest: true`). `proxy.ts` runs on pages and `/api` and applies `lib/session-scope.ts`: other pages redirect to `/guest`, other APIs return 403. Handlers still re-check (meeting-call-access by slug). Link guests get no Meeting AI (the dock hides it); they chat only through `/api/meetings/[id]/room` and `room/messages` while in the call (never `/api/messaging/*`); emailed invitees keep Meeting AI. `lib/guest-cleanup.ts` removes guest org memberships at every start. `npm run test:guest-scope` walks every page and route handler through the proxy.
+- The mobile app (`apps/mobile`) signs in with email and password through Better Auth's Expo client: the server registers `expo()` (before `nextCookies()`) and trusts `openmeet://` (`MOBILE_APP_ORIGIN`). It then calls the normal API routes with the session cookie in a `cookie` header. `npm run test:identity` covers it.
 - Organization roles are only `admin` and `member`. `lib/org-admin/` locks the organization row for role and lifecycle writes, checks actor and target in the same organization, and writes append-only audit rows. `User.deactivatedAt` is canonical; mirrors to other systems are best effort.
 - `/m/[slug]` is a bearer capability for any signed-in user with the link. Notes, transcripts, and recordings stay organizer or invitee only. Page metadata uses the same visibility rules as the page body.
 
