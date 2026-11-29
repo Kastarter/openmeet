@@ -55,7 +55,7 @@ import {
   useSetLobby,
 } from "@/lib/queries/meetings";
 import { useApi } from "@/lib/session";
-import { Button, ForceScheme, haptics, Icon, IconButton, Pressable, Sheet, Text, useMenu, useToast, type IconName } from "@/ui";
+import { Button, CHROME_MAX_SCALE, ForceScheme, haptics, Icon, IconButton, Pressable, Sheet, Text, useMenu, useToast, type IconName } from "@/ui";
 
 // LiveKit's own reconnect/ICE chatter is expected; surface only its errors.
 setLogLevel("error");
@@ -601,12 +601,12 @@ function CallStage({
       {/* Top bar */}
       <View style={[styles.topBar, { paddingTop: insets.top + 4 }]}>
         <View style={styles.flex}>
-          <Text color={CALL.text} numberOfLines={1} variant="headline">
+          <Text color={CALL.text} maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} variant="headline">
             {title}
           </Text>
           <View style={styles.statusRow}>
             {captions.data && ui.captionsOn ? <Icon color={CALL.textSecondary} name={{ android: "closed_caption", ios: "captions.bubble.fill" }} size={12} /> : null}
-            <Text color={reconnecting ? CALL.warning : CALL.textSecondary} tabular testID="call-status" variant="footnote">
+            <Text color={reconnecting ? CALL.warning : CALL.textSecondary} maxFontSizeMultiplier={CHROME_MAX_SCALE} tabular testID="call-status" variant="footnote">
               {status} · {participants.length} {participants.length === 1 ? "person" : "people"}
             </Text>
             <NetworkBars bars={bars.bars} level={bars.level} />

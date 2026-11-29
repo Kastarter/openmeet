@@ -70,7 +70,7 @@ export function Button({
       accessibilityState={{ busy: Boolean(loading), disabled: inactive }}
       disabled={inactive}
       haptic={variant === "primary" ? "tap" : undefined}
-      hitSlop={size === "small" ? 6 : undefined}
+      hitSlop={size === "small" ? 6 : size === "medium" ? 2 : undefined}
       onPress={onPress}
       style={[
         styles.base,

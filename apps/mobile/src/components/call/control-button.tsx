@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { Icon, Pressable, Text, type IconName } from "@/ui";
+import { CHROME_MAX_SCALE, Icon, Pressable, Text, type IconName } from "@/ui";
 import { CALL } from "./theme";
 
 /**
@@ -54,7 +54,7 @@ export function ControlButton({
         ) : null}
       </Pressable>
       {showLabel ? (
-        <Text color={CALL.textSecondary} numberOfLines={1} variant="caption">
+        <Text adjustsFontSizeToFit color={CALL.textSecondary} maxFontSizeMultiplier={CHROME_MAX_SCALE} minimumFontScale={0.75} numberOfLines={1} variant="caption">
           {label}
         </Text>
       ) : null}

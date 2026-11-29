@@ -69,6 +69,9 @@ export function Sheet({ children, maxHeight = 0.9, onClose, testID, title, visib
         </Animated.View>
         <Animated.View
           accessibilityViewIsModal
+          // The backdrop's Close is outside the modal view, so VoiceOver reaches
+          // dismissal through the escape gesture and the grabber instead.
+          onAccessibilityEscape={onClose}
           style={[
             styles.sheet,
             { backgroundColor: colors.elevated, maxHeight: screenHeight * maxHeight, paddingBottom: Math.max(insets.bottom, space.lg) },
@@ -78,7 +81,16 @@ export function Sheet({ children, maxHeight = 0.9, onClose, testID, title, visib
         >
           <GestureDetector gesture={pan}>
             <View style={styles.grabArea}>
-              <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
+              <View
+                accessibilityHint="Closes this sheet"
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                accessible
+                onAccessibilityTap={onClose}
+                style={styles.grabTarget}
+              >
+                <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
+              </View>
               {title ? (
                 <Text accessibilityRole="header" style={styles.title} variant="headline">
                   {title}
@@ -95,7 +107,8 @@ export function Sheet({ children, maxHeight = 0.9, onClose, testID, title, visib
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  grabArea: { alignItems: "center", paddingBottom: space.sm, paddingTop: space.sm },
+  grabArea: { alignItems: "center", paddingBottom: space.xs },
+  grabTarget: { alignItems: "center", height: 24, justifyContent: "center", width: 88 },
   grabber: { borderRadius: 3, height: 5, width: 36 },
   sheet: {
     borderCurve: "continuous",

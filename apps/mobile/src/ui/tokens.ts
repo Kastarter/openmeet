@@ -104,8 +104,9 @@ const dark: Palette = {
   textTertiary: "#6E6E78",
   textDisabled: "#4A4A52",
 
-  inputBackground: "#1C1C20",
-  inputBackgroundFocused: "#232328",
+  /** One step above `elevated`, so fields stay visible inside sheets. */
+  inputBackground: "#25252A",
+  inputBackgroundFocused: "#2B2B31",
   placeholder: "#6E6E78",
 
   success: "#4ADE80",

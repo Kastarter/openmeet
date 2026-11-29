@@ -25,6 +25,8 @@ export function SegmentedControl<T extends string>({ accessibilityLabel, onChang
             accessibilityState={{ selected }}
             feedback="opacity"
             haptic="selection"
+            // 34 pt segments; the slop reaches past the track to a 44 pt target.
+            hitSlop={SEGMENT_SLOP}
             key={option.value}
             onPress={() => {
               if (!selected) onChange(option.value);
@@ -43,6 +45,8 @@ export function SegmentedControl<T extends string>({ accessibilityLabel, onChang
     </View>
   );
 }
+
+const SEGMENT_SLOP = { bottom: 5, top: 5 };
 
 const styles = StyleSheet.create({
   segment: { alignItems: "center", borderRadius: radius.sm, flex: 1, justifyContent: "center", minHeight: 34, paddingHorizontal: space.sm },
