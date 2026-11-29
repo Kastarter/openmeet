@@ -74,6 +74,22 @@ export declare function egressOutcome(info: {
   | { durationSeconds: number; limitReached: boolean; ok: true; sizeBytes: number }
   | { ok: false; reason: string };
 
+type FinishedEgressInfo = {
+  endedAt?: bigint | number;
+  fileResults?: Array<{ duration?: bigint | number; size?: bigint | number }>;
+  startedAt?: bigint | number;
+  status?: number;
+} | null | undefined;
+
+export declare function egressNeedsBucketCheck(info: FinishedEgressInfo): boolean;
+
+export declare function bucketEgressOutcome(
+  info: FinishedEgressInfo,
+  storedBytes: number,
+  rowStartedAtMs: number | null | undefined,
+  nowMs?: number,
+): { durationSeconds: number; limitReached: boolean; ok: true; sizeBytes: number };
+
 export declare function recorderTransition(state: RecorderState, event: RecorderEvent): RecorderState;
 
 export interface RecordingLayoutTile {

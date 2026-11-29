@@ -23,6 +23,8 @@ import { enqueueRecordingReadyEmailOutboxJob } from "@/lib/meeting-email-outbox"
 import { prisma } from "@/lib/prisma";
 import { egressLayout, maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
 import {
+  bucketEgressOutcome,
+  egressNeedsBucketCheck,
   egressOutcome,
   isRecordingStale,
   normalizeRecordingContentType,
@@ -740,26 +742,17 @@ export async function applyEgressInfo(
   });
 
   let outcome = egressOutcome(info);
-  // LiveKit Cloud can report a completed egress with no fileResults although
-  // the MP4 is in the bucket; a 20 MB recording was marked "finished without
-  // any media". Trust the bucket before failing a completed egress.
-  if (
-    !outcome.ok &&
-    (info.status === EgressStatus.EGRESS_COMPLETE || info.status === EgressStatus.EGRESS_LIMIT_REACHED) &&
-    !info.fileResults?.length
-  ) {
+  // LiveKit Cloud can report a completed egress with no fileResults (or a
+  // file entry of size 0) although the MP4 is in the bucket; a 20 MB
+  // recording was marked "finished without any media". Trust the bucket
+  // before failing a finished egress.
+  if (!outcome.ok && egressNeedsBucketCheck(info)) {
     const stored = await recordingObjectSize(row.objectKey).catch((error: unknown) => {
       console.error("LiveKit Egress result check failed", { error, recordingId: row.id });
       return null;
     });
     if (stored && stored > 0) {
-      const startedNs = Number(info.startedAt ?? 0);
-      const endedNs = Number(info.endedAt ?? 0);
-      const seconds =
-        startedNs > 0 && endedNs > startedNs
-          ? (endedNs - startedNs) / 1e9
-          : (Date.now() - (row.startedAt?.getTime() ?? Date.now())) / 1000;
-      outcome = { durationSeconds: Math.max(0, Math.round(seconds)), limitReached: false, ok: true, sizeBytes: stored };
+      outcome = bucketEgressOutcome(info, stored, row.startedAt?.getTime());
     }
   }
   if (outcome.ok) {

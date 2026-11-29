@@ -180,6 +180,46 @@ export function egressOutcome(info) {
 }
 
 /**
+ * LiveKit Cloud can report a finished egress (complete or limit reached)
+ * with no fileResults, or with a file entry of size 0, although the MP4 is in
+ * the bucket. Such an egress is checked against the bucket before it fails.
+ */
+export function egressNeedsBucketCheck(info) {
+  const finished =
+    info?.status === EGRESS_STATUS.COMPLETE || info?.status === EGRESS_STATUS.LIMIT_REACHED;
+  if (!finished) return false;
+  const files = Array.isArray(info?.fileResults) ? info.fileResults : [];
+  return !files.some((file) => file?.size != null && Number(file.size) > 0);
+}
+
+/**
+ * The outcome of a finished egress whose file was found in the bucket.
+ * Duration comes from the file result when it has one, else from the
+ * egress's start and end (nanoseconds), else from when the recording row
+ * started.
+ */
+export function bucketEgressOutcome(info, storedBytes, rowStartedAtMs, nowMs = Date.now()) {
+  const file = Array.isArray(info?.fileResults) ? info.fileResults[0] : undefined;
+  const fileSeconds = file?.duration != null ? Number(file.duration) / 1e9 : 0;
+  const startedNs = Number(info?.startedAt ?? 0);
+  const endedNs = Number(info?.endedAt ?? 0);
+  const seconds =
+    fileSeconds > 0
+      ? fileSeconds
+      : startedNs > 0 && endedNs > startedNs
+        ? (endedNs - startedNs) / 1e9
+        : rowStartedAtMs != null
+          ? (nowMs - rowStartedAtMs) / 1000
+          : 0;
+  return {
+    durationSeconds: Math.max(0, Math.round(seconds)),
+    limitReached: info?.status === EGRESS_STATUS.LIMIT_REACHED,
+    ok: true,
+    sizeBytes: Number(storedBytes),
+  };
+}
+
+/**
  * Recorder state in the host's browser:
  * idle -> starting -> recording -> stopping -> idle, with failed from any
  * active state. Unknown transitions keep the current state.
