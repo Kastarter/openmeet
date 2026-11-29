@@ -293,3 +293,9 @@ test("Save a version stores a restorable snapshot", async () => {
   // It used to store an export file that Version history could not restore.
   assert.match(route, /if \(body\.saveOnly\) \{[\s\S]*?saveSnapshotVersion\(\{/u);
 });
+
+test("a new comment box takes focus after the card under the click", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const popover = await readFile(new URL("../components/spaces/comment-popover.tsx", import.meta.url), "utf8");
+  assert.match(popover, /if \(input && document\.activeElement !== input\) input\.focus\(\{ preventScroll: true \}\);/u);
+});
