@@ -130,7 +130,7 @@ export default function AiConversationsScreen() {
               chevron
               detail={item.conversation.lastMessageAt ? undefined : "No messages yet"}
               last={index === section.data.length - 1}
-              leading={<ListRowIcon color="#AF52DE" icon={icons.sparkles} />}
+              leading={<ListRowIcon tint="purple" icon={icons.sparkles} />}
               meta={formatListTimestamp(item.conversation.lastMessageAt ?? item.conversation.createdAt)}
               onLongPress={() => actionsFor(item.conversation)}
               onPress={() => openConversation(item.conversation)}
@@ -142,7 +142,7 @@ export default function AiConversationsScreen() {
               chevron
               detail={new Date(item.event.start).toLocaleDateString(undefined, { day: "numeric", month: "short", weekday: "short" })}
               last={index === section.data.length - 1}
-              leading={<ListRowIcon color="#0A84FF" icon={{ android: "event_note", ios: "calendar" }} />}
+              leading={<ListRowIcon tint="blue" icon={{ android: "event_note", ios: "calendar" }} />}
               onPress={() =>
                 router.push({ params: { id: item.event.extendedProps.meetingId as string, title: item.event.title }, pathname: "/meeting-ai/[id]" })
               }

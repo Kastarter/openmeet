@@ -21,11 +21,11 @@ export interface BannerProps {
 
 /** A persistent notice about state (offline, read-only, waiting room). Not dismissed by time. */
 export function Banner({ action, icon, message, shape = "block", style, testID, title, tone = "neutral" }: BannerProps) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const palette = {
     danger: [colors.dangerSoft, colors.danger],
     info: [colors.infoSoft, colors.info],
-    neutral: [isDark ? colors.surfaceRaised : "#1C1C21", isDark ? colors.text : "#FFFFFF"],
+    neutral: [colors.inverseSurface, colors.inverseText],
     warning: [colors.warningSoft, colors.warning],
   } as const;
   const [background, foreground] = palette[tone];
@@ -49,7 +49,7 @@ export function Banner({ action, icon, message, shape = "block", style, testID, 
         ) : null}
       </View>
       {action ? (
-        <Pressable accessibilityLabel={action.label} feedback="opacity" hitSlop={10} onPress={action.onPress}>
+        <Pressable accessibilityLabel={action.label} feedback="opacity" hitSlop={{ bottom: 14, left: 12, right: 12, top: 14 }} onPress={action.onPress}>
           <Text color={foreground} style={styles.action} variant="footnoteStrong">
             {action.label}
           </Text>

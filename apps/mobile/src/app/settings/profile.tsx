@@ -12,6 +12,7 @@ import {
   ErrorState,
   gutter,
   haptics,
+  HeaderTextButton,
   Pressable,
   radius,
   SegmentedControl,
@@ -131,18 +132,10 @@ export default function EditProfileScreen() {
     <Stack.Screen
       options={{
         headerLeft: () => (
-          <Pressable accessibilityRole="button" feedback="opacity" hitSlop={10} onPress={() => router.back()}>
-            <Text tone="accent" variant="body">
-              Cancel
-            </Text>
-          </Pressable>
+          <HeaderTextButton label="Cancel" onPress={() => router.back()} />
         ),
         headerRight: () => (
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !dirty || saving }} disabled={!dirty || saving} feedback="opacity" hitSlop={10} onPress={() => void save()} testID="save-profile">
-            <Text tone={dirty && !saving ? "accent" : "disabled"} variant="bodyStrong">
-              {saving ? "Saving…" : "Save"}
-            </Text>
-          </Pressable>
+          <HeaderTextButton disabled={!dirty || saving} label={saving ? "Saving…" : "Save"} onPress={() => void save()} strong testID="save-profile" />
         ),
       }}
     />

@@ -7,10 +7,12 @@ import { describeError, isApiError } from "@/lib/api";
 import { dayKey, formatLongDate, formatTimeIn, nextHalfHour, weekday, zonedParts, zonedTime, zoneAbbreviation } from "@/lib/meetings/time";
 import { useMeetingDetail, useMeetingTimeZone, useSaveMeeting, type MeetingDraft, type Recurrence } from "@/lib/queries/meetings";
 import {
+  type as typeScale,
   Avatar,
   Button,
   gutter,
   hairline,
+  HeaderTextButton,
   Icon,
   icons,
   ListRow,
@@ -20,7 +22,6 @@ import {
   radius,
   space,
   Text,
-  type as typeScale,
   useMenu,
   useTheme,
   useToast,
@@ -142,11 +143,7 @@ export default function EditMeetingScreen() {
       <Stack.Screen
         options={{
           headerLeft: () => (
-            <Pressable accessibilityLabel="Cancel" feedback="opacity" hitSlop={10} onPress={() => router.back()}>
-              <Text tone="accent" variant="body">
-                Cancel
-              </Text>
-            </Pressable>
+            <HeaderTextButton label="Cancel" onPress={() => router.back()} />
           ),
           title: editing ? "Edit meeting" : "New meeting",
         }}
@@ -250,7 +247,7 @@ export default function EditMeetingScreen() {
             {!editing ? (
               <ListRow
                 chevron
-                leading={<ListRowIcon color={colors.info} icon={{ android: "repeat", ios: "repeat" }} />}
+                leading={<ListRowIcon tint="blue" icon={{ android: "repeat", ios: "repeat" }} />}
                 onPress={chooseRepeat}
                 testID="meeting-repeat"
                 title="Repeat"
@@ -269,7 +266,7 @@ export default function EditMeetingScreen() {
                 />
               }
               detail={lobbyEnabled ? "You admit each person" : "People with the link join directly"}
-              leading={<ListRowIcon color={colors.warning} icon={{ android: "door_front", ios: "door.left.hand.open" }} />}
+              leading={<ListRowIcon tint="orange" icon={{ android: "door_front", ios: "door.left.hand.open" }} />}
               title="Waiting room"
             />
           </ListSection>

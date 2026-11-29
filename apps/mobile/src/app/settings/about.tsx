@@ -51,9 +51,9 @@ export default function AboutScreen() {
       </View>
 
       <ListSection style={styles.section} title="This app">
-        <ListRow leading={<ListRowIcon color="#8E8E93" icon={{ android: "info", ios: "info.circle.fill" }} />} title="Version" value={version} />
-        <ListRow leading={<ListRowIcon color="#5856D6" icon={{ android: "dns", ios: "server.rack" }} />} title="Server" value={serverUrl ? new URL(serverUrl).host : ""} />
-        <ListRow last leading={<ListRowIcon color="#34C759" icon={{ android: "gavel", ios: "checkmark.seal.fill" }} />} title="License" value="AGPL-3.0-only" />
+        <ListRow leading={<ListRowIcon tint="gray" icon={{ android: "info", ios: "info.circle.fill" }} />} title="Version" value={version} />
+        <ListRow leading={<ListRowIcon tint="indigo" icon={{ android: "dns", ios: "server.rack" }} />} title="Server" value={serverUrl ? new URL(serverUrl).host : ""} />
+        <ListRow last leading={<ListRowIcon tint="green" icon={{ android: "gavel", ios: "checkmark.seal.fill" }} />} title="License" value="AGPL-3.0-only" />
       </ListSection>
 
       <ListSection footer="Libraries this app ships with, and their licenses. Each one's full license text is in its source repository." style={styles.section} title="Open source licenses">

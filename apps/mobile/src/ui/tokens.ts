@@ -16,6 +16,8 @@ const light = {
   accentSoft: "#FDECEC",
   accentText: "#C3242A",
   onAccent: "#FFFFFF",
+  /** A tile or chip sitting on an accent fill. */
+  onAccentSubtle: "rgba(255, 255, 255, 0.2)",
 
   // Surfaces, back to front
   background: "#FFFFFF",
@@ -26,6 +28,9 @@ const light = {
   /** Bottom sheets, menus and toasts. */
   elevated: "#FFFFFF",
   backdrop: "rgba(10, 10, 14, 0.36)",
+  /** Neutral banners and pills: dark on light, raised on dark. */
+  inverseSurface: "#1C1C21",
+  inverseText: "#FFFFFF",
 
   // Lines
   separator: "rgba(17, 17, 26, 0.10)",
@@ -77,6 +82,7 @@ const dark: Palette = {
   accentSoft: "rgba(255, 71, 76, 0.15)",
   accentText: "#FF7276",
   onAccent: "#FFFFFF",
+  onAccentSubtle: "rgba(255, 255, 255, 0.2)",
 
   background: "#0C0C0E",
   groupedBackground: "#0C0C0E",
@@ -85,6 +91,8 @@ const dark: Palette = {
   surfacePressed: "#26262B",
   elevated: "#1C1C20",
   backdrop: "rgba(0, 0, 0, 0.56)",
+  inverseSurface: "#1F1F23",
+  inverseText: "#F3F3F5",
 
   separator: "#26262B",
   border: "#2C2C32",
@@ -161,6 +169,23 @@ export const type = {
 } satisfies Record<string, TypeStyle>;
 
 export type TypeVariant = keyof typeof type;
+
+/**
+ * Dynamic Type cap for text inside fixed chrome: header text buttons,
+ * segmented controls, the week strip, inputs in bars. iOS caps its own bars
+ * the same way; the content below keeps growing.
+ */
+export const CHROME_MAX_SCALE = 1.35;
+
+/**
+ * Dynamic Type cap for message and prompt inputs that sit in a bar above the
+ * keyboard: large enough to read, small enough to leave room for the thread.
+ * Pair it with `useInputLineHeight()`; a fixed lineHeight clips scaled text.
+ */
+export const INPUT_MAX_SCALE = 1.6;
+
+/** Font scale where the accessibility sizes start (AX1). See `useLargeText()`. */
+export const LARGE_TEXT_SCALE = 1.5;
 
 /** 4 pt grid. Use these names, not raw numbers, for padding, margins and gaps. */
 export const space = {
@@ -249,6 +274,23 @@ export const hairline = StyleSheet.hairlineWidth;
 export const fonts = {
   mono: Platform.select({ android: "monospace", default: "Menlo" }),
 };
+
+/**
+ * Settings-style icon tiles (`ListRowIcon tint`): saturated fills that carry a
+ * white glyph at 3:1 or better in both schemes, so they never take a pastel
+ * status color (dark `warning` and `success` are too light for white).
+ */
+export const tileColors = {
+  blue: "#1F6FEB",
+  gray: "#76767F",
+  green: "#1E9447",
+  indigo: "#5B4FD6",
+  orange: "#DD6B0B",
+  purple: "#9445C9",
+  red: "#DC2F33",
+} as const;
+
+export type TileTint = keyof typeof tileColors;
 
 /** Stable avatar colors so a person keeps one color everywhere. */
 const AVATAR_COLORS = ["#D92D33", "#2563EB", "#7C3AED", "#0891B2", "#EA580C", "#059669", "#DB2777", "#4F46E5"];

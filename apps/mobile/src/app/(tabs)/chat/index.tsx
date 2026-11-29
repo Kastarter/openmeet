@@ -60,7 +60,7 @@ export default function ChatListScreen() {
     <ErrorState message={describeError(rooms.error)} onRetry={() => void rooms.refetch()} retrying={rooms.isFetching} title="Couldn't load your chats" />
   ) : (
     <EmptyState
-      action={query ? undefined : { label: "New Message", onPress: () => router.push("/new-message") }}
+      action={query ? undefined : { label: "New message", onPress: () => router.push("/new-message") }}
       icon={query ? icons.search : icons.chat}
       message={query ? `Nothing matches “${query.trim()}”.` : "Channels and direct messages you're part of show up here."}
       title={query ? "No matches" : "No conversations yet"}
@@ -79,9 +79,9 @@ export default function ChatListScreen() {
                 onPress={() =>
                   menu.open({
                     actions: [
-                      { icon: icons.search, label: "Search Messages", onPress: () => router.push("/chat-search") },
-                      { icon: chatIcons.hash, label: "Browse Channels", onPress: () => router.push("/browse-channels") },
-                      { icon: icons.add, label: "New Channel", onPress: () => router.push("/new-channel") },
+                      { icon: icons.search, label: "Search messages", onPress: () => router.push("/chat-search") },
+                      { icon: chatIcons.hash, label: "Browse channels", onPress: () => router.push("/browse-channels") },
+                      { icon: icons.add, label: "New channel", onPress: () => router.push("/new-channel") },
                     ],
                   })
                 }

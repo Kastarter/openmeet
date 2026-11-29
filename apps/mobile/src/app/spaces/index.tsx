@@ -33,7 +33,7 @@ export default function SpacesScreen() {
           <ErrorState message={describeError(spaces.error)} onRetry={() => void spaces.refetch()} retrying={spaces.isFetching} title="Couldn't load Spaces" />
         ) : (
           <EmptyState
-            action={{ label: "Open Meetings", onPress: () => router.navigate("/(tabs)/meetings") }}
+            action={{ label: "Go to Meetings", onPress: () => router.navigate("/(tabs)/meetings") }}
             icon={{ android: "dashboard", ios: "square.grid.2x2" }}
             message="Each meeting has a Space for its docs, sheets and files. Open one from a meeting on the web; it shows up here to read."
             title="No Spaces yet"
@@ -54,7 +54,7 @@ export default function SpacesScreen() {
           chevron
           detail={summary(item)}
           last={index === data.length - 1}
-          leading={<ListRowIcon color="#FF9500" icon={{ android: "dashboard", ios: "square.grid.2x2.fill" }} />}
+          leading={<ListRowIcon tint="orange" icon={{ android: "dashboard", ios: "square.grid.2x2.fill" }} />}
           meta={formatListTimestamp(item.updatedAt)}
           onPress={() => router.push({ params: { meetingId: item.meeting.id, slug: item.meeting.slug, title: item.meeting.title }, pathname: "/spaces/[meetingId]" })}
           testID={`space-${index}`}

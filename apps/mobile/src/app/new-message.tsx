@@ -4,7 +4,7 @@ import { memo, useEffect, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, View } from "react-native";
 import { describeError, type DirectoryPerson } from "@/lib/api";
 import { openCreatedRoom, useCreateConversation, useDirectory } from "@/lib/queries/chat";
-import { Avatar, Button, EmptyState, ErrorState, gutter, Icon, icons, ListRow, ListSkeleton, Pressable, radius, SearchField, space, Text, TextField, useTheme, useToast } from "@/ui";
+import { Avatar, Button, EmptyState, ErrorState, gutter, HeaderTextButton, Icon, icons, ListRow, ListSkeleton, Pressable, radius, SearchField, space, Text, TextField, useTheme, useToast } from "@/ui";
 
 const MAX_PEOPLE = 20;
 
@@ -64,16 +64,12 @@ export default function NewMessageScreen() {
       <Stack.Screen
         options={{
           headerLeft: () => (
-            <Pressable accessibilityLabel="Cancel" feedback="opacity" hitSlop={10} onPress={() => router.dismiss()} testID="new-message-cancel">
-              <Text tone="accent" variant="body">
-                Cancel
-              </Text>
-            </Pressable>
+            <HeaderTextButton label="Cancel" onPress={() => router.dismiss()} testID="new-message-cancel" />
           ),
           headerShadowVisible: false,
           headerStyle: { backgroundColor: colors.background },
           headerTransparent: false,
-          title: "New Message",
+          title: "New message",
         }}
       />
       <View style={[styles.screen, { backgroundColor: colors.background }]}>

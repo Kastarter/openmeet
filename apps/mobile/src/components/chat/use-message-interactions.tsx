@@ -80,12 +80,12 @@ export function useMessageInteractions({ inThread, onRetry, roomId, roomTitle }:
     const own = mine(target);
     const sent = !target.local;
     const list: MessageAction[] = [];
-    if (target.local?.status === "failed") list.push({ icon: icons.refresh, label: "Try Again", onPress: () => onRetry(target), testID: "action-retry" });
+    if (target.local?.status === "failed") list.push({ icon: icons.refresh, label: "Try again", onPress: () => onRetry(target), testID: "action-retry" });
     if (sent && !inThread && !target.threadId) list.push({ icon: chatIcons.reply, label: "Reply in Thread", onPress: () => onOpenThread(target), testID: "action-thread" });
     if (target.text.trim()) {
       list.push({
         icon: chatIcons.copy,
-        label: "Copy Text",
+        label: "Copy text",
         onPress: () => void Clipboard.setStringAsync(target.text).then(() => toast.show({ title: "Copied", tone: "success" })),
         testID: "action-copy",
       });
@@ -93,7 +93,7 @@ export function useMessageInteractions({ inThread, onRetry, roomId, roomTitle }:
     if (sent && serverUrl) {
       list.push({
         icon: chatIcons.link,
-        label: "Copy Link",
+        label: "Copy link",
         onPress: () =>
           void Clipboard.setStringAsync(`${serverUrl}/chat?room=${encodeURIComponent(roomId)}&msg=${encodeURIComponent(target.id)}`).then(() =>
             toast.show({ title: "Link copied", tone: "success" }),
@@ -102,9 +102,9 @@ export function useMessageInteractions({ inThread, onRetry, roomId, roomTitle }:
       });
     }
     if (own && sent && target.text.trim() && !parseCallInvite(target.text, serverUrl)) {
-      list.push({ icon: chatIcons.edit, label: "Edit Message", onPress: () => setEditing(target), testID: "action-edit" });
+      list.push({ icon: chatIcons.edit, label: "Edit message", onPress: () => setEditing(target), testID: "action-edit" });
     }
-    if (own) list.push({ destructive: true, icon: chatIcons.delete, label: "Delete Message", onPress: () => confirmDelete(target), testID: "action-delete" });
+    if (own) list.push({ destructive: true, icon: chatIcons.delete, label: "Delete message", onPress: () => confirmDelete(target), testID: "action-delete" });
     return list;
   }, [confirmDelete, inThread, mine, onOpenThread, onRetry, roomId, serverUrl, target, toast]);
 

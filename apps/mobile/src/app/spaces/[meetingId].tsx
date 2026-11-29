@@ -6,12 +6,12 @@ import { describeError } from "@/lib/api";
 import { formatListTimestamp } from "@/lib/format";
 import { formatBytes, useSpaceQuery, type SpaceItem, type SpaceItemKind } from "@/lib/queries/spaces";
 import { useSession } from "@/lib/session";
-import { EmptyState, ErrorState, gutter, IconButton, type IconName, ListRow, ListRowIcon, ListSkeleton, space, Tag, Text, useTheme } from "@/ui";
+import { EmptyState, ErrorState, gutter, IconButton, type IconName, ListRow, ListRowIcon, ListSkeleton, space, Tag, Text, type TileTint, useTheme } from "@/ui";
 
-const KIND: Record<SpaceItemKind, { color: string; icon: IconName; title: string }> = {
-  doc: { color: "#0A84FF", icon: { android: "description", ios: "doc.text.fill" }, title: "Docs" },
-  file: { color: "#8E8E93", icon: { android: "attach_file", ios: "paperclip" }, title: "Files" },
-  sheet: { color: "#34C759", icon: { android: "table_chart", ios: "tablecells.fill" }, title: "Sheets" },
+const KIND: Record<SpaceItemKind, { icon: IconName; tint: TileTint; title: string }> = {
+  doc: { tint: "blue", icon: { android: "description", ios: "doc.text.fill" }, title: "Docs" },
+  file: { tint: "gray", icon: { android: "attach_file", ios: "paperclip" }, title: "Files" },
+  sheet: { tint: "green", icon: { android: "table_chart", ios: "tablecells.fill" }, title: "Sheets" },
 };
 
 export default function SpaceScreen() {
@@ -85,7 +85,7 @@ export default function SpaceScreen() {
                   : undefined
             }
             last={index === section.data.length - 1}
-            leading={<ListRowIcon color={KIND[item.kind].color} icon={KIND[item.kind].icon} />}
+            leading={<ListRowIcon tint={KIND[item.kind].tint} icon={KIND[item.kind].icon} />}
             meta={formatListTimestamp(item.updatedAt)}
             onPress={() => open(item)}
             testID={`space-item-${item.kind}-${index}`}

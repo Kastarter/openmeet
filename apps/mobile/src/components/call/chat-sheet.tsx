@@ -9,7 +9,7 @@ import { useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { useSignedInUser } from "@/lib/session";
 import { useKeyboardHeight } from "@/lib/use-keyboard-height";
-import { Avatar, gutter, IconButton, icons, radius, space, Text, useTheme } from "@/ui";
+import { Avatar, gutter, IconButton, icons, INPUT_MAX_SCALE, radius, space, Text, useTheme } from "@/ui";
 
 /**
  * The call's chat is the meeting's chat room (the same room as in Chat), as
@@ -82,6 +82,7 @@ export function ChatPanel({ roomId, timeZone }: { roomId: string; timeZone: stri
           <TextInput
             accessibilityLabel="Message"
             keyboardAppearance="dark"
+            maxFontSizeMultiplier={INPUT_MAX_SCALE}
             multiline
             onChangeText={setDraft}
             placeholder="Message everyone"

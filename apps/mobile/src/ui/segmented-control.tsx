@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
 import { useTheme } from "./theme";
-import { radius, shadow, space } from "./tokens";
+import { CHROME_MAX_SCALE, radius, shadow, space } from "./tokens";
 
 export interface SegmentedControlProps<T extends string> {
   accessibilityLabel: string;
@@ -34,7 +34,7 @@ export function SegmentedControl<T extends string>({ accessibilityLabel, onChang
               selected && [styles.selected, shadow.raised, { backgroundColor: isDark ? colors.surfacePressed : colors.surface }],
             ]}
           >
-            <Text tone={selected ? "primary" : "secondary"} variant="subheadStrong">
+            <Text adjustsFontSizeToFit maxFontSizeMultiplier={CHROME_MAX_SCALE} minimumFontScale={0.8} numberOfLines={1} tone={selected ? "primary" : "secondary"} variant="subheadStrong">
               {option.label}
             </Text>
           </Pressable>

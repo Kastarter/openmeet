@@ -3,13 +3,13 @@ import { Linking, RefreshControl, ScrollView, StyleSheet, Switch, View } from "r
 import { describeError } from "@/lib/api";
 import { usePush } from "@/lib/push/push-provider";
 import { usePreferencesQuery, useUpdatePreferences, type PushPreferences } from "@/lib/queries/profile";
-import { Button, ErrorState, gutter, type IconName, haptics, ListRow, ListRowIcon, ListSection, radius, Skeleton, SkeletonGroup, space, Text, useTheme, useToast } from "@/ui";
+import { Button, ErrorState, gutter, type IconName, type TileTint, haptics, ListRow, ListRowIcon, ListSection, radius, Skeleton, SkeletonGroup, space, Text, useTheme, useToast } from "@/ui";
 
-const CATEGORIES: { color: string; detail: string; icon: IconName; key: keyof PushPreferences; title: string }[] = [
-  { color: "#0A84FF", detail: "New messages in your direct messages", icon: { android: "chat", ios: "bubble.left.fill" }, key: "dm", title: "Direct messages" },
-  { color: "#FF9500", detail: "When someone @mentions you", icon: { android: "alternate_email", ios: "at" }, key: "mention", title: "Mentions" },
-  { color: "#34C759", detail: "When someone calls you from a direct message", icon: { android: "call", ios: "phone.fill" }, key: "call", title: "Calls" },
-  { color: "#AF52DE", detail: "15 minutes before your meetings start", icon: { android: "alarm", ios: "alarm.fill" }, key: "meeting", title: "Meetings starting soon" },
+const CATEGORIES: { detail: string; icon: IconName; key: keyof PushPreferences; tint: TileTint; title: string }[] = [
+  { tint: "blue", detail: "New messages in your direct messages", icon: { android: "chat", ios: "bubble.left.fill" }, key: "dm", title: "Direct messages" },
+  { tint: "orange", detail: "When someone @mentions you", icon: { android: "alternate_email", ios: "at" }, key: "mention", title: "Mentions" },
+  { tint: "green", detail: "When someone calls you from a direct message", icon: { android: "call", ios: "phone.fill" }, key: "call", title: "Calls" },
+  { tint: "purple", detail: "15 minutes before your meetings start", icon: { android: "alarm", ios: "alarm.fill" }, key: "meeting", title: "Meetings starting soon" },
 ];
 
 export default function NotificationSettingsScreen() {
@@ -70,7 +70,7 @@ export default function NotificationSettingsScreen() {
       >
         <ListRow
           last
-          leading={<ListRowIcon color="#FF3B30" icon={{ android: "notifications", ios: "bell.badge.fill" }} />}
+          leading={<ListRowIcon tint="red" icon={{ android: "notifications", ios: "bell.badge.fill" }} />}
           testID="push-permission-row"
           title="Notifications"
           value={phoneStatus}
@@ -102,7 +102,7 @@ export default function NotificationSettingsScreen() {
                 detailLines={2}
                 key={category.key}
                 last={index === CATEGORIES.length - 1}
-                leading={<ListRowIcon color={category.color} icon={category.icon} />}
+                leading={<ListRowIcon tint={category.tint} icon={category.icon} />}
                 title={category.title}
               />
             ))
@@ -135,7 +135,7 @@ export default function NotificationSettingsScreen() {
             ) : undefined
           }
           last
-          leading={<ListRowIcon color="#5856D6" icon={{ android: "mail", ios: "envelope.fill" }} />}
+          leading={<ListRowIcon tint="indigo" icon={{ android: "mail", ios: "envelope.fill" }} />}
           title="Email notifications"
         />
       </ListSection>

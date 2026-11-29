@@ -12,6 +12,7 @@ import {
   ErrorState,
   gutter,
   hairline,
+  HeaderTextButton,
   Icon,
   IconButton,
   icons,
@@ -22,6 +23,7 @@ import {
   shadow,
   space,
   Text,
+  useLargeText,
   useTheme,
   useToast,
 } from "@/ui";
@@ -43,6 +45,7 @@ function useMinuteClock() {
 
 export default function MeetingsScreen() {
   const { colors } = useTheme();
+  const largeText = useLargeText();
   const toast = useToast();
   const { timeZone } = useMeetingTimeZone();
   const now = useMinuteClock();
@@ -83,7 +86,7 @@ export default function MeetingsScreen() {
 
   const header = (
     <View style={styles.header}>
-      <View style={styles.actions}>
+      <View style={[styles.actions, largeText && styles.actionsStacked]}>
         <Pressable
           accessibilityHint="Creates a meeting and opens the call"
           accessibilityLabel="Meet now"
@@ -91,13 +94,13 @@ export default function MeetingsScreen() {
           feedback="scale"
           haptic="tap"
           onPress={startNow}
-          style={[styles.action, shadow.raised, { backgroundColor: colors.accent }]}
+          style={[styles.action, largeText && styles.actionStacked, shadow.raised, { backgroundColor: colors.accent }]}
           testID="start-meeting"
         >
-          <View style={[styles.actionIcon, styles.actionIconOnAccent]}>
+          <View style={[styles.actionIcon, { backgroundColor: colors.onAccentSubtle }]}>
             {start.isPending ? <ActivityIndicator color={colors.onAccent} /> : <Icon color={colors.onAccent} name={icons.video} size={18} />}
           </View>
-          <Text tone="onAccent" variant="headline">
+          <Text style={styles.actionLabel} tone="onAccent" variant="headline">
             Meet now
           </Text>
         </Pressable>
@@ -107,13 +110,15 @@ export default function MeetingsScreen() {
           feedback="scale"
           haptic="tap"
           onPress={schedule}
-          style={[styles.action, { backgroundColor: colors.surfaceRaised }]}
+          style={[styles.action, largeText && styles.actionStacked, { backgroundColor: colors.surfaceRaised }]}
           testID="schedule-meeting"
         >
           <View style={[styles.actionIcon, { backgroundColor: colors.surface }]}>
             <Icon color={colors.text} name={icons.calendar} size={18} />
           </View>
-          <Text variant="headline">Schedule</Text>
+          <Text style={styles.actionLabel} variant="headline">
+            Schedule
+          </Text>
         </Pressable>
       </View>
 
@@ -149,11 +154,7 @@ export default function MeetingsScreen() {
         options={{
           headerLeft: () =>
             anchor !== today ? (
-              <Pressable accessibilityLabel="Go to today" feedback="opacity" hitSlop={10} onPress={() => setAnchor(today)} testID="today">
-                <Text tone="accent" variant="bodyStrong">
-                  Today
-                </Text>
-              </Pressable>
+              <HeaderTextButton accessibilityLabel="Go to today" label="Today" onPress={() => setAnchor(today)} strong testID="today" />
             ) : null,
           headerRight: () => <IconButton accessibilityLabel="Schedule a meeting" icon={icons.add} onPress={schedule} testID="new-meeting" />,
         }}
@@ -225,8 +226,10 @@ const styles = StyleSheet.create({
     paddingVertical: space.md + 2,
   },
   actionIcon: { alignItems: "center", borderCurve: "continuous", borderRadius: radius.md, height: 36, justifyContent: "center", width: 36 },
-  actionIconOnAccent: { backgroundColor: "rgba(255,255,255,0.2)" },
+  actionLabel: { flexShrink: 1 },
   actions: { flexDirection: "row", gap: space.md, paddingHorizontal: gutter, paddingTop: space.sm },
+  actionsStacked: { flexDirection: "column" },
+  actionStacked: { flexBasis: "auto" },
   flex: { flex: 1 },
   footer: { height: space.huge },
   header: { gap: space.sm },

@@ -6,7 +6,7 @@ import { drafts } from "@/lib/chat/drafts";
 import { activeMentionQuery, applyMention, humanizeMentions, liveTokens, serializeMentions, type MentionToken } from "@/lib/chat/mentions";
 import type { CachedMessage } from "@/lib/chat/message-cache";
 import { useMentionCandidates, useTypingSignal } from "@/lib/queries/chat";
-import { Avatar, hairline, haptics, Icon, IconButton, icons, Pressable, radius, space, Text, type as typeScale, useMenu, useMotion, useTheme } from "@/ui";
+import { Avatar, hairline, haptics, Icon, IconButton, icons, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
 import type { AttachmentSource } from "./attachment-picker";
 import { chatIcons } from "./chat-icons";
 
@@ -32,6 +32,7 @@ export interface ComposerProps {
  */
 export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdit, onSaveEdit, onSend, placeholder, roomId }: ComposerProps) {
   const { colors } = useTheme();
+  const inputLineHeight = useInputLineHeight(21);
   const { reduced } = useMotion();
   const insets = useSafeAreaInsets();
   const menu = useMenu();
@@ -157,9 +158,9 @@ export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdi
     Keyboard.dismiss();
     menu.open({
       actions: [
-        { icon: chatIcons.photos, label: "Photo Library", onPress: () => onAttach("library") },
-        { icon: chatIcons.camera, label: "Take Photo", onPress: () => onAttach("camera") },
-        { icon: chatIcons.folder, label: "Choose File", onPress: () => onAttach("file") },
+        { icon: chatIcons.photos, label: "Photo library", onPress: () => onAttach("library") },
+        { icon: chatIcons.camera, label: "Take photo", onPress: () => onAttach("camera") },
+        { icon: chatIcons.folder, label: "Choose file", onPress: () => onAttach("file") },
       ],
       title: "Add to message",
     });
@@ -234,7 +235,7 @@ export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdi
         <View style={[styles.field, { backgroundColor: focused ? colors.inputBackgroundFocused : colors.inputBackground }]}>
           <TextInput
             accessibilityLabel={editing ? "Edit message" : "Message"}
-            maxFontSizeMultiplier={typeScale.body.maxScale}
+            maxFontSizeMultiplier={INPUT_MAX_SCALE}
             multiline
             onBlur={() => {
               // Tapping a suggestion blurs the field first; keep the list
@@ -252,7 +253,7 @@ export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdi
             placeholderTextColor={colors.placeholder}
             ref={input}
             selectionColor={colors.accent}
-            style={[styles.input, { color: colors.text }]}
+            style={[styles.input, { color: colors.text, lineHeight: inputLineHeight }]}
             testID="composer-input"
             value={text}
           />

@@ -17,9 +17,10 @@ import {
   gutter,
   hairline,
   haptics,
+  HeaderTextButton,
   Icon,
-  icons,
   type IconName,
+  icons,
   ListSkeleton,
   Pressable,
   radius,
@@ -101,7 +102,7 @@ export default function ActivityScreen() {
     <ErrorState message={describeError(notifications.error)} onRetry={() => void notifications.refetch()} retrying={notifications.isFetching} title="Couldn't load activity" />
   ) : (
     <EmptyState
-      action={filter === "all" ? { label: "Open Chat", onPress: () => router.navigate("/(tabs)/chat") } : { label: "Show everything", onPress: () => setFilter("all") }}
+      action={filter === "all" ? { label: "Go to Chat", onPress: () => router.navigate("/(tabs)/chat") } : { label: "Show everything", onPress: () => setFilter("all") }}
       icon={icons.bell}
       message={EMPTY_COPY[filter].message}
       title={EMPTY_COPY[filter].title}
@@ -114,11 +115,7 @@ export default function ActivityScreen() {
         options={{
           headerRight: () =>
             unread > 0 ? (
-              <Pressable accessibilityLabel="Mark all as read" accessibilityRole="button" feedback="opacity" hitSlop={10} onPress={markAll} testID="mark-all-read">
-                <Text tone="accent" variant="bodyStrong">
-                  Mark all read
-                </Text>
-              </Pressable>
+              <HeaderTextButton accessibilityLabel="Mark all as read" label="Mark all read" onPress={markAll} strong testID="mark-all-read" />
             ) : null,
         }}
       />

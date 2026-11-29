@@ -28,7 +28,7 @@ export default function BrowseChannelsScreen() {
   else
     empty = (
       <EmptyState
-        action={query ? undefined : { label: "Create a Channel", onPress: () => router.push("/new-channel") }}
+        action={query ? undefined : { label: "Create a channel", onPress: () => router.push("/new-channel") }}
         icon={chatIcons.hash}
         message={query ? `No channel you haven't joined matches “${query}”.` : "You're in every public channel. Start a new one for a project or team."}
         title={query ? "No matches" : "You're in them all"}
@@ -46,7 +46,7 @@ export default function BrowseChannelsScreen() {
             placeholder: "Search channels",
             tintColor: colors.accent,
           },
-          title: "Browse Channels",
+          title: "Browse channels",
         }}
       />
       <FlatList

@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS } from "react-native-reanimated";
 import { formatStripDay } from "@/lib/meetings/time";
-import { haptics, Pressable, radius, space, Text, useTheme } from "@/ui";
+import { CHROME_MAX_SCALE, haptics, Pressable, radius, space, Text, useTheme } from "@/ui";
 
 /**
  * Seven days with the selected one filled and a dot under days that have
@@ -56,7 +56,7 @@ export function WeekStrip({
               style={styles.cell}
               testID={`day-${key}`}
             >
-              <Text style={styles.center} tone={isToday && !isSelected ? "accent" : "tertiary"} variant="captionStrong">
+              <Text maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.center} tone={isToday && !isSelected ? "accent" : "tertiary"} variant="captionStrong">
                 {weekday.slice(0, 3).toUpperCase()}
               </Text>
               <View
@@ -67,6 +67,7 @@ export function WeekStrip({
               >
                 <Text
                   color={isSelected ? colors.background : isToday ? colors.accentText : colors.text}
+                  maxFontSizeMultiplier={CHROME_MAX_SCALE}
                   style={styles.center}
                   tabular
                   variant={isSelected || isToday ? "headline" : "body"}

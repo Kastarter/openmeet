@@ -245,7 +245,7 @@ export default function MeetingDetailScreen() {
             <ListRow
               chevron
               detail={closed ? "Summary, action items and transcript" : "Shared notes appear here after the call"}
-              leading={<ListRowIcon color={colors.info} icon={icons.sparkles} />}
+              leading={<ListRowIcon tint="blue" icon={icons.sparkles} />}
               onPress={() => router.push({ params: { meetingId, title }, pathname: "/meeting/notes" })}
               testID="open-notes"
               title="Notes and summary"
@@ -254,7 +254,7 @@ export default function MeetingDetailScreen() {
               <ListRow
                 chevron
                 detail={`${recordings.length} ${recordings.length === 1 ? "recording" : "recordings"}`}
-                leading={<ListRowIcon color={colors.danger} icon={{ android: "play_circle", ios: "play.rectangle.fill" }} />}
+                leading={<ListRowIcon tint="red" icon={{ android: "play_circle", ios: "play.rectangle.fill" }} />}
                 onPress={() => router.push({ params: { meetingId, title }, pathname: "/meeting/notes" })}
                 testID="open-recordings"
                 title="Recordings"
@@ -278,7 +278,7 @@ export default function MeetingDetailScreen() {
                   />
                 }
                 detail={detail.lobbyEnabled ? "You let each person in" : "Anyone with the link joins directly"}
-                leading={<ListRowIcon color={colors.warning} icon={{ android: "door_front", ios: "door.left.hand.open" }} />}
+                leading={<ListRowIcon tint="orange" icon={{ android: "door_front", ios: "door.left.hand.open" }} />}
                 title="Waiting room"
               />
             ) : null}

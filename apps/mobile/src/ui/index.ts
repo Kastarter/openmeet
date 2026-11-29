@@ -8,6 +8,7 @@ export * from "./badge";
 export * from "./banner";
 export * from "./button";
 export * from "./haptics";
+export * from "./header-button";
 export * from "./icon";
 export * from "./icon-button";
 export * from "./list";

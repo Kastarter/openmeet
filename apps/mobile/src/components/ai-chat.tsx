@@ -4,7 +4,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Markdown } from "@/components/markdown";
-import { gutter, hairline, haptics, Icon, icons, IconButton, Pressable, radius, space, Text, type as typeScale, useMenu, useMotion, useTheme } from "@/ui";
+import { gutter, hairline, haptics, Icon, icons, IconButton, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
 
 /** Shared pieces of the OpenMeet AI and Meeting AI chats: bubbles, the thinking dots and the composer. */
 
@@ -115,6 +115,7 @@ export function AiComposer({
 }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const inputLineHeight = useInputLineHeight(typeScale.body.lineHeight);
   const [text, setText] = useState("");
   const canSend = text.trim().length > 0 && !disabled;
   return (
@@ -122,12 +123,13 @@ export function AiComposer({
       <View style={[styles.field, { backgroundColor: colors.inputBackground }]}>
         <TextInput
           accessibilityLabel={placeholder}
+          maxFontSizeMultiplier={INPUT_MAX_SCALE}
           maxLength={5000}
           multiline
           onChangeText={setText}
           placeholder={placeholder}
           placeholderTextColor={colors.placeholder}
-          style={[styles.input, { color: colors.text, fontSize: typeScale.body.fontSize, lineHeight: typeScale.body.lineHeight }]}
+          style={[styles.input, { color: colors.text, fontSize: typeScale.body.fontSize, lineHeight: inputLineHeight }]}
           testID="ai-input"
           value={text}
         />

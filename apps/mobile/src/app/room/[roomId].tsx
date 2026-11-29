@@ -187,8 +187,8 @@ export default function RoomScreen() {
   const startCall = () =>
     menu.open({
       actions: [
-        { icon: chatIcons.video, label: "Start Video Call", onPress: () => call.mutate("video", { onError: (error) => toast.show({ message: describeError(error), title: "Couldn't start the call", tone: "error" }) }) },
-        { icon: chatIcons.phone, label: "Start Audio Call", onPress: () => call.mutate("audio", { onError: (error) => toast.show({ message: describeError(error), title: "Couldn't start the call", tone: "error" }) }) },
+        { icon: chatIcons.video, label: "Start video call", onPress: () => call.mutate("video", { onError: (error) => toast.show({ message: describeError(error), title: "Couldn't start the call", tone: "error" }) }) },
+        { icon: chatIcons.phone, label: "Start audio call", onPress: () => call.mutate("audio", { onError: (error) => toast.show({ message: describeError(error), title: "Couldn't start the call", tone: "error" }) }) },
       ],
       message: "Everyone here gets a call card to join.",
       title: headerTitle,

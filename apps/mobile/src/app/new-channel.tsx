@@ -4,7 +4,7 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { describeError } from "@/lib/api";
 import { openCreatedRoom, useCreateChannel } from "@/lib/queries/chat";
-import { Button, gutter, ListRow, ListSection, Pressable, space, Text, TextField, useTheme, useToast } from "@/ui";
+import { Button, gutter, HeaderTextButton, ListRow, ListSection, space, TextField, useTheme, useToast } from "@/ui";
 
 /** Channel names as Rocket.Chat accepts them: lowercase words joined by dashes. */
 function channelSlug(value: string) {
@@ -47,16 +47,12 @@ export default function NewChannelScreen() {
       <Stack.Screen
         options={{
           headerLeft: () => (
-            <Pressable accessibilityLabel="Cancel" feedback="opacity" hitSlop={10} onPress={() => router.dismiss()}>
-              <Text tone="accent" variant="body">
-                Cancel
-              </Text>
-            </Pressable>
+            <HeaderTextButton label="Cancel" onPress={() => router.dismiss()} />
           ),
           headerShadowVisible: false,
           headerStyle: { backgroundColor: colors.groupedBackground },
           headerTransparent: false,
-          title: "New Channel",
+          title: "New channel",
         }}
       />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.flex, { backgroundColor: colors.groupedBackground }]}>
@@ -93,7 +89,7 @@ export default function NewChannelScreen() {
               title="Private"
             />
           </ListSection>
-          <Button disabled={!slug} label="Create Channel" loading={create.isPending} onPress={submit} style={styles.button} testID="channel-create" />
+          <Button disabled={!slug} label="Create channel" loading={create.isPending} onPress={submit} style={styles.button} testID="channel-create" />
         </ScrollView>
       </KeyboardAvoidingView>
     </>

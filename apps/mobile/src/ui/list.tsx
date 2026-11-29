@@ -3,8 +3,8 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { Icon, icons, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
-import { useTheme } from "./theme";
-import { gutter, hairline, radius, size, space } from "./tokens";
+import { useLargeText, useTheme } from "./theme";
+import { gutter, hairline, radius, size, space, tileColors, type TileTint } from "./tokens";
 
 export interface ListRowProps {
   accessibilityHint?: string;
@@ -61,18 +61,26 @@ export function ListRow({
   value,
 }: ListRowProps) {
   const { colors } = useTheme();
+  // At accessibility sizes the meta and value move under the title (iOS does
+  // the same) so names and settings never truncate to a few letters.
+  const stacked = useLargeText();
+  const valueText = value ? (
+    <Text numberOfLines={stacked ? 2 : 1} style={stacked ? null : styles.value} tone="secondary" variant="body">
+      {value}
+    </Text>
+  ) : null;
   const content = (
     <>
       {leading ? <View style={styles.leading}>{leading}</View> : null}
       <View style={[styles.body, !last && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
         <View style={styles.text}>
-          <View style={styles.titleRow}>
+          <View style={stacked ? styles.titleStack : styles.titleRow}>
             {typeof title === "string" ? (
-              <Text numberOfLines={1} style={styles.flex} tone={destructive ? "danger" : "primary"} variant={emphasized ? "headline" : "bodyStrong"}>
+              <Text numberOfLines={stacked ? 3 : 1} style={stacked ? null : styles.flex} tone={destructive ? "danger" : "primary"} variant={emphasized ? "headline" : "bodyStrong"}>
                 {title}
               </Text>
             ) : (
-              <View style={styles.flex}>{title}</View>
+              <View style={stacked ? null : styles.flex}>{title}</View>
             )}
             {typeof meta === "string" ? (
               <Text tabular tone="tertiary" variant="footnote">
@@ -89,12 +97,9 @@ export function ListRow({
           ) : (
             detail
           )}
+          {stacked ? valueText : null}
         </View>
-        {value ? (
-          <Text numberOfLines={1} style={styles.value} tone="secondary" variant="body">
-            {value}
-          </Text>
-        ) : null}
+        {stacked ? null : valueText}
         {accessory}
         {chevron ? <Icon color={colors.textTertiary} name={icons.chevronRight} size={13} weight="semibold" /> : null}
       </View>
@@ -123,12 +128,12 @@ export function ListRow({
   );
 }
 
-/** Rounded colored tile with a white symbol, for settings rows. */
-export function ListRowIcon({ color, icon }: { color?: string; icon: IconName }) {
+/** Rounded colored tile with a white symbol, for settings rows. Defaults to the brand red. */
+export function ListRowIcon({ icon, tint }: { icon: IconName; tint?: TileTint }) {
   const { colors } = useTheme();
   return (
-    <View style={[styles.rowIcon, { backgroundColor: color ?? colors.accent }]}>
-      <Icon color="#FFFFFF" name={icon} size={15} weight="semibold" />
+    <View style={[styles.rowIcon, { backgroundColor: tint ? tileColors[tint] : colors.accent }]}>
+      <Icon color={colors.onAccent} name={icon} size={15} weight="semibold" />
     </View>
   );
 }
@@ -195,5 +200,6 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1, gap: 2 },
   titleRow: { alignItems: "center", flexDirection: "row", gap: space.sm },
+  titleStack: { alignItems: "flex-start", gap: 2 },
   value: { flexShrink: 1, maxWidth: "55%" },
 });

@@ -5,7 +5,7 @@ import { meetingSlugFromPath, type CalendarEvent } from "@/lib/api";
 import { eventPhase } from "@/lib/meetings/agenda";
 import { formatTimeIn, relativeStart } from "@/lib/meetings/time";
 import { isJoinable, openJoin } from "@/lib/queries/meetings";
-import { Button, gutter, hairline, Icon, icons, Pressable, space, Tag, Text, useTheme } from "@/ui";
+import { Button, gutter, hairline, Icon, icons, Pressable, space, Tag, Text, useLargeText, useTheme } from "@/ui";
 
 const RSVP_TAG: Record<string, { label: string; tone: "success" | "warning" | "neutral" }> = {
   accepted: { label: "Going", tone: "success" },
@@ -26,6 +26,8 @@ export const MeetingRow = memo(function MeetingRow({
   timeZone: string;
 }) {
   const { colors } = useTheme();
+  // At accessibility sizes the time moves above the title so the title keeps the width.
+  const largeText = useLargeText();
   const props = event.extendedProps;
   const phase = eventPhase(event, now);
   const joinable = isJoinable(event, now);
@@ -55,22 +57,24 @@ export const MeetingRow = memo(function MeetingRow({
       style={styles.row}
       testID={`meeting-${event.id}`}
     >
-      <View style={styles.timeColumn}>
-        {event.allDay ? (
-          <Text tone="secondary" variant="footnoteStrong">
-            All day
-          </Text>
-        ) : (
-          <>
-            <Text tabular tone={ended ? "tertiary" : "primary"} variant="subheadStrong">
-              {formatTimeIn(event.start, timeZone)}
+      {largeText ? null : (
+        <View style={styles.timeColumn}>
+          {event.allDay ? (
+            <Text tone="secondary" variant="footnoteStrong">
+              All day
             </Text>
-            <Text tabular tone="tertiary" variant="footnote">
-              {formatTimeIn(event.end, timeZone)}
-            </Text>
-          </>
-        )}
-      </View>
+          ) : (
+            <>
+              <Text tabular tone={ended ? "tertiary" : "primary"} variant="subheadStrong">
+                {formatTimeIn(event.start, timeZone)}
+              </Text>
+              <Text tabular tone="tertiary" variant="footnote">
+                {formatTimeIn(event.end, timeZone)}
+              </Text>
+            </>
+          )}
+        </View>
+      )}
       <View
         style={[
           styles.rail,
@@ -80,9 +84,14 @@ export const MeetingRow = memo(function MeetingRow({
       />
       <View style={[styles.body, !last && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
         <View style={styles.flex}>
+          {largeText ? (
+            <Text tabular tone={ended ? "tertiary" : "secondary"} variant="subheadStrong">
+              {event.allDay ? "All day" : `${formatTimeIn(event.start, timeZone)} – ${formatTimeIn(event.end, timeZone)}`}
+            </Text>
+          ) : null}
           <View style={styles.titleRow}>
             {phase === "live" ? <Tag label="Now" tone="accent" /> : null}
-            <Text numberOfLines={1} style={styles.shrink} tone={ended || props.viewerRsvpStatus === "declined" ? "secondary" : "primary"} variant="headline">
+            <Text numberOfLines={largeText ? 3 : 1} style={styles.shrink} tone={ended || props.viewerRsvpStatus === "declined" ? "secondary" : "primary"} variant="headline">
               {event.title}
             </Text>
           </View>
@@ -90,7 +99,7 @@ export const MeetingRow = memo(function MeetingRow({
             <View style={styles.titleRow}>
               {rsvp ? <Tag label={rsvp.label} tone={rsvp.tone} /> : null}
               {subtitle ? (
-                <Text numberOfLines={1} style={styles.shrink} tone="secondary" variant="subhead">
+                <Text numberOfLines={largeText ? 2 : 1} style={styles.shrink} tone="secondary" variant="subhead">
                   {subtitle}
                 </Text>
               ) : null}

@@ -23,6 +23,7 @@ import {
   space,
   Text,
   useMenu,
+  useLargeText,
   useTheme,
   useToast,
 } from "@/ui";
@@ -35,6 +36,7 @@ const THEMES: { label: string; value: ThemePreference }[] = [
 
 export default function YouScreen() {
   const { colors } = useTheme();
+  const largeText = useLargeText();
   const { serverUrl, signOut, state } = useSession();
   const { preference, setPreference } = useThemePreference();
   const menu = useMenu();
@@ -89,7 +91,7 @@ export default function YouScreen() {
   }
 
   const notificationSummary =
-    push.permission === "denied" ? "Off in iOS Settings" : push.permission === "granted" ? "On" : push.permission === "unavailable" ? "Unavailable" : "Off";
+    push.permission === "denied" ? "Off in Settings" : push.permission === "granted" ? "On" : push.permission === "unavailable" ? "Unavailable" : "Off";
 
   return (
     <ScrollView
@@ -111,10 +113,10 @@ export default function YouScreen() {
         >
           <Avatar imageHeaders={avatar.headers} imageUrl={avatar.uri} name={profile.data?.name ?? user.name} presence={presence} seed={user.id} size={60} />
           <View style={styles.flex}>
-            <Text numberOfLines={1} variant="title3">
+            <Text numberOfLines={largeText ? 2 : 1} variant="title3">
               {profile.data?.name ?? user.name}
             </Text>
-            <Text numberOfLines={1} tone="secondary" variant="subhead">
+            <Text numberOfLines={largeText ? 3 : 1} tone="secondary" variant="subhead">
               {profile.data?.jobTitle ? `${profile.data.jobTitle} · ${user.email}` : user.email}
             </Text>
             {status.data?.statusText ? (
@@ -133,7 +135,7 @@ export default function YouScreen() {
         <ListRow
           accessibilityHint="Choose active, away, busy or offline"
           chevron
-          leading={<ListRowIcon color={colors.presenceOnline} icon={{ android: "radio_button_checked", ios: "circle.fill" }} />}
+          leading={<ListRowIcon tint="green" icon={{ android: "radio_button_checked", ios: "circle.fill" }} />}
           onPress={choosePresence}
           testID="status-row"
           title="Status"
@@ -142,7 +144,7 @@ export default function YouScreen() {
         <ListRow
           chevron
           last
-          leading={<ListRowIcon color="#0A84FF" icon={{ android: "schedule", ios: "globe" }} />}
+          leading={<ListRowIcon tint="blue" icon={{ android: "schedule", ios: "globe" }} />}
           onPress={() => router.push("/settings/time-zone")}
           testID="time-zone-row"
           title="Time zone"
@@ -153,7 +155,7 @@ export default function YouScreen() {
       <ListSection style={styles.section} title="Workspace">
         <ListRow
           chevron
-          leading={<ListRowIcon color="#AF52DE" icon={{ android: "auto_awesome", ios: "sparkles" }} />}
+          leading={<ListRowIcon tint="purple" icon={{ android: "auto_awesome", ios: "sparkles" }} />}
           onPress={() => router.push("/ai")}
           testID="open-ai"
           title="OpenMeet AI"
@@ -161,7 +163,7 @@ export default function YouScreen() {
         <ListRow
           chevron
           last
-          leading={<ListRowIcon color="#FF9500" icon={{ android: "dashboard", ios: "square.grid.2x2.fill" }} />}
+          leading={<ListRowIcon tint="orange" icon={{ android: "dashboard", ios: "square.grid.2x2.fill" }} />}
           onPress={() => router.push("/spaces")}
           testID="open-spaces"
           title="Spaces"
@@ -172,7 +174,7 @@ export default function YouScreen() {
         <ListRow
           chevron
           last
-          leading={<ListRowIcon color="#FF3B30" icon={{ android: "notifications", ios: "bell.badge.fill" }} />}
+          leading={<ListRowIcon tint="red" icon={{ android: "notifications", ios: "bell.badge.fill" }} />}
           onPress={() => router.push("/settings/notifications")}
           testID="notification-settings"
           title="Notifications"
@@ -188,12 +190,12 @@ export default function YouScreen() {
       </View>
 
       <ListSection style={styles.section} title="Server">
-        <ListRow leading={<ListRowIcon color="#5856D6" icon={{ android: "dns", ios: "server.rack" }} />} title="Server" value={host} />
-        <ListRow leading={<ListRowIcon color="#34C759" icon={{ android: "person", ios: "person.fill" }} />} title="Signed in as" value={user?.email ?? ""} />
+        <ListRow leading={<ListRowIcon tint="indigo" icon={{ android: "dns", ios: "server.rack" }} />} title="Server" value={host} />
+        <ListRow leading={<ListRowIcon tint="green" icon={{ android: "person", ios: "person.fill" }} />} title="Signed in as" value={user?.email ?? ""} />
         <ListRow
           chevron
           last
-          leading={<ListRowIcon color="#8E8E93" icon={{ android: "info", ios: "info.circle.fill" }} />}
+          leading={<ListRowIcon tint="gray" icon={{ android: "info", ios: "info.circle.fill" }} />}
           onPress={() => router.push("/settings/about")}
           testID="about-row"
           title="About OpenMeet"
