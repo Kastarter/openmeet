@@ -1,4 +1,4 @@
-// Theme toggle, menu, copy button, step stage, gallery filter, scroll reveals
+// Theme toggle, top bar and phone menu, copy button, the hero call timeline
 // and the GitHub star count. The page reads fine without this script.
 
 (function () {
@@ -8,16 +8,10 @@
   // Theme
   const toggle = document.getElementById("theme-toggle");
   const media = window.matchMedia("(prefers-color-scheme: dark)");
-
-  function currentTheme() {
-    return root.dataset.theme || (media.matches ? "dark" : "light");
-  }
-
-  function updateThemeLabel() {
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    toggle.setAttribute("aria-label", `Switch to ${next} theme`);
-  }
-
+  const currentTheme = () => root.dataset.theme || (media.matches ? "dark" : "light");
+  const updateThemeLabel = () => {
+    toggle.setAttribute("aria-label", `Switch to ${currentTheme() === "dark" ? "light" : "dark"} theme`);
+  };
   if (toggle) {
     updateThemeLabel();
     media.addEventListener("change", updateThemeLabel);
@@ -33,158 +27,162 @@
     });
   }
 
-  // Nav: translucent once the page scrolls, and a menu on small screens.
+  // Top bar: a hairline once the page scrolls, and the phone menu.
   const nav = document.getElementById("nav");
   const menu = document.getElementById("nav-menu");
   const menuToggle = document.getElementById("menu-toggle");
 
-  // Over a dark panel the nav turns light-on-dark, so the logo and links stay readable.
-  const darkPanels = [...document.querySelectorAll(".features-panel, .closing-panel")];
-  function onScroll() {
-    nav.classList.toggle("is-scrolled", window.scrollY > 8);
-    const probe = 40;
-    nav.classList.toggle(
-      "on-dark",
-      darkPanels.some((panel) => {
-        const box = panel.getBoundingClientRect();
-        return box.top <= probe && box.bottom >= probe;
-      }),
-    );
-  }
+  const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 4);
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
   function setMenu(open) {
-    menu.classList.toggle("is-open", open);
+    menu.hidden = !open;
+    nav.classList.toggle("is-open", open);
+    document.body.classList.toggle("menu-open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
     menuToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
   }
 
   if (menuToggle && menu) {
-    menuToggle.addEventListener("click", () => setMenu(menuToggle.getAttribute("aria-expanded") !== "true"));
+    menuToggle.addEventListener("click", () => setMenu(menu.hidden));
     menu.addEventListener("click", (event) => {
       if (event.target.closest("a")) setMenu(false);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
+      if (event.key === "Escape" && !menu.hidden) {
         setMenu(false);
         menuToggle.focus();
       }
     });
-    document.addEventListener("click", (event) => {
-      if (!nav.contains(event.target)) setMenu(false);
-    });
+    window.matchMedia("(min-width: 960px)").addEventListener("change", () => setMenu(false));
   }
 
   // Copy the install command.
   for (const button of document.querySelectorAll("[data-copy]")) {
+    const label = button.querySelector("span");
     button.addEventListener("click", async () => {
       const source = document.getElementById(button.dataset.copy);
       if (!source) return;
       try {
         await navigator.clipboard.writeText(source.textContent.trim());
-        button.textContent = "Copied";
+        label.textContent = "Copied";
       } catch (error) {
-        button.textContent = "Select and copy";
+        label.textContent = "Select and copy";
       }
       window.setTimeout(() => {
-        button.textContent = "Copy";
-      }, 2000);
+        label.textContent = "Copy";
+      }, 1600);
     });
   }
 
-  // How it works: the sticky picture follows the step in the middle of the screen.
-  const steps = [...document.querySelectorAll(".step")];
-  const stageItems = [...document.querySelectorAll(".stage-item")];
-  const dots = [...document.querySelectorAll(".stage-dots span")];
-  const caption = document.getElementById("stage-caption");
+  // Hero: one scripted standup, played on a clock that only runs while the
+  // window is on screen and the tab is visible. The HTML holds the finished
+  // state, which is what people see without JavaScript or with reduced motion.
+  const live = document.querySelector("[data-live]");
+  if (live && !reduceMotion.matches && "IntersectionObserver" in window) {
+    const LOOP = 27000;
+    const END_AT = 14600; // the host ends the call
+    const views = [...live.querySelectorAll(".win, .pcall")];
+    const clocks = [...live.querySelectorAll("[data-clock]")];
 
-  // Each step holds its own mockup (shown inline on phones). On wide screens
-  // the stage shows a copy of it.
-  steps.forEach((step, i) => {
-    const mock = step.querySelector(".mock");
-    if (mock && stageItems[i]) stageItems[i].appendChild(mock.cloneNode(true));
-  });
-
-  // The agent reply types itself in when its step becomes active.
-  const typers = new Map();
-  function typeIn(element) {
-    const full = element.dataset.text || (element.dataset.text = element.textContent);
-    window.clearInterval(typers.get(element));
-    if (reduceMotion.matches) {
-      element.textContent = full;
-      return;
-    }
-    const mock = element.closest(".mock");
-    let shown = 0;
-    element.textContent = "";
-    element.classList.add("is-typing");
-    mock.classList.add("is-typing");
-    const timer = window.setInterval(() => {
-      shown = Math.min(full.length, shown + 3);
-      element.textContent = full.slice(0, shown);
-      if (shown >= full.length) {
-        window.clearInterval(timer);
-        element.classList.remove("is-typing");
-        mock.classList.remove("is-typing");
-      }
-    }, 40);
-    typers.set(element, timer);
-  }
-
-  function activate(index) {
-    const changed = steps[index] && !steps[index].classList.contains("is-active");
-    steps.forEach((step, i) => step.classList.toggle("is-active", i === index));
-    stageItems.forEach((item, i) => item.classList.toggle("is-active", i === index));
-    dots.forEach((dot, i) => dot.classList.toggle("is-active", i === index));
-    if (caption && steps[index]) caption.textContent = steps[index].dataset.caption || "";
-    if (changed) {
-      const scopes = [steps[index], stageItems[index]].filter(Boolean);
-      scopes.forEach((scope) => scope.querySelectorAll(".m-type").forEach(typeIn));
-    }
-  }
-
-  if ("IntersectionObserver" in window && steps.length) {
-    const stepObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) activate(steps.indexOf(entry.target));
+    // Split each caption into words that appear like interim results.
+    const captions = [];
+    for (const view of views) {
+      const keep = view.classList.contains("pcall") ? 2 : 3;
+      const lines = [...view.querySelectorAll("[data-caps] li")];
+      lines.forEach((line, index) => {
+        const words = [];
+        for (const part of line.querySelectorAll("span, em")) {
+          const text = part.textContent;
+          part.textContent = "";
+          for (const word of text.split(" ")) {
+            const span = document.createElement("span");
+            span.className = "w";
+            span.textContent = word + " ";
+            part.appendChild(span);
+            words.push(span);
+          }
         }
-      },
-      { rootMargin: "-45% 0px -50% 0px" },
-    );
-    steps.forEach((step) => stepObserver.observe(step));
-  }
-
-  // Gallery filter.
-  const filters = [...document.querySelectorAll(".filter")];
-  const cards = [...document.querySelectorAll(".gcard")];
-  for (const filter of filters) {
-    filter.addEventListener("click", () => {
-      const value = filter.dataset.filter;
-      filters.forEach((other) => other.setAttribute("aria-pressed", String(other === filter)));
-      cards.forEach((card) => {
-        card.hidden = value !== "all" && card.dataset.cat !== value;
+        captions.push({ line, words, lines, index, keep, at: Number(line.dataset.at), speaker: line.dataset.speaker });
       });
-    });
-  }
+    }
 
-  // Scroll reveals.
-  const reveals = document.querySelectorAll(".reveal");
-  if (!reduceMotion.matches && "IntersectionObserver" in window) {
-    const revealObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          entry.target.classList.add("is-visible");
-          revealObserver.unobserve(entry.target);
-        }
-      },
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.05 },
-    );
-    reveals.forEach((element) => revealObserver.observe(element));
-  } else {
-    reveals.forEach((element) => element.classList.add("is-visible"));
+    const timed = [...live.querySelectorAll("[data-at]")].filter((el) => !el.closest("[data-caps]"));
+    const typers = [...live.querySelectorAll("[data-type]")].map((el) => ({ el, text: el.textContent, at: Number(el.dataset.at) }));
+    const tiles = [...live.querySelectorAll(".tile")];
+    const speakers = captions.filter((c, i, all) => all.findIndex((o) => o.at === c.at) === i);
+
+    let clock = 0;
+    let last = 0;
+    let frame = 0;
+    let visible = false;
+
+    function render(t) {
+      const ended = t >= END_AT;
+      live.classList.toggle("is-ended", ended);
+
+      for (const c of captions) {
+        const shown = t >= c.at;
+        c.line.classList.toggle("is-shown", shown);
+        const progress = Math.floor((t - c.at) / 140);
+        c.words.forEach((word, i) => word.classList.toggle("is-in", shown && i <= progress));
+      }
+      // Keep the newest lines in each view; older ones scroll away.
+      for (const view of views) {
+        const lines = [...view.querySelectorAll("[data-caps] li.is-shown")];
+        const keep = view.classList.contains("pcall") ? 2 : 3;
+        view.querySelectorAll("[data-caps] li").forEach((line) => {
+          const position = lines.indexOf(line);
+          line.classList.toggle("is-gone", position !== -1 && position < lines.length - keep);
+          line.classList.toggle("is-last", position !== -1 && position === lines.length - 1);
+        });
+      }
+
+      // The person whose line is newest is speaking, for about 2.4 seconds.
+      let speaking = null;
+      for (const s of speakers) if (t >= s.at && t < s.at + 2400 && !ended) speaking = s.speaker;
+      for (const tile of tiles) tile.classList.toggle("is-speaking", tile.dataset.person === speaking);
+
+      for (const el of timed) el.classList.toggle("is-in", t >= Number(el.dataset.at));
+      for (const typer of typers) {
+        const count = t < typer.at ? 0 : Math.floor((t - typer.at) / 18);
+        typer.el.textContent = typer.text.slice(0, count);
+      }
+
+      const seconds = 14 * 60 + 2 + Math.floor(Math.min(t, END_AT) / 1000);
+      const stamp = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      for (const el of clocks) el.textContent = stamp;
+    }
+
+    function tick(now) {
+      clock = (clock + Math.min(100, now - last)) % LOOP;
+      last = now;
+      render(clock);
+      frame = window.requestAnimationFrame(tick);
+    }
+
+    function setRunning(run) {
+      window.cancelAnimationFrame(frame);
+      if (run) {
+        last = performance.now();
+        frame = window.requestAnimationFrame(tick);
+      }
+    }
+
+    live.classList.add("is-playing");
+    render(0);
+    new IntersectionObserver((entries) => {
+      visible = entries[0].isIntersecting;
+      setRunning(visible && !document.hidden);
+    }).observe(live);
+    document.addEventListener("visibilitychange", () => setRunning(visible && !document.hidden));
+    reduceMotion.addEventListener("change", () => {
+      if (!reduceMotion.matches) return;
+      setRunning(false);
+      live.classList.remove("is-playing");
+      render(LOOP - 1);
+    });
   }
 
   // GitHub stars, shown only once there are some.
