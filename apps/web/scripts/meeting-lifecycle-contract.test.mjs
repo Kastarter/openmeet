@@ -4,9 +4,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  getJoinLifecycleStatus,
   getServerAnchoredNow,
   getMeetingLifecycleStatus,
+  isJoinLifecycleClosed,
   isMeetingUpcoming,
+  isPersonalRoomMeeting,
   MEETING_EXPIRY_GRACE_MINUTES,
   splitMeetingLifecycleGroups,
 } from "../lib/meeting-lifecycle.mjs";
@@ -28,6 +31,7 @@ const files = {
   lifecycle: "lib/meeting-lifecycle.mjs",
   meetingPage: "app/m/[slug]/page.tsx",
   meetingsShell: "components/meetings-shell.tsx",
+  personalRoom: "lib/personal-room.ts",
   notesPage: "app/m/[slug]/notes/page.tsx",
   searchProjection: "lib/search/projection.ts",
   statusRoute: "app/api/meetings/[id]/status/route.ts",
@@ -356,17 +360,24 @@ test("personal rooms revive after idle expiry for owners and link holders withou
     revival,
     /meeting\.slug !== meeting\.organizer\.personalRoomSlug[\s\S]*?getMeetingLifecycleStatus\(meeting\) !== "expired"/,
   );
+  assert.match(revival, /await reviveIdlePersonalRoomMeeting\(meeting\.id\);/);
+  const reset = section(
+    sources.personalRoom,
+    "export async function reviveIdlePersonalRoomMeeting",
+    "\nexport async function syncPersonalRoomMeetingSettings",
+  );
   assert.match(
-    revival,
+    reset,
     /UPDATE "Meeting" AS meeting[\s\S]*?SET[\s\S]*?"createdAt" = \$\{now\},[\s\S]*?"lastActiveAt" = NULL/,
   );
   assert.match(
-    revival,
+    reset,
     /organizer\."personalRoomSlug" = meeting\."slug"/,
     "the atomic reset is restricted to the organizer's personal-room alias",
   );
+  assert.match(reset, /meeting\."cancelledAt" IS NULL[\s\S]*?meeting\."endedAt" IS NULL/);
   assert.doesNotMatch(
-    revival,
+    reset,
     /SET[\s\S]*?"(?:endedAt|cancelledAt)" = NULL/,
     "explicit host end and cancellation remain terminal",
   );
@@ -575,7 +586,7 @@ test("meeting status route confines invite-scoped sessions to their invited slug
 test("personal room meetings carry the owner's waiting room and passcode settings", async () => {
   // The call access check reads Meeting.lobbyEnabled; the setting lives on the
   // User row, so it must reach the meeting row or the waiting room never applies.
-  const personalRoom = await readFile(path.join(portalRoot, "lib/personal-room.ts"), "utf8");
+  const personalRoom = sources.personalRoom;
   assert.match(personalRoom, /lobbyEnabled: settings\?\.personalRoomWaitingRoom \?\? true/u);
   assert.match(personalRoom, /passcodeRequired: settings\?\.personalRoomRequirePasscode \?\? false/u);
   assert.match(personalRoom, /export async function syncPersonalRoomMeetingSettings/u);
@@ -585,13 +596,93 @@ test("personal room meetings carry the owner's waiting room and passcode setting
     /personalRoomWaitingRoom: waitingRoom,[\s\S]*?await syncPersonalRoomMeetingSettings\(user\.id, \{ passcode, requirePasscode, waitingRoom \}\);/u,
   );
   const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
-  assert.match(access, /if \(!isHost && meeting\.lobbyEnabled\)/u);
+  assert.match(access, /if \(!isHost && lobbyEnabled\)/u);
+  // A revival that turned the waiting room on is read back before deciding.
+  assert.match(access, /if \(await reviveIdlePersonalRoomMeeting\(meeting\.id\)\) \{\s*lobbyEnabled = /u);
+});
+
+test("personal room settings change the waiting room through the host toggle's helper", async () => {
+  const personalRoom = sources.personalRoom;
+  const sync = section(
+    personalRoom,
+    "export async function syncPersonalRoomMeetingSettings",
+    "\nasync function applyOwnerSettingsToRevivedRoom",
+  );
+  // Writing lobbyEnabled directly skipped admitting people already in the call
+  // and denying requests left waiting.
+  assert.doesNotMatch(sync, /meeting\.updateMany/u);
+  assert.match(sync, /await setMeetingLobbyEnabled\(\{/u);
+  const lobby = await readFile(path.join(portalRoot, "lib/meeting-lobby.ts"), "utf8");
+  assert.match(lobby, /if \(result\.lobbyEnabled\) \{[\s\S]*?await admitPeopleAlreadyInCall\(/u);
+  assert.match(lobby, /lobbyEnabled\s*\? 0\s*: \(\s*await transaction\.meetingAdmissionRequest\.updateMany\(\{[\s\S]*?status: "denied"[\s\S]*?status: "waiting"/u);
+  const admission = await readFile(
+    path.join(portalRoot, "app/api/meetings/[id]/admission/route.ts"),
+    "utf8",
+  );
+  assert.match(admission, /await setMeetingLobbyEnabled\(\{/u);
+  assert.doesNotMatch(admission, /transaction\.meeting\.update\(/u);
+
+  // Revival (nobody in the call) applies the owner's settings; the migration
+  // leaves rooms that are live while it runs alone.
+  assert.match(personalRoom, /if \(revived\) \{[\s\S]*?applyOwnerSettingsToRevivedRoom\(meetingId\)/u);
+  const migration = await readFile(
+    path.join(
+      portalRoot,
+      "prisma/migrations/20261129090000_personal_room_meeting_settings/migration.sql",
+    ),
+    "utf8",
+  );
+  assert.match(migration, /OR now\(\) > GREATEST\(/u);
+  assert.match(migration, /"lastActiveAt" \+ 15 \* INTERVAL '1 minute'/u);
 });
 
 test("the join funnel keeps an idle personal room open for guests who arrive before the host", async () => {
   const lookup = await readFile(path.join(portalRoot, "app/join/meeting-lookup.ts"), "utf8");
-  assert.match(lookup, /lifecycle === "expired" && meeting\.slug === meeting\.organizer\.personalRoomSlug/u);
-  assert.match(lookup, /lifecycle: joinLifecycle\(meeting\)/u);
+  assert.match(lookup, /lifecycle: getJoinLifecycleStatus\(meeting\)/u);
+});
+
+test("join page, waiting room and call token share one lifecycle rule for personal rooms", async () => {
+  const now = new Date("2026-11-28T12:00:00.000Z");
+  const idle = {
+    cancelledAt: null,
+    createdAt: new Date(now.getTime() - 3 * 60 * 60_000),
+    durationMinutes: 30,
+    endedAt: null,
+    lastActiveAt: null,
+    organizer: { personalRoomSlug: "maya-room" },
+    scheduledAt: null,
+    slug: "maya-room",
+  };
+  assert.equal(getMeetingLifecycleStatus(idle, now), "expired");
+  assert.equal(isPersonalRoomMeeting(idle), true);
+  assert.equal(getJoinLifecycleStatus(idle, now), "upcoming");
+  assert.equal(isJoinLifecycleClosed(getJoinLifecycleStatus(idle, now)), false);
+  // Explicit end and cancellation stay terminal.
+  assert.equal(getJoinLifecycleStatus({ ...idle, endedAt: now }, now), "ended");
+  assert.equal(getJoinLifecycleStatus({ ...idle, cancelledAt: now }, now), "cancelled");
+  // A scheduled meeting past its window is still closed.
+  const scheduled = { ...idle, organizer: { personalRoomSlug: "other" }, slug: "standup" };
+  assert.equal(getJoinLifecycleStatus(scheduled, now), "expired");
+  assert.equal(isJoinLifecycleClosed("expired"), true);
+  assert.equal(isPersonalRoomMeeting({ organizer: { personalRoomSlug: null }, slug: "" }), false);
+
+  for (const relative of [
+    "lib/meeting-call-access.ts",
+    "app/api/meetings/[id]/admission/route.ts",
+    "app/api/meetings/[id]/admission/[requestId]/route.ts",
+  ]) {
+    const source = await readFile(path.join(portalRoot, relative), "utf8");
+    assert.match(source, /isJoinLifecycleClosed\(getJoinLifecycleStatus\(meeting\)\)/u, relative);
+    assert.match(source, /organizer: \{ select: \{ personalRoomSlug: true \} \}/u, relative);
+    assert.doesNotMatch(source, /\["cancelled", "ended", "expired"\]\.includes/u, relative);
+  }
+  const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
+  assert.match(access, /await reviveIdlePersonalRoomMeeting\(meeting\.id\)/u);
+  const admission = await readFile(
+    path.join(portalRoot, "app/api/meetings/[id]/admission/route.ts"),
+    "utf8",
+  );
+  assert.match(admission, /if \(!\(await reviveIdlePersonalRoom\(meeting\)\)\) \{/u);
 });
 
 test("a webinar host joins with camera and microphone off", async () => {

@@ -28,7 +28,7 @@ const files = {
   meetingActions: "app/(portal)/meetings/actions.ts",
   meetingCreation: "lib/meeting-creation.ts",
   meetingEnd: "app/api/meetings/[id]/end/route.ts",
-  meetingPage: "app/m/[slug]/page.tsx",
+  personalRoom: "lib/personal-room.ts",
   meetingUpdate: "lib/meeting-update.ts",
   meetings: "components/meetings-shell.tsx",
   messaging: "components/messaging-workspace.tsx",
@@ -128,7 +128,8 @@ test("every v1 mutation seam projects inside its existing transaction", () => {
     [sources.meetingActions, /projectMeetingSearchDocumentBestEffort\(transaction, cancelledMeeting\.id\)/],
     [sources.meetingUpdate, /projectMeetingSearchDocumentBestEffort\(transaction, meeting\.id\)/],
     [sources.meetingEnd, /projectMeetingSearchDocumentBestEffort\(transaction, id\)/],
-    [sources.meetingPage, /projectMeetingSearchDocumentBestEffort\(transaction, meeting\.id\)/],
+    // The room page revives idle personal rooms through lib/personal-room.ts.
+    [sources.personalRoom, /projectMeetingSearchDocumentBestEffort\(transaction, meetingId\)/],
     [sources.roughNotes, /projectMeetingNoteSearchDocumentBestEffort\(transaction, saved\.id\)/],
     [sources.enhancedNotes, /projectEnhancedNotesSearchDocumentBestEffort\(transaction, meeting\.id\)/],
     [sources.notesPipeline, /projectEnhancedNotesSearchDocumentBestEffort\(transaction, job\.meetingId\)/],
@@ -147,7 +148,7 @@ test("every v1 mutation seam projects inside its existing transaction", () => {
   for (const source of [
     sources.meetingActions,
     sources.meetingEnd,
-    sources.meetingPage,
+    sources.personalRoom,
     sources.roughNotes,
     sources.enhancedNotes,
     sources.notesPipeline,

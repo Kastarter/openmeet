@@ -8,8 +8,14 @@ import {
 } from "@/lib/meeting-admission";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
-import { listMeetingCallIdentities } from "@/lib/livekit";
-import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { setMeetingLobbyEnabled } from "@/lib/meeting-lobby";
+import {
+  getJoinLifecycleStatus,
+  getMeetingLifecycleStatus,
+  isJoinLifecycleClosed,
+  isPersonalRoomMeeting,
+} from "@/lib/meeting-lifecycle.mjs";
+import { reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
 import { prisma } from "@/lib/prisma";
 import {
   enforceRateLimit,
@@ -38,6 +44,7 @@ type MeetingAccess = {
   lastActiveAt: Date | null;
   lobbyEnabled: boolean;
   meetingType: "regular" | "webinar";
+  organizer: { personalRoomSlug: string | null };
   organizerId: string;
   scheduledAt: Date | null;
   slug: string;
@@ -66,10 +73,32 @@ function isMeetingHost(
   );
 }
 
+/**
+ * Same lifecycle rule as the join page and the call token route: an idle
+ * personal room is a reusable link, not a closed meeting.
+ */
 function isMeetingAdmissionClosed(meeting: MeetingAccess) {
-  return ["cancelled", "ended", "expired"].includes(
-    getMeetingLifecycleStatus(meeting),
-  );
+  return isJoinLifecycleClosed(getJoinLifecycleStatus(meeting));
+}
+
+/**
+ * A knock on an idle personal room starts its next session window, which
+ * applies the owner's saved waiting room setting. Returns whether the waiting
+ * room is on after that.
+ */
+async function reviveIdlePersonalRoom(meeting: MeetingAccess) {
+  if (
+    isPersonalRoomMeeting(meeting)
+    && getMeetingLifecycleStatus(meeting) === "expired"
+    && (await reviveIdlePersonalRoomMeeting(meeting.id))
+  ) {
+    const fresh = await prisma.meeting.findUnique({
+      select: { lobbyEnabled: true },
+      where: { id: meeting.id },
+    });
+    return fresh?.lobbyEnabled ?? false;
+  }
+  return meeting.lobbyEnabled;
 }
 
 function isWaitingRequestConflict(error: unknown) {
@@ -123,6 +152,7 @@ async function getVisibleMeeting(
       lobbyEnabled: true,
       lastActiveAt: true,
       meetingType: true,
+      organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
       slug: true,
@@ -248,12 +278,12 @@ export async function POST(
     return jsonError("Hosts do not need admission.", 403);
   }
 
-  if (!meeting.lobbyEnabled) {
-    return jsonError("The waiting room is not enabled for this meeting.", 409);
-  }
-
   if (isMeetingAdmissionClosed(meeting)) {
     return jsonError("Admission is closed for this meeting.", 409);
+  }
+
+  if (!(await reviveIdlePersonalRoom(meeting))) {
+    return jsonError("The waiting room is not enabled for this meeting.", 409);
   }
 
   try {
@@ -347,36 +377,6 @@ export async function POST(
   );
 }
 
-async function admitPeopleAlreadyInCall(
-  meetingId: string,
-  slug: string,
-  hostId: string,
-  decidedAt: Date,
-) {
-  const identities = [...(await listMeetingCallIdentities(slug))].filter((id) => id !== hostId);
-  if (identities.length === 0) return;
-
-  const users = await prisma.user.findMany({ select: { id: true }, where: { id: { in: identities } } });
-  for (const { id } of users) {
-    const latest = await prisma.meetingAdmissionRequest.findFirst({
-      orderBy: { requestedAt: "desc" },
-      select: { status: true },
-      where: { meetingId, requestedById: id },
-    });
-    if (latest?.status === "admitted") continue;
-    await prisma.meetingAdmissionRequest.create({
-      data: {
-        decidedAt,
-        decidedById: hostId,
-        meetingId,
-        requestedAt: decidedAt,
-        requestedById: id,
-        status: "admitted",
-      },
-    });
-  }
-}
-
 export async function PATCH(
   request: Request,
   { params }: MeetingAdmissionRouteContext,
@@ -414,43 +414,14 @@ export async function PATCH(
     );
   }
 
-  const decidedAt = new Date();
-  const result = await prisma.$transaction(async (transaction) => {
-    const updatedMeeting = await transaction.meeting.update({
-      data: { lobbyEnabled },
-      select: { lobbyEnabled: true },
-      where: { id: meeting.id },
-    });
-
-    const deniedWaitingCount = lobbyEnabled
-      ? 0
-      : (
-          await transaction.meetingAdmissionRequest.updateMany({
-            data: {
-              decidedAt,
-              decidedById: user.id,
-              status: "denied",
-            },
-            where: {
-              meetingId: meeting.id,
-              status: "waiting",
-            },
-          })
-        ).count;
-
-    return { deniedWaitingCount, lobbyEnabled: updatedMeeting.lobbyEnabled };
+  // Turning it on admits everyone already in the call; turning it off denies
+  // the requests still waiting.
+  const result = await setMeetingLobbyEnabled({
+    actorId: user.id,
+    lobbyEnabled,
+    meetingId: meeting.id,
+    slug: meeting.slug,
   });
-
-  if (result.lobbyEnabled) {
-    // People already in the call were let in before the waiting room existed;
-    // record that, so a refresh or reconnect does not send them to wait.
-    await admitPeopleAlreadyInCall(meeting.id, meeting.slug, user.id, decidedAt).catch((error) => {
-      console.error("[meeting-admission] could not admit people already in the call", {
-        error,
-        meetingId: meeting.id,
-      });
-    });
-  }
 
   revalidatePath(`/m/${meeting.slug}`);
 

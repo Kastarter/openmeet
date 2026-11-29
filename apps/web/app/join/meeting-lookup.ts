@@ -4,7 +4,8 @@ import { timingSafeEqual } from "node:crypto";
 
 import type { CurrentUser } from "@/lib/auth";
 import {
-  getMeetingLifecycleStatus,
+  getJoinLifecycleStatus,
+  isJoinLifecycleClosed,
   type MeetingLifecycleStatus,
 } from "@/lib/meeting-lifecycle.mjs";
 import { prisma } from "@/lib/prisma";
@@ -179,7 +180,10 @@ export async function resolveJoinMeeting({
     id: meeting.id,
     isHost,
     isInvited,
-    lifecycle: joinLifecycle(meeting),
+    // Same rule as the knock and call token routes: an idle personal room is
+    // open (revived on arrival), so a guest arriving before the host is not
+    // told "This meeting has ended".
+    lifecycle: getJoinLifecycleStatus(meeting),
     lobbyEnabled: meeting.lobbyEnabled,
     organizerName:
       Boolean(user) || isInvited ? meeting.organizer.name : null,
@@ -193,26 +197,8 @@ export async function resolveJoinMeeting({
   };
 }
 
-/**
- * A personal room is a reusable link: idle expiry is not an end, and /m/<slug>
- * revives it on arrival. Without this a guest who arrived before the host was
- * told "This meeting has ended". Explicit end or cancellation still closes it.
- */
-function joinLifecycle(
-  meeting: Parameters<typeof getMeetingLifecycleStatus>[0] & {
-    organizer: { personalRoomSlug: string | null };
-    slug: string;
-  },
-): JoinMeetingLifecycle {
-  const lifecycle = getMeetingLifecycleStatus(meeting) as JoinMeetingLifecycle;
-  if (lifecycle === "expired" && meeting.slug === meeting.organizer.personalRoomSlug) {
-    return "upcoming";
-  }
-  return lifecycle;
-}
-
 export function isJoinMeetingClosed(meeting: Pick<JoinMeeting, "lifecycle">) {
-  return ["cancelled", "ended", "expired"].includes(meeting.lifecycle);
+  return isJoinLifecycleClosed(meeting.lifecycle);
 }
 
 export function joinMeetingDisplayTitle(meeting: JoinMeeting) {
