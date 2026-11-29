@@ -626,3 +626,13 @@ test("ending a webinar returns to the webinar page, and the host clock advances 
   // A hidden host tab skipped every Q&A poll and showed nothing until reload.
   assert.match(shell, /document\.addEventListener\("visibilitychange", onVisible\)/u);
 });
+
+test("call embeds get a stable devices object so End does not re-join", async () => {
+  const webinar = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  const room = await readFile(path.join(portalRoot, "components/meeting-room-shell.tsx"), "utf8");
+  // devices={{}} is a new object per render; the embed's startSession effect
+  // re-ran on every render and started a fresh call after "End webinar".
+  assert.doesNotMatch(webinar, /devices=\{\{\}\}/u);
+  assert.match(webinar, /devices=\{NO_DEVICES\}/u);
+  assert.doesNotMatch(room, /devices \?\? \{\}\}/u);
+});

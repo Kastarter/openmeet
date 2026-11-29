@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import {
   formatElapsedSeconds,
+  type MeetingDeviceLabels,
   useCallSession,
 } from "@/components/call-session-provider";
 import { BrandLogo } from "@/components/brand-logo";
@@ -95,6 +96,10 @@ interface WebinarLiveShellProps {
 const QUESTION_POLL_INTERVAL_MS = 12_000;
 const STATUS_POLL_INTERVAL_MS = 15_000;
 const STAGE_CLOCK_INTERVAL_MS = 10_000;
+// Stable on purpose: MeetingCallEmbed restarts the session whenever a prop
+// changes identity, and a fresh {} per render re-joined the call right after
+// "End webinar" tore it down.
+const NO_DEVICES: MeetingDeviceLabels = {};
 const QUESTION_MAX_LENGTH = 600;
 
 function isClosedStatus(status: WebinarLiveStatus) {
@@ -815,7 +820,7 @@ export function WebinarLiveShell({
             canRecord={isHost}
             captionUiLanguage={user.preferredLanguage === "ar" ? "ar" : "en"}
             className="min-h-0 flex-1"
-            devices={{}}
+            devices={NO_DEVICES}
             displayName={user.name}
             email={user.email}
             isHost={isHost}
