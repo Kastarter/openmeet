@@ -9,10 +9,12 @@ import {
   addAgentBotToRoom,
   ensureAgentBot,
   openAgentDirectMessage,
+  listJoinedRoomsFor,
   removeAgentBotFromRoom,
   renameAgentBot,
   requireJoinedRoom,
 } from "@/lib/agents/bot";
+import { agentsInJoinedRooms } from "@/lib/agents/visibility.mjs";
 import {
   AGENT_AVATAR_COLORS,
   AGENT_LIMITS,
@@ -317,35 +319,58 @@ export async function listAgentDirectory(actor: AgentActor) {
  * Bots the viewer may know about, so chat can badge agent messages: the
  * viewer's own agents and workspace agents, including ones turned off or
  * removed (their old messages still need a badge), and private agents added
- * to a channel or group (their name is already visible there). Other private
- * agents are left out. `active` is false when the agent no longer answers.
+ * to a public channel or to a group the viewer is a member of (their name is
+ * already visible there; without the bot here their replies showed "edited"
+ * and no APP badge). Other private agents are left out, so a private agent in
+ * a group the viewer is not in never leaks its name or avatar. `active` is
+ * false when the agent no longer answers.
  */
 export async function listAgentBots(actor: AgentActor) {
   const membership = await actorMembership(actor);
-  const rows = await prisma.agent.findMany({
-    select: {
-      archivedAt: true,
-      avatarColor: true,
-      avatarDataUri: true,
-      botRcUserId: true,
-      botRcUsername: true,
-      id: true,
-      name: true,
-      status: true,
-    },
-    where: {
-      botRcUserId: { not: null },
-      organizationId: membership.organizationId,
-      // A private agent added to a shared conversation already shows its name
-      // and messages there; without its bot here those messages showed
-      // "edited" and no APP badge to everyone but the creator.
-      OR: [
-        { createdById: actor.id },
-        { visibility: "workspace" },
-        { installs: { some: { roomKind: { in: ["channel", "private"] } } } },
-      ],
-    },
-  });
+  const select = {
+    archivedAt: true,
+    avatarColor: true,
+    avatarDataUri: true,
+    botRcUserId: true,
+    botRcUsername: true,
+    id: true,
+    name: true,
+    status: true,
+  } as const;
+  const scope = { botRcUserId: { not: null }, organizationId: membership.organizationId };
+  const [visible, groupOnly] = await Promise.all([
+    prisma.agent.findMany({
+      select,
+      where: {
+        ...scope,
+        // A public channel is open to everyone in the organization.
+        OR: [
+          { createdById: actor.id },
+          { visibility: "workspace" },
+          { installs: { some: { roomKind: "channel" } } },
+        ],
+      },
+    }),
+    // Private agents found only in private groups: members of the group only.
+    prisma.agent.findMany({
+      select: { ...select, installs: { select: { roomId: true }, where: { roomKind: "private" } } },
+      where: {
+        ...scope,
+        createdById: { not: actor.id },
+        installs: { none: { roomKind: "channel" }, some: { roomKind: "private" } },
+        visibility: { not: "workspace" },
+      },
+    }),
+  ]);
+  const rows: Array<(typeof visible)[number]> = [...visible];
+  if (groupOnly.length) {
+    // Group membership is Rocket.Chat's, read from the viewer's own
+    // subscriptions (as when installing). Fail closed if that read fails.
+    const joinedRoomIds = await listJoinedRoomsFor(actor)
+      .then((rooms) => rooms.map((room) => room.id))
+      .catch(() => []);
+    rows.push(...agentsInJoinedRooms(groupOnly, joinedRoomIds));
+  }
   return rows.map((row) => ({
     active: !row.archivedAt && row.status === "published",
     agentId: row.id,

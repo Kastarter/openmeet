@@ -23,6 +23,7 @@ import { AGENT_TOOL_INFO, isAgentToolId, type AgentToolId } from "@/lib/agents/c
 import { retrieveAgentKnowledge } from "@/lib/agents/knowledge";
 import { callMcpTool, connectMcp, type McpToolInfo } from "@/lib/agents/mcp-client";
 import { describeOutboundError } from "@/lib/agents/url-safety";
+import { privateAgentRefusal } from "@/lib/agents/visibility.mjs";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -366,14 +367,13 @@ export async function runNoCodeAgent({
   onStatus?: (status: string) => void;
   onText?: (text: string) => void;
 }) {
-  // A private agent serves only its creator. Others in a channel it was added
-  // to used to get a consent link to a page they cannot open (404), and an
-  // agent with only outside (MCP) tools ran for them without any consent.
-  if (agent.visibility === "private" && invoker.id !== agent.createdById) {
-    const owner = agent.createdBy?.name?.trim() || "its creator";
-    const text = `I'm a private agent, so only ${owner} can use me. Ask ${owner} to share me with the workspace.`;
-    onText?.(text);
-    return { consentRequired: false, text, toolCalls: [] };
+  // A private agent serves only its creator. dispatchAgentTriggers refuses
+  // other people before any side effect; this is the backstop for any other
+  // caller, so no run ever starts for them.
+  const refusal = privateAgentRefusal(agent, invoker.id);
+  if (refusal) {
+    onText?.(refusal);
+    return { consentRequired: false, text: refusal, toolCalls: [] };
   }
   const startedAt = Date.now();
   const deadlineAt = startedAt + OVERALL_DEADLINE_MS;

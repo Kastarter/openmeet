@@ -303,13 +303,56 @@ test("chat knows the bots of private agents added to shared conversations", asyn
   const { readFile } = await import("node:fs/promises");
   const service = await readFile(new URL("../lib/agents/service.ts", import.meta.url), "utf8");
   // Their replies showed "edited" and no APP badge to everyone but the creator.
-  assert.match(service, /\{ installs: \{ some: \{ roomKind: \{ in: \["channel", "private"\] \} \} \} \}/u);
+  assert.match(service, /\{ installs: \{ some: \{ roomKind: "channel" \} \} \}/u);
+  // A private group install is visible only to the group's members.
+  assert.doesNotMatch(service, /roomKind: \{ in: \["channel", "private"\] \}/u);
+  assert.match(service, /rows\.push\(\.\.\.agentsInJoinedRooms\(groupOnly, joinedRoomIds\)\)/u);
+  assert.match(service, /\.catch\(\(\) => \[\]\)/u);
+});
+
+test("private agents in private groups are listed only for the group's members", async () => {
+  const { agentsInJoinedRooms } = await import("../lib/agents/visibility.mjs");
+  const agents = [
+    { id: "a1", installs: [{ roomId: "group-1" }], name: "Joined" },
+    { id: "a2", installs: [{ roomId: "group-2" }], name: "Not joined" },
+    { id: "a3", installs: [{ roomId: "group-3" }, { roomId: "group-1" }], name: "One joined" },
+    { id: "a4", installs: [], name: "No installs" },
+  ];
+  const visible = agentsInJoinedRooms(agents, ["group-1", "dm-9"]);
+  assert.deepEqual(visible, [
+    { id: "a1", name: "Joined" },
+    { id: "a3", name: "One joined" },
+  ]);
+  assert.deepEqual(agentsInJoinedRooms(agents, []), []);
 });
 
 test("a private agent tells other people it serves only its creator", async () => {
   const { readFile } = await import("node:fs/promises");
   const runtime = await readFile(new URL("../lib/agents/runtime.ts", import.meta.url), "utf8");
   // Non-creators got a consent link to a page that 404s for them.
-  assert.match(runtime, /if \(agent\.visibility === "private" && invoker\.id !== agent\.createdById\) \{/u);
+  assert.match(runtime, /const refusal = privateAgentRefusal\(agent, invoker\.id\);/u);
   assert.match(runtime, /visibility: true,\n\} as const;/u);
+
+  const { privateAgentRefusal } = await import("../lib/agents/visibility.mjs");
+  const agent = { createdBy: { name: "Maya" }, createdById: "u-maya", visibility: "private" };
+  assert.equal(privateAgentRefusal(agent, "u-maya"), null);
+  assert.match(privateAgentRefusal(agent, "u-omar"), /only Maya can use me/u);
+  assert.equal(privateAgentRefusal({ ...agent, visibility: "workspace" }, "u-omar"), null);
+  // Unknown visibility fails closed.
+  assert.ok(privateAgentRefusal({ ...agent, createdBy: null, visibility: "" }, "u-omar"));
+});
+
+test("private agents are refused at dispatch, before any run slot, placeholder or webhook", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const triggers = await readFile(new URL("../lib/agents/triggers.ts", import.meta.url), "utf8");
+  const refusalAt = triggers.indexOf("const refusal = privateAgentRefusal(agent, user.id);");
+  assert.ok(refusalAt > 0, "dispatchAgentTriggers checks the private agent rule");
+  for (const sideEffect of [
+    "const retryAfter = await allowRun(agent.id, user.id);",
+    "await deliverAgentWebhook({",
+    "await runNoCodeInRoom({",
+  ]) {
+    const at = triggers.indexOf(sideEffect);
+    assert.ok(at > refusalAt, `${sideEffect} runs after the private agent check`);
+  }
 });
