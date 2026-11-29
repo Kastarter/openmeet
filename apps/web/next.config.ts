@@ -45,6 +45,11 @@ const nextConfig: NextConfig = {
   allowedDevOrigins,
   transpilePackages: ["@openmeet/ui"],
   experimental: {
+    // proxy.ts runs on /api, and Next buffers at most this much of a request
+    // body for it (default 10 MB): bigger chat and meeting uploads (limit
+    // 25 MB) arrived truncated and failed as "multipart upload could not be
+    // read". Keep it above the largest upload limit plus multipart overhead.
+    proxyClientMaxBodySize: "26mb",
     // Revisiting a section within 30 s shows it from the client cache at once,
     // and a hover prefetch (production only) is used for 30 s. Server actions
     // and router.refresh() still clear the cache after a change.

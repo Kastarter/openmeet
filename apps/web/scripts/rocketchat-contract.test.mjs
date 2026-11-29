@@ -333,6 +333,18 @@ test("messaging string input permits explicit empty settings without weakening r
   );
 });
 
+test("the proxy passes whole upload bodies through (Next buffers only proxyClientMaxBodySize for proxy.ts)", async () => {
+  const { default: nextConfig } = await jiti.import("../next.config.ts");
+  const { MAX_MEETING_ATTACHMENT_BYTES } = await jiti.import("../lib/meeting-attachments.ts");
+  const limit = nextConfig.experimental?.proxyClientMaxBodySize;
+  assert.ok(limit, "set experimental.proxyClientMaxBodySize; the 10 MB default truncates uploads");
+  const match = /^(\d+)mb$/i.exec(String(limit));
+  const bytes = typeof limit === "number" ? limit : match ? Number(match[1]) * 1024 * 1024 : NaN;
+  const multipartOverhead = 128 * 1024;
+  assert.ok(bytes >= MESSAGING_MAX_UPLOAD_BYTES + multipartOverhead, `${limit} is below the chat upload limit`);
+  assert.ok(bytes >= MAX_MEETING_ATTACHMENT_BYTES + multipartOverhead, `${limit} is below the meeting attachment limit`);
+});
+
 test("messaging upload validation enforces size, allowlisted types, and image magic bytes", async () => {
   await assert.rejects(
     validateMessagingUpload({ size: MESSAGING_MAX_UPLOAD_BYTES + 1 }),
