@@ -77,6 +77,15 @@ flows/                   Maestro end-to-end flows
 - Motion: springs from `motion.spring` for anything that moves, `motion.duration` for fades; check `useMotion().reduced` and fall back to a short fade.
 - Offline: `ConnectionBanner` is app-wide; screens don't show their own offline UI. NetInfo reachability points at the server's `/api/health`.
 
+## Push, AI, Spaces, settings
+
+- Push: `src/lib/push/push-provider.tsx` (inside the signed-in tree) asks permission only from the Activity card or Settings, registers the Expo token (`POST /api/mobile/push-devices`, needs an EAS project id), unregisters through `registerSignOutTask` (`src/lib/sign-out-tasks.ts`, run by `signOut()` before the session ends), shows foreground pushes as a toast and routes taps with `hrefForPush` (`src/lib/push/deep-link.ts`, unit tested). Add a new push type there and in `apps/web/lib/push/expo-push.mjs`.
+- OpenMeet AI threads are Rocket.Chat rooms: messages come from the room cache and `useRoomEvents`; `useAiTurn` posts `/api/messaging/ai/room` and aborting it is Stop (the server keeps what streamed, marked "Stopped."). Meeting AI streams NDJSON with `expo/fetch` (`src/lib/ai/meeting-ai.ts`).
+- AI replies and Space docs render through `components/markdown.tsx` (parser `src/lib/markdown.ts`, unit tested; only http(s) and mailto links are live).
+- Server images (avatars, Space files) need the session cookie: `useAuthImage(path)` gives `{ uri, headers }` for `Avatar imageHeaders` or expo-image.
+- Pushed screens sit under a transparent iOS 26 header: give their scroll view `contentInsetAdjustmentBehavior="automatic"`, or set `headerTransparent: false` with a background (chat screens with an inverted list).
+- `src/lib/licenses.json` lists runtime dependencies for About; regenerate with `node scripts/generate-licenses.mjs` after changing dependencies.
+
 ## Testing
 
 - Unit and component tests: `npm test` (jest-expo, `@testing-library/react-native` 14). Files are `src/**/*.test.ts(x)` next to the code. RNTL 14 is async: `await render(...)`, `await fireEvent.press(...)`. Native modules are mocked in `jest.setup.js`; add a mock there when a new native module breaks imports.

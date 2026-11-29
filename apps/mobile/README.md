@@ -10,13 +10,38 @@ Status: in development. It is not in the App Store or Google Play; build it from
 - **Chat**: direct messages, channels, groups, OpenMeet AI threads and meeting chats with unread and mention badges (same rules as the web sidebar). The open room updates live over the server's event stream (new, edited and deleted messages, typing), falls back to polling while the stream is down, and resyncs after the app returns to the foreground. Sends are optimistic with retry; long-press a message to copy it. Older messages load as you scroll up.
 - **Meetings**: today and the next 14 days from the calendar, a detail screen (time, agenda, people, RSVP), **Start a meeting** for an instant call, and **Join** for meetings with a video call.
 - **Calls**: LiveKit through `@livekit/react-native` with participant tiles, speaking indicator, mute, camera, flip and leave. You join with mic and camera off.
-- **Activity**: the notification ledger, mark one or all as read (optimistic).
-- **You**: account, server, appearance (system, light, dark) and sign out (clears the session and everything cached on the device).
+- **Activity**: the notification ledger grouped by day, unread dots, swipe left to mark one read, Mark all read, and a Mentions / Calls / Meetings filter.
+- **Push notifications**: DMs, mentions, calls from a DM and meetings starting soon (see Push notifications below). Tapping one opens the room (at the message), joins the call, or opens the meeting; while the app is open a push shows as a toast with Open.
+- **OpenMeet AI** (You > OpenMeet AI): the same threads as the web, new chat, rename, archive, replies that stream in as the server writes them, Stop, and Markdown. **Meeting AI**: ask about a recent meeting (transcript, notes and files), streamed with steps, sources, citations and Stop.
+- **Spaces** (You > Spaces): read-only. The Spaces of your meetings, their docs (rendered from Markdown), sheets (computed values in a grid) and files (images inline; everything opens on the web).
+- **You**: edit name, photo, status and status message; time zone; notification switches (per category, plus email); appearance (system, light, dark); server; About with the AGPL-3.0 notice, a link to the source and the libraries' licenses; sign out (unregisters this phone, clears the session and everything cached on the device).
 - **Offline**: lists and rooms show their cached copy (kept on the device for 24 hours), a banner says when the device or the server is unreachable, and everything refetches on reconnect.
 
 Live updates: the open room streams `GET /api/messaging/rooms/[roomId]/events` (Server-Sent Events read with `expo/fetch` streaming), so a message sent from the web appears in the app as soon as the server has it. The room list polls every 15 seconds (as the web sidebar does), activity every 30 seconds, meetings every 60 seconds, and all of them refetch when the app comes back to the foreground.
 
-Not built yet: threads, reactions, file upload and preview, message edit and delete, push notifications, CallKit / ConnectionService, the waiting-room knock (a waiting-room meeting shows a message instead), Spaces, meeting notes, and screen sharing.
+Not built yet: CallKit / ConnectionService, the waiting-room knock (a waiting-room meeting shows a message instead), editing Spaces, and screen sharing.
+
+## Push notifications
+
+The server sends through the Expo push service (`https://exp.host`) when `MOBILE_PUSH_ENABLED=true`; off by default, and a development server only logs each push (`[push] dev log only …`). `EXPO_ACCESS_TOKEN` is needed only when the Expo project turns on enhanced push security. Pushes go to devices of live sessions of people who allow the category (Settings > Notifications); muted conversations never push. Code: `apps/web/lib/push`, `POST/DELETE /api/mobile/push-devices`, `GET/PATCH /api/profile/preferences`.
+
+The app asks for permission only when the person taps Turn on (the Activity card or Settings > Notifications). Getting an Expo push token needs an EAS project id: run `eas init` (writes `extra.eas.projectId` to app.json) or start Metro with `EXPO_PUBLIC_EAS_PROJECT_ID=<id>`. Without one the app shows why in Settings > Notifications and registers nothing; pushes delivered to the device still deep-link.
+
+Try deep links on a simulator with an APNs payload; Expo puts the data under `body`:
+
+```json
+{
+  "Simulator Target Bundle": "io.openmeet.app",
+  "aps": { "alert": { "title": "Sam Rivera mentioned you", "body": "the venue contract is signed" }, "sound": "default" },
+  "body": { "type": "mention", "roomId": "<room id>", "messageId": "<message id>" }
+}
+```
+
+```bash
+xcrun simctl push <udid> io.openmeet.app payload.apns
+```
+
+Data keys (`apps/web/lib/push/expo-push.mjs` `pushDeepLinkData`, read by `src/lib/push/deep-link.ts`): `type`, `href`, `roomId`, `messageId`, `meetingId`, `meetingSlug`, `notificationId` (marked read on tap).
 
 ## Server requirements
 
@@ -88,7 +113,7 @@ curl -fsSL https://get.maestro.mobile.dev | bash         # installs ~/.maestro/b
 ~/.maestro/bin/maestro --device <simulator-udid> test flows -e PASSWORD="$(cat /path/to/maya-password)"
 ```
 
-`sign-in.yaml` signs in from a clean install, `send-message.yaml` sends a tagged message in the DM with Omar Haddad and waits for the server to confirm it, `sign-out.yaml` signs out. Each flow signs in first, so they run in any order. Debug builds log `[realtime] message.created <id> at <ms>`, which lets a script compare the time a message was posted through the web API with the time the open room received it.
+`sign-in.yaml` signs in from a clean install, `send-message.yaml` sends a tagged message in the DM with Omar Haddad and waits for the server to confirm it, `sign-out.yaml` signs out. `activity.yaml`, `settings.yaml` and `ai-chat.yaml` (needs the server's LLM) cover Activity filters and mark all read, the You screens, and an OpenMeet AI reply streamed then stopped; they start through `ensure-signed-in.yaml`, which signs in only when signed out. Each flow signs in first, so they run in any order. A debug build loads from Metro on 8081; on another port run `xcrun simctl spawn <udid> defaults write io.openmeet.app RCT_jsLocation localhost:<port>` once (a `clearState` launch forgets it). Debug builds log `[realtime] message.created <id> at <ms>`, which lets a script compare the time a message was posted through the web API with the time the open room received it.
 
 ## Layout
 
