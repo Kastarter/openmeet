@@ -626,7 +626,7 @@ export function WebinarLiveShell({
                 aria-hidden="true"
                 className="size-2 animate-pulse rounded-full bg-warning"
               />
-              Waiting for the host to start the webinar…
+              The webinar opens at its start time. This page joins on its own…
             </p>
           </div>
         ) : (
@@ -809,8 +809,11 @@ export function WebinarLiveShell({
             organizerName={meeting.organizerName}
             recordingDefaultEnabled={false}
             roomName={meeting.slug}
-            startWithAudioMuted={!isHost}
-            startWithVideoMuted={!isHost}
+            // There is no pre-join here: the host joins on "Start". Joining
+            // with a live camera and microphone published them with no chance
+            // to check first, so everyone starts muted; presenters turn them on.
+            startWithAudioMuted
+            startWithVideoMuted
             title={meeting.title}
             userId={user.id}
           />

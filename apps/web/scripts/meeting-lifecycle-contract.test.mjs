@@ -593,3 +593,11 @@ test("the join funnel keeps an idle personal room open for guests who arrive bef
   assert.match(lookup, /lifecycle === "expired" && meeting\.slug === meeting\.organizer\.personalRoomSlug/u);
   assert.match(lookup, /lifecycle: joinLifecycle\(meeting\)/u);
 });
+
+test("a webinar host joins with camera and microphone off", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  // "Start" joins without a pre-join; the host's camera and mic went live at once.
+  assert.doesNotMatch(shell, /startWithAudioMuted=\{!isHost\}/u);
+  assert.doesNotMatch(shell, /startWithVideoMuted=\{!isHost\}/u);
+  assert.match(shell, /startWithAudioMuted\n\s*startWithVideoMuted/u);
+});
