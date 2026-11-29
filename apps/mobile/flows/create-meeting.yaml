@@ -70,10 +70,12 @@ tags:
     visible:
       id: meeting-detail
     timeout: 10000
-- extendedWaitUntil:
-    visible: ".*Omar Haddad.*"
-    timeout: 15000
 - assertVisible: "Waiting room"
+# The invitee list sits below the fold on an iPhone SE.
+- scrollUntilVisible:
+    element: ".*Omar Haddad.*"
+    direction: DOWN
+    timeout: 15000
 # Clean up: cancel it (the native action sheet, then the confirm alert).
 - tapOn:
     id: meeting-menu

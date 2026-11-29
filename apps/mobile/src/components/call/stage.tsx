@@ -3,9 +3,9 @@ import { Track } from "livekit-client";
 import { useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { gridColumns, type CallLayout } from "@/lib/call/call-state";
-import { motion, Text } from "@/ui";
+import { motion, Text, useMotion } from "@/ui";
 import { ParticipantTile } from "./participant-tile";
 import { CALL } from "./theme";
 
@@ -116,6 +116,7 @@ export function Stage({
 
 /** Your own camera in a corner; drag it to any corner. */
 function FloatingSelf({ bounds, trackRef }: { bounds: { height: number; width: number }; trackRef: TrackReferenceOrPlaceholder }) {
+  const { reduced } = useMotion();
   const { width: screenWidth } = useWindowDimensions();
   const margin = 12;
   const maxX = Math.min(bounds.width, screenWidth) - SELF_WIDTH - margin * 2;
@@ -136,6 +137,11 @@ function FloatingSelf({ bounds, trackRef }: { bounds: { height: number; width: n
       // Snap to the nearest corner, carrying the finger's velocity.
       const targetX = x.value + event.velocityX * 0.15 > maxX / 2 ? maxX : 0;
       const targetY = y.value + event.velocityY * 0.15 > maxY / 2 ? maxY : 0;
+      if (reduced) {
+        x.value = withTiming(targetX, { duration: motion.duration.fast });
+        y.value = withTiming(targetY, { duration: motion.duration.fast });
+        return;
+      }
       x.value = withSpring(targetX, { ...motion.spring.gentle, velocity: event.velocityX });
       y.value = withSpring(targetY, { ...motion.spring.gentle, velocity: event.velocityY });
     });

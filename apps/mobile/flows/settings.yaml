@@ -20,6 +20,12 @@ tags:
     timeout: 15000
 - assertVisible: Status message
 - tapOn: Cancel
+# On an iPhone SE the row sits under the tab bar; scroll it into view first.
+- scrollUntilVisible:
+    element:
+      id: notification-settings
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: notification-settings
 - extendedWaitUntil:
@@ -31,6 +37,11 @@ tags:
     start: 1%,50%
     end: 85%,50%
     duration: 300
+- scrollUntilVisible:
+    element:
+      id: time-zone-row
+    direction: UP
+    centerElement: true
 - tapOn:
     id: time-zone-row
 - extendedWaitUntil:
@@ -45,19 +56,26 @@ tags:
     start: 1%,50%
     end: 85%,50%
     duration: 300
+- scrollUntilVisible:
+    element: Dark
+    direction: DOWN
+    centerElement: true
 - tapOn: Dark
 - tapOn: System
 - scrollUntilVisible:
     element:
       id: about-row
     direction: DOWN
+    centerElement: true
 - tapOn:
     id: about-row
 - extendedWaitUntil:
     visible:
       id: source-code
     timeout: 10000
-- assertVisible: AGPL-3.0-only
+- scrollUntilVisible:
+    element: AGPL-3.0-only
+    direction: DOWN
 - swipe:
     start: 1%,50%
     end: 85%,50%
