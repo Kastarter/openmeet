@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CALL } from "@/components/call/theme";
 import { chatIcons } from "@/components/chat/chat-icons";
 import { describeError } from "@/lib/api";
 import { downloadChatFile, shareChatFile, useAuthHeaders } from "@/lib/chat/files";
@@ -11,7 +12,8 @@ import { proxyFileId } from "@/lib/chat/message-content";
 import { useApi } from "@/lib/session";
 import { Icon, icons, Pressable, space, Text, useToast } from "@/ui";
 
-const VIEWER = { background: "#000000", control: "rgba(255,255,255,0.16)", text: "#FFFFFF" };
+/** The image viewer is always dark, like calls. */
+const VIEWER = { background: CALL.background, control: CALL.control, text: CALL.text };
 
 /** Full-screen image: pinch to zoom, share, close. Always dark. */
 export default function ImageViewerScreen() {

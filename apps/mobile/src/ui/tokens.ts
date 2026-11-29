@@ -81,8 +81,9 @@ const dark: Palette = {
   accentPressed: "#FF6B6F",
   accentSoft: "rgba(255, 71, 76, 0.15)",
   accentText: "#FF7276",
-  onAccent: "#FFFFFF",
-  onAccentSubtle: "rgba(255, 255, 255, 0.2)",
+  /** docs/BRAND.md: dark mode puts a black foreground on #FF474C (6.3:1); white is only 3.4:1. */
+  onAccent: "#0C0C0E",
+  onAccentSubtle: "rgba(0, 0, 0, 0.16)",
 
   background: "#0C0C0E",
   groupedBackground: "#0C0C0E",
@@ -291,6 +292,9 @@ export const tileColors = {
 } as const;
 
 export type TileTint = keyof typeof tileColors;
+
+/** The glyph on a tile is white in both schemes. */
+export const tileGlyph = "#FFFFFF";
 
 /** Stable avatar colors so a person keeps one color everywhere. */
 const AVATAR_COLORS = ["#D92D33", "#2563EB", "#7C3AED", "#0891B2", "#EA580C", "#059669", "#DB2777", "#4F46E5"];

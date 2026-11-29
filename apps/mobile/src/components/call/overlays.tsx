@@ -17,7 +17,7 @@ export function CaptionsOverlay({ captions, waiting }: { captions: CaptionLine[]
             <Text color={CALL.textSecondary} variant="captionStrong">
               {line.speakerName}
             </Text>
-            <Text color={line.final ? CALL.text : "rgba(255,255,255,0.82)"} style={line.language === "ar" && styles.rtl} variant="callout">
+            <Text color={line.final ? CALL.text : CALL.interim} style={line.language === "ar" && styles.rtl} variant="callout">
               {line.text}
             </Text>
             {line.translation ? (
@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
   captionLine: { gap: 1 },
   captions: {
     alignSelf: "center",
-    backgroundColor: "rgba(0,0,0,0.66)",
+    backgroundColor: CALL.scrimStrong,
     borderCurve: "continuous",
     borderRadius: 14,
     gap: 8,
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
   knock: {
     alignItems: "center",
     backgroundColor: CALL.chrome,
-    borderColor: "rgba(255,255,255,0.08)",
+    borderColor: CALL.outline,
     borderCurve: "continuous",
     borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     padding: 10,
   },
-  knockIcon: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
+  knockIcon: { alignItems: "center", backgroundColor: CALL.control, borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   pill: {
     alignItems: "center",
     alignSelf: "center",
@@ -162,6 +162,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   reaction: { alignItems: "center", bottom: 24, position: "absolute" },
-  reactionName: { backgroundColor: "rgba(0,0,0,0.5)", borderRadius: 8, maxWidth: 110, paddingHorizontal: 6, paddingVertical: 1 },
+  reactionName: { backgroundColor: CALL.label, borderRadius: 8, maxWidth: 110, paddingHorizontal: 6, paddingVertical: 1 },
   rtl: { textAlign: "right", writingDirection: "rtl" },
 });

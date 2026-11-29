@@ -30,7 +30,7 @@ export function ControlButton({
   testID?: string;
 }) {
   const background = danger ? CALL.leave : active ? CALL.controlActive : CALL.control;
-  const foreground = active && !danger ? "#000000" : CALL.text;
+  const foreground = active && !danger ? CALL.onLight : CALL.text;
   return (
     <View style={styles.wrap}>
       <Pressable
@@ -47,7 +47,7 @@ export function ControlButton({
         <Icon color={foreground} name={icon} size={Math.round(size * 0.4)} />
         {badge ? (
           <View style={styles.badge}>
-            <Text color="#FFFFFF" tabular variant="micro">
+            <Text color={CALL.onLight} tabular variant="micro">
               {badge > 9 ? "9+" : badge}
             </Text>
           </View>
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
   badge: {
     alignItems: "center",
     backgroundColor: CALL.accent,
-    borderColor: "#000000",
+    borderColor: CALL.background,
     borderRadius: 10,
     borderWidth: 2,
     height: 20,

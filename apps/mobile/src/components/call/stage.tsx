@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   grid: { alignContent: "center", flexDirection: "row", flexWrap: "wrap", gap: GAP, justifyContent: "center", padding: GAP },
   main: { flex: 1, paddingHorizontal: GAP },
   mainTile: { flex: 1 },
-  self: { backgroundColor: CALL.tile, borderCurve: "continuous", borderRadius: 14, elevation: 6, height: SELF_HEIGHT, left: 12, position: "absolute", shadowColor: "#000", shadowOffset: { height: 6, width: 0 }, shadowOpacity: 0.4, shadowRadius: 12, top: 12, width: SELF_WIDTH },
+  self: { backgroundColor: CALL.tile, borderCurve: "continuous", borderRadius: 14, elevation: 6, height: SELF_HEIGHT, left: 12, position: "absolute", shadowColor: CALL.background, shadowOffset: { height: 6, width: 0 }, shadowOpacity: 0.4, shadowRadius: 12, top: 12, width: SELF_WIDTH },
   strip: { gap: GAP, paddingHorizontal: GAP },
   stripScroll: { flexGrow: 0, paddingTop: GAP },
   thumb: { flex: 0, height: 128, width: 96 },

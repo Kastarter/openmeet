@@ -656,8 +656,8 @@ function CallStage({
               }}
               style={styles.askPill}
             >
-              <Icon color="#000" name={{ android: "mic", ios: "mic.fill" }} size={14} />
-              <Text color="#000" variant="footnoteStrong">
+              <Icon color={CALL.onLight} name={{ android: "mic", ios: "mic.fill" }} size={14} />
+              <Text color={CALL.onLight} variant="footnoteStrong">
                 The host asks you to unmute · Unmute
               </Text>
             </Pressable>
@@ -756,7 +756,7 @@ function NetworkBars({ bars, level }: { bars: number; level: string }) {
   return (
     <View accessibilityLabel={`Network ${level}`} style={styles.bars} testID="network-quality">
       {[1, 2, 3].map((bar) => (
-        <View key={bar} style={[styles.bar, { backgroundColor: bar <= bars ? color : "rgba(255,255,255,0.2)", height: 3 + bar * 3 }]} />
+        <View key={bar} style={[styles.bar, { backgroundColor: bar <= bars ? color : CALL.subtle, height: 3 + bar * 3 }]} />
       ))}
     </View>
   );
@@ -766,7 +766,7 @@ const styles = StyleSheet.create({
   askPill: {
     alignItems: "center",
     alignSelf: "center",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: CALL.controlActive,
     borderRadius: 999,
     flexDirection: "row",
     gap: 6,

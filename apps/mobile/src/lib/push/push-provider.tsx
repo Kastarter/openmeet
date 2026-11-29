@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
-import { useToast } from "@/ui";
+import { palettes, useToast } from "@/ui";
 import type { CalendarEvent } from "../api";
 import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
@@ -129,7 +129,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
     if (Platform.OS !== "android") return;
     void Notifications.setNotificationChannelAsync("default", {
       importance: Notifications.AndroidImportance.HIGH,
-      lightColor: "#D92D33",
+      lightColor: palettes.light.accent,
       name: "Messages, calls and meetings",
       vibrationPattern: [0, 200, 120, 200],
     });

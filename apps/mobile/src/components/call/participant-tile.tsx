@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   handThumb: { borderRadius: 11, height: 22, left: 6, top: 6, width: 22 },
   nameTag: {
     alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: CALL.label,
     borderCurve: "continuous",
     borderRadius: 8,
     bottom: 10,

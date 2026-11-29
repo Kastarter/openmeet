@@ -4,7 +4,7 @@ import { Icon, icons, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
 import { useLargeText, useTheme } from "./theme";
-import { gutter, hairline, radius, size, space, tileColors, type TileTint } from "./tokens";
+import { gutter, hairline, radius, size, space, tileColors, tileGlyph, type TileTint } from "./tokens";
 
 export interface ListRowProps {
   accessibilityHint?: string;
@@ -133,7 +133,7 @@ export function ListRowIcon({ icon, tint }: { icon: IconName; tint?: TileTint })
   const { colors } = useTheme();
   return (
     <View style={[styles.rowIcon, { backgroundColor: tint ? tileColors[tint] : colors.accent }]}>
-      <Icon color={colors.onAccent} name={icon} size={15} weight="semibold" />
+      <Icon color={tileGlyph} name={icon} size={15} weight="semibold" />
     </View>
   );
 }

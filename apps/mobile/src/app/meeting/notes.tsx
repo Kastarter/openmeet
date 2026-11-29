@@ -1,4 +1,5 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
+import { CALL } from "@/components/call/theme";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { NotesMarkdown } from "@/components/meetings/notes-markdown";
@@ -220,7 +221,7 @@ function RecordingCard({ index, meetingId, recording, timeZone }: { index: numbe
     >
       <View style={[styles.thumb, { backgroundColor: colors.callBackground }]}>
         <View style={styles.play}>
-          <Icon color="#FFFFFF" name={{ android: "play_arrow", ios: "play.fill" }} size={16} />
+          <Icon color={CALL.text} name={{ android: "play_arrow", ios: "play.fill" }} size={16} />
         </View>
       </View>
       <View style={styles.flex}>
@@ -267,7 +268,7 @@ const styles = StyleSheet.create({
   gapTop: { marginTop: space.lg },
   heading: { gap: space.xs, marginBottom: space.sm },
   padded: { padding: gutter },
-  play: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.18)", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
+  play: { alignItems: "center", backgroundColor: CALL.subtle, borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   recording: { alignItems: "center", borderCurve: "continuous", borderRadius: radius.lg, flexDirection: "row", gap: space.md, padding: space.md },
   recordings: { gap: space.sm },
   sectionTitle: { marginTop: space.sm, paddingHorizontal: gutter },

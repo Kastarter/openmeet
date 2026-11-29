@@ -132,7 +132,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { alignItems: "center", flexDirection: "row", paddingHorizontal: space.lg, paddingVertical: space.sm },
   lock: { alignSelf: "stretch", gap: space.md, paddingHorizontal: space.xxl },
-  screen: { backgroundColor: "#000000", flex: 1 },
+  screen: { backgroundColor: CALL.callBackground, flex: 1 },
   stage: { alignItems: "center", flex: 1, justifyContent: "center" },
   video: { alignSelf: "stretch", flex: 1 },
 });
