@@ -131,7 +131,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       // A reinstall starts signed out (the Keychain outlives the app on iOS).
-      if (await claimFreshInstall()) await Promise.all([clearAuthStorage(), saveStoredUser(null)]);
+      if (await claimFreshInstall()) await clearLocalSession();
       const [saved, storedUser, email] = await Promise.all([loadServerUrl(), loadStoredUser(), loadLastEmail()]);
       if (cancelled) return;
       setServerUrl(saved);
