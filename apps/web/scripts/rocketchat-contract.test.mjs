@@ -2416,6 +2416,20 @@ test("portal code reuses the cached admin session instead of logging in per requ
   assert.match(identity, /export function getMessagingAdminCredentials\(client: RocketChatClient\)/u);
 });
 
+test("meeting chat repair re-logs the admin session when it expired", async () => {
+  // requirePrivateRoomMembership runs outside runAsMessagingUser's retry, so
+  // a bare cached admin session failed the repair once it expired.
+  const meetingRoom = await readFile(`${portalRoot}/lib/messaging/meeting-room.ts`, "utf8");
+  const repair = meetingRoom.slice(
+    meetingRoom.indexOf("async function requirePrivateRoomMembership"),
+    meetingRoom.indexOf("function meetingRoomName"),
+  );
+  assert.match(repair, /await withMessagingAdmin\(\(client, credentials\) =>\s*client\.inviteUserToRoom\(credentials, target, session\.identity\.rcUserId\)/u);
+  assert.doesNotMatch(meetingRoom, /getMessagingAdminCredentials/u);
+  const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
+  assert.match(identity, /error\.code !== "rocketchat_token_expired"[\s\S]*?return action\(await getAdminCredentials\(client, true\)\);/u);
+});
+
 test("message search keeps only messages containing every query word", async () => {
   const { messageMatchesEveryWord } = await jiti.import("../lib/messaging/service.ts");
   assert.equal(messageMatchesEveryWord("Keep the job board until January", "job board"), true);

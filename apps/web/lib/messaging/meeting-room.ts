@@ -9,7 +9,7 @@ import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { MessagingError } from "@/lib/messaging/errors";
 import {
   ensureMessagingIdentity,
-  getMessagingAdminCredentials,
+  withMessagingAdmin,
   getMessagingUserSession,
   setMessagingUserActiveStatusBestEffort,
   type MessagingIdentityUser,
@@ -312,14 +312,20 @@ async function requirePrivateRoomMembership(
   let room = await findSubscription();
   if (!room) {
     try {
-      const inviterCredentials = inviter
-        ? (await inviter()).credentials
-        : await getMessagingAdminCredentials(session.client);
-      await session.client.inviteUserToRoom(
-        inviterCredentials,
-        { id: roomId, kind: "private" },
-        session.identity.rcUserId,
-      );
+      const target = { id: roomId, kind: "private" } as const;
+      if (inviter) {
+        await session.client.inviteUserToRoom(
+          (await inviter()).credentials,
+          target,
+          session.identity.rcUserId,
+        );
+      } else {
+        // The shared admin session can expire; withMessagingAdmin logs in
+        // again once and retries instead of failing the room repair.
+        await withMessagingAdmin((client, credentials) =>
+          client.inviteUserToRoom(credentials, target, session.identity.rcUserId),
+        );
+      }
     } catch (error) {
       throw new MeetingMessagingRoomRepairError({ cause: error });
     }
