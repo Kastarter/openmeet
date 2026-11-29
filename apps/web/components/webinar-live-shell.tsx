@@ -171,9 +171,11 @@ export function WebinarLiveShell({
 
   const hasStarted = scheduledAtMs === null || now >= scheduledAtMs;
 
-  // Advance the derived clock so an attendee's lobby flips to live on its own.
+  // Advance the derived clock until the start passes, so an attendee's lobby
+  // and the host's "Not started" badge both flip to live on their own.
+  const needsClock = stage !== "ended" && !hasStarted;
   useEffect(() => {
-    if (stage !== "lobby") {
+    if (!needsClock) {
       return;
     }
 
@@ -183,7 +185,7 @@ export function WebinarLiveShell({
     );
 
     return () => window.clearInterval(interval);
-  }, [stage]);
+  }, [needsClock]);
 
   // Let every viewer observe closure without granting them any meeting data:
   // the shared status endpoint returns only `endedAt`.
@@ -256,8 +258,19 @@ export function WebinarLiveShell({
       void refreshQuestions();
     };
 
+    // A background tab skips polls, so catch up the moment it is shown again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshQuestions();
+      }
+    };
+
     const interval = window.setInterval(poll, QUESTION_POLL_INTERVAL_MS);
-    return () => window.clearInterval(interval);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refreshQuestions, stage]);
 
   // Reaching the live stage as a registered attendee is what "attended" means.
@@ -793,6 +806,10 @@ export function WebinarLiveShell({
             a token that cannot publish media, so they are an audience.
           */}
           <MeetingCallEmbed
+            // Webinars have no notes page: after the call ends, come back here
+            // so the ended stage shows the wrap-up (the default appended
+            // "/notes" to this query-string path and landed on a 404).
+            afterCallPath={`/webinar/live?slug=${encodeURIComponent(meeting.slug)}`}
             aiNotesDefaultEnabled={false}
             canPublishCaptions={isHost}
             canRecord={isHost}

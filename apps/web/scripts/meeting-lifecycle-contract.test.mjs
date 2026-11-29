@@ -613,3 +613,16 @@ test("webinar presenters have mic, camera and share controls on the stage", asyn
   const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
   assert.match(shell, /\{isHost && hasJoined \? \(\s*<MiniCallControls className="pt-3" showReturn=\{false\} \/>/u);
 });
+
+test("ending a webinar returns to the webinar page, and the host clock advances to LIVE", async () => {
+  const shell = await readFile(path.join(portalRoot, "components/webinar-live-shell.tsx"), "utf8");
+  // Without afterCallPath the provider appended "/notes" to the query-string
+  // path: /webinar/live?slug=x/notes?feedback=1 is a 404 after "End webinar".
+  assert.match(shell, /afterCallPath=\{`\/webinar\/live\?slug=\$\{encodeURIComponent\(meeting\.slug\)\}`\}/u);
+  // The clock only ticked in the attendee lobby, so a host who opened the
+  // console early saw "Not started" for the whole webinar.
+  assert.match(shell, /const needsClock = stage !== "ended" && !hasStarted;/u);
+  assert.doesNotMatch(shell, /if \(stage !== "lobby"\) \{\n\s*return;\n\s*\}\n\n\s*const interval = window\.setInterval\(\n\s*\(\) => setNow/u);
+  // A hidden host tab skipped every Q&A poll and showed nothing until reload.
+  assert.match(shell, /document\.addEventListener\("visibilitychange", onVisible\)/u);
+});
