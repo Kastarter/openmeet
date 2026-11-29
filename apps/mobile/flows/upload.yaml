@@ -1,0 +1,56 @@
+# Uploads the newest photo from the library to a DM, waits for the upload
+# to finish (the image appears as a sent message), opens it full screen,
+# then deletes the message.
+# Needs at least one photo in the simulator's library:
+#   xcrun simctl addmedia <udid> some-photo.jpg
+# Run: maestro test flows/upload.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Upload a photo
+env:
+  PEER: Omar Haddad
+tags:
+  - chat
+---
+- runFlow: sign-in.yaml
+- tapOn:
+    text: ${PEER + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: composer-attach
+    timeout: 15000
+- tapOn:
+    id: composer-attach
+- tapOn: Photo Library
+# The system photo picker runs in another process, so tap by position:
+# the newest photo (top left), then the checkmark (top right).
+- extendedWaitUntil:
+    visible: .*(Select Items|Photos).*
+    timeout: 10000
+- tapOn:
+    text: Select Items
+    optional: true
+- tapOn:
+    point: 16%,26%
+- tapOn:
+    point: 90%,14%
+- extendedWaitUntil:
+    visible:
+      id: message-image
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: message-pending
+    timeout: 30000
+- tapOn:
+    id: message-image
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: viewer-image
+    timeout: 10000
+- tapOn:
+    id: viewer-close
+- runFlow:
+    file: common/delete-tagged.yaml
+    env:
+      TEXT: .*Maya Chen.*attachment.*

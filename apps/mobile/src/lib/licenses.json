@@ -91,6 +91,18 @@
   },
   {
     "license": "MIT",
+    "name": "expo-document-picker",
+    "url": "https://github.com/expo/expo",
+    "version": "58.0.5"
+  },
+  {
+    "license": "MIT",
+    "name": "expo-file-system",
+    "url": "https://github.com/expo/expo",
+    "version": "58.0.15"
+  },
+  {
+    "license": "MIT",
     "name": "expo-font",
     "url": "https://github.com/expo/expo",
     "version": "58.0.12"
@@ -142,6 +154,12 @@
     "name": "expo-secure-store",
     "url": "https://github.com/expo/expo",
     "version": "58.0.3"
+  },
+  {
+    "license": "MIT",
+    "name": "expo-sharing",
+    "url": "https://github.com/expo/expo",
+    "version": "58.0.24"
   },
   {
     "license": "MIT",

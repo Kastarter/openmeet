@@ -31,22 +31,50 @@ export interface RoomsResponse {
 }
 
 export interface MessageFile {
-  id?: string;
+  id?: string | null;
+  metadata?: Record<string, unknown>;
   name: string;
-  size?: number;
-  type?: string;
+  size?: number | null;
+  type?: string | null;
+  /** Portal proxy path (`/api/messaging/rooms/…/files/<id>?name=…`). */
+  url?: string | null;
+}
+
+/** Rocket.Chat attachment (image previews, quotes); mirrors MessagingMessageAttachmentDto. */
+export interface MessageAttachment {
+  authorName: string | null;
+  description: string | null;
+  imageUrl: string | null;
+  link: string | null;
+  metadata: Record<string, unknown>;
+  text: string | null;
+  title: string | null;
+  titleLink: string | null;
+  type: string | null;
+}
+
+export interface MessageReaction {
+  count?: number;
+  mineReacted?: boolean;
+  usernames?: string[];
 }
 
 export interface Message {
+  attachments?: MessageAttachment[];
   editedAt: string | null;
   files: MessageFile[];
   id: string;
-  reactions: Record<string, { count?: number; usernames?: string[] }>;
+  /** Usernames the message @mentions. */
+  mentions?: string[];
+  /** Keys are Rocket.Chat shortnames with colons (`:thumbsup:`). */
+  reactions: Record<string, MessageReaction>;
   replyCount: number;
   roomId: string;
   sender: { id: string; name: string; username: string };
   sentAt: string;
   system: { type: string } | null;
+  /** A thread reply also sent to the channel. */
+  showInChannel?: boolean;
   text: string;
   threadId: string | null;
 }
@@ -58,6 +86,100 @@ export interface MessagesResponse {
 
 export interface SendMessageResponse {
   data: { message: Message };
+  ok: true;
+}
+
+export interface ThreadResponse {
+  data: { following: boolean; hasMore: boolean; messages: Message[]; offset: number; parent: Message; total: number };
+  ok: true;
+}
+
+export interface SearchResult {
+  message: Message;
+  room: { displayName: string; id: string; kind: RoomKind };
+}
+
+export interface SearchResponse {
+  data: { query: string; results: SearchResult[] };
+  ok: true;
+}
+
+export interface MentionSuggestion {
+  id: string;
+  kind: "person" | "special";
+  name: string;
+  username: string;
+}
+
+export interface MentionSuggestionsResponse {
+  data: { suggestions: MentionSuggestion[] };
+  ok: true;
+}
+
+export interface RoomMember {
+  /** Rocket.Chat user id. */
+  id: string;
+  name: string;
+  portalUserId: string | null;
+  presence: Presence;
+  username: string;
+}
+
+export interface RoomMembersResponse {
+  data: { members: RoomMember[] };
+  ok: true;
+}
+
+export interface DirectoryPerson {
+  email: string;
+  /** Portal user id (what `/api/messaging/dms` takes). */
+  id: string;
+  name: string;
+  presence: Presence;
+  username: string | null;
+}
+
+export interface DirectoryResponse {
+  data: { people: DirectoryPerson[] };
+  ok: true;
+}
+
+export interface PublicChannel {
+  displayName: string;
+  id: string;
+  memberCount: number;
+  name: string;
+}
+
+export interface PublicChannelsResponse {
+  data: { channels: PublicChannel[] };
+  ok: true;
+}
+
+export interface RoomResponse {
+  data: { room: Room };
+  ok: true;
+}
+
+/** `GET /api/meetings/preview?slug=` (what a call card shows). */
+export interface MeetingPreview {
+  endedAt: string | null;
+  /** Absent on servers older than the mobile call card. */
+  id?: string;
+  participantCount: number | null;
+  slug: string;
+  startsAt: string | null;
+  state: "ended" | "live" | "upcoming";
+  title: string;
+}
+
+export interface MeetingPreviewResponse {
+  data: MeetingPreview;
+  ok: true;
+}
+
+export interface StartCallResponse {
+  data: { meeting: { href: string; id: string; mode: "audio" | "video"; slug: string; title: string }; message: Message };
   ok: true;
 }
 

@@ -95,7 +95,7 @@ describe("timeline rows", () => {
       message("m2", "2026-11-29T10:01:00Z", "second", "u1"),
       message("m1", "2026-11-29T10:00:00Z", "first", "u1"),
     ]);
-    const shape = rows.map((row) => (row.kind === "day" ? "day" : `${row.id}${row.compact ? "+" : ""}`));
+    const shape = rows.map((row) => (row.kind !== "message" ? row.kind : `${row.id}${row.compact ? "+" : ""}`));
     expect(shape).toEqual(["m4", "m3", "m2+", "m1", "day"]);
   });
 });

@@ -45,5 +45,16 @@ export const queryKeys = {
     all: ["rooms"] as const,
     list: () => ["rooms", "list"] as const,
     messages: (roomId: string) => ["rooms", roomId, "messages"] as const,
+    threads: (roomId: string) => ["rooms", roomId, "thread"] as const,
+    thread: (roomId: string, threadId: string) => ["rooms", roomId, "thread", threadId] as const,
+    mentions: (roomId: string, query: string) => ["rooms", roomId, "mentions", query] as const,
+    members: (roomId: string) => ["rooms", roomId, "members"] as const,
+  },
+  chat: {
+    all: ["chat"] as const,
+    search: (query: string) => ["chat", "search", query] as const,
+    directory: (query: string) => ["chat", "directory", query] as const,
+    channels: (query: string) => ["chat", "channels", query] as const,
+    meetingPreview: (slug: string) => ["chat", "meeting-preview", slug] as const,
   },
 } as const;

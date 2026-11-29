@@ -90,6 +90,19 @@ flows/                   Maestro end-to-end flows
 - Motion: springs from `motion.spring` for anything that moves, `motion.duration` for fades; check `useMotion().reduced` and fall back to a short fade.
 - Offline: `ConnectionBanner` is app-wide; screens don't show their own offline UI. NetInfo reachability points at the server's `/api/health`.
 
+## Chat
+
+- Screens: `room/[roomId]` (timeline, `?messageId=` jumps to a message, `?draft=` prefills), `thread/[threadId]?roomId=`, `chat-search`, `new-message` / `new-channel` (modals), `browse-channels`, `viewer?url=&name=&type=` (full-screen image). Composites live in `src/components/chat/` (`Timeline`, `MessageRow`, `Composer`, `MessageActionsSheet`, `EmojiSheet`, `CallCard`, attachments, `useMessageInteractions`).
+- Hooks: `src/lib/queries/chat.ts` (threads, edit/delete/react, uploads, mentions, search, directory, channels, call preview, start call); `rooms.ts` keeps the room list, latest/older pages and `useSendMessage`.
+- Cache writes go through the pure functions in `message-cache.ts` (`updateMessage`, `removeMessage`, `applyReaction`/`withReaction`, `applyThreadEvent`, `withExactCount`). Thread caches (`queryKeys.rooms.thread`) get the room's realtime events too; an open thread counts its replies exactly, and the room's parent count comes from the server's parent update (never bumped locally, Rocket.Chat may send it before the reply).
+- Markdown for chat messages is `src/lib/chat/markdown.ts` (mentions, links; `MessageText`). `src/lib/markdown.ts` is the bigger GFM parser for AI replies and Space docs.
+- Mentions: the composer shows names ("@Omar Haddad") and keeps tokens; `serializeMentions` turns them into `@om_…` usernames on send. Candidates are the room's members ranked locally plus `/mentions` (every generated username starts with `om_`, so ranking ignores it).
+- Drafts: `src/lib/chat/drafts.ts`, one AsyncStorage key, keyed `room:<id>` / `thread:<roomId>:<id>`, cleared by a sign-out task.
+- Uploads use XMLHttpRequest for progress (`src/lib/chat/upload.ts`); progress lives in its own store, not the query cache. Files open through `downloadChatFile` + Quick Look (`File.preview`) or the share sheet; images in `viewer`.
+- Call invites (`[Join video call](/m/<slug>)`) render as `CallCard` from `GET /api/meetings/preview` (needs its `id`, added for mobile) and join through `openJoin` (the pre-join screen).
+- Message rows: the row is pressable (long press = menu) but not one accessibility element; the who/when/text block is, so VoiceOver still reaches reactions, files, call cards and the thread link.
+- Sheets on iOS: wait for one modal to finish closing (~400 ms) before opening an alert or another sheet, or iOS drops the second.
+
 ## Push, AI, Spaces, settings
 
 - Push: `src/lib/push/push-provider.tsx` (inside the signed-in tree) asks permission only from the Activity card or Settings, registers the Expo token (`POST /api/mobile/push-devices`, needs an EAS project id), unregisters through `registerSignOutTask` (`src/lib/sign-out-tasks.ts`, run by `signOut()` before the session ends), shows foreground pushes as a toast and routes taps with `hrefForPush` (`src/lib/push/deep-link.ts`, unit tested). Add a new push type there and in `apps/web/lib/push/expo-push.mjs`.
@@ -104,4 +117,5 @@ flows/                   Maestro end-to-end flows
 - Unit and component tests: `npm test` (jest-expo, `@testing-library/react-native` 14). Files are `src/**/*.test.ts(x)` next to the code. RNTL 14 is async: `await render(...)`, `await fireEvent.press(...)`. Native modules are mocked in `jest.setup.js`; add a mock there when a new native module breaks imports.
 - Test pure logic directly (API client with a fake `fetch`, cache reducers, `EventStream` with a fake streaming body and fake timers). Test components through roles and labels, not test ids.
 - End to end: Maestro (`~/.maestro/bin/maestro`, install with `curl -fsSL https://get.maestro.mobile.dev | bash`). `maestro test flows -e PASSWORD=<dev password>` against a running debug build and Metro. Flows sign in themselves (`runFlow: sign-in.yaml`), so they run in any order. iOS's "Save Password?" alert is another process; `sign-in.yaml` dismisses it by position.
+- Chat flows (`send-message`, `thread-reply`, `react`, `edit-delete`, `upload`) work in the DM with Omar and delete what they post; shared steps sit in `flows/common/` (not run on their own). `upload.yaml` needs a photo in the simulator library (`xcrun simctl addmedia`) and taps the system photo picker by position. Maestro can't hide the iOS keyboard; dismiss it by swiping or design steps around it.
 - Never commit or print demo passwords; compute them from `devPassword` in `apps/web/scripts/seed-demo.mjs` into a file and pass `-e PASSWORD="$(cat file)"`.

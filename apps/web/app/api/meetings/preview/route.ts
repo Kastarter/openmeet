@@ -43,6 +43,7 @@ export async function GET(request: Request) {
       createdAt: true,
       durationMinutes: true,
       endedAt: true,
+      id: true,
       lastActiveAt: true,
       scheduledAt: true,
       slug: true,
@@ -69,6 +70,9 @@ export async function GET(request: Request) {
   return previewJson({
     data: {
       endedAt: endedAt && endedAt > startsAt ? endedAt.toISOString() : null,
+      // With the slug (the link-holder capability) the id lets native clients
+      // ask for a call token (`/api/meetings/[id]/livekit/token`).
+      id: meeting.id,
       // The current presence seam is one meeting-level heartbeat, not one row
       // per participant, so a numeric count would be fabricated.
       participantCount: null,

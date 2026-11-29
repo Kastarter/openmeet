@@ -1,0 +1,28 @@
+# Shared steps: signs in, opens the DM with ${PEER} and sends a uniquely
+# tagged message (${output.token}). Used by the chat flows; not run alone.
+appId: io.openmeet.app
+name: Open a DM and send a tagged message
+env:
+  PEER: Omar Haddad
+  PREFIX: Maestro
+---
+- runFlow: ../sign-in.yaml
+- evalScript: ${output.token = PREFIX + ' ' + Date.now().toString(36)}
+- tapOn:
+    text: ${PEER + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: composer-input
+    timeout: 15000
+- tapOn:
+    id: composer-input
+- inputText: ${output.token}
+- tapOn:
+    id: composer-send
+- extendedWaitUntil:
+    visible: ${'.*' + output.token + '.*'}
+    timeout: 5000
+- extendedWaitUntil:
+    notVisible:
+      id: message-pending
+    timeout: 10000

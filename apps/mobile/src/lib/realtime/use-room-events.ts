@@ -4,7 +4,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import type { RoomEvent, RoomsResponse } from "../api";
-import { applyRoomEvent, type RoomMessages } from "../chat/message-cache";
+import { applyRoomEvent, applyThreadEvent, type RoomMessages, type ThreadMessages } from "../chat/message-cache";
 import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 import { EventStream, type StreamFetch, type StreamStatus } from "./event-stream";
@@ -73,6 +73,8 @@ export function useRoomEvents(roomId: string, { enabled = true }: { enabled?: bo
         if (__DEV__) console.log(`[realtime] message.created ${event.message.id} at ${Date.now()}`);
       }
       queryClient.setQueryData<RoomMessages>(key, (current) => applyRoomEvent(current, event));
+      // Open threads of this room get their replies and parent updates from the same stream.
+      queryClient.setQueriesData<ThreadMessages>({ queryKey: queryKeys.rooms.threads(roomId) }, (thread) => applyThreadEvent(thread, event));
       if (event.type === "message.created") void queryClient.invalidateQueries({ exact: true, queryKey: queryKeys.rooms.list() });
     };
 
@@ -93,7 +95,10 @@ export function useRoomEvents(roomId: string, { enabled = true }: { enabled?: bo
         }
       },
       onOpen: ({ reconnected }) => {
-        if (reconnected) void queryClient.invalidateQueries({ queryKey: key });
+        if (reconnected) {
+          void queryClient.invalidateQueries({ queryKey: key });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.rooms.threads(roomId) });
+        }
       },
       onStatus: setStatus,
       url: `${api.baseUrl}/api/messaging/rooms/${encodeURIComponent(roomId)}/events`,

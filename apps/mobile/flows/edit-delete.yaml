@@ -1,0 +1,35 @@
+# Sends a message, edits it from the long-press menu (shows "(edited)"),
+# then deletes it. Leaves nothing behind.
+# Run: maestro test flows/edit-delete.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Edit and delete a message
+tags:
+  - chat
+---
+- runFlow:
+    file: common/open-dm.yaml
+    env:
+      PREFIX: Maestro edit
+- longPressOn: ${'.*' + output.token + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: action-edit
+    timeout: 5000
+- tapOn:
+    id: action-edit
+- extendedWaitUntil:
+    visible:
+      id: editing-banner
+    timeout: 5000
+- eraseText: 60
+- inputText: ${output.token + ' fixed'}
+- tapOn:
+    id: composer-save
+- extendedWaitUntil:
+    visible: ${'.*' + output.token + ' fixed.*'}
+    timeout: 8000
+- assertVisible: .*Edited.*
+- runFlow:
+    file: common/delete-tagged.yaml
+    env:
+      TEXT: ${'.*' + output.token + ' fixed.*'}

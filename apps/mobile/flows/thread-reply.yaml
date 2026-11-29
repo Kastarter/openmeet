@@ -1,0 +1,53 @@
+# Opens a thread on a new message, replies, checks the reply count on the
+# parent, then deletes the reply and the parent.
+# Run: maestro test flows/thread-reply.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Reply in a thread
+tags:
+  - chat
+---
+- runFlow:
+    file: common/open-dm.yaml
+    env:
+      PREFIX: Maestro thread
+- longPressOn: ${'.*' + output.token + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: action-thread
+    timeout: 5000
+- tapOn:
+    id: action-thread
+- extendedWaitUntil:
+    visible:
+      id: thread-list
+    timeout: 10000
+- assertVisible: No replies yet
+- tapOn:
+    id: composer-input
+- inputText: ${output.token + ' reply'}
+- tapOn:
+    id: composer-send
+- extendedWaitUntil:
+    visible: ${'.*' + output.token + ' reply.*'}
+    timeout: 5000
+- extendedWaitUntil:
+    visible: .*1 reply.*
+    timeout: 10000
+- runFlow:
+    file: common/delete-tagged.yaml
+    env:
+      TEXT: ${'.*' + output.token + ' reply.*'}
+- hideKeyboard
+# Back to the room (iOS has no back key; swipe from the edge).
+- swipe:
+    start: 1%,50%
+    end: 85%,50%
+    duration: 400
+- extendedWaitUntil:
+    visible:
+      id: message-list
+    timeout: 5000
+- runFlow:
+    file: common/delete-tagged.yaml
+    env:
+      TEXT: ${'.*' + output.token + '.*'}

@@ -1,0 +1,51 @@
+# Reacts to a message from the long-press menu, removes the reaction by
+# tapping its chip, adds one from the emoji picker, then deletes the message.
+# Run: maestro test flows/react.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: React to a message
+tags:
+  - chat
+---
+- runFlow:
+    file: common/open-dm.yaml
+    env:
+      PREFIX: Maestro react
+- longPressOn: ${'.*' + output.token + '.*'}
+- extendedWaitUntil:
+    visible:
+      id: quick-react-thumbsup
+    timeout: 5000
+- tapOn:
+    id: quick-react-thumbsup
+- extendedWaitUntil:
+    visible:
+      id: reaction-thumbsup
+    timeout: 5000
+# Tap the chip: my reaction goes away.
+- tapOn:
+    id: reaction-thumbsup
+- extendedWaitUntil:
+    notVisible:
+      id: reaction-thumbsup
+    timeout: 5000
+# The full picker: search and pick.
+- longPressOn: ${'.*' + output.token + '.*'}
+- tapOn:
+    id: quick-react-more
+- extendedWaitUntil:
+    visible:
+      id: emoji-sheet
+    timeout: 5000
+- tapOn:
+    id: emoji-search
+- inputText: rocket
+- tapOn:
+    id: emoji-rocket
+- extendedWaitUntil:
+    visible:
+      id: reaction-rocket
+    timeout: 5000
+- runFlow:
+    file: common/delete-tagged.yaml
+    env:
+      TEXT: ${'.*' + output.token + '.*'}

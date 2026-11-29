@@ -92,6 +92,12 @@ function RootNavigator() {
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="room/[roomId]" options={{ title: "" }} />
+          <Stack.Screen name="thread/[threadId]" options={{ title: "Thread" }} />
+          <Stack.Screen name="chat-search" options={{ title: "Search" }} />
+          <Stack.Screen name="browse-channels" options={{ title: "Browse Channels" }} />
+          <Stack.Screen name="new-message" options={{ presentation: "modal", title: "New Message" }} />
+          <Stack.Screen name="new-channel" options={{ presentation: "modal", title: "New Channel" }} />
+          <Stack.Screen name="viewer" options={{ animation: "fade", headerShown: false, presentation: "fullScreenModal", statusBarStyle: "light" }} />
           <Stack.Screen name="meeting/[id]" options={{ title: "" }} />
           <Stack.Screen name="ai/index" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "OpenMeet AI" }} />
           <Stack.Screen name="ai/[id]" options={{ title: "" }} />

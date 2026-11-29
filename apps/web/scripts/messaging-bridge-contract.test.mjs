@@ -225,6 +225,18 @@ test("preview endpoint exposes link-holder fields without invite or membership d
   );
 });
 
+test("preview endpoint gives the meeting id so the mobile call card can join", () => {
+  const meetingQuery = section(
+    sources.previewRoute,
+    "  const meeting = await prisma.meeting.findUnique",
+    "  if (!meeting)",
+  );
+  assert.match(meetingQuery, /id: true/);
+  assert.match(sources.previewRoute, /id: meeting\.id,[\s\S]*slug: meeting\.slug/);
+  // Still looked up by the slug capability only, never by id.
+  assert.match(meetingQuery, /where: \{ slug \}/);
+});
+
 test("meeting cards cache briefly, refresh on visibility, and route internally", () => {
   assert.match(sources.messageContent, /MEETING_PREVIEW_CACHE_MS = 30_000/);
   assert.match(sources.messageContent, /visibilitychange/);

@@ -1,0 +1,19 @@
+# Shared steps: deletes the message whose text is ${TEXT} through the
+# long-press menu and checks it is gone. Used by the chat flows to clean up.
+appId: io.openmeet.app
+name: Delete a message
+---
+- longPressOn: ${TEXT}
+- extendedWaitUntil:
+    visible:
+      id: action-delete
+    timeout: 5000
+- tapOn:
+    id: action-delete
+- extendedWaitUntil:
+    visible: Delete message?
+    timeout: 5000
+- tapOn: Delete
+- extendedWaitUntil:
+    notVisible: ${TEXT}
+    timeout: 10000

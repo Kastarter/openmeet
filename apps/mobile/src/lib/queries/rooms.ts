@@ -12,7 +12,8 @@ import {
 } from "../chat/message-cache";
 import { isMeetingRoom } from "../format";
 import { queryKeys } from "../query/keys";
-import { useApi, useSignedInUser } from "../session";
+import { useApi } from "../session";
+import { pendingMessage } from "./chat";
 
 export const MESSAGE_PAGE_SIZE = 50;
 /** The web sidebar polls the room list every 15 s; so does the app. */
@@ -99,7 +100,6 @@ interface SendVariables {
 export function useSendMessage(roomId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const user = useSignedInUser();
   const key = queryKeys.rooms.messages(roomId);
 
   const mutation = useMutation({
@@ -110,20 +110,7 @@ export function useSendMessage(roomId: string) {
     },
     onMutate: async ({ clientId, text }) => {
       await queryClient.cancelQueries({ queryKey: key });
-      const pending: CachedMessage = {
-        editedAt: null,
-        files: [],
-        id: clientId,
-        local: { clientId, status: "sending" },
-        reactions: {},
-        replyCount: 0,
-        roomId,
-        sender: { id: user?.id ?? "self", name: user?.name ?? "You", username: "" },
-        sentAt: new Date().toISOString(),
-        system: null,
-        text,
-        threadId: null,
-      };
+      const pending = pendingMessage(queryClient, { clientId, roomId, text });
       queryClient.setQueryData<RoomMessages>(key, (current) => addPending(current, pending));
     },
     onSuccess: (message, { clientId }) => {
