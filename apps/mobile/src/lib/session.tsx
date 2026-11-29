@@ -12,6 +12,7 @@ import {
   type StoredUser,
 } from "./preferences";
 import { queryPersister } from "./query/client";
+import { runSignOutTasks } from "./sign-out-tasks";
 
 export type SessionUser = StoredUser;
 
@@ -44,6 +45,8 @@ interface SessionContextValue {
   /** Ends the session on the server, then clears the cookie, the cached user and the query cache. */
   signOut: () => Promise<void>;
   state: SessionState;
+  /** After a profile edit: the signed-in user's name or photo changed. */
+  updateUser: (patch: Partial<Pick<SessionUser, "image" | "name">>) => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -199,10 +202,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    // While the session still works: unregister this phone's push token, etc.
+    await runSignOutTasks();
     if (serverUrl) await clientFor(serverUrl).signOut().catch(() => undefined);
     await clearLocalSession();
     setState({ serverUrl, status: "signedOut" });
   }, [clearLocalSession, clientFor, serverUrl]);
+
+  const updateUser = useCallback(
+    async (patch: Partial<Pick<SessionUser, "image" | "name">>) => {
+      if (state.status !== "signedIn") return;
+      await markSignedIn(state.serverUrl, { ...state.user, ...patch });
+    },
+    [markSignedIn, state],
+  );
 
   const expireSession = useCallback(() => {
     setState((current) => {
@@ -222,8 +235,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [clientFor, expireSession, serverUrl]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state }),
-    [api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state],
+    () => ({ api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state, updateUser }),
+    [api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state, updateUser],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

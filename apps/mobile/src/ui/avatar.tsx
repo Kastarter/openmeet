@@ -8,6 +8,8 @@ export type Presence = "online" | "away" | "busy" | "offline";
 export interface AvatarProps {
   /** Photo URL; initials show while it loads or when it fails. */
   imageUrl?: string | null;
+  /** Request headers for the photo (the session cookie for server avatars). */
+  imageHeaders?: Record<string, string>;
   name: string;
   /** Presence dot in the corner; omit to show none. */
   presence?: Presence | null;
@@ -36,7 +38,7 @@ export function presenceColor(presence: Presence, colors: Palette) {
 }
 
 /** Person or channel avatar. Text inside never scales with Dynamic Type (it is sized to the circle). */
-export function Avatar({ imageUrl, name, presence, seed, size = 40, square }: AvatarProps) {
+export function Avatar({ imageHeaders, imageUrl, name, presence, seed, size = 40, square }: AvatarProps) {
   const { colors } = useTheme();
   const corner = square ? size * 0.28 : size / 2;
   const dot = Math.max(10, Math.round(size * 0.3));
@@ -55,7 +57,7 @@ export function Avatar({ imageUrl, name, presence, seed, size = 40, square }: Av
             accessibilityIgnoresInvertColors
             cachePolicy="memory-disk"
             contentFit="cover"
-            source={{ uri: imageUrl }}
+            source={{ headers: imageHeaders, uri: imageUrl }}
             style={[StyleSheet.absoluteFill, { borderRadius: corner }]}
             transition={120}
           />

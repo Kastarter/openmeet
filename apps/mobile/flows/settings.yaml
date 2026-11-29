@@ -1,0 +1,64 @@
+# Going back uses the iOS edge swipe (Maestro "back" is Android only).
+# You tab: edit profile, time zone, notification settings, appearance, About (AGPL source link).
+# Run: maestro test flows/settings.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Settings basics
+tags:
+  - settings
+---
+- runFlow: ensure-signed-in.yaml
+- tapOn: You
+- extendedWaitUntil:
+    visible:
+      id: profile-screen
+    timeout: 15000
+- tapOn:
+    id: edit-profile
+- extendedWaitUntil:
+    visible:
+      id: profile-name
+    timeout: 15000
+- assertVisible: Status message
+- tapOn: Cancel
+- tapOn:
+    id: notification-settings
+- extendedWaitUntil:
+    visible: Notify me about
+    timeout: 15000
+- assertVisible:
+    id: push-mention
+- swipe:
+    start: 1%,50%
+    end: 85%,50%
+    duration: 300
+- tapOn:
+    id: time-zone-row
+- extendedWaitUntil:
+    visible:
+      id: time-zone-list
+    timeout: 15000
+- tapOn:
+    id: time-zone-search
+- inputText: Riyadh
+- assertVisible: ".*Asia/Riyadh.*"
+- swipe:
+    start: 1%,50%
+    end: 85%,50%
+    duration: 300
+- tapOn: Dark
+- tapOn: System
+- scrollUntilVisible:
+    element:
+      id: about-row
+    direction: DOWN
+- tapOn:
+    id: about-row
+- extendedWaitUntil:
+    visible:
+      id: source-code
+    timeout: 10000
+- assertVisible: AGPL-3.0-only
+- swipe:
+    start: 1%,50%
+    end: 85%,50%
+    duration: 300

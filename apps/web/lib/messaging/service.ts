@@ -1503,6 +1503,8 @@ export async function sendAiConversationMessage(
         });
         replyText = result.text;
         turnArtifacts = result.artifacts;
+        // A provider stream can end quietly on abort with the partial text as its reply.
+        if (signal?.aborted) replyText = `${replyText.trim()}\n\n_Stopped._`;
       } catch (error) {
         // Stop keeps what already streamed, marked as stopped; nothing streamed
         // yet means there is no reply to keep.

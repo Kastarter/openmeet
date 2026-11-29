@@ -5,6 +5,23 @@
  * when the server changes, so keys never carry the server or the user.
  */
 export const queryKeys = {
+  ai: {
+    all: ["ai"] as const,
+    conversations: () => ["ai", "conversations"] as const,
+    meeting: (meetingId: string) => ["ai", "meeting", meetingId] as const,
+  },
+  me: {
+    all: ["me"] as const,
+    preferences: () => ["me", "preferences"] as const,
+    profile: () => ["me", "profile"] as const,
+    status: () => ["me", "status"] as const,
+  },
+  spaces: {
+    all: ["spaces"] as const,
+    item: (meetingId: string, itemId: string) => ["spaces", meetingId, "items", itemId] as const,
+    list: () => ["spaces", "list"] as const,
+    space: (meetingId: string) => ["spaces", meetingId] as const,
+  },
   calendar: {
     all: ["calendar"] as const,
     range: (startIso: string, endIso: string) => ["calendar", "range", startIso, endIso] as const,

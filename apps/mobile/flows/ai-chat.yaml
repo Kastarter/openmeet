@@ -1,0 +1,44 @@
+# OpenMeet AI: open a chat, ask, watch the reply stream, stop it.
+# Needs the server's LLM. Run: maestro test flows/ai-chat.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: OpenMeet AI chat
+tags:
+  - ai
+---
+- runFlow: ensure-signed-in.yaml
+- tapOn: You
+- tapOn:
+    id: open-ai
+- extendedWaitUntil:
+    visible:
+      id: ai-conversations
+    timeout: 15000
+- tapOn:
+    id: ai-conversation-0
+- extendedWaitUntil:
+    visible:
+      id: ai-input
+    timeout: 15000
+- tapOn:
+    id: ai-input
+- inputText: Without using any tools, write a 1500 word essay on running good meetings.
+- tapOn:
+    id: ai-send
+- extendedWaitUntil:
+    visible:
+      id: ai-stop
+    timeout: 10000
+# Wait for the reply to start streaming (the thinking dots give way to text), then stop it.
+- extendedWaitUntil:
+    notVisible:
+      id: ai-thinking
+    timeout: 45000
+- tapOn:
+    id: ai-stop
+- extendedWaitUntil:
+    visible:
+      id: ai-send
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*Stopped.*"
+    timeout: 30000

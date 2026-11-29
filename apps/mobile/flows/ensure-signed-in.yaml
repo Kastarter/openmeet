@@ -1,0 +1,16 @@
+# Opens the app and signs in only when it is signed out, so a flow keeps the
+# current install (and its Metro address) when it can.
+appId: io.openmeet.app
+name: Ensure signed in
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: room-list
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: server-input
+    file: sign-in.yaml

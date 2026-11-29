@@ -311,3 +311,14 @@ test("the env examples document push as off by default", async () => {
   assert.match(deploy, /^MOBILE_PUSH_ENABLED=false$/m);
   assert.match(deploy, /^EXPO_ACCESS_TOKEN=$/m);
 });
+
+test("Stop in an OpenMeet AI chat ends the turn and keeps what streamed, marked as stopped", async () => {
+  const route = await read("app/api/messaging/ai/room/route.ts");
+  assert.match(route, /request\.signal,\n\s*\);/);
+  const assistant = await read("lib/messaging/ai-assistant.ts");
+  assert.match(assistant, /signal\?\.addEventListener\("abort", stop, \{ once: true \}\)/);
+  assert.match(assistant, /if \(signal\?\.aborted\) throw new AssistantStoppedError\(\);/);
+  const service = await read("lib/messaging/service.ts");
+  assert.match(service, /if \(signal\?\.aborted\) replyText = `\$\{replyText\.trim\(\)\}\\n\\n_Stopped\._`;/);
+  assert.match(service, /error instanceof assistant\.AssistantStoppedError && streamed\.text\(\)\.trim\(\)/);
+});

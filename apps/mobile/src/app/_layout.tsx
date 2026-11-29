@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ConnectionBanner } from "@/components/connection-banner";
 import { useDevAutomation } from "@/lib/dev-automation";
+import { PushProvider } from "@/lib/push/push-provider";
 import { createQueryClient, PERSIST_MAX_AGE_MS, queryPersister, shouldPersistQuery, wireQueryToDevice } from "@/lib/query/client";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ThemePreferenceProvider } from "@/lib/theme-preference";
@@ -78,9 +79,8 @@ function RootNavigator() {
   if (state.status === "loading") return null;
   const signedIn = state.status === "signedIn";
 
-  return (
-    <ThemeProvider value={navigationTheme}>
-      <Stack
+  const stack = (
+    <Stack
         screenOptions={{
           contentStyle: { backgroundColor: colors.background },
           headerBackButtonDisplayMode: "minimal",
@@ -93,6 +93,16 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="room/[roomId]" options={{ title: "" }} />
           <Stack.Screen name="meeting/[id]" options={{ title: "" }} />
+          <Stack.Screen name="ai/index" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "OpenMeet AI" }} />
+          <Stack.Screen name="ai/[id]" options={{ title: "" }} />
+          <Stack.Screen name="meeting-ai/[id]" options={{ title: "Ask about this meeting" }} />
+          <Stack.Screen name="spaces/index" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Spaces" }} />
+          <Stack.Screen name="spaces/[meetingId]" options={{ title: "" }} />
+          <Stack.Screen name="spaces/item" options={{ title: "" }} />
+          <Stack.Screen name="settings/profile" options={{ presentation: "modal", title: "Edit profile" }} />
+          <Stack.Screen name="settings/time-zone" options={{ title: "Time zone" }} />
+          <Stack.Screen name="settings/notifications" options={{ title: "Notifications" }} />
+          <Stack.Screen name="settings/about" options={{ title: "About" }} />
           <Stack.Screen
             name="call/[id]"
             options={{
@@ -108,6 +118,12 @@ function RootNavigator() {
           <Stack.Screen name="connect" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
+  );
+
+  return (
+    <ThemeProvider value={navigationTheme}>
+      {/* Push needs the signed-in API client; it registers, deep-links taps and toasts foreground pushes. */}
+      {signedIn ? <PushProvider>{stack}</PushProvider> : stack}
       <ConnectionBanner />
       <StatusBar style="auto" />
     </ThemeProvider>

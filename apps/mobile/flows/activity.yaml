@@ -1,0 +1,34 @@
+# Activity: list, filters, mark all read.
+# Run: maestro test flows/activity.yaml -e PASSWORD=<dev password>
+appId: io.openmeet.app
+name: Activity basics
+tags:
+  - activity
+---
+- runFlow: ensure-signed-in.yaml
+- tapOn: Activity
+- extendedWaitUntil:
+    visible:
+      id: activity-list
+    timeout: 15000
+- runFlow:
+    when:
+      visible:
+        id: push-prompt
+    commands:
+      - tapOn: Not now
+- tapOn: Mentions
+- tapOn: Calls
+- tapOn: Meetings
+- tapOn: All
+- runFlow:
+    when:
+      visible:
+        id: mark-all-read
+    commands:
+      - tapOn:
+          id: mark-all-read
+      - assertNotVisible:
+          id: mark-all-read
+- assertVisible:
+    id: activity-list
