@@ -2039,7 +2039,10 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const shouldFloat =
     Boolean(session) &&
     (viewMode === "minimized" ||
-      pathname !== session?.meetingPath ||
+      // usePathname() has no query string; a webinar's meetingPath does
+      // (/webinar/live?slug=…), so comparing them whole always floated the
+      // call and left the webinar stage empty.
+      pathname !== session?.meetingPath.split("?")[0] ||
       (!hasStageTarget && !connectionFailure));
 
   // Pages read this to leave room below their content for the floating call.

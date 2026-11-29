@@ -601,3 +601,10 @@ test("a webinar host joins with camera and microphone off", async () => {
   assert.doesNotMatch(shell, /startWithVideoMuted=\{!isHost\}/u);
   assert.match(shell, /startWithAudioMuted\n\s*startWithVideoMuted/u);
 });
+
+test("the call docks on its page even when meetingPath has a query string", async () => {
+  const provider = await readFile(path.join(portalRoot, "components/call-session-provider.tsx"), "utf8");
+  // The webinar's /webinar/live?slug=… never equalled usePathname(), so the
+  // call always floated and the webinar stage stayed empty.
+  assert.match(provider, /pathname !== session\?\.meetingPath\.split\("\?"\)\[0\]/u);
+});
