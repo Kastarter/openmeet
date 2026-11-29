@@ -606,9 +606,9 @@ function renderPage(page, pages, index) {
   <link rel="canonical" href="${SITE_URL}${page.url}">
   <link rel="alternate" type="text/markdown" href="${page.mdUrl}">
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,500;1,400&display=swap">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,300i,400i&display=swap">
   <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/docs/docs.css">
   <script>
