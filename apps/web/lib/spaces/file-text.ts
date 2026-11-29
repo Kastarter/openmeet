@@ -1,5 +1,6 @@
 import "server-only";
 
+import * as XLSX from "xlsx";
 import { convertMessagingFile } from "@/lib/messaging/file-conversion";
 import { prisma } from "@/lib/prisma";
 import { openMeetingAttachmentObject } from "@/lib/storage";
@@ -21,6 +22,7 @@ export { formatFilePages, type FilePages } from "./file-pages";
 
 
 const MAX_TOTAL_CHARS = 600_000;
+const SPREADSHEET_EXTENSIONS = new Set(["ods", "xls", "xlsx"]);
 const MAX_PAGE_CHARS = 20_000;
 const MAX_BYTES = 60 * 1024 * 1024;
 
@@ -49,6 +51,14 @@ async function extract(attachment: AttachmentRef): Promise<FilePages> {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(await readBytes(attachment.storageKey));
     pages = [cleanPage(text)];
     pageCount = 1;
+  } else if (SPREADSHEET_EXTENSIONS.has(fileExtension(attachment.filename))) {
+    // Read cells directly, one page per sheet: through a LibreOffice PDF, text
+    // wider than its column was cut ("Contract value" became "Contract v").
+    const workbook = XLSX.read(await readBytes(attachment.storageKey), { cellDates: true, type: "array" });
+    pages = workbook.SheetNames.map((name) =>
+      cleanPage(`Sheet: ${name}\n${XLSX.utils.sheet_to_csv(workbook.Sheets[name], { blankrows: false })}`),
+    );
+    pageCount = pages.length;
   } else {
     const bytes =
       kind === "pdf"

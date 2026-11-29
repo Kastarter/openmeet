@@ -195,7 +195,7 @@ export function meetingFilesSection(
           "Call read_meeting_file with a fileId to read a file's text before answering about its contents.",
           ...attachments.map(
             (file) =>
-              `- ${file.filename} (fileId ${file.id}, ${file.contentType}, added ${file.createdAt.toISOString().slice(0, 10)}${attachmentTextKind(file) ? "" : ", no readable text"})`,
+              `- ${file.filename} (fileId ${file.id}, ${file.contentType}, added ${file.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC${attachmentTextKind(file) ? "" : ", no readable text"})`,
           ),
         ].join("\n")
       : "(none)",

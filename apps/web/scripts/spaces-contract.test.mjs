@@ -299,3 +299,10 @@ test("a new comment box takes focus after the card under the click", async () =>
   const popover = await readFile(new URL("../components/spaces/comment-popover.tsx", import.meta.url), "utf8");
   assert.match(popover, /if \(input && document\.activeElement !== input\) input\.focus\(\{ preventScroll: true \}\);/u);
 });
+
+test("spreadsheets are read cell by cell, not through a clipped PDF", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../lib/spaces/file-text.ts", import.meta.url), "utf8");
+  // Through LibreOffice's PDF a header wider than its column read "Contract v".
+  assert.match(source, /SPREADSHEET_EXTENSIONS\.has\(fileExtension\(attachment\.filename\)\)[\s\S]*?XLSX\.utils\.sheet_to_csv/u);
+});

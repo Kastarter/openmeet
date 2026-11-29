@@ -856,7 +856,7 @@ export async function POST(request: Request, context: ChatRouteContext) {
         webSearch: isWebSearchConfigured(),
       }),
       // Chat lines carry UTC times; without this answers quoted "21:38 UTC".
-      `Times in MEETING CHAT are UTC. State times in the person's time zone, ${askerTimeZone || "UTC"}, converted from UTC.`,
+      `Times in MEETING CHAT and MEETING FILES are UTC. State dates and times in the person's time zone, ${askerTimeZone || "UTC"}, converted from UTC.`,
     ].join("\n");
 
     return meetingAiStreamResponse({
