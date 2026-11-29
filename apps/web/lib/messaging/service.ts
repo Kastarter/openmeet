@@ -3488,6 +3488,8 @@ export function messageMatchesEveryWord(text: string, query: string) {
   const haystack = fold(text);
   return fold(query)
     .split(/\s+/u)
+    // Quotes and punctuation around a word ("job, board.) are not part of it.
+    .map((word) => word.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ""))
     .filter((word) => word.length > 1)
     .every((word) => haystack.includes(word));
 }
@@ -3508,14 +3510,15 @@ export async function searchMessagingMessages(
     const searchableRooms = normalizedRoomId
       ? [findJoinedRoom(joinedRooms, normalizedRoomId)]
       : joinedRooms;
-    const matches = (
-      await context.client.searchMessages(
-        context.credentials,
-        searchableRooms,
-        normalized,
-        limit,
-      )
-    ).filter(({ message }) => messageMatchesEveryWord(message.text, normalized));
+    // Filtered inside searchMessages, before its limit: filtering the
+    // limited page could leave nothing although later matches qualified.
+    const matches = await context.client.searchMessages(
+      context.credentials,
+      searchableRooms,
+      normalized,
+      limit,
+      (message) => messageMatchesEveryWord(message.text, normalized),
+    );
     const labels = await searchResultRoomLabels(
       actor,
       [...new Map(matches.map(({ room }) => [room.id, room])).values()],

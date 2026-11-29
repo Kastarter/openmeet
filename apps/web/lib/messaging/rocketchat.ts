@@ -2457,8 +2457,14 @@ export class RocketChatClient {
     rooms: readonly RocketChatRoom[],
     query: string,
     limit = 20,
+    /**
+     * Keeps only some matches. Applied before the limit, with a deeper fetch
+     * per room, so filtering cannot empty a page that had matches further down.
+     */
+    keep?: (message: RocketChatMessage) => boolean,
   ) {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
+    const perRoomCount = keep ? Math.min(safeLimit * 4, 100) : safeLimit;
     const selectedRooms = rooms.slice(0, MAX_SEARCH_ROOMS);
     const batches = await mapWithConcurrency(
       selectedRooms,
@@ -2470,7 +2476,7 @@ export class RocketChatClient {
           credentials,
           path: "/api/v1/chat.search",
           query: {
-            count: safeLimit,
+            count: perRoomCount,
             roomId: room.id,
             searchText: query,
           },
@@ -2486,6 +2492,7 @@ export class RocketChatClient {
     );
     return batches
       .flat()
+      .filter(({ message }) => !keep || keep(message))
       .sort((left, right) => right.message.sentAt.localeCompare(left.message.sentAt))
       .slice(0, safeLimit);
   }

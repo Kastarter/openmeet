@@ -2436,6 +2436,47 @@ test("message search keeps only messages containing every query word", async () 
   assert.equal(messageMatchesEveryWord("Customer advisory board is next Thursday", "job board"), false);
   assert.equal(messageMatchesEveryWord("Launch PLAN for Q4", "launch plan"), true);
   assert.equal(messageMatchesEveryWord("anything", "a"), true);
+  // Punctuation around a query word is not part of it.
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "\"job board\""), true);
+  assert.equal(messageMatchesEveryWord("Keep the job board until January", "job, board."), true);
+  assert.equal(messageMatchesEveryWord("Customer advisory board", "\"job board\""), false);
+});
+
+test("message search filters before the limit, so later matches still fill the page", async () => {
+  const { messageMatchesEveryWord } = await jiti.import("../lib/messaging/service.ts");
+  const at = (minute) => ({ $date: Date.parse(`2026-07-13T11:${String(minute).padStart(2, "0")}:00.000Z`) });
+  const docs = [
+    ...Array.from({ length: 5 }, (_, index) => ({
+      _id: `noise-${index}`,
+      msg: "Customer advisory board",
+      rid: "room-channel",
+      ts: at(50 - index),
+      u: { _id: "u2", name: "Colleague", username: "colleague" },
+    })),
+    {
+      _id: "match",
+      msg: "Keep the job board",
+      rid: "room-channel",
+      ts: at(10),
+      u: { _id: "u2", name: "Colleague", username: "colleague" },
+    },
+  ];
+  const { calls, client } = mockRocketChat({
+    "GET /api/v1/chat.search": (call) =>
+      json({ messages: { docs: docs.slice(0, Number(call.query.count)) }, success: true }),
+  });
+  const room = { displayName: "general", id: "room-channel", kind: "channel" };
+  const credentials = { authToken: "user-token", userId: "rc-user-1" };
+  const results = await client.searchMessages(credentials, [room], "job board", 5, (message) =>
+    messageMatchesEveryWord(message.text, "job board"),
+  );
+  assert.deepEqual(results.map(({ message }) => message.id), ["match"]);
+  // A filtered search reads deeper than the page it returns.
+  assert.equal(calls[0].query.count, "20");
+  // Without a filter the request and the result are unchanged.
+  const plain = await client.searchMessages(credentials, [room], "job board", 5);
+  assert.equal(plain.length, 5);
+  assert.equal(calls[1].query.count, "5");
 });
 
 test("link guests' chat accounts never join the workspace's default channels", async () => {
