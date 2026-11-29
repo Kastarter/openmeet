@@ -1,7 +1,7 @@
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable as NativePressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable as NativePressable, ScrollView, StyleSheet, Switch, TextInput, useWindowDimensions, View } from "react-native";
 import { PeoplePicker, type PickedPerson } from "@/components/meetings/people-picker";
 import { describeError, isApiError } from "@/lib/api";
 import { dayKey, formatLongDate, formatTimeIn, nextHalfHour, weekday, zonedParts, zonedTime, zoneAbbreviation } from "@/lib/meetings/time";
@@ -35,6 +35,9 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 export default function EditMeetingScreen() {
   const { colors, isDark } = useTheme();
   const largeText = useLargeText();
+  // Five duration chips need about 380 pt beside their label; on a 4.7-inch phone they go under it.
+  const { width } = useWindowDimensions();
+  const stackDuration = largeText || width < 380;
   const toast = useToast();
   const menu = useMenu();
   const params = useLocalSearchParams<{ day?: string; eventId?: string; meetingId?: string }>();
@@ -214,9 +217,9 @@ export default function EditMeetingScreen() {
                 <ChipButton label={formatTimeIn(startsAt, timeZone)} onPress={() => setAndroidPicker("time")} />
               )}
             </PickerRow>
-            <View style={[styles.durationRow, largeText && styles.rowStacked]}>
+            <View style={[styles.durationRow, stackDuration && styles.rowStacked]}>
               <Text variant="body">Duration</Text>
-              <View style={styles.chips}>
+              <View style={[styles.chips, stackDuration && styles.chipsStacked]}>
                 {DURATIONS.map((minutes) => {
                   const selected = minutes === duration;
                   return (
@@ -398,7 +401,8 @@ const styles = StyleSheet.create({
   addIcon: { alignItems: "center", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   card: { borderCurve: "continuous", borderRadius: radius.lg, overflow: "hidden" },
   chip: { borderCurve: "continuous", borderRadius: radius.sm, minWidth: 44, paddingHorizontal: space.sm + 2, paddingVertical: space.sm - 1 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs + 2, justifyContent: "flex-end" },
+  chips: { flexDirection: "row", flexShrink: 1, flexWrap: "wrap", gap: space.xs + 2, justifyContent: "flex-end" },
+  chipsStacked: { justifyContent: "flex-start" },
   content: { gap: space.lg, padding: gutter, paddingBottom: space.huge * 2 },
   durationRow: { alignItems: "center", flexDirection: "row", gap: space.md, justifyContent: "space-between", minHeight: 52, paddingHorizontal: gutter, paddingVertical: space.sm },
   flex: { flex: 1 },
