@@ -73,7 +73,16 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     if (body !== undefined && !isForm) headers["content-type"] = "application/json";
 
+    const failure = (error: unknown) => {
+      if (timedOut) return new ApiError("timeout", fallbackMessage("timeout"));
+      if (signal?.aborted) return new ApiError("aborted", fallbackMessage("aborted"));
+      return new ApiError("network", fallbackMessage("network"), { code: error instanceof Error ? error.name : undefined });
+    };
+
+    // The timeout covers the whole exchange, body included: on a slow or
+    // stalled link the headers can arrive and the body never finish.
     let response: Response;
+    let text: string;
     try {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
       response = await fetchImpl(`${baseUrl}${path}`, {
@@ -83,21 +92,25 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
         method,
         signal: controller.signal,
       });
+      if (response.status === 401) {
+        config.onUnauthorized?.();
+        throw new ApiError("unauthorized", fallbackMessage("unauthorized"), { status: 401 });
+      }
+      text = await Promise.race([
+        response.text(),
+        new Promise<never>((_resolve, reject) => {
+          if (controller.signal.aborted) reject(new DOMException("Aborted", "AbortError"));
+          controller.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+      ]);
     } catch (error) {
-      if (timedOut) throw new ApiError("timeout", fallbackMessage("timeout"));
-      if (signal?.aborted) throw new ApiError("aborted", fallbackMessage("aborted"));
-      throw new ApiError("network", fallbackMessage("network"), { code: error instanceof Error ? error.name : undefined });
+      if (error instanceof ApiError) throw error;
+      throw failure(error);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
     }
 
-    if (response.status === 401) {
-      config.onUnauthorized?.();
-      throw new ApiError("unauthorized", fallbackMessage("unauthorized"), { status: 401 });
-    }
-
-    const text = await response.text().catch(() => "");
     let parsed: unknown = undefined;
     if (text) {
       try {

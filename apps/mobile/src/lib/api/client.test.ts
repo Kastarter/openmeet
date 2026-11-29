@@ -103,6 +103,19 @@ describe("createApiClient", () => {
     }
   });
 
+  it("times out when the headers arrive but the body stalls (slow network)", async () => {
+    jest.useFakeTimers();
+    try {
+      const stalled = { headers: new Headers(), ok: true, status: 200, text: () => new Promise<string>(() => undefined) } as unknown as Response;
+      const pending = setup(mockFetch(async () => stalled), { timeoutMs: 5_000 }).get("/slow-body");
+      const assertion = expect(pending).rejects.toMatchObject({ kind: "timeout" });
+      await jest.advanceTimersByTimeAsync(5_001);
+      await assertion;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("reports a caller abort as `aborted`, not a failure", async () => {
     const controller = new AbortController();
     const fetchImpl = mockFetch(
