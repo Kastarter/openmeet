@@ -2,7 +2,7 @@
 
 A native iOS and Android app for OpenMeet, built with Expo (SDK 58, React Native 0.88, React 19.3) and Expo Router. It talks to an OpenMeet server over the same API the web app uses.
 
-Status: in development. It is not in the App Store or Google Play; build it from source.
+Status: feature complete for what the web app does on a phone, tested on iOS simulators (iPhone SE to iPhone 18 Pro Max, light and dark, the largest text sizes). It is not in the App Store or Google Play: build it from source, or with EAS for TestFlight and Play testing (below). Android type checks and bundles but has not been run on a phone.
 
 ## What works
 
@@ -21,7 +21,13 @@ Status: in development. It is not in the App Store or Google Play; build it from
 
 Live updates: the open room streams `GET /api/messaging/rooms/[roomId]/events` (Server-Sent Events read with `expo/fetch` streaming), so a message sent from the web appears in the app as soon as the server has it. The room list polls every 15 seconds (as the web sidebar does), activity every 30 seconds, meetings every 60 seconds, and all of them refetch when the app comes back to the foreground.
 
-Not built yet: editing Spaces. In calls: CallKit / ConnectionService (so no `voip` background mode and no lock-screen call UI), sharing your own screen (needs a broadcast upload extension), translated speech audio, recording control (hosts start and stop recordings on the web), and editing a series' repeat rule after it is created.
+## Known limitations
+
+- No CallKit (iOS) or ConnectionService (Android): no `voip` background mode, no lock-screen call UI. A call invite is an ordinary push.
+- No sending your own screen in a call (iOS needs a broadcast upload extension). Watching someone else's share works.
+- Portrait only (`"orientation": "portrait"` in `app.json`), calls included.
+- Android has not been run on a real phone; only type check, unit tests and `expo export`.
+- Not built: editing Spaces, translated speech audio in calls, recording control (hosts start and stop recordings on the web), and changing a series' repeat rule after it is created.
 
 ## Push notifications
 
@@ -63,7 +69,7 @@ npx expo prebuild --platform ios        # generates ios/ (gitignored)
 npx expo run:ios --device "iPhone 18 Pro" --port 8081
 ```
 
-`run:ios` builds a development build, installs it, and starts Metro. Expo Go does not work: LiveKit's WebRTC module is native code. The app does not use `expo-dev-client`: version 58.1.0 does not compile with Xcode 27.0 (`axisBehavior` is an iOS 27.1 API), so a Debug build loads straight from Metro.
+`run:ios` builds a development build, installs it, and starts Metro. The build loads its JavaScript from the `--port` it was built with, so pick a free port when another Metro already runs (for example `--port 8103`) and keep using that port for that build. Expo Go does not work: LiveKit's WebRTC module is native code. The app does not use `expo-dev-client`: version 58.1.0 does not compile with Xcode 27.0 (`axisBehavior` is an iOS 27.1 API), so a Debug build loads straight from Metro.
 
 ## Run on Android
 
@@ -96,6 +102,25 @@ In development builds only (`__DEV__`), the link also accepts `password=` and si
 
 Demo data comes from `npm run seed:demo -w apps/web`. The seeded people's passwords are derived from the server's `BETTER_AUTH_SECRET` (see `devPassword` in `apps/web/scripts/seed-demo.mjs`).
 
+## Build for TestFlight and Google Play
+
+Release builds go through [EAS Build](https://docs.expo.dev/build/introduction/). `eas.json` has `development` (simulator debug build), `preview` (internal testers) and `production` (store builds, build number raised remotely on each build). Nothing here has been run against a real Expo account yet; expect to fix small things on the first build.
+
+The operator needs:
+
+- An Expo account and `eas-cli` (`npm install -g eas-cli`, `eas login`).
+- An EAS project id: `eas init` writes `extra.eas.projectId` to `app.json`. Push tokens need it (see Push notifications).
+- Bundle ids they own: replace `io.openmeet.app` in `ios.bundleIdentifier` and `android.package` (also used by the `simctl push` example below).
+- iOS: a paid Apple Developer Program membership and an App Store Connect app record for that bundle id. Let EAS manage credentials (`eas credentials`); it creates the distribution certificate, the provisioning profile and the APNs key push needs. `expo-notifications` adds the `aps-environment` entitlement. The app uses standard HTTPS only, so answer "no" to the export compliance question (or set `ios.config.usesNonExemptEncryption: false`).
+- Android: a Google Play Console account. For push, a Firebase project: add `google-services.json`, point `android.googleServicesFile` at it, and upload the FCM V1 service account key with `eas credentials`. Without it Android gets no push token. The first upload of a new app to Play must be done by hand in the console; `eas submit` works after that.
+
+```bash
+eas build --profile production --platform ios && eas submit --platform ios          # TestFlight
+eas build --profile production --platform android && eas submit --platform android  # Play testing track
+```
+
+The server then needs `MOBILE_PUSH_ENABLED=true` (and `EXPO_ACCESS_TOKEN` if the Expo project turns on enhanced push security). Release builds ignore the development-only setup links and automation hooks.
+
 ## Checks
 
 ```bash
@@ -115,7 +140,7 @@ curl -fsSL https://get.maestro.mobile.dev | bash         # installs ~/.maestro/b
 ~/.maestro/bin/maestro --device <simulator-udid> test flows -e PASSWORD="$(cat /path/to/maya-password)"
 ```
 
-`sign-in.yaml` signs in from a clean install, `send-message.yaml` sends a tagged message in the DM with Omar Haddad and waits for the server to confirm it, `sign-out.yaml` signs out. `activity.yaml`, `settings.yaml` and `ai-chat.yaml` (needs the server's LLM) cover Activity filters and mark all read, the You screens, and an OpenMeet AI reply streamed then stopped; they start through `ensure-signed-in.yaml`, which signs in only when signed out. Each flow signs in first, so they run in any order. A debug build loads from Metro on 8081; on another port run `xcrun simctl spawn <udid> defaults write io.openmeet.app RCT_jsLocation localhost:<port>` once (a `clearState` launch forgets it). Debug builds log `[realtime] message.created <id> at <ms>`, which lets a script compare the time a message was posted through the web API with the time the open room received it.
+`sign-in.yaml` signs in from a clean install, `send-message.yaml` sends a tagged message in the DM with Omar Haddad and waits for the server to confirm it, `sign-out.yaml` signs out. `edit-delete`, `react`, `thread-reply` and `upload` (needs a photo in the simulator library, `xcrun simctl addmedia`) work in the same DM and delete what they post. `create-meeting.yaml` schedules a meeting with Omar and cancels it; `join-leave.yaml` starts Meet now, joins with the microphone off and ends the call for all. `activity.yaml`, `settings.yaml` and `ai-chat.yaml` (needs the server's LLM) cover Activity filters and mark all read, the You screens, and an OpenMeet AI reply streamed then stopped; they start through `ensure-signed-in.yaml`, which signs in only when signed out. Each flow signs in first, so they run in any order. A debug build loads from the Metro port it was built with (`expo run:ios --port <port>`), so the flows' `clearState` launches keep working on any port. A build made for another port can be pointed elsewhere with `xcrun simctl spawn <udid> defaults write io.openmeet.app RCT_jsLocation localhost:<port>`, but `clearState` forgets that. `join-leave.yaml` joins with the microphone off; the simulator has no camera. Debug builds log `[realtime] message.created <id> at <ms>`, which lets a script compare the time a message was posted through the web API with the time the open room received it.
 
 ## Layout
 
@@ -127,13 +152,18 @@ src/app/              routes (Expo Router)
   meeting/[id].tsx    meeting detail; meeting/edit, meeting/notes, meeting/recording
   join/[id].tsx       pre-join and waiting room
   call/[id].tsx       LiveKit call
+  thread/, chat-search, new-message, new-channel, browse-channels, viewer
+  ai/, meeting-ai/    OpenMeet AI and Meeting AI
+  spaces/             read-only Spaces
+  settings/           profile, time zone, notifications, about
 src/ui/               design system: tokens, Text, Button, ListRow, Sheet, Menu, Toast, …
 src/lib/api/          typed API client and error model
 src/lib/query/        TanStack Query client, persistence, query keys
-src/lib/queries/      data hooks per domain (rooms, meetings, notifications)
+src/lib/queries/      data hooks per domain (rooms, chat, meetings, notifications, AI, Spaces)
 src/lib/realtime/     SSE parser, reconnecting event stream, room events hook
 src/lib/              session (Better Auth), formatting, preferences
-src/components/       app composites (RoomIcon, MessageText, ConnectionBanner)
+src/lib/push/          push registration and deep links
+src/components/       app composites (chat timeline and composer, call UI, Markdown)
 flows/                Maestro flows
 ```
 

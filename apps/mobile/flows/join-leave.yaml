@@ -1,5 +1,5 @@
 # Signs in, starts an instant meeting ("Meet now"), goes through the pre-join
-# screen into the call, checks the call connected, then ends it for everyone
+# screen into the call with the mic off, checks the call connected, then ends it for everyone
 # (the organizer's Leave menu) so the run leaves no live meeting behind.
 # Run: maestro test flows/join-leave.yaml -e PASSWORD=<dev password>
 appId: io.openmeet.app
@@ -21,8 +21,10 @@ tags:
     visible:
       id: join-now
     timeout: 20000
-- assertVisible:
+# Join muted: tests never send or play real audio.
+- tapOn:
     id: prejoin-mic
+- assertVisible: "Mic off"
 - tapOn:
     id: join-now
 # iOS asks for the microphone the first time.
@@ -41,8 +43,6 @@ tags:
       id: call-status
       text: "\\d+:\\d\\d · 1 person"
     timeout: 30000
-- tapOn:
-    id: call-mic
 - assertVisible: "Unmute"
 - tapOn:
     id: call-leave

@@ -9,8 +9,14 @@ tags:
 - tapOn: You
 - extendedWaitUntil:
     visible:
-      id: sign-out
+      id: profile-screen
     timeout: 10000
+# Sign out is the last row, below the fold on every phone.
+- scrollUntilVisible:
+    element:
+      id: sign-out
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: sign-out
 # The confirmation alert's destructive button sits right of Cancel.
