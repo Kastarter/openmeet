@@ -480,7 +480,6 @@ ol {
 
 /* Over a dark panel (light theme): light-on-dark nav, as OpenShip does. */
 .nav.on-dark .brand,
-.nav.on-dark .nav-quiet,
 .nav.on-dark .icon-button {
   color: #f4f4f5;
 }
@@ -505,7 +504,6 @@ ol {
 }
 
 .brand,
-.nav-quiet,
 .icon-button,
 .nav-pill,
 .nav-pill a,
@@ -597,18 +595,6 @@ ol {
   align-items: center;
   gap: 2px;
   padding: 3px;
-}
-
-.nav-quiet {
-  display: none;
-  padding: 8px 12px;
-  font-size: 15px;
-  color: var(--muted);
-  border-radius: 999px;
-}
-
-.nav-quiet:hover {
-  color: var(--fg);
 }
 
 .nav-cta {
@@ -768,10 +754,6 @@ ol {
   .nav-actions .icon-button {
     width: 40px;
     height: 40px;
-  }
-
-  .nav-quiet {
-    display: inline-flex;
   }
 
   .menu-button {
@@ -1196,6 +1178,18 @@ ol {
   flex-wrap: wrap;
   gap: 8px 28px;
   color: #ffffff;
+}
+
+.surfaces a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 35%);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 200ms ease;
+}
+
+.surfaces a:hover {
+  text-decoration-color: #ffffff;
 }
 
 /* How it works */

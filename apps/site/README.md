@@ -46,6 +46,11 @@ curl -s http://localhost:3001/api/agent/v1/openapi.json \
   > apps/site/docs/agents/openapi.json
 ```
 
+## agents.md and llms.txt
+
+- `agents.md` (this folder) is the one-file guide for coding agents, published at `/agents.md`. The build fills `<!-- @scopes -->`, `<!-- @tools -->` and the `{{...}}` limits from the app's source (`renderAgentsGuide` in `build.mjs`) and fails when a pattern stops matching, a placeholder is unknown, or the prose names a tool that does not exist. Edit the prose by hand; keep it accurate to the code.
+- `/llms.txt` is generated from the docs pages and points to `/agents.md` first.
+
 ## Landing page
 
 - The "How it works" pictures are HTML mockups of the app, not screenshots. Each step in `index.html` holds one (`.mock`, drawn on a 560 x 440 canvas and scaled to its box); `site.js` copies it into the sticky stage on wide screens. They use the app's tokens from `packages/ui/src/styles.css` and only the seeded demo data.
