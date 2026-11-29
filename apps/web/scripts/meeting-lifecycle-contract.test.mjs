@@ -732,8 +732,47 @@ test("turning the camera or mic on later uses the device picked before joining",
   const provider = await readFile(path.join(portalRoot, "components/call-session-provider.tsx"), "utf8");
   // Joining with the camera off created no track; the toggle then called
   // setCameraEnabled(next) with no deviceId and opened the default camera.
-  assert.match(provider, /setCameraEnabled\(next, videoCaptureRef\.current\)/u);
-  assert.match(provider, /setMicrophoneEnabled\(next, audioCaptureRef\.current\)/u);
-  assert.match(provider, /setMicrophoneEnabled\(true, audioCaptureRef\.current\)/u);
+  // The options are read at the toggle, not frozen at join, so a device or
+  // noise suppression picked mid-call is honoured too.
+  assert.match(provider, /setCameraEnabled\(next, currentCaptureOptions\(roomRef\.current\)\.video\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(next, currentCaptureOptions\(roomRef\.current\)\.audio\)/u);
+  assert.match(provider, /setMicrophoneEnabled\(true, currentCaptureOptions\(room\)\.audio\)/u);
+  assert.match(provider, /rememberCaptureChoice\(room, \{ audioInput, noiseSuppression, videoInput \}\)/u);
+  assert.doesNotMatch(provider, /CaptureRef/u);
   assert.doesNotMatch(provider, /set(Camera|Microphone)Enabled\((next|true)\)/u);
+  const dialogs = await readFile(path.join(portalRoot, "components/meeting/meeting-dialogs.tsx"), "utf8");
+  assert.match(dialogs, /rememberCaptureChoice\(room, \{ noiseSuppression: checked \}\)/u);
+});
+
+test("capture options follow the device picked mid-call", async () => {
+  const { currentCaptureOptions, rememberCaptureChoice } = await import(
+    "../components/meeting/capture-options.mjs"
+  );
+  const active = new Map();
+  const room = {
+    getActiveDevice: (kind) => active.get(kind),
+    options: {
+      audioCaptureDefaults: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
+      videoCaptureDefaults: { resolution: { height: 720, width: 1280 } },
+    },
+  };
+  rememberCaptureChoice(room, { audioInput: "mic-prejoin", noiseSuppression: false, videoInput: "cam-prejoin" });
+  let capture = currentCaptureOptions(room);
+  assert.equal(capture.audio.deviceId, "mic-prejoin");
+  assert.equal(capture.audio.noiseSuppression, false);
+  assert.equal(capture.video.deviceId, "cam-prejoin");
+  assert.deepEqual(capture.video.resolution, { height: 720, width: 1280 });
+
+  // Device settings: switchActiveDevice updates the active device; noise
+  // suppression is remembered on the room.
+  active.set("videoinput", "cam-midcall");
+  active.set("audioinput", "mic-midcall");
+  rememberCaptureChoice(room, { noiseSuppression: true });
+  capture = currentCaptureOptions(room);
+  assert.equal(capture.video.deviceId, "cam-midcall");
+  assert.equal(capture.audio.deviceId, "mic-midcall");
+  assert.equal(capture.audio.noiseSuppression, true);
+  // An empty choice keeps what was there.
+  rememberCaptureChoice(room, {});
+  assert.equal(room.options.videoCaptureDefaults.deviceId, "cam-prejoin");
 });
