@@ -17,8 +17,8 @@
 // Rocket.Chat's MongoDB (OPENMEET_SEED_MONGO_CONTAINER, default
 // openmeet-messaging-mongo-1); everything else goes through the app's API.
 //
-// --cleanup removes all of it: the stress people's Rocket.Chat rooms and
-// accounts, then their Postgres rows (User cascades to sessions, meetings,
+// --cleanup removes all of it: the stress people's Rocket.Chat rooms, messages,
+// GridFS uploads and accounts, then their Postgres rows (User cascades to sessions, meetings,
 // calendar events and notifications).
 //
 // Never run this against a production database.
@@ -244,6 +244,10 @@ async function cleanup(db) {
     const rooms = rc.rocketchat_room.find({ $or: [{ "u._id": { $in: ids } }, { t: "d", uids: { $not: { $elemMatch: { $nin: ids } } } }] }).toArray();
     const rids = rooms.map((r) => r._id);
     const messages = rc.rocketchat_message.deleteMany({ rid: { $in: rids } }).deletedCount;
+    // File bytes live in GridFS (FileUpload_Storage_Type GridFS) under the upload id.
+    const uploadIds = rc.rocketchat_uploads.find({ rid: { $in: rids } }, { _id: 1 }).toArray().map((u) => u._id);
+    rc.getCollection("rocketchat_uploads.chunks").deleteMany({ files_id: { $in: uploadIds } });
+    rc.getCollection("rocketchat_uploads.files").deleteMany({ _id: { $in: uploadIds } });
     rc.rocketchat_uploads.deleteMany({ rid: { $in: rids } });
     rc.rocketchat_subscription.deleteMany({ $or: [{ rid: { $in: rids } }, { "u._id": { $in: ids } }] });
     rc.rocketchat_room.deleteMany({ _id: { $in: rids } });
@@ -260,7 +264,7 @@ async function cleanup(db) {
     await db.query(`DELETE FROM "User" WHERE id = ANY($1)`, [ids]);
     log(`Postgres: removed ${ids.length} people, ${meetings.rowCount} meetings, ${events.rowCount} calendar events (notifications and sessions cascade)`);
   }
-  log("Note: uploaded files stay in object storage under their Rocket.Chat upload ids; they are unreachable without their rooms.");
+  log("Uploaded files in GridFS were removed with their rooms (S3/MinIO file storage would need its own cleanup).");
 }
 
 /* ------------------------------------------------------------------ seed */
