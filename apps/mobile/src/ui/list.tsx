@@ -91,7 +91,7 @@ export function ListRow({
             )}
           </View>
           {typeof detail === "string" ? (
-            <Text numberOfLines={detailLines} tone={emphasized ? "primary" : "secondary"} variant="subhead">
+            <Text numberOfLines={stacked ? Math.max(detailLines, 3) : detailLines} tone={emphasized ? "primary" : "secondary"} variant="subhead">
               {detail}
             </Text>
           ) : (
