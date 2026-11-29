@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ConnectionBanner } from "@/components/connection-banner";
 import { useDevAutomation } from "@/lib/dev-automation";
+import { perfMark, startStallMonitor } from "@/lib/perf";
 import { PushProvider } from "@/lib/push/push-provider";
 import { createQueryClient, PERSIST_MAX_AGE_MS, queryPersister, shouldPersistQuery, wireQueryToDevice } from "@/lib/query/client";
 import { SessionProvider, useSession } from "@/lib/session";
@@ -17,6 +18,8 @@ import { MenuProvider, ToastProvider, useTheme } from "@/ui";
 
 // WebRTC globals for livekit-client; must run before any Room is created.
 registerGlobals();
+perfMark("js-start");
+startStallMonitor();
 void SplashScreen.preventAutoHideAsync();
 wireQueryToDevice();
 // React Native's own animated driver logs this when a RefreshControl or native

@@ -1,5 +1,6 @@
 import { router, Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { perfMark } from "@/lib/perf";
 import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { MeetingRow } from "@/components/meetings/meeting-row";
 import { WeekStrip } from "@/components/meetings/week-strip";
@@ -67,6 +68,7 @@ export default function MeetingsScreen() {
     const days = mode === "day" ? grouped.filter((day) => day.key === anchor) : grouped;
     return days.map((day) => ({ data: day.events, key: day.key, title: formatDayLabel(day.key, today, timeZone) }));
   }, [anchor, grouped, mode, timeZone, today]);
+  if (calendar.data) perfMark("meetings-rows");
   const dayEmpty = mode === "day" && (sections[0]?.data.length ?? 0) === 0;
 
   const refresh = useCallback(async () => {

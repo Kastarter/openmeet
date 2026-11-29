@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { chatIcons } from "@/components/chat/chat-icons";
 import { RoomIcon } from "@/components/room-icon";
@@ -9,6 +9,7 @@ import { plainText } from "@/lib/chat/markdown";
 import { describeError, type Room } from "@/lib/api";
 import { formatListTimestamp, isMeetingRoom, roomTitle } from "@/lib/format";
 import { markRoomRead, roomBadgeCount, useRoomsQuery } from "@/lib/queries/rooms";
+import { perfMark } from "@/lib/perf";
 import { useApi } from "@/lib/session";
 import { CountBadge, Dot, EmptyState, ErrorState, IconButton, icons, ListRow, ListSkeleton, SectionHeader, Text, useMenu, useTheme, space } from "@/ui";
 
@@ -48,6 +49,10 @@ export default function ChatListScreen() {
       (section) => section.data.length > 0,
     );
   }, [query, rooms.data]);
+
+  useEffect(() => {
+    if (sections.length) perfMark(rooms.isFetchedAfterMount ? "chat-list-rows" : "chat-list-rows-cached");
+  }, [rooms.isFetchedAfterMount, sections.length]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);

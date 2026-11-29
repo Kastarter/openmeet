@@ -17,6 +17,7 @@ import { useStartRoomCall, useUploadFile } from "@/lib/queries/chat";
 import { fetchOlderMessages, findRoom, markRoomRead, trimRoomCache, useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { queryKeys } from "@/lib/query/keys";
+import { perfMark, perfValue } from "@/lib/perf";
 import { useApi, useSession } from "@/lib/session";
 import { EmptyState, ErrorState, IconButton, icons, ListSkeleton, type as typeScale, useMenu, useTheme, useToast } from "@/ui";
 
@@ -112,8 +113,10 @@ export default function RoomScreen() {
   const loadOlder = useCallback(async () => {
     if (loadingOlder || !messages.data?.hasMore) return;
     setLoadingOlder(true);
+    const started = Date.now();
     try {
       await fetchOlderMessages(api, queryClient, roomId);
+      perfValue("older", Date.now() - started, queryClient.getQueryData<{ messages: unknown[] }>(queryKeys.rooms.messages(roomId))?.messages.length ?? 0);
     } catch (error) {
       toast.show({ message: describeError(error), title: "Couldn't load older messages", tone: "error" });
     } finally {
@@ -183,6 +186,7 @@ export default function RoomScreen() {
     () => buildTimeline(settleStalePending(messages.data?.messages ?? []), { firstUnreadId }),
     [firstUnreadId, messages.data],
   );
+  if (rows.length) perfMark(`room-rows-${roomId}`);
   const headerTitle = kind === "channel" && title ? `# ${title}` : title;
   const canCall = kind !== "ai" && Boolean(room || params.kind);
 

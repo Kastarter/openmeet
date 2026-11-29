@@ -4,6 +4,7 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import { focusManager, onlineManager, QueryClient, type Query } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 import { isApiError } from "../api/errors";
+import { timed } from "../perf";
 import { serializePersistedClient } from "./persist";
 
 /** Retry transient failures (offline, timeout, 5xx, 429) up to 3 times; never 4xx. */
@@ -37,7 +38,7 @@ export function createQueryClient() {
 export const queryPersister = createAsyncStoragePersister({
   key: "openmeet-query-cache",
   // Bounded snapshot: newest messages of recent rooms only (see persist.ts).
-  serialize: serializePersistedClient,
+  serialize: (client) => timed("persist", () => serializePersistedClient(client), (text) => text.length),
   storage: AsyncStorage,
   // Every cache write schedules a snapshot; while a room streams that is many a second.
   throttleTime: 3000,
