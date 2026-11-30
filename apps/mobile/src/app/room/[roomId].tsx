@@ -19,7 +19,7 @@ import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { queryKeys } from "@/lib/query/keys";
 import { perfMark, perfValue, timed } from "@/lib/perf";
 import { useApi, useSession } from "@/lib/session";
-import { EmptyState, ErrorState, IconButton, icons, ListSkeleton, type as typeScale, useMenu, useTheme, useToast } from "@/ui";
+import { EmptyState, ErrorState, IconButton, icons, ListSkeleton, interFamilies, type as typeScale, useMenu, useTheme, useToast } from "@/ui";
 
 /** Poll the open room this often only while its live stream is down. */
 const FALLBACK_POLL_MS = 4_000;
@@ -247,7 +247,7 @@ export default function RoomScreen() {
             : undefined,
           headerShadowVisible: true,
           headerStyle: { backgroundColor: colors.background },
-          headerTitleStyle: { color: colors.text, fontSize: typeScale.headline.fontSize, fontWeight: "600" },
+          headerTitleStyle: { color: colors.text, fontFamily: interFamilies.semibold, fontSize: typeScale.headline.fontSize },
           headerTransparent: false,
           // The inverted list confuses iOS 26 scroll-edge blur (it blurs the
           // whole timeline), so the room uses a plain opaque bar.

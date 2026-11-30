@@ -2,7 +2,7 @@ import { openExternalUrl } from "@/lib/browser";
 import { memo, useMemo, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text as NativeText, View } from "react-native";
 import { parseInline, parseMarkdown, type Block, type Inline } from "@/lib/markdown";
-import { fonts, hairline, Icon, radius, space, Text, type TypeVariant, useTheme } from "@/ui";
+import { fonts, hairline, Icon, interFamilies, radius, space, Text, type TypeVariant, useTheme } from "@/ui";
 
 const HEADING_VARIANT: Record<number, TypeVariant> = { 1: "title2", 2: "title3", 3: "headline", 4: "bodyStrong", 5: "bodyStrong", 6: "bodyStrong" };
 
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   quote: { borderLeftWidth: 3, paddingLeft: space.md },
   rule: { height: hairline, marginVertical: space.xs },
   strike: { textDecorationLine: "line-through" },
-  strong: { fontWeight: "700" },
+  strong: { fontFamily: interFamilies.bold },
   table: { borderCurve: "continuous", borderRadius: radius.sm, borderWidth: hairline, flexGrow: 0 },
   tableCell: { minWidth: 96, paddingHorizontal: space.md, paddingVertical: space.sm, width: 160 },
   tableRow: { flexDirection: "row" },

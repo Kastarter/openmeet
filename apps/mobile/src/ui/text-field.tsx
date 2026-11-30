@@ -4,7 +4,7 @@ import { Icon, icons, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
 import { useTheme } from "./theme";
-import { radius, size, space, type as typeScale } from "./tokens";
+import { interFamilies, radius, size, space, type as typeScale } from "./tokens";
 
 export interface TextFieldProps extends Omit<TextInputProps, "style"> {
   /** Error text under the field; also turns the border red and is announced. */
@@ -124,25 +124,25 @@ const styles = StyleSheet.create({
   field: {
     alignItems: "center",
     borderCurve: "continuous",
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     borderWidth: 1.5,
     flexDirection: "row",
     gap: space.sm,
     paddingHorizontal: space.md + 2,
   },
   flex: { flex: 1 },
-  input: { flex: 1, fontSize: 17, minHeight: size.field - 4, paddingVertical: space.sm },
+  input: { fontFamily: interFamilies.regular, flex: 1, fontSize: 17, minHeight: size.field - 4, paddingVertical: space.sm },
   message: { alignItems: "center", flexDirection: "row", gap: space.xs + 2 },
   multiline: { paddingTop: space.md, textAlignVertical: "top" },
   search: {
     alignItems: "center",
     borderCurve: "continuous",
-    borderRadius: radius.md - 2,
+    borderRadius: radius.sm,
     flexDirection: "row",
     gap: space.sm - 2,
     height: 38,
     paddingHorizontal: space.sm + 2,
   },
-  searchInput: { flex: 1, fontSize: 16, paddingVertical: 0 },
+  searchInput: { fontFamily: interFamilies.regular, flex: 1, fontSize: 16, paddingVertical: 0 },
   wrap: { gap: space.xs + 2 },
 });

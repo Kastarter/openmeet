@@ -4,7 +4,7 @@ import { StyleSheet, TextInput, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Markdown } from "@/components/markdown";
-import { gutter, hairline, haptics, Icon, icons, IconButton, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
+import { gutter, hairline, haptics, Icon, icons, interFamilies, IconButton, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
 
 /** Shared pieces of the OpenMeet AI and Meeting AI chats: bubbles, the thinking dots and the composer. */
 
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   composer: { borderTopWidth: hairline, paddingHorizontal: space.sm + 2, paddingTop: space.sm },
   dot: { borderRadius: 3, height: 6, width: 6 },
   field: { alignItems: "flex-end", borderCurve: "continuous", borderRadius: radius.xl, flexDirection: "row", gap: space.xs, paddingLeft: space.md + 2, paddingRight: space.xs, paddingVertical: space.xs },
-  input: { flex: 1, maxHeight: 140, minHeight: 36, paddingBottom: 7, paddingTop: 7 },
+  input: { fontFamily: interFamilies.regular, flex: 1, maxHeight: 140, minHeight: 36, paddingBottom: 7, paddingTop: 7 },
   suggestion: { borderCurve: "continuous", borderRadius: radius.lg, borderWidth: hairline, paddingHorizontal: space.md + 2, paddingVertical: space.sm + 2 },
   suggestions: { gap: space.sm, paddingHorizontal: gutter },
   thinking: { alignItems: "center", flexDirection: "row", gap: 5, minHeight: 22 },

@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { StyleSheet, Text as NativeText, View } from "react-native";
 import { useTheme } from "./theme";
-import { avatarColor, type Palette } from "./tokens";
+import { avatarColor, interFamilies, type Palette } from "./tokens";
 
 export type Presence = "online" | "away" | "busy" | "offline";
 
@@ -88,5 +88,5 @@ export function Avatar({ imageHeaders, imageUrl, name, presence, seed, size = 40
 const styles = StyleSheet.create({
   dot: { borderWidth: 2, bottom: -1, position: "absolute", right: -1 },
   fill: { alignItems: "center", borderCurve: "continuous", justifyContent: "center", overflow: "hidden" },
-  initials: { color: "#FFFFFF", fontWeight: "600", letterSpacing: 0.2 },
+  initials: { color: "#FFFFFF", fontFamily: interFamilies.semibold, letterSpacing: 0.2 },
 });

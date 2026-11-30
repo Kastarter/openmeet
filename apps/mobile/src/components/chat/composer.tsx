@@ -6,7 +6,7 @@ import { drafts } from "@/lib/chat/drafts";
 import { activeMentionQuery, applyMention, humanizeMentions, liveTokens, serializeMentions, type MentionToken } from "@/lib/chat/mentions";
 import type { CachedMessage } from "@/lib/chat/message-cache";
 import { useMentionCandidates, useTypingSignal } from "@/lib/queries/chat";
-import { Avatar, hairline, haptics, Icon, IconButton, icons, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
+import { Avatar, hairline, haptics, Icon, IconButton, icons, interFamilies, Pressable, radius, space, INPUT_MAX_SCALE, Text, type as typeScale, useInputLineHeight, useMenu, useMotion, useTheme } from "@/ui";
 import type { AttachmentSource } from "./attachment-picker";
 import { chatIcons } from "./chat-icons";
 
@@ -296,6 +296,7 @@ const styles = StyleSheet.create({
   field: { borderCurve: "continuous", borderRadius: radius.xl - 2, flex: 1, flexDirection: "row", minHeight: 38 },
   flex: { flex: 1 },
   input: {
+    fontFamily: interFamilies.regular,
     flex: 1,
     fontSize: typeScale.body.fontSize,
     lineHeight: 21,

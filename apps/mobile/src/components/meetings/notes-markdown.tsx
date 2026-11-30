@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { StyleSheet, View } from "react-native";
 import { parseInline, parseNotes } from "@/lib/meetings/notes-markdown";
-import { fonts, hairline, Icon, space, Text, useTheme } from "@/ui";
+import { fonts, hairline, Icon, interFamilies, space, Text, useTheme } from "@/ui";
 
 function Inline({ text }: { text: string }) {
   const { colors } = useTheme();
@@ -88,7 +88,7 @@ export function NotesMarkdown({ markdown }: { markdown: string }) {
 
 const styles = StyleSheet.create({
   blocks: { gap: space.sm + 2 },
-  bold: { fontWeight: "600" },
+  bold: { fontFamily: interFamilies.semibold },
   bullet: { minWidth: 16 },
   flex: { flex: 1 },
   headingGap: { marginTop: space.sm },

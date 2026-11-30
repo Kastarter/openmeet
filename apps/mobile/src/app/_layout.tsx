@@ -1,3 +1,4 @@
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import { registerGlobals } from "@livekit/react-native";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import Constants from "expo-constants";
@@ -55,14 +56,33 @@ export default function RootLayout() {
   );
 }
 
+/** Longest the splash waits on Inter before falling back to the system font. */
+const FONT_TIMEOUT_MS = 3000;
+
+/**
+ * Loads Inter (the web app's typeface). Ready once the fonts load, fail, or
+ * the timeout passes, so a font problem never holds the splash forever.
+ */
+function useInterFonts() {
+  const [loaded, error] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setTimedOut(true), FONT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return loaded || Boolean(error) || timedOut;
+}
+
 function RootNavigator() {
   const { state } = useSession();
   const { colors, isDark } = useTheme();
   useDevAutomation();
 
+  const fontsReady = useInterFonts();
+
   useEffect(() => {
-    if (state.status !== "loading") void SplashScreen.hideAsync();
-  }, [state.status]);
+    if (state.status !== "loading" && fontsReady) void SplashScreen.hideAsync();
+  }, [state.status, fontsReady]);
 
   const navigationTheme = useMemo(() => {
     const base = isDark ? DarkTheme : DefaultTheme;
@@ -79,7 +99,7 @@ function RootNavigator() {
     };
   }, [colors, isDark]);
 
-  if (state.status === "loading") return null;
+  if (state.status === "loading" || !fontsReady) return null;
   const signedIn = state.status === "signedIn";
 
   const stack = (
