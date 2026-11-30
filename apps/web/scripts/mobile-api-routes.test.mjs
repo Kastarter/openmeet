@@ -1,5 +1,6 @@
 // Auth and input validation of the REST routes the mobile app uses in place
-// of the web server actions (notes list, action items, AI notes save). No
+// of the web server actions (notes list, action items, AI notes save, recordings, webinars,
+// updates, contacts). No
 // database: Prisma is replaced by a stub that fails the test if any handler
 // reaches it, so every case here must be decided before a query runs.
 //
@@ -35,6 +36,10 @@ const notesListRoute = await jiti.import(path.resolve("app/api/notes/route.ts"))
 const itemsRoute = await jiti.import(path.resolve("app/api/action-items/route.ts"));
 const itemRoute = await jiti.import(path.resolve("app/api/action-items/[id]/route.ts"));
 const meetingNotesRoute = await jiti.import(path.resolve("app/api/meetings/[id]/notes/route.ts"));
+const recordingsRoute = await jiti.import(path.resolve("app/api/recordings/route.ts"));
+const webinarsRoute = await jiti.import(path.resolve("app/api/webinars/route.ts"));
+const updatesRoute = await jiti.import(path.resolve("app/api/updates/route.ts"));
+const contactsRoute = await jiti.import(path.resolve("app/api/contacts/route.ts"));
 
 const fullUser = { email: "a@example.test", id: "user-1", name: "A", sessionScope: "full" };
 const inviteUser = { ...fullUser, invitedMeetingSlug: "room", sessionScope: "invite" };
@@ -51,6 +56,10 @@ function jsonRequest(method, body, contentType = "application/json") {
 const calls = [
   ["GET /api/notes", () => notesListRoute.GET()],
   ["GET /api/action-items", () => itemsRoute.GET()],
+  ["GET /api/recordings", () => recordingsRoute.GET()],
+  ["GET /api/webinars", () => webinarsRoute.GET()],
+  ["GET /api/updates", () => updatesRoute.GET()],
+  ["GET /api/contacts", () => contactsRoute.GET()],
   ["POST /api/action-items", () => itemsRoute.POST(jsonRequest("POST", { meetingId: "m", text: "t" }))],
   ["PATCH /api/action-items/[id]", () => itemRoute.PATCH(jsonRequest("PATCH", { done: true }), context("i"))],
   ["DELETE /api/action-items/[id]", () => itemRoute.DELETE(new Request("http://localhost", { method: "DELETE" }), context("i"))],
