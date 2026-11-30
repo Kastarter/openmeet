@@ -1,9 +1,8 @@
-// Theme toggle, floating nav and phone menu, copy button, the hero call timeline
-// and the GitHub star count. The page reads fine without this script.
+// Theme toggle, floating nav and phone menu, copy button, the hero demo
+// frame and the GitHub star count. The page reads fine without this script.
 
 (function () {
   const root = document.documentElement;
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // Theme
   const toggle = document.getElementById("theme-toggle");
@@ -78,113 +77,49 @@
     });
   }
 
-  // Hero: one scripted standup, played on a clock that only runs while the
-  // window is on screen and the tab is visible. The HTML holds the finished
-  // state, which is what people see without JavaScript or with reduced motion.
-  const live = document.querySelector("[data-live]");
-  if (live && !reduceMotion.matches && "IntersectionObserver" in window) {
-    const LOOP = 27000;
-    const END_AT = 14600; // the host ends the call
-    const views = [...live.querySelectorAll(".win, .pcall")];
-    const clocks = [...live.querySelectorAll("[data-clock]")];
+  // Hero: the live demo (apps/site/demo, served at /demo/). The poster holds
+  // the frame; the iframe loads once the frame nears the viewport, on screens
+  // wider than a phone. Phones keep the poster, which opens /demo/ full screen.
+  const stage = document.querySelector("[data-demo] .demo-stage");
+  const desktop = window.matchMedia("(min-width: 761px)");
+  let frame = null;
 
-    // Split each caption into words that appear like interim results.
-    const captions = [];
-    for (const view of views) {
-      const keep = view.classList.contains("pcall") ? 2 : 3;
-      const lines = [...view.querySelectorAll("[data-caps] li")];
-      lines.forEach((line, index) => {
-        const words = [];
-        for (const part of line.querySelectorAll("span, em")) {
-          const text = part.textContent;
-          part.textContent = "";
-          for (const word of text.split(" ")) {
-            const span = document.createElement("span");
-            span.className = "w";
-            span.textContent = word + " ";
-            part.appendChild(span);
-            words.push(span);
-          }
+  function loadDemo() {
+    if (frame || !stage || !desktop.matches) return;
+    frame = document.createElement("iframe");
+    frame.title = "OpenMeet demo";
+    frame.src = "/demo/?embed=1&theme=" + currentTheme() + "#/chat?room=room-dispatch-launch";
+    frame.setAttribute("allow", "clipboard-write");
+    frame.addEventListener("load", () => stage.classList.add("is-ready"), { once: true });
+    stage.appendChild(frame);
+  }
+
+  if (stage) {
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting) || !desktop.matches) return;
+          observer.disconnect();
+          loadDemo();
+        },
+        { rootMargin: "600px 0px" },
+      );
+      observer.observe(stage);
+      desktop.addEventListener("change", () => {
+        if (desktop.matches && !frame) observer.observe(stage);
+      });
+    } else {
+      loadDemo();
+    }
+
+    // Follow the site's theme toggle inside the demo.
+    if (toggle) {
+      toggle.addEventListener("click", () => {
+        if (frame && frame.contentWindow) {
+          frame.contentWindow.postMessage({ theme: currentTheme(), type: "openmeet-demo-theme" }, window.location.origin);
         }
-        captions.push({ line, words, lines, index, keep, at: Number(line.dataset.at), speaker: line.dataset.speaker });
       });
     }
-
-    const timed = [...live.querySelectorAll("[data-at]")].filter((el) => !el.closest("[data-caps]"));
-    const typers = [...live.querySelectorAll("[data-type]")].map((el) => ({ el, text: el.textContent, at: Number(el.dataset.at) }));
-    const tiles = [...live.querySelectorAll(".tile")];
-    const speakers = captions.filter((c, i, all) => all.findIndex((o) => o.at === c.at) === i);
-
-    let clock = 0;
-    let last = 0;
-    let frame = 0;
-    let visible = false;
-
-    function render(t) {
-      const ended = t >= END_AT;
-      live.classList.toggle("is-ended", ended);
-
-      for (const c of captions) {
-        const shown = t >= c.at;
-        c.line.classList.toggle("is-shown", shown);
-        const progress = Math.floor((t - c.at) / 140);
-        c.words.forEach((word, i) => word.classList.toggle("is-in", shown && i <= progress));
-      }
-      // Keep the newest lines in each view; older ones scroll away.
-      for (const view of views) {
-        const lines = [...view.querySelectorAll("[data-caps] li.is-shown")];
-        const keep = view.classList.contains("pcall") ? 2 : 3;
-        view.querySelectorAll("[data-caps] li").forEach((line) => {
-          const position = lines.indexOf(line);
-          line.classList.toggle("is-gone", position !== -1 && position < lines.length - keep);
-          line.classList.toggle("is-last", position !== -1 && position === lines.length - 1);
-        });
-      }
-
-      // The person whose line is newest is speaking, for about 2.4 seconds.
-      let speaking = null;
-      for (const s of speakers) if (t >= s.at && t < s.at + 2400 && !ended) speaking = s.speaker;
-      for (const tile of tiles) tile.classList.toggle("is-speaking", tile.dataset.person === speaking);
-
-      for (const el of timed) el.classList.toggle("is-in", t >= Number(el.dataset.at));
-      for (const typer of typers) {
-        const count = t < typer.at ? 0 : Math.floor((t - typer.at) / 18);
-        typer.el.textContent = typer.text.slice(0, count);
-      }
-
-      const seconds = 14 * 60 + 2 + Math.floor(Math.min(t, END_AT) / 1000);
-      const stamp = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-      for (const el of clocks) el.textContent = stamp;
-    }
-
-    function tick(now) {
-      clock = (clock + Math.min(100, now - last)) % LOOP;
-      last = now;
-      render(clock);
-      frame = window.requestAnimationFrame(tick);
-    }
-
-    function setRunning(run) {
-      window.cancelAnimationFrame(frame);
-      if (run) {
-        last = performance.now();
-        frame = window.requestAnimationFrame(tick);
-      }
-    }
-
-    live.classList.add("is-playing");
-    render(0);
-    new IntersectionObserver((entries) => {
-      visible = entries[0].isIntersecting;
-      setRunning(visible && !document.hidden);
-    }).observe(live);
-    document.addEventListener("visibilitychange", () => setRunning(visible && !document.hidden));
-    reduceMotion.addEventListener("change", () => {
-      if (!reduceMotion.matches) return;
-      setRunning(false);
-      live.classList.remove("is-playing");
-      render(LOOP - 1);
-    });
   }
 
   // GitHub stars, shown only once there are enough to mean something.

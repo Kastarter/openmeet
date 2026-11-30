@@ -10,6 +10,12 @@ on:
     paths:
       - apps/site/**
       - docs/images/**
+      # The demo at /demo/ bundles the web app's client components.
+      - apps/web/components/**
+      - apps/web/lib/**
+      - apps/web/app/**
+      - packages/ui/**
+      - package-lock.json
       # The tool reference and agents.md are generated from, and checked
       # against, these app sources (see renderAgentsGuide in build.mjs).
       - apps/web/lib/agent-gateway/tools.ts
@@ -34,7 +40,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -44,14 +50,25 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: apps/site/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            apps/site/package-lock.json
+            apps/site/demo/package-lock.json
 
-      # Only the site's own build-time packages (marked, highlight.js), not
-      # the app workspaces.
+      # The site's build-time packages (marked, highlight.js), the demo's
+      # (Vite), and the app workspaces the demo bundles (React, the UI
+      # library, Tiptap...). Scripts are skipped: nothing here needs Prisma.
       - name: Install build dependencies
-        run: npm ci --prefix apps/site --ignore-scripts --no-audit --no-fund
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/site --ignore-scripts --no-audit --no-fund
+          npm ci --prefix apps/site/demo --ignore-scripts --no-audit --no-fund
 
-      - name: Build the site
+      - name: Test the demo's mock store
+        run: npm test --prefix apps/site/demo
+
+      # Fails if the demo build fails.
+      - name: Build the site and the demo
         run: node apps/site/build.mjs
 
       - name: Upload the Pages artifact

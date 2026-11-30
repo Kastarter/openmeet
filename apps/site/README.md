@@ -1,10 +1,12 @@
 # OpenMeet site
 
-The public site at https://openmeet.io: the landing page and the docs. The output is plain HTML, CSS and a little JavaScript with no runtime dependencies. The build uses two packages, `marked` and `highlight.js`, to turn the docs' Markdown into pages.
+The public site at https://openmeet.io: the landing page, the docs and the in-browser demo at `/demo/`. The output is static files with no runtime dependencies. The build uses `marked` and `highlight.js` to turn the docs' Markdown into pages, and Vite to build the demo from the web app's own components.
 
 ```sh
+npm ci --ignore-scripts                  # the app workspaces the demo bundles
 npm ci --prefix apps/site                # build-time packages only
-npm run site:build                       # writes apps/site/dist
+npm ci --prefix apps/site/demo           # Vite, for the demo
+npm run site:build                       # writes apps/site/dist (fails if the demo build fails)
 python3 -m http.server -d apps/site/dist 4173
 ```
 
@@ -53,7 +55,7 @@ curl -s http://localhost:3001/api/agent/v1/openapi.json \
 
 ## Landing page
 
-- The hero is an HTML/CSS recreation of the OpenMeet window during a standup (call tiles, live captions, AI notes, the channel's chat), not a screenshot. Under 720px a compact phone call replaces it. `site.js` plays one scripted timeline from the `data-at` (milliseconds) attributes, only while the hero is on screen and the tab is visible. The HTML holds the finished state, which is what people see without JavaScript or with reduced motion.
+- The hero window holds the live demo (`demo/`, served at `/demo/`): the real web app on fake data, in an iframe that `site.js` loads when the window nears the viewport. A screenshot (`docs/images/demo-poster-*.jpg`) shows until then. Up to 760px wide there is no iframe; the phone screenshot opens `/demo/` full screen. How the demo works and how to keep it in step with the app: [docs/project/web-demo.md](docs/project/web-demo.md).
 - The tour ("A morning at Fieldstone") mockups are static HTML and use the seeded demo data only.
 - The header (progressive blur and floating nav) is shared with the docs: `renderHeader()` in `build.mjs` writes it where `index.html` has `<!-- @header -->`.
 - Claims on the page come from the root README and the docs. Update the comparison table when the product changes, and keep it to claims you can check on each vendor's public pages ("Varies by plan" where it does).

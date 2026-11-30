@@ -38,14 +38,16 @@ export class DemoDb {
   private listeners = new Set<() => void>();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private loaded: PersistedState | null = null;
+  private readonly storage: StorageLike | null;
+  private readonly clock: () => number;
+  private readonly persistDelayMs: number;
   seededAt: number;
   version = 0;
 
-  constructor(
-    private readonly storage: StorageLike | null,
-    private readonly clock: () => number = () => Date.now(),
-    private readonly persistDelayMs = 250,
-  ) {
+  constructor(storage: StorageLike | null, clock: () => number = () => Date.now(), persistDelayMs = 250) {
+    this.storage = storage;
+    this.clock = clock;
+    this.persistDelayMs = persistDelayMs;
     this.loaded = this.read();
     this.seededAt = this.loaded?.seededAt ?? this.clock();
   }

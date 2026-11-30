@@ -15,6 +15,7 @@
 import { handleRequest } from "./http";
 import { DemoEventSource } from "./events";
 import { navigate, toAppPath } from "../router";
+import { notAvailable } from "./not-available";
 
 type AssetResolver = (url: URL) => string | null | undefined;
 const assetResolvers: { pattern: RegExp; resolve: AssetResolver }[] = [];
@@ -248,6 +249,27 @@ function installDevices() {
     this.muted = true;
     return play.call(this);
   };
+  // Web Audio too (the Settings speaker test plays a tone): every context's
+  // destination is a muted gain node in front of the real output.
+  if (typeof BaseAudioContext !== "undefined") {
+    const destination = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "destination");
+    const muted = new WeakMap<BaseAudioContext, GainNode>();
+    if (destination?.get) {
+      Object.defineProperty(BaseAudioContext.prototype, "destination", {
+        configurable: true,
+        get(this: BaseAudioContext) {
+          let gain = muted.get(this);
+          if (!gain) {
+            gain = this.createGain();
+            gain.gain.value = 0;
+            gain.connect(destination.get!.call(this));
+            muted.set(this, gain);
+          }
+          return gain;
+        },
+      });
+    }
+  }
 }
 
 function installNavigation() {
@@ -261,7 +283,7 @@ function installNavigation() {
       if (href.startsWith("#/") || href === "#" || /^(mailto|tel):/.test(href)) return;
       if (href.startsWith("/api/") || anchor.hasAttribute("download")) {
         event.preventDefault();
-        void import("./not-available").then(({ notAvailable }) => notAvailable("Downloading files"));
+        notAvailable("Downloading files");
         return;
       }
       const appPath = toAppPath(href);
@@ -288,7 +310,7 @@ function installNavigation() {
   window.open = (url?: string | URL, target?: string, features?: string) => {
     const href = url ? String(url) : "";
     if (href.startsWith("/api/")) {
-      void import("./not-available").then(({ notAvailable }) => notAvailable("Opening files in a new tab"));
+      notAvailable("Opening files in a new tab");
       return null;
     }
     const appPath = href && !/^https?:/.test(href) ? toAppPath(href) : null;

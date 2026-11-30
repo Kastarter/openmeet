@@ -5,15 +5,21 @@
 // - the docs from docs/**/*.md: one folder with index.html per page
 //   (/docs/agents/create-your-first-agent/), the page's Markdown next to it
 //   (/docs/agents/create-your-first-agent.md) and a search index,
-// - the screenshots the pages use, copied from docs/images.
+// - the screenshots the pages use, copied from docs/images,
+// - the in-browser demo from demo/ into dist/demo (a Vite build of the real
+//   apps/web client components on a mock API; see docs/project/web-demo.md).
 //
-//   npm ci --prefix apps/site      # marked and highlight.js, build-time only
+//   npm ci --ignore-scripts         # the app workspaces the demo bundles
+//   npm ci --prefix apps/site       # marked and highlight.js, build-time only
+//   npm ci --prefix apps/site/demo  # Vite, build-time only
 //   node apps/site/build.mjs
 //
 // Any static host can serve dist/ (GitHub Pages, an S3 bucket, Caddy). The
-// output has no runtime dependencies: plain HTML, CSS and a little JavaScript.
+// output has no runtime dependencies: plain HTML, CSS and JavaScript.
 
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import hljs from "highlight.js";
@@ -845,8 +851,44 @@ async function fetchFonts() {
   }
 }
 
+// The demo: a Vite build in demo/ that bundles apps/web's client components.
+// Any failure stops the site build; a site without its demo is not shipped.
+async function buildDemo() {
+  const demoDir = path.join(siteDir, "demo");
+  const vite = path.join(demoDir, "node_modules/vite/bin/vite.js");
+  if (!existsSync(vite)) {
+    throw new Error("The demo needs its build tools: run `npm ci --prefix apps/site/demo` (and `npm ci --ignore-scripts` at the repo root).");
+  }
+  if (!existsSync(path.join(repoDir, "node_modules/react"))) {
+    throw new Error("The demo bundles apps/web: run `npm ci --ignore-scripts` at the repo root first.");
+  }
+  const outDir = path.join(distDir, "demo");
+  const result = spawnSync(process.execPath, [vite, "build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
+    cwd: demoDir,
+    stdio: "inherit",
+  });
+  if (result.status !== 0) throw new Error(`The demo build failed (exit ${result.status ?? result.signal}).`);
+  if (!existsSync(path.join(outDir, "index.html"))) throw new Error("The demo build wrote no index.html.");
+  return directorySize(outDir);
+}
+
+async function directorySize(dir) {
+  let total = 0;
+  let javascript = 0;
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const size = (await stat(path.join(entry.parentPath, entry.name))).size;
+    total += size;
+    if (entry.name.endsWith(".js")) javascript += size;
+  }
+  return { javascript, total };
+}
+
+const megabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
 await rm(distDir, { force: true, recursive: true });
 await mkdir(path.join(distDir, "images"), { recursive: true });
+const demoSize = await buildDemo();
 
 // Landing page: everything in src/, with the shared header in index.html.
 for (const name of await readdir(srcDir)) {
@@ -934,5 +976,5 @@ for (const name of usedImages) {
 }
 
 process.stdout.write(
-  `Built ${path.relative(process.cwd(), distDir)}: landing page, agents.md, llms.txt, ${pages.length} docs pages, ${searchIndex.length} search entries, ${usedImages.size} images.\n`,
+  `Built ${path.relative(process.cwd(), distDir)}: landing page, agents.md, llms.txt, ${pages.length} docs pages, ${searchIndex.length} search entries, ${usedImages.size} images, demo ${megabytes(demoSize.total)} (${megabytes(demoSize.javascript)} JavaScript before compression).\n`,
 );

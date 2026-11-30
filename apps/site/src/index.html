@@ -68,146 +68,36 @@
           </div>
       </div>
 
+      <!-- The real OpenMeet web app, running in the browser on fake data
+           (apps/site/demo, served at /demo/). site.js loads it into the frame
+           when the window nears the viewport; until then, and on phones, the
+           poster shows, and a tap opens /demo/ full screen. -->
       <div class="wrap">
-        <figure class="live is-ended" id="live" data-live aria-labelledby="live-caption">
-          <figcaption class="sr-only" id="live-caption">A recreation of the OpenMeet desktop app during a standup call: four people on video, live captions with an Arabic line translated to English, AI notes listing one decision and two action items when the call ends, and the meeting chat beside the call.</figcaption>
-
-          <!-- Desktop and tablet: the full window -->
-          <div class="win" aria-hidden="true">
+        <figure class="live" id="live" data-demo aria-labelledby="live-caption">
+          <figcaption class="sr-only" id="live-caption">The OpenMeet web app running in your browser on fake data: the Fieldstone team's chat, calendar, a live call with captions, AI meeting notes and Spaces. Nothing you do leaves your browser.</figcaption>
+          <div class="win">
             <div class="win-bar">
-              <span class="win-dots"><i></i><i></i><i></i></span>
-              <span class="win-title">Weekly standup</span>
-              <span class="win-where"><svg><use href="#i-hash"/></svg>launch</span>
-              <span class="win-bar-end">
-                <span class="rec" data-rec><i class="rec-dot"></i>Rec <b data-clock>14:02</b></span>
-                <span class="win-people">4 in call</span>
-              </span>
+              <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="win-title">OpenMeet</span>
+              <span class="win-where">Fieldstone workspace</span>
             </div>
-
-            <div class="win-body">
-              <!-- Chat rail -->
-              <aside class="rail">
-                <div class="rail-head"><svg><use href="#i-hash"/></svg><b>launch</b><span>12 members</span></div>
-                <ol class="rail-msgs">
-                  <li class="msg">
-                    <span class="av av-lena">LO</span>
-                    <div><p class="msg-who">Lena Okafor <time>9:26</time></p><p>Pushed the new pricing copy to the doc. Can we look at it in standup?</p></div>
-                  </li>
-                  <li class="msg">
-                    <span class="av av-omar">OH</span>
-                    <div><p class="msg-who">Omar Haddad <time>9:28</time></p><p>Migration finished overnight. Report is in the thread.</p><p class="msg-thread">3 replies</p></div>
-                  </li>
-                  <li class="call-card">
-                    <span class="call-card-icon"><svg><use href="#i-cam"/></svg></span>
-                    <div>
-                      <p class="call-card-title" data-swap><span data-state="live">Weekly standup is live</span><span data-state="ended">Weekly standup ended</span></p>
-                      <p class="call-card-sub" data-swap><span data-state="live">Maya, Omar, Lena and Sam</span><span data-state="ended">14 min. Notes are ready.</span></p>
-                    </div>
-                    <span class="call-card-btn" data-swap><span data-state="live">Join</span><span data-state="ended">Notes</span></span>
-                  </li>
-                  <li class="msg msg-ai" data-at="20400">
-                    <span class="av av-sam">SR</span>
-                    <div><p class="msg-who">Sam Rivera <time>9:46</time></p><p><span class="mention">@agent</span> what did I sign up for?</p></div>
-                  </li>
-                  <li class="msg msg-ai" data-at="21600">
-                    <span class="av av-bot"><svg><use href="#i-spark"/></svg></span>
-                    <div><p class="msg-who">OpenMeet AI <span class="tag">App</span></p><p>Update the status page copy for the Thursday launch, due Wednesday.</p></div>
-                  </li>
-                </ol>
-                <div class="rail-compose">Message #launch</div>
-              </aside>
-
-              <!-- Call stage -->
-              <div class="stage">
-                <div class="tiles">
-                  <div class="tile" data-person="maya"><span class="tile-av av-maya">MC</span><span class="tile-name">Maya Chen</span><span class="bars"><i></i><i></i><i></i></span></div>
-                  <div class="tile" data-person="omar"><span class="tile-av av-omar">OH</span><span class="tile-name">Omar Haddad</span><span class="bars"><i></i><i></i><i></i></span></div>
-                  <div class="tile" data-person="lena"><span class="tile-av av-lena">LO</span><span class="tile-name">Lena Okafor</span><span class="bars"><i></i><i></i><i></i></span></div>
-                  <div class="tile" data-person="sam"><span class="tile-av av-sam">SR</span><span class="tile-name">Sam Rivera</span><span class="bars"><i></i><i></i><i></i></span></div>
-                </div>
-                <div class="ended" data-ended><b>Meeting ended for all</b><span>Writing notes from the transcript</span></div>
-                <ol class="caps" data-caps>
-                  <li data-at="600" data-speaker="maya"><b>Maya</b> <span>Morning. Quick one today, the launch checklist.</span></li>
-                  <li data-at="3400" data-speaker="omar"><b>Omar</b> <span lang="ar" dir="rtl">انتهى ترحيل الفوترة الليلة الماضية بدون أخطاء.</span><em>Billing migration finished last night with no errors.</em></li>
-                  <li data-at="7000" data-speaker="lena"><b>Lena</b> <span>Then I would move the launch to Thursday.</span></li>
-                  <li data-at="9600" data-speaker="maya"><b>Maya</b> <span>Agreed. Thursday it is.</span></li>
-                  <li data-at="11600" data-speaker="sam"><b>Sam</b> <span>I will update the status page copy by Wednesday.</span></li>
-                </ol>
-                <div class="dock">
-                  <span class="dock-btn"><svg><use href="#i-mic"/></svg></span>
-                  <span class="dock-btn"><svg><use href="#i-cam"/></svg></span>
-                  <span class="dock-btn"><svg><use href="#i-share"/></svg></span>
-                  <span class="dock-btn is-on"><svg><use href="#i-cc"/></svg></span>
-                  <span class="dock-btn"><svg><use href="#i-more"/></svg></span>
-                  <span class="dock-btn dock-leave"><svg><use href="#i-leave"/></svg></span>
-                </div>
-              </div>
-
-              <!-- AI notes -->
-              <aside class="notes">
-                <div class="notes-head">
-                  <b>AI notes</b>
-                  <span class="notes-status" data-swap><span data-state="live"><i class="pulse"></i>Listening</span><span data-state="ended"><svg><use href="#i-check"/></svg>Written from 31 lines</span></span>
-                </div>
-                <div class="notes-body">
-                  <div class="notes-wait">
-                    <p>The transcript is saved as people speak. Notes are written from it when the call ends.</p>
-                    <span class="skel"></span><span class="skel"></span><span class="skel skel-short"></span>
-                  </div>
-                  <section>
-                    <h4>Summary</h4>
-                    <p class="notes-summary" data-at="15200" data-type>The billing migration is done, so the launch moves from Tuesday to Thursday. Sam owns the status page copy.</p>
-                  </section>
-                  <section>
-                    <h4>Decisions</h4>
-                    <ul>
-                      <li class="note" data-at="17200"><span class="note-mark"></span>Launch moves to Thursday<time>09:41</time></li>
-                    </ul>
-                  </section>
-                  <section>
-                    <h4>Action items</h4>
-                    <ul>
-                      <li class="note todo" data-at="18000"><span class="box"></span><span class="av av-sam">SR</span>Update status page copy<time>Wed</time></li>
-                      <li class="note todo" data-at="18700"><span class="box"></span><span class="av av-omar">OH</span>Share the migration report<time>Today</time></li>
-                    </ul>
-                  </section>
-                </div>
-              </aside>
+            <div class="demo-stage">
+              <a class="demo-poster" href="/demo/" data-demo-poster aria-label="Open the OpenMeet demo">
+                <picture class="demo-poster-light">
+                  <source media="(max-width: 760px)" srcset="images/demo-poster-phone-light.jpg" width="780" height="1688">
+                  <img src="images/demo-poster-light.jpg" width="1240" height="760" alt="" decoding="async" loading="lazy">
+                </picture>
+                <picture class="demo-poster-dark">
+                  <source media="(max-width: 760px)" srcset="images/demo-poster-phone-dark.jpg" width="780" height="1688">
+                  <img src="images/demo-poster-dark.jpg" width="1240" height="760" alt="" decoding="async" loading="lazy">
+                </picture>
+                <span class="demo-poster-cta"><span class="live-dot" aria-hidden="true"></span><span class="demo-poster-cta-wide">Loading the demo</span><span class="demo-poster-cta-tap">Tap to try the demo</span></span>
+              </a>
             </div>
           </div>
-
-          <!-- Phones: a compact call built for the screen -->
-          <div class="pcall" aria-hidden="true">
-            <div class="pcall-top">
-              <span class="pcall-title">Weekly standup</span>
-              <span class="rec"><i class="rec-dot"></i><b data-clock>14:02</b></span>
-            </div>
-            <div class="pcall-grid">
-              <div class="tile" data-person="maya"><span class="tile-av av-maya">MC</span><span class="tile-name">Maya</span><span class="bars"><i></i><i></i><i></i></span></div>
-              <div class="tile" data-person="omar"><span class="tile-av av-omar">OH</span><span class="tile-name">Omar</span><span class="bars"><i></i><i></i><i></i></span></div>
-              <div class="tile" data-person="lena"><span class="tile-av av-lena">LO</span><span class="tile-name">Lena</span><span class="bars"><i></i><i></i><i></i></span></div>
-              <div class="tile" data-person="sam"><span class="tile-av av-sam">SR</span><span class="tile-name">Sam</span><span class="bars"><i></i><i></i><i></i></span></div>
-              <div class="ended" data-ended><b>Meeting ended</b><span>Writing notes</span></div>
-            </div>
-            <ol class="caps" data-caps>
-              <li data-at="600" data-speaker="maya"><b>Maya</b> <span>Morning. Quick one today, the launch checklist.</span></li>
-              <li data-at="3400" data-speaker="omar"><b>Omar</b> <span lang="ar" dir="rtl">انتهى ترحيل الفوترة الليلة الماضية بدون أخطاء.</span><em>Billing migration finished last night with no errors.</em></li>
-              <li data-at="7000" data-speaker="lena"><b>Lena</b> <span>Then I would move the launch to Thursday.</span></li>
-              <li data-at="9600" data-speaker="maya"><b>Maya</b> <span>Agreed. Thursday it is.</span></li>
-              <li data-at="11600" data-speaker="sam"><b>Sam</b> <span>I will update the status page copy by Wednesday.</span></li>
-            </ol>
-            <div class="pnotes" data-at="17200">
-              <p class="pnotes-head"><svg><use href="#i-spark"/></svg>AI notes ready</p>
-              <p class="pnotes-line"><span class="note-mark"></span>Launch moves to Thursday</p>
-              <p class="pnotes-line"><span class="box"></span>Sam: update status page copy, Wed</p>
-            </div>
-            <div class="dock">
-              <span class="dock-btn"><svg><use href="#i-mic"/></svg></span>
-              <span class="dock-btn"><svg><use href="#i-cam"/></svg></span>
-              <span class="dock-btn is-on"><svg><use href="#i-cc"/></svg></span>
-              <span class="dock-btn"><svg><use href="#i-chat"/></svg></span>
-              <span class="dock-btn dock-leave"><svg><use href="#i-leave"/></svg></span>
-            </div>
+          <div class="demo-foot">
+            <p>The real web app, running in your browser on fake data. Send a message, join the call, open the notes.</p>
+            <a class="button button-primary" href="/demo/">Open the full demo<svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
         </figure>
       </div>
@@ -374,7 +264,7 @@
         </div>
         <ul class="gallery-grid">
           <li class="gcard" data-cat="chat">
-            <button type="button" class="gcard-zoom" data-zoom="images/file-preview.png" data-zoom-alt="File viewer showing a PDF next to its thread" aria-label="View File viewer full size"><img src="images/file-preview.png" width="1440" height="900" loading="lazy" alt="File viewer showing a PDF next to its thread"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/file-preview.png" data-zoom-alt="File viewer showing a PDF next to its thread" aria-label="View File viewer full size"><img src="images/file-preview.png" width="1240" height="760" loading="lazy" alt="File viewer showing a PDF next to its thread"></button>
             <a class="gcard-body" href="/docs/using/chat/">
             <span class="gcard-title">File viewer</span>
             <span class="gcard-text">PDFs, Office files, video and code open in the browser. Office files convert on your server.</span>
@@ -390,7 +280,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="chat">
-            <button type="button" class="gcard-zoom" data-zoom="images/chat-dark.png" data-zoom-alt="Chat in the dark theme" aria-label="View Light and dark full size"><img src="images/chat-dark.png" width="1440" height="900" loading="lazy" alt="Chat in the dark theme"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/chat-dark.png" data-zoom-alt="Chat in the dark theme" aria-label="View Light and dark full size"><img src="images/chat-dark.png" width="1240" height="760" loading="lazy" alt="Chat in the dark theme"></button>
             <a class="gcard-body" href="https://github.com/Kastarter/openmeet#light-and-dark-desktop-and-phone">
             <span class="gcard-title">Light and dark</span>
             <span class="gcard-text">Every screen works in both themes and down to 390px wide.</span>
@@ -398,7 +288,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="meetings">
-            <button type="button" class="gcard-zoom" data-zoom="images/recording.png" data-zoom-alt="A call with the REC badge and the Recording indicator" aria-label="View Recording full size"><img src="images/recording.png" width="1440" height="900" loading="lazy" alt="A call with the REC badge and the Recording indicator"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/recording.png" data-zoom-alt="A call with the REC badge and the Recording indicator" aria-label="View Recording full size"><img src="images/recording.png" width="1240" height="760" loading="lazy" alt="A call with the REC badge and the Recording indicator"></button>
             <a class="gcard-body" href="/docs/using/meetings/">
             <span class="gcard-title">Recording</span>
             <span class="gcard-text">Hosts record from the More menu. Everyone sees the REC badge, and the file plays from the notes.</span>
@@ -406,7 +296,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="ai">
-            <button type="button" class="gcard-zoom" data-zoom="images/meeting-ai.png" data-zoom-alt="Meeting AI answering a question about the call" aria-label="View Meeting AI full size"><img src="images/meeting-ai.png" width="1440" height="900" loading="lazy" alt="Meeting AI answering a question about the call"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/meeting-ai.png" data-zoom-alt="Meeting AI answering a question about the call" aria-label="View Meeting AI full size"><img src="images/meeting-ai.png" width="1240" height="760" loading="lazy" alt="Meeting AI answering a question about the call"></button>
             <a class="gcard-body" href="/docs/using/meetings/">
             <span class="gcard-title">Meeting AI</span>
             <span class="gcard-text">A private panel in the call that answers from what was said and cites the lines it used.</span>
@@ -414,7 +304,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="ai">
-            <button type="button" class="gcard-zoom" data-zoom="images/openmeet-ai.png" data-zoom-alt="An OpenMeet AI thread answering from chat and meeting notes" aria-label="View OpenMeet AI full size"><img src="images/openmeet-ai.png" width="1440" height="900" loading="lazy" alt="An OpenMeet AI thread answering from chat and meeting notes"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/openmeet-ai.png" data-zoom-alt="An OpenMeet AI thread answering from chat and meeting notes" aria-label="View OpenMeet AI full size"><img src="images/openmeet-ai.png" width="1240" height="760" loading="lazy" alt="An OpenMeet AI thread answering from chat and meeting notes"></button>
             <a class="gcard-body" href="/docs/using/openmeet-ai/">
             <span class="gcard-title">OpenMeet AI</span>
             <span class="gcard-text">Searches your messages, meetings, notes and calendar. It asks before it sends anything.</span>
@@ -422,7 +312,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="ai">
-            <button type="button" class="gcard-zoom" data-zoom="images/agents.png" data-zoom-alt="The agents directory" aria-label="View Agents full size"><img src="images/agents.png" width="1440" height="900" loading="lazy" alt="The agents directory"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/agents.png" data-zoom-alt="The agents directory" aria-label="View Agents full size"><img src="images/agents.png" width="1240" height="760" loading="lazy" alt="The agents directory"></button>
             <a class="gcard-body" href="/docs/agents/">
             <span class="gcard-title">Agents</span>
             <span class="gcard-text">Build one without code, connect your own over signed webhooks, or use OpenMeet over MCP.</span>
@@ -430,7 +320,7 @@
           </a>
           </li>
           <li class="gcard" data-cat="plan">
-            <button type="button" class="gcard-zoom" data-zoom="images/calendar.png" data-zoom-alt="Week view of the calendar" aria-label="View Calendar full size"><img src="images/calendar.png" width="1440" height="900" loading="lazy" alt="Week view of the calendar"></button>
+            <button type="button" class="gcard-zoom" data-zoom="images/calendar.png" data-zoom-alt="Week view of the calendar" aria-label="View Calendar full size"><img src="images/calendar.png" width="1240" height="760" loading="lazy" alt="Week view of the calendar"></button>
             <a class="gcard-body" href="/docs/using/calendar/">
             <span class="gcard-title">Calendar</span>
             <span class="gcard-text">Day, week, month and list views, recurring events, availability and time zones.</span>
