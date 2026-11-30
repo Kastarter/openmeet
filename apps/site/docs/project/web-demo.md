@@ -24,7 +24,7 @@ What the browser cannot run is swapped out:
 
 The data is the fictional Fieldstone team from `apps/web/scripts/seed-demo.mjs`: Maya Chen (the visitor is signed in as Maya), Omar Haddad, Priya Nair, Lena Fischer, Sam Rivera, Daniel Brooks, Alex Morgan and Jordan Park, the `#dispatch-launch` channel, and the Dispatch 2.0 go or no-go prep meeting with its notes. The docs screenshots and the mobile app use the same story. `src/mock/story.ts` holds the shared ids, slugs and times; seeded times are relative to the moment the visitor arrives.
 
-Changes are kept per visitor in `sessionStorage`, so a reload keeps them and a new tab starts fresh. The "Demo, fake data" chip at the top has a Reset button that starts over.
+Changes are kept per visitor in `sessionStorage`, so a reload keeps them and a new tab starts fresh. If a page fails, its error screen has a "Start the demo over" button. The tabs above the landing page window (Chat, Call, AI notes, Spaces, Calendar) switch the embedded demo to that screen.
 
 The demo makes no network calls besides its own static files: no real endpoints, no analytics, no secrets. A request to anything else is refused. Things that truly need a real server or another site, such as signing out or downloading a file, show a "Not available in the demo" message.
 

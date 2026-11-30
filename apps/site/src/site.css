@@ -603,18 +603,18 @@ svg {
   display: block;
 }
 
-/* Phones and tablets: one compact pill with the logo, the theme toggle and
-   the menu button. The menu opens as a floating card under it. */
+/* Phones and tablets: one full-width bar with the logo on the left and the
+   theme toggle, Get started and the menu button on the right. The menu opens
+   as a full-width card under the bar, one row per link. */
 @media (max-width: 1023px) {
   .nav-inner {
-    width: fit-content;
-    max-width: calc(100% - 24px);
-    height: auto;
-    margin: 10px 12px 0;
-    padding: 0;
-    gap: 6px;
+    width: auto;
+    height: 56px;
+    margin: 10px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    padding: 0 6px 0 4px;
+    gap: 4px;
     border: 1px solid var(--float-line);
-    border-radius: 999px;
+    border-radius: 18px;
     background: var(--float-bg);
     box-shadow: var(--float-shadow);
     -webkit-backdrop-filter: saturate(160%) blur(20px);
@@ -622,18 +622,22 @@ svg {
   }
 
   .nav .brand {
-    height: 48px;
+    height: 44px;
     margin-left: 0;
-    padding: 0 6px 0 10px;
+    padding: 0 8px;
     font-size: 17px;
   }
 
   .nav-actions {
-    padding: 2px;
+    padding: 0;
+    gap: 0;
   }
 
   .nav-cta {
-    display: none;
+    min-height: 36px;
+    margin: 0 4px;
+    padding: 0 14px;
+    font-size: 14px;
   }
 
   .nav-pill.is-open {
@@ -641,25 +645,75 @@ svg {
     flex-direction: column;
     position: absolute;
     top: calc(100% + 8px);
-    left: 0;
-    width: min(320px, calc(100vw - 24px));
-    padding: 8px;
+    left: -1px;
+    right: -1px;
+    padding: 6px 0;
     border: 1px solid var(--float-line);
-    border-radius: 24px;
+    border-radius: 18px;
     background: var(--menu-bg);
     box-shadow: var(--shadow-lg);
-    -webkit-backdrop-filter: saturate(160%) blur(24px);
-    backdrop-filter: saturate(160%) blur(24px);
+    transform-origin: top center;
+    animation: nav-menu-in 160ms cubic-bezier(0.2, 0, 0, 1);
   }
 
   .nav-pill.is-open a {
-    padding: 12px 14px;
-    font-size: 17px;
+    justify-content: flex-start;
+    min-height: 52px;
+    margin: 0 6px;
+    padding: 0 14px;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 500;
     color: var(--fg);
+  }
+
+  .nav-pill.is-open a {
+    position: relative;
+  }
+
+  .nav-pill.is-open a + a::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .nav-pill.is-open a:hover::before,
+  .nav-pill.is-open a:hover + a::before {
+    opacity: 0;
   }
 
   .nav-pill.is-open a.nav-menu-only {
     display: inline-flex;
+  }
+
+  .nav-pill.is-open .nav-stars-count {
+    margin-left: auto;
+    color: var(--muted);
+    font-weight: 400;
+  }
+}
+
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) {
+  .nav-pill.is-open {
+    animation: none;
+  }
+}
+
+@keyframes nav-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* The narrowest phones: Get started moves into the menu. */
+@media (max-width: 359px) {
+  .nav-cta {
+    display: none;
   }
 }
 
@@ -1087,6 +1141,56 @@ svg {
 
 .demo-poster-cta-tap {
   display: none;
+}
+
+.demo-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 16px;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--pill-line);
+  border-radius: 999px;
+  background: var(--pill-bg);
+  scrollbar-width: none;
+}
+
+.demo-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.demo-tabs a {
+  flex: none;
+  padding: 8px 16px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.demo-tabs a:hover {
+  color: var(--fg);
+}
+
+.demo-tabs a[aria-current] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+@media (max-width: 760px) {
+  .demo-tabs {
+    justify-content: flex-start;
+  }
+
+  .demo-tabs a[aria-current] {
+    background: transparent;
+    color: var(--muted);
+  }
 }
 
 .demo-foot {

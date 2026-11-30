@@ -34,11 +34,10 @@ async function demoDebug(page: Page) {
   return page.evaluate(() => (window as unknown as { __demoDebug: () => { blocked: string[]; unhandled: string[] } }).__demoDebug());
 }
 
-test("a visitor can chat, read notes and join and leave the call", async ({ baseURL, page }) => {
+test("a visitor can chat, open a Space, read notes and join and leave the call", async ({ baseURL, page }) => {
   const seen = watch(page, new URL(baseURL ?? "http://127.0.0.1").origin);
   await page.goto("/demo/#/");
   await expect(page.locator("#root")).not.toBeEmpty();
-  await expect(page.getByRole("region", { name: "Demo" })).toBeVisible();
 
   // Chat: send a message in #dispatch-launch; it appears at once.
   await open(page, "/chat?room=room-dispatch-launch");
@@ -53,6 +52,11 @@ test("a visitor can chat, read notes and join and leave the call", async ({ base
   // Thread: Omar's calendar sync update has replies.
   await page.getByRole("button", { name: /\d+ thread repl/i }).filter({ visible: true }).first().click();
   await expect(page.getByText("Passed at 870 ms p95").filter({ visible: true }).first()).toBeVisible();
+
+  // Spaces: the list opens the go or no-go prep's canvas.
+  await page.getByRole("button", { name: "Spaces" }).or(page.getByRole("link", { name: "Spaces" })).filter({ visible: true }).first().click();
+  await page.getByRole("link", { name: /Dispatch 2\.0 go or no-go prep/ }).filter({ visible: true }).first().click();
+  await expect(page.getByText("Launch checklist").filter({ visible: true }).first()).toBeVisible();
 
   // Meeting notes for the go or no-go prep.
   await open(page, "/m/dispatch-go-no-go/notes");

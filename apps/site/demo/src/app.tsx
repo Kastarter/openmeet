@@ -2,7 +2,7 @@
 // app/(portal)/layout.tsx, then the matched route.
 
 import { Component, Suspense, useEffect, useMemo, type ErrorInfo, type ReactElement, type ReactNode } from "react";
-import { ThemeProvider } from "@openmeet/ui";
+import { Button, ThemeProvider } from "@openmeet/ui";
 import { AppLayout } from "@/components/connect/app-layout";
 import { PortalRuntimeProvider } from "@/components/portal-runtime-provider";
 import { StatusHomeButton, StatusPage } from "@/components/connect/status-page";
@@ -10,8 +10,8 @@ import { DemoNotFound, DemoRedirect, RouteParamsContext } from "./shims/next-nav
 import { navigate, useDemoLocation, useRefreshVersion } from "./router";
 import { matchPath } from "./routes";
 import { currentUser } from "./mock/people";
-import { DemoChip } from "./demo-chip";
 import { THEME_STORAGE_KEY } from "./theme";
+import { resetDemo } from "./mock/reset";
 
 const OpenMeetThemeProvider = ThemeProvider as unknown as (props: {
   children: ReactNode;
@@ -56,8 +56,15 @@ class RouteBoundary extends Component<{ children: ReactNode; resetKey: string },
     if (error instanceof DemoNotFound) return <NotFoundPage />;
     return (
       <StatusPage
-        actions={<StatusHomeButton />}
-        description="This part of the demo hit a problem. Reset the demo or head back to Home."
+        actions={
+          <>
+            <StatusHomeButton />
+            <Button appearance="outline" className="w-full" onClick={() => resetDemo()} size="lg" variant="secondary">
+              Start the demo over
+            </Button>
+          </>
+        }
+        description="This part of the demo hit a problem. Head back to Home or start the demo over."
         title="Something went wrong"
       />
     );
@@ -103,7 +110,6 @@ export function App() {
       <PortalRuntimeProvider>
         <Routes />
       </PortalRuntimeProvider>
-      <DemoChip />
     </OpenMeetThemeProvider>
   );
 }

@@ -84,11 +84,11 @@
   const desktop = window.matchMedia("(min-width: 761px)");
   let frame = null;
 
-  function loadDemo() {
+  function loadDemo(path) {
     if (frame || !stage || !desktop.matches) return;
     frame = document.createElement("iframe");
     frame.title = "OpenMeet demo";
-    frame.src = "/demo/?embed=1&theme=" + currentTheme() + "#/chat?room=room-dispatch-launch";
+    frame.src = "/demo/?embed=1&theme=" + currentTheme() + "#" + (path || "/chat?room=room-dispatch-launch");
     frame.setAttribute("allow", "clipboard-write");
     frame.addEventListener("load", () => stage.classList.add("is-ready"), { once: true });
     stage.appendChild(frame);
@@ -110,6 +110,23 @@
       });
     } else {
       loadDemo();
+    }
+
+    // The tabs above the window switch the demo to that screen. On phones
+    // (no frame) they are plain links that open /demo/ full screen there.
+    const tabs = [...document.querySelectorAll(".demo-tabs a")];
+    for (const tab of tabs) {
+      tab.addEventListener("click", (event) => {
+        if (!desktop.matches) return;
+        event.preventDefault();
+        const path = tab.dataset.demoPath;
+        tabs.forEach((other) => other.toggleAttribute("aria-current", other === tab));
+        if (frame && frame.contentWindow) {
+          frame.contentWindow.location.hash = path;
+        } else {
+          loadDemo(path);
+        }
+      });
     }
 
     // Follow the site's theme toggle inside the demo.

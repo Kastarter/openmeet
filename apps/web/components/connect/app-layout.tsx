@@ -17,6 +17,7 @@ import {
   FileText,
   Home,
   MessageSquare,
+  Shapes,
   Video,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: "/calendar", label: "Calendar", icon: <Calendar /> },
   { href: "/meetings", label: "Meetings", icon: <Video /> },
   { href: "/notes", label: "Notes", icon: <FileText /> },
+  { href: "/spaces", label: "Spaces", icon: <Shapes /> },
 ];
 
 type PageChrome = {
@@ -107,6 +109,7 @@ function getPageTitle(pathname: string) {
   if (pathname === "/calendar") return "Calendar";
   if (pathname === "/meetings") return "Meetings";
   if (pathname === "/notes") return "Notes";
+  if (pathname === "/spaces") return "Spaces";
   if (pathname === "/recordings") return "Recordings";
   if (pathname === "/webinars") return "Webinars";
   if (pathname === "/todos") return "Todos";

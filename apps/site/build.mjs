@@ -121,7 +121,6 @@ function renderHeader({ variant, url = "/" }) {
           <span class="nav-stars-label">GitHub</span>
           <span class="nav-stars-count" id="star-count"></span>
         </a>
-        <a class="nav-menu-only" href="#install">Self-host</a>
         <a class="nav-menu-only" href="#apps">Apps</a>
       </nav>
       <div class="nav-actions">

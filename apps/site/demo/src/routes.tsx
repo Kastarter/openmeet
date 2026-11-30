@@ -26,6 +26,7 @@ export const routes: DemoRoute[] = [
   { layout: "portal", page: page(() => import("./pages/calendar")), path: "/calendar" },
   { layout: "portal", page: page(() => import("./pages/meetings")), path: "/meetings" },
   { layout: "portal", page: page(() => import("./pages/notes")), path: "/notes" },
+  { layout: "portal", page: page(() => import("./pages/spaces")), path: "/spaces" },
   { layout: "portal", page: page(() => import("./pages/notifications")), path: "/notifications" },
   { layout: "portal", page: page(() => import("./pages/updates")), path: "/updates" },
   { layout: "portal", page: page(() => import("./pages/todos")), path: "/todos" },
