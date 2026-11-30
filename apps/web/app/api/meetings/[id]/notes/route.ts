@@ -9,6 +9,7 @@ import {
 } from "@/lib/enhanced-notes-save";
 import { serializeMeetingNotes } from "@/lib/meeting-detail.mjs";
 import { getMeetingNotesForUser } from "@/lib/meeting-notes";
+import { normalizeTranscriptSegments } from "@/lib/meeting-transcript";
 import { readJsonObjectBody } from "@/lib/route-json";
 
 export const runtime = "nodejs";
@@ -33,7 +34,18 @@ export async function GET(_request: Request, context: RouteContext) {
   const bundle = await getMeetingNotesForUser(user, id);
   if (!bundle) return NextResponse.json({ error: "Meeting not found." }, { status: 404 });
 
-  return NextResponse.json({ notes: serializeMeetingNotes(bundle) }, { headers: NO_STORE_HEADERS });
+  const serialized = serializeMeetingNotes(bundle);
+  const notes = {
+    ...serialized,
+    aiNotes: serialized.aiNotes ? { ...serialized.aiNotes, editedAt: bundle.aiNotes?.editedAt ?? null } : null,
+    // Only the organizer (with a full session) can save edits through PUT.
+    canEdit: user.sessionScope === "full" && bundle.meeting.organizer.id === user.id,
+    transcript: serialized.transcript
+      ? { ...serialized.transcript, segments: normalizeTranscriptSegments(bundle.transcript?.segments) }
+      : null,
+  };
+
+  return NextResponse.json({ notes }, { headers: NO_STORE_HEADERS });
 }
 
 /**
