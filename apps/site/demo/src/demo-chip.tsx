@@ -1,15 +1,26 @@
 // The always-visible "Demo, fake data" chip with Reset. It is the one piece
-// of UI that is not from apps/web.
+// of UI that is not from apps/web. It sits where the app has no controls:
+// top centre on app pages, bottom left in the call room (the dock and the
+// call timer are elsewhere), and a small tab on the right edge on phones.
 
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { resetDemo } from "./mock/reset";
+import { useDemoLocation } from "./router";
 
 export function DemoChip() {
   const [open, setOpen] = useState(false);
+  const { pathname } = useDemoLocation();
+  const inRoom = /^\/m\/[^/]+\/?$/.test(pathname) || pathname.startsWith("/webinar/");
 
   return (
-    <div className="demo-chip" data-open={open || undefined} role="region" aria-label="Demo">
+    <div
+      aria-label="Demo"
+      className="demo-chip"
+      data-open={open || undefined}
+      data-place={inRoom ? "room" : "app"}
+      role="region"
+    >
       <button
         aria-expanded={open}
         className="demo-chip-label"

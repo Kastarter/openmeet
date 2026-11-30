@@ -67,9 +67,20 @@ jobs:
       - name: Test the demo's mock store
         run: npm test --prefix apps/site/demo
 
+      # The demo's page wrappers and shims against the real components.
+      - name: Type check the demo
+        run: NODE_OPTIONS=--max-old-space-size=8192 node_modules/.bin/tsc -p apps/site/demo --noEmit
+
       # Fails if the demo build fails.
       - name: Build the site and the demo
         run: node apps/site/build.mjs
+
+      # Loads dist/demo in Chromium: chat, a thread, meeting notes, joining
+      # and leaving the call, with no console errors or non-static requests.
+      - name: Smoke test the demo
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c apps/site/demo/playwright.config.ts
 
       - name: Upload the Pages artifact
         uses: actions/upload-pages-artifact@v3

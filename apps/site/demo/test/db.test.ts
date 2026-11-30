@@ -147,6 +147,18 @@ test("a storage that throws does not break the demo", () => {
   assert.equal(slice().n, 1);
 });
 
+test("flush writes a pending change at once", () => {
+  const storage = new MemoryStorage();
+  const db = new DemoDb(storage, () => 1, 10_000);
+  const s = db.define("s", () => ({ n: 0 }));
+  s().n = 7;
+  db.commit();
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+  db.flush();
+  assert.equal(JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}").slices.s.n, 7);
+  db.flush();
+});
+
 test("persisting is debounced", async () => {
   const storage = new MemoryStorage();
   let writes = 0;

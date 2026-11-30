@@ -44,6 +44,7 @@ packages/ui/src/       component library source and styles.css (tokens)
 apps/desktop/          Tauri shell
 apps/mobile/           Expo iOS/Android app; own package-lock, not a workspace (apps/mobile/README.md, AGENTS.md)
 apps/site/             openmeet.io: landing page (src/) and docs (docs/**/*.md), built by build.mjs
+apps/site/demo/        openmeet.io/demo: Vite build of apps/web's client components on a mock API (no server)
 docker/messaging/      Rocket.Chat + MongoDB compose
 docker/livekit/        local LiveKit server config + compose (dev only)
 deploy/                production compose stack, Caddyfile, cloud-init (apps/site/docs/self-hosting)
@@ -58,6 +59,7 @@ scripts/               start-all.sh / stop-all.sh for the full local stack; dev-
 - Lint: `npm run lint -w apps/web`.
 - Contract tests are plain `node --test` files in `apps/web/scripts/*.test.mjs`, wired as `test:*` scripts in `apps/web/package.json`. See CONTRIBUTING.md for the service-free set that CI runs.
 - Demo data: `npm run seed:demo -w apps/web -- --base-url=http://localhost:3001` (needs the running app with `OPENMEET_DEV_LOGIN=1`). It creates the fictional Fieldstone workspace (sign in as `maya@example.com`) through the app's API and is safe to rerun. Docs screenshots in `docs/images/` come from it. Load-test data lives under separate people: `OPENMEET_SEED_STRESS=1 node scripts/seed-stress.mjs --base-url=…` (`stress@example.com`; `--cleanup` removes it).
+- The site demo (`apps/site/demo`, docs in `apps/site/docs/project/web-demo.md`) bundles `apps/web` client components and page shells against an in-browser mock API (`src/mock/domains/*`), with shims for `next/*`, server actions, LiveKit and Hocuspocus. A new route, page prop, API response shape or server action in `apps/web` needs the matching wrapper or mock handler there; `window.__demoDebug()` lists unhandled calls. `node apps/site/build.mjs` builds it and fails when it fails.
 - Every schema change needs a Prisma migration. Migrations must be additive and safe to apply before the code that uses them is deployed.
 - In dev, `lib/prisma.ts` and `lib/messaging/identity.ts` rebuild their cached clients when a hot reload brings a new class, so `prisma generate` does not need a dev server restart.
 

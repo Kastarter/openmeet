@@ -109,6 +109,14 @@ export class DemoDb {
     }, this.persistDelayMs);
   }
 
+  /** Writes a pending change now (the page is going away). */
+  flush() {
+    if (!this.persistTimer) return;
+    clearTimeout(this.persistTimer);
+    this.persistTimer = null;
+    this.persist();
+  }
+
   persist() {
     if (!this.storage) return;
     const slices: Record<string, unknown> = { ...(this.loaded?.slices ?? {}) };
@@ -147,6 +155,11 @@ function browserStorage(): StorageLike | null {
 }
 
 export const db = new DemoDb(browserStorage());
+
+// A reload right after a change must not lose it to the persist debounce.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => db.flush());
+}
 
 let idCounter = 0;
 /** Short unique ids for rows created in the browser. */

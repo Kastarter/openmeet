@@ -1,0 +1,35 @@
+{
+  // Type check for the demo: its wrappers, shims and mock domains against the
+  // real apps/web components they render. Same aliases as vite.config.ts.
+  //   npx tsc -p apps/site/demo --noEmit
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "types": ["node"],
+    "typeRoots": ["../../../node_modules/@types"],
+    "paths": {
+      "@/*": ["../../web/*"],
+      "@demo/*": ["./src/*"],
+      "next/navigation": ["./src/shims/next-navigation.ts"],
+      "next/link": ["./src/shims/next-link.tsx"],
+      "next/image": ["./src/shims/next-image.tsx"],
+      "next/dynamic": ["./src/shims/next-dynamic.tsx"],
+      "livekit-client": ["./src/shims/livekit-client.ts"],
+      "@livekit/components-react": ["./src/shims/livekit-components-react.tsx"],
+      "@hocuspocus/provider": ["./src/shims/hocuspocus-provider.ts"],
+      "@openmeet/ui": ["../../../packages/ui/src/index.ts"]
+    }
+  },
+  "include": ["src", "vite.config.ts", "e2e", "playwright.config.ts"]
+}
