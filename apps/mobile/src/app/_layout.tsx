@@ -128,6 +128,11 @@ function RootNavigator() {
           <Stack.Screen name="spaces/index" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Spaces" }} />
           <Stack.Screen name="spaces/[meetingId]" options={{ title: "" }} />
           <Stack.Screen name="spaces/item" options={{ title: "" }} />
+          <Stack.Screen name="updates" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Updates" }} />
+          <Stack.Screen name="contacts" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Contacts" }} />
+          <Stack.Screen name="recordings" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Recordings" }} />
+          <Stack.Screen name="webinars" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Webinars" }} />
+          <Stack.Screen name="todos" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "To-dos" }} />
           <Stack.Screen name="settings/profile" options={{ presentation: "modal", title: "Edit profile" }} />
           <Stack.Screen name="settings/time-zone" options={{ title: "Time zone" }} />
           <Stack.Screen name="settings/notifications" options={{ title: "Notifications" }} />

@@ -87,10 +87,12 @@ export interface SearchFieldProps extends Omit<TextInputProps, "style" | "onChan
 }
 
 /** In-content search box with a clear button. Native header search (`headerSearchBarOptions`) is preferred on list screens. */
-export function SearchField({ onChangeText, placeholder = "Search", value, ...rest }: SearchFieldProps) {
+export function SearchField({ onBlur, onChangeText, onFocus, placeholder = "Search", value, ...rest }: SearchFieldProps) {
   const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
+  // Web look: card fill, 1px border, 8px radius, so it reads on grouped and plain backgrounds alike.
   return (
-    <View style={[styles.search, { backgroundColor: colors.inputBackground }]}>
+    <View style={[styles.search, { backgroundColor: colors.surface, borderColor: focused ? colors.borderStrong : colors.border }]}>
       <Icon color={colors.textTertiary} name={icons.search} size={15} weight="medium" />
       <TextInput
         accessibilityLabel={placeholder}
@@ -99,7 +101,15 @@ export function SearchField({ onChangeText, placeholder = "Search", value, ...re
         clearButtonMode="never"
         enterKeyHint="search"
         maxFontSizeMultiplier={1.6}
+        onBlur={(event) => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
         onChangeText={onChangeText}
+        onFocus={(event) => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
         placeholder={placeholder}
         placeholderTextColor={colors.placeholder}
         returnKeyType="search"
@@ -138,6 +148,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderCurve: "continuous",
     borderRadius: radius.sm,
+    borderWidth: 1,
     flexDirection: "row",
     gap: space.sm - 2,
     height: 38,
