@@ -1,37 +1,19 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requireCurrentUser } from "@/lib/auth";
+import { revalidateActionItemSurfaces } from "@/lib/action-item-revalidation";
 import {
   createManualActionItemForVisibleMeeting,
-  findVisibleActionItem,
-  sanitizeActionItemInput,
-  serializeActionItem,
+  deleteVisibleActionItem,
   setVisibleActionItemDone,
+  updateVisibleActionItem,
 } from "@/lib/action-items";
-import { prisma } from "@/lib/prisma";
-import {
-  deleteSearchDocumentBestEffort,
-  projectActionItemSearchDocumentBestEffort,
-} from "@/lib/search/projection";
 
 interface SaveActionItemInput {
   due?: string | null;
   meetingId: string;
   owner?: string | null;
   text: string;
-}
-
-function revalidateActionItemSurfaces(slug?: string) {
-  revalidatePath("/");
-  revalidatePath("/meetings");
-  revalidatePath("/notes");
-  revalidatePath("/todos");
-
-  if (slug) {
-    revalidatePath(`/m/${slug}`);
-    revalidatePath(`/m/${slug}/notes`);
-  }
 }
 
 export async function createActionItemAction(input: SaveActionItemInput) {
@@ -52,53 +34,15 @@ export async function updateActionItemAction(
   input: Omit<SaveActionItemInput, "meetingId">,
 ) {
   const user = await requireCurrentUser();
-  const actionItem = await findVisibleActionItem(user, actionItemId);
+  const saved = await updateVisibleActionItem(user, actionItemId, input);
 
-  if (!actionItem) {
+  if (!saved) {
     throw new Error("Action item not found.");
   }
 
-  const item = sanitizeActionItemInput({
-    due: input.due,
-    owner: input.owner,
-    text: typeof input.text === "string" ? input.text : "",
-  });
-  const savedItem = await prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actionItem.meetingId}))::text`;
+  revalidateActionItemSurfaces(saved.meetingSlug);
 
-    const duplicate = await transaction.actionItem.findUnique({
-      select: { id: true },
-      where: {
-        meetingId_normalizedText: {
-          meetingId: actionItem.meetingId,
-          normalizedText: item.normalizedText,
-        },
-      },
-    });
-
-    if (duplicate && duplicate.id !== actionItem.id) {
-      throw new Error("This action item already exists for the meeting.");
-    }
-
-    const saved = await transaction.actionItem.update({
-      data: {
-        dismissedAt: null,
-        due: item.due,
-        normalizedText: item.normalizedText,
-        owner: item.owner,
-        source: "manual",
-        text: item.text,
-        userEditedAt: new Date(),
-      },
-      where: { id: actionItem.id },
-    });
-    await projectActionItemSearchDocumentBestEffort(transaction, saved.id);
-    return saved;
-  });
-
-  revalidateActionItemSurfaces(actionItem.meeting.slug);
-
-  return serializeActionItem(savedItem);
+  return saved.item;
 }
 
 export async function toggleActionItemAction(actionItemId: string, done: boolean) {
@@ -116,31 +60,13 @@ export async function toggleActionItemAction(actionItemId: string, done: boolean
 
 export async function deleteActionItemAction(actionItemId: string) {
   const user = await requireCurrentUser();
-  const actionItem = await findVisibleActionItem(user, actionItemId);
+  const deleted = await deleteVisibleActionItem(user, actionItemId);
 
-  if (!actionItem) {
+  if (!deleted) {
     throw new Error("Action item not found.");
   }
 
-  await prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actionItem.meetingId}))::text`;
+  revalidateActionItemSurfaces(deleted.meetingSlug);
 
-    if (actionItem.sourceHash) {
-      await transaction.actionItem.update({
-        data: { dismissedAt: new Date() },
-        where: { id: actionItem.id },
-      });
-      await projectActionItemSearchDocumentBestEffort(transaction, actionItem.id);
-      return;
-    }
-
-    await transaction.actionItem.delete({
-      where: { id: actionItem.id },
-    });
-    await deleteSearchDocumentBestEffort(transaction, "action_item", actionItem.id);
-  });
-
-  revalidateActionItemSurfaces(actionItem.meeting.slug);
-
-  return { id: actionItem.id };
+  return { id: deleted.id };
 }

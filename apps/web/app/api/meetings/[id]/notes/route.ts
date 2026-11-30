@@ -1,7 +1,15 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import {
+  EnhancedNotesSaveError,
+  enhancedNotesRevalidationPaths,
+  MAX_ENHANCED_NOTES_LENGTH,
+  saveEnhancedNotesForUser,
+} from "@/lib/enhanced-notes-save";
 import { serializeMeetingNotes } from "@/lib/meeting-detail.mjs";
 import { getMeetingNotesForUser } from "@/lib/meeting-notes";
+import { readJsonObjectBody } from "@/lib/route-json";
 
 export const runtime = "nodejs";
 
@@ -26,4 +34,56 @@ export async function GET(_request: Request, context: RouteContext) {
   if (!bundle) return NextResponse.json({ error: "Meeting not found." }, { status: 404 });
 
   return NextResponse.json({ notes: serializeMeetingNotes(bundle) }, { headers: NO_STORE_HEADERS });
+}
+
+/**
+ * Saves the organizer's edit of the AI notes (same as saveEnhancedNotesAction).
+ * Body: { contentMd: string, expectedVersion: number } where expectedVersion
+ * is the AI notes version the edit started from. A stale version answers 409
+ * with { conflict: true, ok: false, message }.
+ */
+export async function PUT(request: Request, context: RouteContext) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (user.sessionScope !== "full") {
+    return NextResponse.json({ error: "Full portal access is required." }, { status: 403 });
+  }
+
+  const body = await readJsonObjectBody(request);
+  if (
+    !body ||
+    typeof body.contentMd !== "string" ||
+    body.contentMd.length > MAX_ENHANCED_NOTES_LENGTH ||
+    typeof body.expectedVersion !== "number" ||
+    !Number.isSafeInteger(body.expectedVersion) ||
+    body.expectedVersion < 0
+  ) {
+    return NextResponse.json(
+      {
+        error: `Send JSON with contentMd (string up to ${MAX_ENHANCED_NOTES_LENGTH} characters) and expectedVersion (non-negative integer).`,
+      },
+      { status: 400 },
+    );
+  }
+
+  const { id } = await context.params;
+
+  try {
+    const { meetingSlug, result } = await saveEnhancedNotesForUser(user, {
+      contentMd: body.contentMd,
+      expectedVersion: body.expectedVersion,
+      meetingId: id,
+    });
+
+    if (meetingSlug) {
+      for (const path of enhancedNotesRevalidationPaths(meetingSlug)) revalidatePath(path);
+    }
+
+    return NextResponse.json(result, { headers: NO_STORE_HEADERS, status: result.ok ? 200 : 409 });
+  } catch (error) {
+    if (error instanceof EnhancedNotesSaveError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
 }
