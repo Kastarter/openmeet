@@ -1,6 +1,6 @@
 // next/dynamic for the demo: React.lazy with the optional loading element.
 
-import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { lazy, Suspense, type Attributes, type ComponentType, type ReactNode } from "react";
 
 type Loader<P> = () => Promise<ComponentType<P> | { default: ComponentType<P> }>;
 
@@ -15,7 +15,7 @@ export default function dynamic<P extends object>(
   function DynamicComponent(props: P) {
     return (
       <Suspense fallback={options.loading ? options.loading() : null}>
-        <Lazy {...(props as P & JSX.IntrinsicAttributes)} />
+        <Lazy {...(props as P & Attributes)} />
       </Suspense>
     );
   }

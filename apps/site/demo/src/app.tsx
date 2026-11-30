@@ -15,7 +15,7 @@ import { THEME_STORAGE_KEY } from "./theme";
 
 const OpenMeetThemeProvider = ThemeProvider as unknown as (props: {
   children: ReactNode;
-  defaultTheme?: "light" | "dark";
+  defaultTheme?: "light" | "dark" | "system";
   storageKey?: string;
 }) => ReactElement;
 
@@ -69,7 +69,9 @@ function Routes() {
   const refreshVersion = useRefreshVersion();
   const matched = matchPath(location.pathname);
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const user = useMemo(() => currentUser(), []);
+  // Re-read on router.refresh(), like the server layout does, so a saved
+  // name or photo shows in the sidebar.
+  const user = useMemo(() => currentUser(), [refreshVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     document.documentElement.dataset.demoPath = location.pathname;

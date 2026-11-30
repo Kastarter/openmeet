@@ -212,9 +212,16 @@ function installMediaUrls() {
 
 function installDevices() {
   const denied = () => Promise.reject(new DOMException("Camera and microphone are off in the demo.", "NotAllowedError"));
+  // The microphone "works" without a device: an empty stream, so the pre-join
+  // screen reads it as allowed (no permission banner) and captures nothing. A
+  // camera is never available.
+  const userMedia = (constraints?: MediaStreamConstraints) =>
+    constraints?.audio
+      ? Promise.resolve(new MediaStream())
+      : Promise.reject(new DOMException("There is no camera in the demo.", "NotFoundError"));
   const devices = navigator.mediaDevices;
   if (devices) {
-    Object.defineProperty(devices, "getUserMedia", { configurable: true, value: denied });
+    Object.defineProperty(devices, "getUserMedia", { configurable: true, value: userMedia });
     Object.defineProperty(devices, "getDisplayMedia", { configurable: true, value: denied });
     Object.defineProperty(devices, "enumerateDevices", {
       configurable: true,
@@ -229,7 +236,10 @@ function installDevices() {
     const realQuery = navigator.permissions.query.bind(navigator.permissions);
     navigator.permissions.query = (async (descriptor: PermissionDescriptor) => {
       if (["camera", "microphone", "notifications"].includes(descriptor.name)) {
-        return Object.assign(new EventTarget(), { name: descriptor.name, onchange: null, state: "prompt" }) as PermissionStatus;
+        // Nothing is ever asked for; camera and microphone read as allowed so
+        // the call screens do not show a "blocked" banner.
+        const state = descriptor.name === "notifications" ? "prompt" : "granted";
+        return Object.assign(new EventTarget(), { name: descriptor.name, onchange: null, state }) as PermissionStatus;
       }
       return realQuery(descriptor);
     }) as typeof navigator.permissions.query;
@@ -302,6 +312,28 @@ function installNavigation() {
       }
       event.preventDefault();
       navigate(appPath);
+    },
+    true,
+  );
+
+  // Plain GET forms with an app path (the admin member search) would load a
+  // real page; route them through the hash router instead.
+  document.addEventListener(
+    "submit",
+    (event) => {
+      const form = event.target as HTMLFormElement | null;
+      if (!form || event.defaultPrevented || (form.method || "get").toLowerCase() !== "get") return;
+      const action = form.getAttribute("action");
+      if (!action || action.startsWith("javascript:")) return;
+      const appPath = toAppPath(action);
+      if (appPath === null) return;
+      event.preventDefault();
+      const query = new URLSearchParams();
+      for (const [key, value] of new FormData(form, (event as SubmitEvent).submitter)) {
+        if (typeof value === "string") query.append(key, value);
+      }
+      const search = query.toString();
+      navigate(`${appPath.split("?")[0]}${search ? `?${search}` : ""}`);
     },
     true,
   );

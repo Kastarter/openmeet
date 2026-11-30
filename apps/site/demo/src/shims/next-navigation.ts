@@ -31,7 +31,7 @@ export function useSelectedLayoutSegments() {
 const router = {
   back: () => window.history.back(),
   forward: () => window.history.forward(),
-  prefetch: () => undefined,
+  prefetch: (_href: string, _options?: unknown) => undefined,
   push: (href: string, options?: { scroll?: boolean }) => navigate(href, options),
   refresh: () => refreshPage(),
   replace: (href: string, options?: { scroll?: boolean }) => navigate(href, { ...options, replace: true }),

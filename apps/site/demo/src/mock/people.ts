@@ -2,6 +2,8 @@
 // so the demo, the docs screenshots and the mobile app tell one story.
 // The visitor is signed in as Maya Chen.
 
+import { call } from "./services";
+
 export interface DemoPerson {
   department: string;
   email: string;
@@ -78,6 +80,12 @@ export function firstName(person: Pick<DemoPerson, "name">) {
 
 /** The signed-in user as `requireCurrentUser()` returns it (lib/auth.ts CurrentUser). */
 export function currentUser() {
+  // Settings and Profile saves (src/mock/domains/profile.ts) override these.
+  const overrides = call<Partial<ReturnType<typeof baseCurrentUser>>>("account.userOverrides") ?? {};
+  return { ...baseCurrentUser(), ...overrides };
+}
+
+function baseCurrentUser() {
   return {
     aiNotesDefaultEnabled: true,
     defaultNotesTemplate: "general",

@@ -1,6 +1,6 @@
-// Placeholder until this page's wrapper is written.
-import { PendingPage } from "./pending";
+// /support: SupportContent is the page body (a client component).
+import { SupportContent } from "@/app/support/support-content";
 
-export default function Page() {
-  return <PendingPage name="support" />;
+export default function SupportPage() {
+  return <SupportContent />;
 }

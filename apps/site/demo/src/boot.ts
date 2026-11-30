@@ -5,9 +5,11 @@ import { installDemoRuntime, blockedRequests } from "./mock/install";
 import { unhandled } from "./mock/http";
 import { missingActions } from "./mock/actions";
 import { applyThemeFromQuery } from "./theme";
+import { normalizeAddress } from "./router";
 
 installDemoRuntime();
 applyThemeFromQuery();
+normalizeAddress();
 
 // For the smoke test and scripts/shot.mjs: what the demo could not serve.
 (window as unknown as { __demoDebug: () => unknown }).__demoDebug = () => ({

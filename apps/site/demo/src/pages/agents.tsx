@@ -1,6 +1,7 @@
-// Placeholder until this page's wrapper is written.
-import { PendingPage } from "./pending";
+// /agents: the server page only checks the session and renders the directory,
+// which loads agents from /api/agents (src/mock/domains/agents.ts).
+import { AgentsDirectory } from "@/components/agents/agents-directory";
 
-export default function Page() {
-  return <PendingPage name="agents" />;
+export default function AgentsPage() {
+  return <AgentsDirectory />;
 }

@@ -26,8 +26,55 @@ function emit() {
   listeners.forEach((listener) => listener());
 }
 
+const demoPathname = typeof window === "undefined" ? "/demo/" : window.location.pathname;
+
+/**
+ * The real address for an app path. The app's query is mirrored before the
+ * hash (/demo/?room=x#/chat?room=x), because some components read
+ * window.location.search directly (chat picks its room from it on popstate).
+ */
+function realUrl(appPath: string) {
+  const url = new URL(appPath.startsWith("/") ? appPath : `/${appPath}`, "https://demo.invalid");
+  return `${demoPathname}${url.search}#${url.pathname}${url.search}${url.hash}`;
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("hashchange", emit);
+  window.addEventListener("popstate", emit);
+
+  // Some components write the URL themselves (chat's ?room=, Spaces' ?item=)
+  // with history.pushState/replaceState and an app path like "/chat?room=x",
+  // or with window.location.pathname plus a new query. Keep those inside the
+  // hash route, so the demo's own address never changes.
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = window.history[method].bind(window.history);
+    window.history[method] = (state: unknown, unused: string, url?: string | URL | null) => {
+      if (url == null) return original(state, unused, url);
+      let resolved: URL;
+      try {
+        resolved = new URL(String(url), window.location.href);
+      } catch {
+        return original(state, unused, url);
+      }
+      if (resolved.origin !== window.location.origin) return original(state, unused, url);
+      const appPath =
+        resolved.pathname !== demoPathname
+          ? `${resolved.pathname}${resolved.search}${resolved.hash}`
+          : resolved.hash.startsWith("#/")
+            ? resolved.hash.slice(1)
+            : `${current.pathname}${resolved.search}${resolved.hash}`;
+      original(state, unused, realUrl(appPath));
+      emit();
+    };
+  }
+}
+
+/** Rewrites the first address into the mirrored form. boot.ts calls it after reading ?theme=. */
+export function normalizeAddress() {
+  const target = realUrl(current.href);
+  if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== target) {
+    window.history.replaceState(window.history.state, "", target);
+  }
 }
 
 export function getLocation() {
@@ -75,7 +122,7 @@ export function navigate(href: string, options: { replace?: boolean; scroll?: bo
     window.open(href, "_blank", "noopener,noreferrer");
     return;
   }
-  const target = `${window.location.pathname}${window.location.search}#${appPath}`;
+  const target = realUrl(appPath);
   if (options.replace) window.history.replaceState(window.history.state, "", target);
   else window.history.pushState(window.history.state, "", target);
   emit();

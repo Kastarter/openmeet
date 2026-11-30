@@ -1,6 +1,8 @@
-// Placeholder until this page's wrapper is written.
-import { PendingPage } from "./pending";
+// app/(portal)/notes/page.tsx.
 
-export default function Page() {
-  return <PendingPage name="notes" />;
+import { NotesShell } from "@/components/notes-shell";
+import { notesMeetingSummaries } from "../mock/domains/meetings-shapes";
+
+export default function NotesPage() {
+  return <NotesShell meetings={notesMeetingSummaries()} />;
 }

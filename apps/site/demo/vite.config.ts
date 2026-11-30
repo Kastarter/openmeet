@@ -62,6 +62,27 @@ function serverActionStubs(): Plugin {
   };
 }
 
+/**
+ * pdf.js workers: apps/web writes `new URL("pdfjs-dist/build/pdf.worker.min.mjs",
+ * import.meta.url)`, which webpack resolves as a package path but Vite does
+ * not. Import the worker as an emitted asset URL instead.
+ */
+function pdfWorkerUrl(): Plugin {
+  const needle = /new URL\(\s*["']pdfjs-dist\/build\/pdf\.worker\.min\.mjs["']\s*,\s*import\.meta\.url\s*\)/g;
+  return {
+    enforce: "pre",
+    name: "openmeet-demo-pdf-worker",
+    transform(code, id) {
+      if (!id.startsWith(webDir) || !needle.test(code)) return null;
+      needle.lastIndex = 0;
+      return {
+        code: `import __openmeetPdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";\n${code.replace(needle, "new URL(__openmeetPdfWorkerUrl, import.meta.url)")}`,
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig({
   base: "/demo/",
   build: {
@@ -83,7 +104,7 @@ export default defineConfig({
   define: {
     "process.env": JSON.stringify({ NODE_ENV: "production" }),
   },
-  plugins: [serverActionStubs(), react()],
+  plugins: [serverActionStubs(), pdfWorkerUrl(), react()],
   resolve: {
     alias: [
       { find: /^@\/(.*)$/, replacement: `${webDir}/$1` },
