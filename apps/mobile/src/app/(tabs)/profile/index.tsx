@@ -6,7 +6,6 @@ import type { Presence } from "@/lib/api";
 import { useAuthImage } from "@/lib/auth-image";
 import type { ThemePreference } from "@/lib/preferences";
 import { usePush } from "@/lib/push/push-provider";
-import { useActionItems } from "@/lib/queries/action-items";
 import { PRESENCE_LABEL, usePreferencesQuery, useProfileQuery, useSetStatus, useStatusQuery } from "@/lib/queries/profile";
 import { useSession } from "@/lib/session";
 import { useThemePreference } from "@/lib/theme-preference";
@@ -37,7 +36,6 @@ const THEMES: { label: string; value: ThemePreference }[] = [
 
 export default function YouScreen() {
   const { colors } = useTheme();
-  const todos = useActionItems();
   const largeText = useLargeText();
   const { serverUrl, signOut, state } = useSession();
   const { preference, setPreference } = useThemePreference();
@@ -179,47 +177,11 @@ export default function YouScreen() {
         />
         <ListRow
           chevron
-          leading={<ListRowIcon tint="green" icon={{ android: "checklist", ios: "checklist" }} />}
-          onPress={() => router.push("/todos")}
-          testID="open-todos"
-          title="To-dos"
-          value={todos.data ? `${todos.data.items.filter((item) => !item.done).length} open` : undefined}
-        />
-        <ListRow
-          chevron
+          last
           leading={<ListRowIcon tint="orange" icon={{ android: "dashboard", ios: "square.grid.2x2.fill" }} />}
           onPress={() => router.push("/spaces")}
           testID="open-spaces"
           title="Spaces"
-        />
-        <ListRow
-          chevron
-          leading={<ListRowIcon tint="blue" icon={{ android: "home", ios: "house.fill" }} />}
-          onPress={() => router.push("/updates")}
-          testID="open-updates"
-          title="Updates"
-        />
-        <ListRow
-          chevron
-          leading={<ListRowIcon tint="indigo" icon={{ android: "contacts", ios: "person.2.fill" }} />}
-          onPress={() => router.push("/contacts")}
-          testID="open-contacts"
-          title="Contacts"
-        />
-        <ListRow
-          chevron
-          leading={<ListRowIcon tint="red" icon={{ android: "videocam", ios: "play.rectangle.fill" }} />}
-          onPress={() => router.push("/recordings")}
-          testID="open-recordings"
-          title="Recordings"
-        />
-        <ListRow
-          chevron
-          last
-          leading={<ListRowIcon tint="purple" icon={{ android: "podcasts", ios: "person.3.sequence.fill" }} />}
-          onPress={() => router.push("/webinars")}
-          testID="open-webinars"
-          title="Webinars"
         />
       </ListSection>
 

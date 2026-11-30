@@ -1,14 +1,30 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
-import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from "react-native-gesture-handler/ReanimatedSwipeable";
 import { PushPrompt } from "@/components/push-prompt";
-import { ACTIVITY_FILTERS, groupActivityByDay, unreadIn, type ActivityFilter } from "@/lib/activity";
-import { describeError, type CalendarEvent, type NotificationItem } from "@/lib/api";
+import { UpdatesView } from "@/components/updates/updates-view";
+import {
+  ACTIVITY_FILTERS,
+  groupActivityByDay,
+  unreadIn,
+  type ActivityFilter,
+} from "@/lib/activity";
+import {
+  describeError,
+  type CalendarEvent,
+  type NotificationItem,
+} from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { hrefForPush, pushDataFromNotification } from "@/lib/push/deep-link";
-import { useMarkNotificationsRead, useNotificationsQuery } from "@/lib/queries/notifications";
+import {
+  useMarkNotificationsRead,
+  useNotificationsQuery,
+} from "@/lib/queries/notifications";
+import { useUpdatesQuery } from "@/lib/queries/updates";
 import { queryKeys } from "@/lib/query/keys";
 import {
   Dot,
@@ -25,6 +41,7 @@ import {
   Pressable,
   radius,
   SectionHeader,
+  SectionTabs,
   SegmentedControl,
   space,
   Text,
@@ -45,21 +62,46 @@ const TYPE_ICON: Record<string, IconName> = {
 const FALLBACK_ICON: IconName = { android: "notifications", ios: "bell.fill" };
 
 const EMPTY_COPY: Record<ActivityFilter, { message: string; title: string }> = {
-  all: { message: "Mentions, calls, meeting invites and AI notes show up here.", title: "You're all caught up" },
-  calls: { message: "Calls to you from a direct message, and people joining your meetings, show up here.", title: "No calls" },
-  meetings: { message: "Invites, reminders and AI notes for your meetings show up here.", title: "No meeting updates" },
-  mentions: { message: "When someone @mentions you in a conversation, it shows up here.", title: "No mentions" },
+  all: {
+    message: "Mentions, calls, meeting invites and AI notes show up here.",
+    title: "You're all caught up",
+  },
+  calls: {
+    message:
+      "Calls to you from a direct message, and people joining your meetings, show up here.",
+    title: "No calls",
+  },
+  meetings: {
+    message: "Invites, reminders and AI notes for your meetings show up here.",
+    title: "No meeting updates",
+  },
+  mentions: {
+    message: "When someone @mentions you in a conversation, it shows up here.",
+    title: "No mentions",
+  },
 };
+
+type ActivityView = "activity" | "updates";
 
 export default function ActivityScreen() {
   const { colors } = useTheme();
+  const params = useLocalSearchParams<{ view?: string }>();
+  const view: ActivityView = params.view === "updates" ? "updates" : "activity";
+  const updates = useUpdatesQuery();
+  const updateCount = updates.data?.cards.length ?? 0;
   const queryClient = useQueryClient();
   const notifications = useNotificationsQuery();
   const markRead = useMarkNotificationsRead();
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<ActivityFilter>("all");
-  const items = useMemo(() => notifications.data?.notifications ?? [], [notifications.data]);
-  const sections = useMemo(() => groupActivityByDay(items, filter), [filter, items]);
+  const items = useMemo(
+    () => notifications.data?.notifications ?? [],
+    [notifications.data],
+  );
+  const sections = useMemo(
+    () => groupActivityByDay(items, filter),
+    [filter, items],
+  );
   const unread = unreadIn(items, filter);
 
   const refresh = useCallback(async () => {
@@ -78,13 +120,19 @@ export default function ActivityScreen() {
     (item: NotificationItem) => {
       read(item);
       const eventIdFor = (meetingId: string) => {
-        for (const [, events] of queryClient.getQueriesData<CalendarEvent[]>({ queryKey: queryKeys.calendar.all })) {
-          const match = events?.find((event) => event.extendedProps.meetingId === meetingId);
+        for (const [, events] of queryClient.getQueriesData<CalendarEvent[]>({
+          queryKey: queryKeys.calendar.all,
+        })) {
+          const match = events?.find(
+            (event) => event.extendedProps.meetingId === meetingId,
+          );
           if (match) return match.id;
         }
         return null;
       };
-      const href = hrefForPush(pushDataFromNotification(item), { calendarEventIdForMeeting: eventIdFor });
+      const href = hrefForPush(pushDataFromNotification(item), {
+        calendarEventIdForMeeting: eventIdFor,
+      });
       // A row that only points back at Activity (calendar-only reminders) just turns read.
       if (href !== "/(tabs)/activity") router.push(href);
     },
@@ -93,17 +141,67 @@ export default function ActivityScreen() {
 
   const markAll = useCallback(() => {
     haptics.success();
-    const ids = filter === "all" ? "all" : items.filter((item) => !item.readAt && sections.some((section) => section.data.includes(item))).map((item) => item.id);
-    if (ids === "all" || ids.length) markRead.mutate(ids === "all" ? "all" : ids.slice(0, 100));
+    const ids =
+      filter === "all"
+        ? "all"
+        : items
+            .filter(
+              (item) =>
+                !item.readAt &&
+                sections.some((section) => section.data.includes(item)),
+            )
+            .map((item) => item.id);
+    if (ids === "all" || ids.length)
+      markRead.mutate(ids === "all" ? "all" : ids.slice(0, 100));
   }, [filter, items, markRead, sections]);
+
+  const sectionTabs = (
+    <View style={styles.sections}>
+      <SectionTabs<ActivityView>
+        accessibilityLabel="Activity sections"
+        onChange={(next) => router.setParams({ view: next })}
+        options={[
+          { label: "Activity", value: "activity" },
+          {
+            badge: updateCount || undefined,
+            label: "Updates",
+            value: "updates",
+          },
+        ]}
+        testID="activity-sections"
+        value={view}
+      />
+    </View>
+  );
+
+  if (view === "updates") {
+    return (
+      <>
+        <Stack.Screen options={{ headerRight: () => null }} />
+        <UpdatesView header={sectionTabs} />
+      </>
+    );
+  }
 
   const listEmpty = notifications.isPending ? (
     <ListSkeleton avatar={36} rows={8} square />
   ) : notifications.isError && !notifications.data ? (
-    <ErrorState message={describeError(notifications.error)} onRetry={() => void notifications.refetch()} retrying={notifications.isFetching} title="Couldn't load activity" />
+    <ErrorState
+      message={describeError(notifications.error)}
+      onRetry={() => void notifications.refetch()}
+      retrying={notifications.isFetching}
+      title="Couldn't load activity"
+    />
   ) : (
     <EmptyState
-      action={filter === "all" ? { label: "Go to Chat", onPress: () => router.navigate("/(tabs)/chat") } : { label: "Show everything", onPress: () => setFilter("all") }}
+      action={
+        filter === "all"
+          ? {
+              label: "Go to Chat",
+              onPress: () => router.navigate("/(tabs)/chat"),
+            }
+          : { label: "Show everything", onPress: () => setFilter("all") }
+      }
       icon={icons.bell}
       message={EMPTY_COPY[filter].message}
       title={EMPTY_COPY[filter].title}
@@ -116,7 +214,13 @@ export default function ActivityScreen() {
         options={{
           headerRight: () =>
             unread > 0 ? (
-              <HeaderTextButton accessibilityLabel="Mark all as read" label="Mark all read" onPress={markAll} strong testID="mark-all-read" />
+              <HeaderTextButton
+                accessibilityLabel="Mark all as read"
+                label="Mark all read"
+                onPress={markAll}
+                strong
+                testID="mark-all-read"
+              />
             ) : null,
         }}
       />
@@ -126,20 +230,38 @@ export default function ActivityScreen() {
         ListEmptyComponent={listEmpty}
         ListHeaderComponent={
           <View>
+            {sectionTabs}
             <PushPrompt />
             {items.length > 0 || filter !== "all" ? (
               <View style={styles.filters}>
-                <SegmentedControl accessibilityLabel="Show" onChange={setFilter} options={ACTIVITY_FILTERS} value={filter} />
+                <SegmentedControl
+                  accessibilityLabel="Show"
+                  onChange={setFilter}
+                  options={ACTIVITY_FILTERS}
+                  value={filter}
+                />
               </View>
             ) : null}
           </View>
         }
-        refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
+        refreshControl={
+          <RefreshControl onRefresh={refresh} refreshing={refreshing} />
+        }
         renderItem={({ index, item, section }) => (
-          <ActivityRow item={item} last={index === section.data.length - 1} onOpen={open} onRead={read} />
+          <ActivityRow
+            item={item}
+            last={index === section.data.length - 1}
+            onOpen={open}
+            onRead={read}
+          />
         )}
         renderSectionHeader={({ section }) => (
-          <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
+          <View
+            style={[
+              styles.sectionHeader,
+              { backgroundColor: colors.background },
+            ]}
+          >
             <SectionHeader title={section.title} />
           </View>
         )}
@@ -170,7 +292,9 @@ const ActivityRow = memo(function ActivityRow({
 
   const row = (
     <Pressable
-      accessibilityActions={unread ? [{ label: "Mark as read", name: "markRead" }] : undefined}
+      accessibilityActions={
+        unread ? [{ label: "Mark as read", name: "markRead" }] : undefined
+      }
       accessibilityHint="Opens it"
       accessibilityLabel={`${unread ? "Unread. " : ""}${item.title}. ${item.body}. ${when}`}
       accessibilityRole="button"
@@ -182,12 +306,36 @@ const ActivityRow = memo(function ActivityRow({
       style={[styles.row, { backgroundColor: colors.background }]}
       testID={`activity-row-${item.id}`}
     >
-      <View style={[styles.iconTile, { backgroundColor: unread ? colors.accentSoft : colors.surfaceRaised }]}>
-        <Icon color={unread ? colors.accentText : colors.textSecondary} name={TYPE_ICON[item.type] ?? FALLBACK_ICON} size={17} />
+      <View
+        style={[
+          styles.iconTile,
+          {
+            backgroundColor: unread ? colors.accentSoft : colors.surfaceRaised,
+          },
+        ]}
+      >
+        <Icon
+          color={unread ? colors.accentText : colors.textSecondary}
+          name={TYPE_ICON[item.type] ?? FALLBACK_ICON}
+          size={17}
+        />
       </View>
-      <View style={[styles.body, !last && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
+      <View
+        style={[
+          styles.body,
+          !last && {
+            borderBottomColor: colors.separator,
+            borderBottomWidth: hairline,
+          },
+        ]}
+      >
         <View style={styles.top}>
-          <Text numberOfLines={2} style={styles.flex} tone={unread ? "primary" : "secondary"} variant={unread ? "headline" : "body"}>
+          <Text
+            numberOfLines={2}
+            style={styles.flex}
+            tone={unread ? "primary" : "secondary"}
+            variant={unread ? "headline" : "body"}
+          >
             {item.title}
           </Text>
           <Text tabular tone="tertiary" variant="footnote">
@@ -196,7 +344,11 @@ const ActivityRow = memo(function ActivityRow({
           <View style={styles.dotSlot}>{unread ? <Dot /> : null}</View>
         </View>
         {item.body ? (
-          <Text numberOfLines={2} tone={unread ? "secondary" : "tertiary"} variant="subhead">
+          <Text
+            numberOfLines={2}
+            tone={unread ? "secondary" : "tertiary"}
+            variant="subhead"
+          >
             {item.body}
           </Text>
         ) : null}
@@ -217,7 +369,11 @@ const ActivityRow = memo(function ActivityRow({
       ref={swipeable}
       renderRightActions={() => (
         <View style={[styles.swipeAction, { backgroundColor: colors.info }]}>
-          <Icon color={colors.onAccent} name={{ android: "mark_email_read", ios: "envelope.open.fill" }} size={20} />
+          <Icon
+            color={colors.onAccent}
+            name={{ android: "mark_email_read", ios: "envelope.open.fill" }}
+            size={20}
+          />
           <Text color={colors.onAccent} variant="footnoteStrong">
             Read
           </Text>
@@ -233,7 +389,11 @@ const ActivityRow = memo(function ActivityRow({
 const styles = StyleSheet.create({
   body: { flex: 1, gap: 3, paddingRight: gutter, paddingVertical: space.md },
   dotSlot: { alignItems: "center", justifyContent: "center", width: 8 },
-  filters: { paddingBottom: space.sm, paddingHorizontal: gutter, paddingTop: space.xs },
+  filters: {
+    paddingBottom: space.sm,
+    paddingHorizontal: gutter,
+    paddingTop: space.xs,
+  },
   flex: { flex: 1 },
   iconTile: {
     alignItems: "center",
@@ -247,6 +407,12 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: "row", gap: space.md, paddingLeft: gutter },
   sectionHeader: { paddingTop: space.lg },
-  swipeAction: { alignItems: "center", gap: 2, justifyContent: "center", width: 88 },
+  sections: { paddingBottom: space.xs, paddingTop: space.xs },
+  swipeAction: {
+    alignItems: "center",
+    gap: 2,
+    justifyContent: "center",
+    width: 88,
+  },
   top: { alignItems: "center", flexDirection: "row", gap: space.sm },
 });

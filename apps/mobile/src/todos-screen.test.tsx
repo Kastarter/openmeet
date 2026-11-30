@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
-import TodosScreen from "@/app/todos";
+import { TodosView } from "@/components/todos/todos-view";
 import type { ActionItemsResponse, MeetingActionItem } from "@/lib/queries/action-items";
 
 const mockPush = jest.fn();
@@ -46,7 +46,7 @@ async function renderScreen() {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { gcTime: Infinity, retry: false } } });
   await render(
     <QueryClientProvider client={queryClient}>
-      <TodosScreen />
+      <TodosView />
     </QueryClientProvider>,
   );
   return queryClient;

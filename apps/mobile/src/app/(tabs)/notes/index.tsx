@@ -1,7 +1,9 @@
-import { router } from "expo-router";
-import { memo, useCallback, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { TodosView } from "@/components/todos/todos-view";
 import { describeError } from "@/lib/api";
+import { useActionItems } from "@/lib/queries/action-items";
 import { useMeetingTimeZone } from "@/lib/queries/meetings";
 import {
   NOTES_SEARCH_DEBOUNCE_MS,
@@ -13,11 +15,34 @@ import {
   useNotesSearch,
   type NotesRowItem,
 } from "@/lib/queries/notes";
-import { EmptyState, ErrorState, gutter, hairline, Icon, type IconName, ListSkeleton, Pressable, radius, SearchField, space, Text, useTheme } from "@/ui";
+import { EmptyState, ErrorState, gutter, hairline, Icon, type IconName, ListSkeleton, Pressable, radius, SearchField, SectionTabs, type SectionTabOption, space, Text, useTheme } from "@/ui";
 
 const FILE_ICON: IconName = { android: "description", ios: "doc.text" };
 
+type NotesSection = "notes" | "todos";
+
+/** Notes tab: Notes | To-dos, kept in the `view` route param so `openmeet:///notes?view=todos` deep links work. */
 export default function NotesScreen() {
+  const params = useLocalSearchParams<{ view?: string }>();
+  const view: NotesSection = params.view === "todos" ? "todos" : "notes";
+  const todos = useActionItems();
+  const openTodos = useMemo(() => (todos.data?.items ?? []).filter((item) => !item.done).length, [todos.data]);
+  const options = useMemo<SectionTabOption<NotesSection>[]>(
+    () => [
+      { label: "Notes", value: "notes" },
+      { badge: openTodos, label: "To-dos", value: "todos" },
+    ],
+    [openTodos],
+  );
+  const tabs = (
+    <View style={styles.tabs}>
+      <SectionTabs accessibilityLabel="Notes sections" onChange={(value) => router.setParams({ view: value })} options={options} testID="notes-sections" value={view} />
+    </View>
+  );
+  return view === "todos" ? <TodosView header={tabs} /> : <NotesList header={tabs} />;
+}
+
+function NotesList({ header }: { header: ReactNode }) {
   const { colors } = useTheme();
   const { timeZone } = useMeetingTimeZone();
   const notes = useNotesQuery();
@@ -81,11 +106,14 @@ export default function NotesScreen() {
       keyExtractor={(item) => item.id}
       ListEmptyComponent={listEmpty}
       ListHeaderComponent={
-        <View style={styles.header}>
-          <Text tone="secondary" variant="subhead">
-            Every meeting summary, in one place.
-          </Text>
-          <SearchField onChangeText={setQuery} placeholder="Search notes" testID="notes-search" value={query} />
+        <View>
+          {header}
+          <View style={styles.header}>
+            <Text tone="secondary" variant="subhead">
+              Every meeting summary, in one place.
+            </Text>
+            <SearchField onChangeText={setQuery} placeholder="Search notes" testID="notes-search" value={query} />
+          </View>
         </View>
       }
       refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
@@ -176,5 +204,6 @@ const styles = StyleSheet.create({
   },
   notice: { borderCurve: "continuous", borderRadius: radius.lg, borderWidth: hairline, marginHorizontal: gutter, padding: space.xl },
   row: { alignItems: "center", borderCurve: "continuous", flexDirection: "row", gap: space.md, marginHorizontal: gutter, overflow: "hidden", paddingLeft: gutter },
+  tabs: { paddingBottom: space.sm, paddingTop: space.xs },
   text: { flex: 1, gap: 3 },
 });

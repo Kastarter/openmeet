@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
-import RecordingsScreen from "@/app/recordings";
-import WebinarsScreen from "@/app/webinars";
+import { RecordingsView } from "@/components/recordings/recordings-view";
+import { WebinarsView } from "@/components/webinars/webinars-view";
 import { formatRecordingBytes, formatRecordingDuration, type RecordingSummary } from "@/lib/queries/recordings";
 import { groupWebinars, webinarStats, type WebinarSummary } from "@/lib/queries/webinars";
 
@@ -86,7 +86,7 @@ describe("Recordings", () => {
         recording({ failureReason: null, id: "c", meetingTitle: "Retro", status: "failed" }),
       ],
     };
-    await render(<RecordingsScreen />);
+    await render(<RecordingsView />);
 
     expect(screen.getByText("Play back, share, and manage your meeting recordings.")).toBeTruthy();
     expect(screen.getAllByText("Nov 30, 2026 · 45 min · 120.5 MB")).toHaveLength(2);
@@ -105,7 +105,7 @@ describe("Recordings", () => {
 
   it("filters by meeting title and shows the search empty state", async () => {
     mockRecordings = { ...idle, data: [recording({ id: "a", meetingTitle: "Design review" })] };
-    await render(<RecordingsScreen />);
+    await render(<RecordingsView />);
     await fireEvent.changeText(screen.getByTestId("recordings-search"), "budget");
     expect(screen.getByText("No recordings match your search")).toBeTruthy();
     expect(screen.getByText("Try a different meeting title.")).toBeTruthy();
@@ -113,7 +113,7 @@ describe("Recordings", () => {
 
   it("shows the empty state when there are no recordings", async () => {
     mockRecordings = { ...idle, data: [] };
-    await render(<RecordingsScreen />);
+    await render(<RecordingsView />);
     expect(screen.getByText("No recordings yet")).toBeTruthy();
     expect(screen.getByText("Recordings from meetings you can access will appear here.")).toBeTruthy();
   });
@@ -143,7 +143,7 @@ describe("Webinars", () => {
 
   it("shows upcoming rows with LIVE and host badges, and joins in the browser", async () => {
     mockWebinars = { ...idle, data: list };
-    await render(<WebinarsScreen />);
+    await render(<WebinarsView />);
 
     expect(screen.getByText("Roadmap")).toBeTruthy();
     expect(screen.getByText("Live")).toBeTruthy();
@@ -158,7 +158,7 @@ describe("Webinars", () => {
 
   it("shows past rows with attendance and question badges", async () => {
     mockWebinars = { ...idle, data: list };
-    await render(<WebinarsScreen />);
+    await render(<WebinarsView />);
     await fireEvent.press(screen.getByText("Past"));
     expect(screen.getByText("Launch")).toBeTruthy();
     expect(screen.getByText("30 / 40 attended")).toBeTruthy();
@@ -169,7 +169,7 @@ describe("Webinars", () => {
 
   it("shows the web's empty states", async () => {
     mockWebinars = { ...idle, data: [] };
-    await render(<WebinarsScreen />);
+    await render(<WebinarsView />);
     expect(screen.getByText("No upcoming webinars")).toBeTruthy();
     expect(screen.getByText("Schedule a webinar to reach a larger audience.")).toBeTruthy();
     await fireEvent.press(screen.getByText("Past"));

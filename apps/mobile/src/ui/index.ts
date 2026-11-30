@@ -14,6 +14,7 @@ export * from "./icon-button";
 export * from "./list";
 export * from "./menu";
 export * from "./pressable";
+export * from "./section-tabs";
 export * from "./segmented-control";
 export * from "./sheet";
 export * from "./states";

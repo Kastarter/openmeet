@@ -1,13 +1,39 @@
-import { router, Stack } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { perfMark } from "@/lib/perf";
-import { ActivityIndicator, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  RefreshControl,
+  SectionList,
+  StyleSheet,
+  View,
+} from "react-native";
 import { MeetingRow } from "@/components/meetings/meeting-row";
+import { RecordingsView } from "@/components/recordings/recordings-view";
+import { WebinarsView } from "@/components/webinars/webinars-view";
 import { WeekStrip } from "@/components/meetings/week-strip";
 import { describeError, type CalendarEvent } from "@/lib/api";
-import { countsByDay, groupByDay, rangeForDays, shiftAnchor, todayKey, visibleDays, type AgendaMode } from "@/lib/meetings/agenda";
+import {
+  countsByDay,
+  groupByDay,
+  rangeForDays,
+  shiftAnchor,
+  todayKey,
+  visibleDays,
+  type AgendaMode,
+} from "@/lib/meetings/agenda";
 import { formatDayLabel, formatMonthTitle } from "@/lib/meetings/time";
-import { useCalendarRange, useMeetingTimeZone, useStartInstantMeeting } from "@/lib/queries/meetings";
+import {
+  useCalendarRange,
+  useMeetingTimeZone,
+  useStartInstantMeeting,
+} from "@/lib/queries/meetings";
 import {
   EmptyState,
   ErrorState,
@@ -20,6 +46,8 @@ import {
   ListSkeleton,
   Pressable,
   radius,
+  SectionTabs,
+  type SectionTabOption,
   SegmentedControl,
   shadow,
   space,
@@ -34,6 +62,19 @@ const MODES: { label: string; value: AgendaMode }[] = [
   { label: "Week", value: "week" },
 ];
 
+type MeetingsSection = "meetings" | "recordings" | "webinars";
+
+const SECTIONS: SectionTabOption<MeetingsSection>[] = [
+  { label: "Meetings", value: "meetings" },
+  { label: "Recordings", value: "recordings" },
+  { label: "Webinars", value: "webinars" },
+];
+
+function parseSection(value: string | string[] | undefined): MeetingsSection {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === "recordings" || raw === "webinars" ? raw : "meetings";
+}
+
 /** Re-render once a minute so "Now", "Starts in" and Join stay current. */
 function useMinuteClock() {
   const [now, setNow] = useState(Date.now());
@@ -45,6 +86,40 @@ function useMinuteClock() {
 }
 
 export default function MeetingsScreen() {
+  const params = useLocalSearchParams<{ view?: string }>();
+  const section = parseSection(params.view);
+  const sectionTabs = (
+    <View style={styles.sectionTabs}>
+      <SectionTabs
+        accessibilityLabel="Meetings section"
+        onChange={(value) =>
+          router.setParams({ view: value === "meetings" ? undefined : value })
+        }
+        options={SECTIONS}
+        testID="meetings-sections"
+        value={section}
+      />
+    </View>
+  );
+
+  if (section === "recordings" || section === "webinars") {
+    return (
+      <>
+        <Stack.Screen
+          options={{ headerLeft: () => null, headerRight: () => null }}
+        />
+        {section === "recordings" ? (
+          <RecordingsView header={sectionTabs} />
+        ) : (
+          <WebinarsView header={sectionTabs} />
+        )}
+      </>
+    );
+  }
+  return <MeetingsAgenda sectionTabs={sectionTabs} />;
+}
+
+function MeetingsAgenda({ sectionTabs }: { sectionTabs: ReactNode }) {
   const { colors } = useTheme();
   const largeText = useLargeText();
   const toast = useToast();
@@ -61,12 +136,20 @@ export default function MeetingsScreen() {
   const week = useMemo(() => visibleDays("week", anchor), [anchor]);
   const range = useMemo(() => rangeForDays(week, timeZone), [timeZone, week]);
   const calendar = useCalendarRange(range.start, range.end);
-  const grouped = useMemo(() => groupByDay(calendar.data ?? [], week, timeZone), [calendar.data, timeZone, week]);
+  const grouped = useMemo(
+    () => groupByDay(calendar.data ?? [], week, timeZone),
+    [calendar.data, timeZone, week],
+  );
   const counts = useMemo(() => countsByDay(grouped), [grouped]);
 
   const sections = useMemo(() => {
-    const days = mode === "day" ? grouped.filter((day) => day.key === anchor) : grouped;
-    return days.map((day) => ({ data: day.events, key: day.key, title: formatDayLabel(day.key, today, timeZone) }));
+    const days =
+      mode === "day" ? grouped.filter((day) => day.key === anchor) : grouped;
+    return days.map((day) => ({
+      data: day.events,
+      key: day.key,
+      title: formatDayLabel(day.key, today, timeZone),
+    }));
   }, [anchor, grouped, mode, timeZone, today]);
   if (calendar.data) perfMark("meetings-rows");
   const dayEmpty = mode === "day" && (sections[0]?.data.length ?? 0) === 0;
@@ -78,7 +161,12 @@ export default function MeetingsScreen() {
 
   function startNow() {
     start.mutate("Instant meeting", {
-      onError: (error) => toast.show({ message: describeError(error), title: "Couldn't start a meeting", tone: "error" }),
+      onError: (error) =>
+        toast.show({
+          message: describeError(error),
+          title: "Couldn't start a meeting",
+          tone: "error",
+        }),
     });
   }
 
@@ -88,6 +176,7 @@ export default function MeetingsScreen() {
 
   const header = (
     <View style={styles.header}>
+      {sectionTabs}
       <View style={[styles.actions, largeText && styles.actionsStacked]}>
         <Pressable
           accessibilityHint="Creates a meeting and opens the call"
@@ -96,11 +185,25 @@ export default function MeetingsScreen() {
           feedback="scale"
           haptic="tap"
           onPress={startNow}
-          style={[styles.action, largeText && styles.actionStacked, shadow.raised, { backgroundColor: colors.accent }]}
+          style={[
+            styles.action,
+            largeText && styles.actionStacked,
+            shadow.raised,
+            { backgroundColor: colors.accent },
+          ]}
           testID="start-meeting"
         >
-          <View style={[styles.actionIcon, { backgroundColor: colors.onAccentSubtle }]}>
-            {start.isPending ? <ActivityIndicator color={colors.onAccent} /> : <Icon color={colors.onAccent} name={icons.video} size={18} />}
+          <View
+            style={[
+              styles.actionIcon,
+              { backgroundColor: colors.onAccentSubtle },
+            ]}
+          >
+            {start.isPending ? (
+              <ActivityIndicator color={colors.onAccent} />
+            ) : (
+              <Icon color={colors.onAccent} name={icons.video} size={18} />
+            )}
           </View>
           <Text style={styles.actionLabel} tone="onAccent" variant="headline">
             Meet now
@@ -112,10 +215,16 @@ export default function MeetingsScreen() {
           feedback="scale"
           haptic="tap"
           onPress={schedule}
-          style={[styles.action, largeText && styles.actionStacked, { backgroundColor: colors.surfaceRaised }]}
+          style={[
+            styles.action,
+            largeText && styles.actionStacked,
+            { backgroundColor: colors.surfaceRaised },
+          ]}
           testID="schedule-meeting"
         >
-          <View style={[styles.actionIcon, { backgroundColor: colors.surface }]}>
+          <View
+            style={[styles.actionIcon, { backgroundColor: colors.surface }]}
+          >
             <Icon color={colors.text} name={icons.calendar} size={18} />
           </View>
           <Text style={styles.actionLabel} variant="headline">
@@ -128,8 +237,16 @@ export default function MeetingsScreen() {
         <Text accessibilityRole="header" style={styles.flex} variant="title3">
           {formatMonthTitle(anchor, timeZone)}
         </Text>
-        <IconButton accessibilityLabel="Previous" icon={{ android: "chevron_left", ios: "chevron.left" }} onPress={() => setAnchor((key) => shiftAnchor(mode, key, -1))} />
-        <IconButton accessibilityLabel="Next" icon={icons.chevronRight} onPress={() => setAnchor((key) => shiftAnchor(mode, key, 1))} />
+        <IconButton
+          accessibilityLabel="Previous"
+          icon={{ android: "chevron_left", ios: "chevron.left" }}
+          onPress={() => setAnchor((key) => shiftAnchor(mode, key, -1))}
+        />
+        <IconButton
+          accessibilityLabel="Next"
+          icon={icons.chevronRight}
+          onPress={() => setAnchor((key) => shiftAnchor(mode, key, 1))}
+        />
       </View>
       <WeekStrip
         counts={counts}
@@ -138,13 +255,20 @@ export default function MeetingsScreen() {
           setAnchor(key);
           setMode("day");
         }}
-        onShift={(direction) => setAnchor((key) => shiftAnchor("week", key, direction))}
+        onShift={(direction) =>
+          setAnchor((key) => shiftAnchor("week", key, direction))
+        }
         selected={anchor}
         timeZone={timeZone}
         today={today}
       />
       <View style={styles.segment}>
-        <SegmentedControl accessibilityLabel="Calendar view" onChange={setMode} options={MODES} value={mode} />
+        <SegmentedControl
+          accessibilityLabel="Calendar view"
+          onChange={setMode}
+          options={MODES}
+          value={mode}
+        />
       </View>
       <View style={[styles.rule, { backgroundColor: colors.separator }]} />
     </View>
@@ -156,9 +280,22 @@ export default function MeetingsScreen() {
         options={{
           headerLeft: () =>
             anchor !== today ? (
-              <HeaderTextButton accessibilityLabel="Go to today" label="Today" onPress={() => setAnchor(today)} strong testID="today" />
+              <HeaderTextButton
+                accessibilityLabel="Go to today"
+                label="Today"
+                onPress={() => setAnchor(today)}
+                strong
+                testID="today"
+              />
             ) : null,
-          headerRight: () => <IconButton accessibilityLabel="Schedule a meeting" icon={icons.add} onPress={schedule} testID="new-meeting" />,
+          headerRight: () => (
+            <IconButton
+              accessibilityLabel="Schedule a meeting"
+              icon={icons.add}
+              onPress={schedule}
+              testID="new-meeting"
+            />
+          ),
         }}
       />
       <SectionList
@@ -168,12 +305,21 @@ export default function MeetingsScreen() {
           calendar.isPending && !calendar.data ? (
             <ListSkeleton avatar={40} rows={4} square />
           ) : calendar.isError && !calendar.data ? (
-            <ErrorState message={describeError(calendar.error)} onRetry={() => void calendar.refetch()} retrying={calendar.isFetching} title="Couldn't load your calendar" />
+            <ErrorState
+              message={describeError(calendar.error)}
+              onRetry={() => void calendar.refetch()}
+              retrying={calendar.isFetching}
+              title="Couldn't load your calendar"
+            />
           ) : dayEmpty ? (
             <EmptyState
               action={{ label: "Schedule a meeting", onPress: schedule }}
               icon={icons.calendar}
-              message={anchor === today ? "Nothing else on your calendar today. Start a call now or schedule one." : "Nothing on your calendar this day."}
+              message={
+                anchor === today
+                  ? "Nothing else on your calendar today. Start a call now or schedule one."
+                  : "Nothing on your calendar this day."
+              }
               title="No meetings"
             />
           ) : (
@@ -181,8 +327,17 @@ export default function MeetingsScreen() {
           )
         }
         ListHeaderComponent={header}
-        refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
-        renderItem={({ index, item, section }) => <MeetingRow event={item} last={index === section.data.length - 1} now={now} timeZone={timeZone} />}
+        refreshControl={
+          <RefreshControl onRefresh={refresh} refreshing={refreshing} />
+        }
+        renderItem={({ index, item, section }) => (
+          <MeetingRow
+            event={item}
+            last={index === section.data.length - 1}
+            now={now}
+            timeZone={timeZone}
+          />
+        )}
         renderSectionFooter={({ section }) =>
           mode === "week" && section.data.length === 0 ? (
             <Text style={styles.noneRow} tone="tertiary" variant="subhead">
@@ -199,9 +354,16 @@ export default function MeetingsScreen() {
                 setAnchor(section.key);
                 setMode("day");
               }}
-              style={[styles.sectionHeader, { backgroundColor: colors.background }]}
+              style={[
+                styles.sectionHeader,
+                { backgroundColor: colors.background },
+              ]}
             >
-              <Text tone={section.key === today ? "accent" : "secondary"} uppercase variant="overline">
+              <Text
+                tone={section.key === today ? "accent" : "secondary"}
+                uppercase
+                variant="overline"
+              >
                 {section.title}
               </Text>
             </Pressable>
@@ -227,17 +389,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md + 2,
     paddingVertical: space.md + 2,
   },
-  actionIcon: { alignItems: "center", borderCurve: "continuous", borderRadius: radius.md, height: 36, justifyContent: "center", width: 36 },
+  actionIcon: {
+    alignItems: "center",
+    borderCurve: "continuous",
+    borderRadius: radius.md,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
+  },
   actionLabel: { flexShrink: 1 },
-  actions: { flexDirection: "row", gap: space.md, paddingHorizontal: gutter, paddingTop: space.sm },
+  actions: {
+    flexDirection: "row",
+    gap: space.md,
+    paddingHorizontal: gutter,
+    paddingTop: space.sm,
+  },
   actionsStacked: { flexDirection: "column" },
   actionStacked: { flexBasis: "auto" },
   flex: { flex: 1 },
   footer: { height: space.huge },
   header: { gap: space.sm },
-  monthRow: { alignItems: "center", flexDirection: "row", gap: space.xs, paddingLeft: gutter, paddingRight: space.sm, paddingTop: space.lg },
-  noneRow: { paddingBottom: space.sm, paddingLeft: gutter + 64 + space.md + 3 + space.md },
+  monthRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: space.xs,
+    paddingLeft: gutter,
+    paddingRight: space.sm,
+    paddingTop: space.lg,
+  },
+  noneRow: {
+    paddingBottom: space.sm,
+    paddingLeft: gutter + 64 + space.md + 3 + space.md,
+  },
+  sectionTabs: { paddingHorizontal: gutter, paddingTop: space.xs },
   rule: { height: hairline, marginTop: space.xs },
-  sectionHeader: { paddingBottom: space.xs, paddingHorizontal: gutter, paddingTop: space.lg },
+  sectionHeader: {
+    paddingBottom: space.xs,
+    paddingHorizontal: gutter,
+    paddingTop: space.lg,
+  },
   segment: { paddingHorizontal: gutter, paddingTop: space.xs },
 });

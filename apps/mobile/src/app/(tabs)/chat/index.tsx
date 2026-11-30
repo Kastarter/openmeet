@@ -8,10 +8,28 @@ import { draftKey, useDraft } from "@/lib/chat/drafts";
 import { plainText } from "@/lib/chat/markdown";
 import { describeError, type Room } from "@/lib/api";
 import { formatListTimestamp, isMeetingRoom, roomTitle } from "@/lib/format";
-import { markRoomRead, roomBadgeCount, useRoomsQuery } from "@/lib/queries/rooms";
+import {
+  markRoomRead,
+  roomBadgeCount,
+  useRoomsQuery,
+} from "@/lib/queries/rooms";
 import { perfMark } from "@/lib/perf";
 import { useApi } from "@/lib/session";
-import { CountBadge, Dot, EmptyState, ErrorState, IconButton, icons, ListRow, ListSkeleton, SectionHeader, Text, useMenu, useTheme, space } from "@/ui";
+import {
+  CountBadge,
+  Dot,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  icons,
+  ListRow,
+  ListSkeleton,
+  SectionHeader,
+  Text,
+  useMenu,
+  useTheme,
+  space,
+} from "@/ui";
 
 interface Section {
   data: Room[];
@@ -19,12 +37,34 @@ interface Section {
   title: string;
 }
 
-const SECTION_ORDER: { key: string; match: (room: Room) => boolean; title: string }[] = [
-  { key: "dm", match: (room) => room.kind === "direct", title: "Direct messages" },
-  { key: "channels", match: (room) => (room.kind === "channel" || room.kind === "private") && !isMeetingRoom(room), title: "Channels" },
-  { key: "groups", match: (room) => room.kind === "group" && !isMeetingRoom(room), title: "Groups" },
+const SECTION_ORDER: {
+  key: string;
+  match: (room: Room) => boolean;
+  title: string;
+}[] = [
+  {
+    key: "dm",
+    match: (room) => room.kind === "direct",
+    title: "Direct messages",
+  },
+  {
+    key: "channels",
+    match: (room) =>
+      (room.kind === "channel" || room.kind === "private") &&
+      !isMeetingRoom(room),
+    title: "Channels",
+  },
+  {
+    key: "groups",
+    match: (room) => room.kind === "group" && !isMeetingRoom(room),
+    title: "Groups",
+  },
   { key: "ai", match: (room) => room.kind === "ai", title: "OpenMeet AI" },
-  { key: "meetings", match: (room) => isMeetingRoom(room), title: "Meeting chats" },
+  {
+    key: "meetings",
+    match: (room) => isMeetingRoom(room),
+    title: "Meeting chats",
+  },
 ];
 
 function byRecent(a: Room, b: Room) {
@@ -32,7 +72,10 @@ function byRecent(a: Room, b: Room) {
 }
 
 function openRoom(room: Room) {
-  router.push({ params: { kind: room.kind, roomId: room.id, title: roomTitle(room) }, pathname: "/room/[roomId]" });
+  router.push({
+    params: { kind: room.kind, roomId: room.id, title: roomTitle(room) },
+    pathname: "/room/[roomId]",
+  });
 }
 
 export default function ChatListScreen() {
@@ -44,14 +87,21 @@ export default function ChatListScreen() {
 
   const sections = useMemo<Section[]>(() => {
     const needle = query.trim().toLowerCase();
-    const list = (rooms.data?.rooms ?? []).filter((room) => !needle || roomTitle(room).toLowerCase().includes(needle));
-    return SECTION_ORDER.map((section) => ({ data: list.filter(section.match).sort(byRecent), key: section.key, title: section.title })).filter(
-      (section) => section.data.length > 0,
+    const list = (rooms.data?.rooms ?? []).filter(
+      (room) => !needle || roomTitle(room).toLowerCase().includes(needle),
     );
+    return SECTION_ORDER.map((section) => ({
+      data: list.filter(section.match).sort(byRecent),
+      key: section.key,
+      title: section.title,
+    })).filter((section) => section.data.length > 0);
   }, [query, rooms.data]);
 
   useEffect(() => {
-    if (sections.length) perfMark(rooms.isFetchedAfterMount ? "chat-list-rows" : "chat-list-rows-cached");
+    if (sections.length)
+      perfMark(
+        rooms.isFetchedAfterMount ? "chat-list-rows" : "chat-list-rows-cached",
+      );
   }, [rooms.isFetchedAfterMount, sections.length]);
 
   const refresh = useCallback(async () => {
@@ -62,12 +112,25 @@ export default function ChatListScreen() {
   const empty = rooms.isPending ? (
     <ListSkeleton rows={10} />
   ) : rooms.isError && !rooms.data ? (
-    <ErrorState message={describeError(rooms.error)} onRetry={() => void rooms.refetch()} retrying={rooms.isFetching} title="Couldn't load your chats" />
+    <ErrorState
+      message={describeError(rooms.error)}
+      onRetry={() => void rooms.refetch()}
+      retrying={rooms.isFetching}
+      title="Couldn't load your chats"
+    />
   ) : (
     <EmptyState
-      action={query ? undefined : { label: "New message", onPress: () => router.push("/new-message") }}
+      action={
+        query
+          ? undefined
+          : { label: "New message", onPress: () => router.push("/new-message") }
+      }
       icon={query ? icons.search : icons.chat}
-      message={query ? `Nothing matches “${query.trim()}”.` : "Channels and direct messages you're part of show up here."}
+      message={
+        query
+          ? `Nothing matches “${query.trim()}”.`
+          : "Channels and direct messages you're part of show up here."
+      }
       title={query ? "No matches" : "No conversations yet"}
     />
   );
@@ -84,16 +147,41 @@ export default function ChatListScreen() {
                 onPress={() =>
                   menu.open({
                     actions: [
-                      { icon: icons.search, label: "Search messages", onPress: () => router.push("/chat-search") },
-                      { icon: chatIcons.hash, label: "Browse channels", onPress: () => router.push("/browse-channels") },
-                      { icon: icons.add, label: "New channel", onPress: () => router.push("/new-channel") },
+                      {
+                        icon: icons.search,
+                        label: "Search messages",
+                        onPress: () => router.push("/chat-search"),
+                      },
+                      {
+                        icon: chatIcons.hash,
+                        label: "Browse channels",
+                        onPress: () => router.push("/browse-channels"),
+                      },
+                      {
+                        icon: icons.add,
+                        label: "New channel",
+                        onPress: () => router.push("/new-channel"),
+                      },
                     ],
                   })
                 }
                 testID="chat-more"
                 variant="plain"
               />
-              <IconButton accessibilityLabel="New message" icon={chatIcons.compose} onPress={() => router.push("/new-message")} testID="chat-compose" variant="plain" />
+              <IconButton
+                accessibilityLabel="Contacts"
+                icon={{ android: "contacts", ios: "person.2" }}
+                onPress={() => router.push("/contacts")}
+                testID="chat-contacts"
+                variant="plain"
+              />
+              <IconButton
+                accessibilityLabel="New message"
+                icon={chatIcons.compose}
+                onPress={() => router.push("/new-message")}
+                testID="chat-compose"
+                variant="plain"
+              />
             </View>
           ),
           headerSearchBarOptions: {
@@ -111,10 +199,19 @@ export default function ChatListScreen() {
         keyExtractor={(room) => room.id}
         ListEmptyComponent={empty}
         ListFooterComponent={<View style={styles.footer} />}
-        refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
-        renderItem={({ index, item, section }) => <RoomRow last={index === section.data.length - 1} room={item} />}
+        refreshControl={
+          <RefreshControl onRefresh={refresh} refreshing={refreshing} />
+        }
+        renderItem={({ index, item, section }) => (
+          <RoomRow last={index === section.data.length - 1} room={item} />
+        )}
         renderSectionHeader={({ section }) => (
-          <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
+          <View
+            style={[
+              styles.sectionHeader,
+              { backgroundColor: colors.background },
+            ]}
+          >
             <SectionHeader title={section.title} />
           </View>
         )}
@@ -127,7 +224,13 @@ export default function ChatListScreen() {
   );
 }
 
-const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Room }) {
+const RoomRow = memo(function RoomRow({
+  last,
+  room,
+}: {
+  last: boolean;
+  room: Room;
+}) {
   const { colors } = useTheme();
   const api = useApi();
   const queryClient = useQueryClient();
@@ -136,7 +239,11 @@ const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Roo
   const unread = room.unread > 0 || badge > 0;
   const title = roomTitle(room);
   const draft = useDraft(draftKey.room(room.id));
-  const preview = plainText(room.lastMessageText?.trim() || "") || room.topic || room.description || "No messages yet";
+  const preview =
+    plainText(room.lastMessageText?.trim() || "") ||
+    room.topic ||
+    room.description ||
+    "No messages yet";
 
   return (
     <ListRow
@@ -144,7 +251,12 @@ const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Roo
       accessibilityLabel={`${title}${badge ? `, ${badge} unread` : unread ? ", new messages" : ""}. ${preview}`}
       detail={
         <View style={styles.detail}>
-          <Text numberOfLines={1} style={styles.preview} tone={unread ? "primary" : "secondary"} variant="subhead">
+          <Text
+            numberOfLines={1}
+            style={styles.preview}
+            tone={unread ? "primary" : "secondary"}
+            variant="subhead"
+          >
             {draft ? (
               <Text tone="accent" variant="subheadStrong">
                 Draft:{" "}
@@ -159,7 +271,12 @@ const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Roo
       last={last}
       leading={<RoomIcon room={room} />}
       meta={
-        <Text color={badge > 0 ? colors.accentText : undefined} tabular tone="tertiary" variant="footnote">
+        <Text
+          color={badge > 0 ? colors.accentText : undefined}
+          tabular
+          tone="tertiary"
+          variant="footnote"
+        >
           {formatListTimestamp(room.lastMessageAt)}
         </Text>
       }
@@ -167,7 +284,12 @@ const RoomRow = memo(function RoomRow({ last, room }: { last: boolean; room: Roo
         menu.open({
           actions: [
             { icon: icons.chat, label: "Open", onPress: () => openRoom(room) },
-            { disabled: !unread, icon: icons.check, label: "Mark as read", onPress: () => void markRoomRead(api, queryClient, room.id) },
+            {
+              disabled: !unread,
+              icon: icons.check,
+              label: "Mark as read",
+              onPress: () => void markRoomRead(api, queryClient, room.id),
+            },
           ],
           title,
         })

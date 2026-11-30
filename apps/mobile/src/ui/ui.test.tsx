@@ -5,6 +5,7 @@ import { CountBadge, formatCount } from "./badge";
 import { IconButton } from "./icon-button";
 import { icons } from "./icon";
 import { ListRow } from "./list";
+import { SectionTabs } from "./section-tabs";
 import { SegmentedControl } from "./segmented-control";
 import { EmptyState, ErrorState } from "./states";
 import { TextField } from "./text-field";
@@ -127,6 +128,31 @@ describe("SegmentedControl", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "Dark" }));
     expect(onChange).toHaveBeenCalledWith("dark");
     expect(screen.getByRole("tab", { name: "Light" })).toBeSelected();
+    expect(Haptics.selectionAsync).toHaveBeenCalled();
+  });
+});
+
+describe("SectionTabs", () => {
+  it("renders pills with a badge and switches sections with a selection haptic", async () => {
+    const onChange = jest.fn();
+    await render(
+      <SectionTabs
+        accessibilityLabel="Notes sections"
+        onChange={onChange}
+        options={[
+          { label: "Notes", value: "notes" },
+          { badge: 3, label: "To-dos", value: "todos" },
+        ]}
+        testID="sections"
+        value="notes"
+      />,
+    );
+    expect(screen.getByRole("tab", { name: "Notes" })).toBeSelected();
+    expect(screen.getByText("3")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Notes" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("sections-todos"));
+    expect(onChange).toHaveBeenCalledWith("todos");
     expect(Haptics.selectionAsync).toHaveBeenCalled();
   });
 });

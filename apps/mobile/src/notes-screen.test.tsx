@@ -4,6 +4,7 @@ import NotesScreen from "@/app/(tabs)/notes";
 import { normalizeNotesStatus, notesStatusLabel, type NotesMeetingSummary } from "@/lib/queries/notes";
 
 const mockPush = jest.fn();
+const mockSetParams = jest.fn();
 let mockNotesState: { data?: NotesMeetingSummary[]; error: unknown; isError: boolean; isFetching: boolean; isPending: boolean } = {
   data: [],
   error: null,
@@ -14,7 +15,14 @@ let mockNotesState: { data?: NotesMeetingSummary[]; error: unknown; isError: boo
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 jest.mock("@/ui/sheet", () => ({ Sheet: () => null }));
-jest.mock("expo-router", () => ({ router: { push: (...args: unknown[]) => mockPush(...args) }, Stack: { Screen: () => null } }));
+jest.mock("expo-router", () => ({
+  router: { push: (...args: unknown[]) => mockPush(...args), setParams: (...args: unknown[]) => mockSetParams(...args) },
+  Stack: { Screen: () => null },
+  useLocalSearchParams: () => ({}),
+}));
+jest.mock("@/lib/queries/action-items", () => ({
+  useActionItems: () => ({ data: { items: [{ done: false, id: "a" }, { done: false, id: "b" }, { done: true, id: "c" }], meetings: [], openCount: 2 } }),
+}));
 jest.mock("@/lib/session", () => ({ useApi: () => ({ get: jest.fn() }) }));
 jest.mock("@/lib/queries/meetings", () => ({ useMeetingTimeZone: () => ({ device: "UTC", profile: null, timeZone: "UTC" }) }));
 jest.mock("@/lib/queries/notes", () => {
@@ -47,7 +55,19 @@ function meeting(overrides: Partial<NotesMeetingSummary>): NotesMeetingSummary {
   };
 }
 
-beforeEach(() => mockPush.mockClear());
+beforeEach(() => {
+  mockPush.mockClear();
+  mockSetParams.mockClear();
+});
+
+it("switches to the To-dos section through the view route param, with the open count as a badge", async () => {
+  mockNotesState = { data: [], error: null, isError: false, isFetching: false, isPending: false };
+  await render(<NotesScreen />);
+  expect(screen.getByRole("tab", { name: "Notes" })).toBeSelected();
+  expect(screen.getByRole("tab", { name: "To-dos, 2" })).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("notes-sections-todos"));
+  expect(mockSetParams).toHaveBeenCalledWith({ view: "todos" });
+});
 
 it("lists every meeting with the web's meta line and status, and opens its notes", async () => {
   mockNotesState = {
