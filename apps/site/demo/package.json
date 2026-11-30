@@ -1,0 +1,16 @@
+{
+  "name": "@openmeet/site-demo",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "The in-browser OpenMeet demo served at /demo/. It bundles the real apps/web client components against a mock API. These are build-time packages only; the app's own dependencies come from the root workspace install.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.3.0",
+    "vite": "8.3.8"
+  }
+}

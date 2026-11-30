@@ -1,0 +1,82 @@
+/* The app's own stylesheet, compiled by the same Tailwind setup as Next.
+   vite.config.ts points Tailwind's source detection at apps/web; these lines
+   add the demo's files. */
+@import "../../../web/app/globals.css";
+@source "./";
+
+/* The demo chip: the one piece of UI that is not from apps/web. */
+.demo-chip {
+  position: fixed;
+  z-index: 2147483000;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle, rgb(0 0 0 / 0.1));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dialog, #fff) 92%, transparent);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+  backdrop-filter: blur(8px);
+  color: var(--foreground, #111);
+  font: 500 12px/1 var(--font-family);
+}
+
+.demo-chip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.demo-chip button:hover {
+  background: var(--surface-2, rgb(0 0 0 / 0.05));
+}
+
+.demo-chip button:focus-visible {
+  outline: 2px solid var(--brand, #ff474c);
+  outline-offset: 1px;
+}
+
+.demo-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f5a524;
+}
+
+.demo-chip-short {
+  display: none;
+}
+
+.demo-chip-reset {
+  border-left: 1px solid var(--border-subtle, rgb(0 0 0 / 0.1));
+  border-radius: 0 999px 999px 0 !important;
+  color: var(--muted-foreground, #555) !important;
+}
+
+/* Phones: a small "Demo" dot pill at the top; tap it to show Reset. */
+@media (max-width: 640px) {
+  .demo-chip {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 8px);
+    left: auto;
+    right: 8px;
+    transform: none;
+  }
+  .demo-chip-text {
+    display: none;
+  }
+  .demo-chip-short {
+    display: inline;
+  }
+  .demo-chip:not([data-open]) .demo-chip-reset {
+    display: none;
+  }
+}
