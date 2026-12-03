@@ -57,12 +57,18 @@ jobs:
 
       # The site's build-time packages (marked, highlight.js), the demo's
       # (Vite), and the app workspaces the demo bundles (React, the UI
-      # library, Tiptap...). Scripts are skipped: nothing here needs Prisma.
+      # library, Tiptap...). Install scripts are skipped.
       - name: Install build dependencies
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/site --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/site/demo --ignore-scripts --no-audit --no-fund
+
+      # The demo type check follows the app's imports into server modules
+      # that use the generated Prisma client types (not committed).
+      - name: Generate the Prisma client
+        working-directory: apps/web
+        run: npx prisma generate
 
       - name: Test the demo's mock store
         run: npm test --prefix apps/site/demo
