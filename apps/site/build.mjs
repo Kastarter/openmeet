@@ -18,12 +18,24 @@
 // output has no runtime dependencies: plain HTML, CSS and JavaScript.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import hljs from "highlight.js";
 import { Marked } from "marked";
+
+// A content hash on each stylesheet and script URL, so a browser never runs
+// last deploy's copy against a new page.
+const assetVersion = (file) =>
+  createHash("sha256").update(readFileSync(new URL(file, import.meta.url))).digest("hex").slice(0, 10);
+const ASSET_VERSION = {
+  docsCss: assetVersion("./src/docs/docs.css"),
+  docsJs: assetVersion("./src/docs/docs.js"),
+  siteCss: assetVersion("./src/site.css"),
+  siteJs: assetVersion("./src/site.js"),
+};
 
 const siteDir = path.dirname(fileURLToPath(import.meta.url));
 const repoDir = path.resolve(siteDir, "../..");
@@ -740,8 +752,8 @@ function renderPage(page, pages, index) {
   <link rel="icon" href="/images/logo.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/switzer-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/switzer-600.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/site.css">
-  <link rel="stylesheet" href="/docs/docs.css">
+  <link rel="stylesheet" href="/site.css?v=${ASSET_VERSION.siteCss}">
+  <link rel="stylesheet" href="/docs/docs.css?v=${ASSET_VERSION.docsCss}">
   <script>
     document.documentElement.classList.add("js");
     try {
@@ -809,7 +821,7 @@ ${html}
     </div>
   </dialog>
 
-  <script src="/docs/docs.js" defer></script>
+  <script src="/docs/docs.js?v=${ASSET_VERSION.docsJs}" defer></script>
 </body>
 </html>
 `;
@@ -898,8 +910,12 @@ const landing = (await readFile(path.join(srcDir, "index.html"), "utf8")).replac
   "<!-- @header -->",
   renderHeader({ variant: "landing" }),
 );
+const landingVersioned = landing
+  .replace('href="site.css"', `href="site.css?v=${ASSET_VERSION.siteCss}"`)
+  .replace('src="site.js"', `src="site.js?v=${ASSET_VERSION.siteJs}"`);
+if (landingVersioned === landing) throw new Error("src/index.html should link site.css and site.js");
 if (!landing.includes('id="nav"')) throw new Error("src/index.html needs the <!-- @header --> placeholder");
-await writeFile(path.join(distDir, "index.html"), landing);
+await writeFile(path.join(distDir, "index.html"), landingVersioned);
 
 // Fonts: Switzer (Indian Type Foundry, ITF Free Font License, fontshare.com).
 // The license allows self-hosting on our site but not redistributing the
