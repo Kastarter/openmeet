@@ -56,6 +56,10 @@
     scrim.addEventListener("click", () => setSidebar(false));
     sidebar.addEventListener("click", (event) => {
       if (event.target.closest("a")) setSidebar(false);
+      if (event.target.closest("[data-sidebar-close]")) {
+        setSidebar(false);
+        sidebarToggle.focus();
+      }
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && sidebar.classList.contains("is-open")) {

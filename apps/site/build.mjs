@@ -659,15 +659,23 @@ function renderSidebar(pages, current) {
           <ul>${items.join("")}</ul>
         </div>`;
   });
-  const topLinks = DOCS_LINKS.map(
+  // The sheet's footer has the Website link, so the list leaves it out.
+  const topLinks = DOCS_LINKS.filter((link) => link.href !== "/").map(
     (link) => `<a href="${link.href}"${link.match(current.url) ? ' aria-current="true"' : ""}>${link.label}</a>`,
   ).join("");
   return `<aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation pages">
       <div class="sidebar-panel" tabindex="-1">
-        <nav class="sidebar-top-links" aria-label="Documentation areas">${topLinks}<a href="${GITHUB_URL}">GitHub</a></nav>
+        <div class="sidebar-sheet-head">
+          <button class="icon-button" type="button" data-sidebar-close aria-label="Close navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+        </div>
+        <nav class="sidebar-top-links" aria-label="Documentation areas"><p class="sidebar-heading">Docs</p>${topLinks}</nav>
         <nav aria-label="Pages">
         ${sections.join("\n        ")}
         </nav>
+        <div class="sidebar-foot">
+          <a href="/">Website</a>
+          <a class="button button-primary" href="${GITHUB_URL}">GitHub</a>
+        </div>
       </div>
     </aside>
     <div class="sidebar-scrim" data-sidebar-close hidden></div>`;

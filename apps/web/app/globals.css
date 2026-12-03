@@ -5040,6 +5040,9 @@ html[data-mini-call-dock="top"] [data-slot="app-shell"] {
 
 .portal-messaging-attachments {
   display: grid;
+  /* minmax(0, …): a long file name truncates instead of widening the column
+     past a narrow pane (the thread panel beside a file). */
+  grid-template-columns: minmax(0, 1fr);
   max-width: 100%;
   min-width: 0;
   gap: 8px;
