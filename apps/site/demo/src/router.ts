@@ -29,6 +29,19 @@ function emit() {
 const demoPathname = typeof window === "undefined" ? "/demo/" : window.location.pathname;
 
 /**
+ * Inside the landing page's iframe, every move replaces the current entry.
+ * A same-origin frame shares the page's back button, so pushing would make
+ * Back step through demo screens instead of leaving the page.
+ */
+const embedded = (() => {
+  try {
+    return typeof window !== "undefined" && window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
+/**
  * The real address for an app path. The app's query is mirrored before the
  * hash (/demo/?room=x#/chat?room=x), because some components read
  * window.location.search directly (chat picks its room from it on popstate).
@@ -47,7 +60,7 @@ if (typeof window !== "undefined") {
   // or with window.location.pathname plus a new query. Keep those inside the
   // hash route, so the demo's own address never changes.
   for (const method of ["pushState", "replaceState"] as const) {
-    const original = window.history[method].bind(window.history);
+    const original = window.history[embedded ? "replaceState" : method].bind(window.history);
     window.history[method] = (state: unknown, unused: string, url?: string | URL | null) => {
       if (url == null) return original(state, unused, url);
       let resolved: URL;
@@ -123,7 +136,7 @@ export function navigate(href: string, options: { replace?: boolean; scroll?: bo
     return;
   }
   const target = realUrl(appPath);
-  if (options.replace) window.history.replaceState(window.history.state, "", target);
+  if (options.replace || embedded) window.history.replaceState(window.history.state, "", target);
   else window.history.pushState(window.history.state, "", target);
   emit();
   if (options.scroll !== false) window.scrollTo(0, 0);

@@ -18,8 +18,9 @@ const imagesDir = path.resolve(import.meta.dirname, "../../../../docs/images");
 const route = "/chat?room=room-dispatch-launch";
 
 const shots = [
-  // The hero frame at a 1440px wide window: about 1240 by 760.
-  { file: "demo-poster", height: 760, scale: 2, width: 1240 },
+  // The hero frame at a 1440px wide window: about 1240 by 760, with the app
+  // at 75% (site.css), so a 1654 by 1014 viewport at 1.5x.
+  { file: "demo-poster", height: 1014, scale: 1.5, width: 1654 },
   { file: "demo-poster-phone", height: 844, scale: 2, width: 390 },
 ];
 
@@ -35,8 +36,6 @@ for (const shot of shots) {
     await page.goto(`${base}?theme=${theme}#${route}`);
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(2500);
-    // The demo chip is in the live demo; the poster leaves it out.
-    await page.addStyleTag({ content: ".demo-chip{display:none!important}" });
     const file = path.join(imagesDir, `${shot.file}-${theme}.jpg`);
     await page.screenshot({ path: file, quality: 82, type: "jpeg" });
     console.log("wrote", path.relative(process.cwd(), file));

@@ -122,7 +122,10 @@
         const path = tab.dataset.demoPath;
         tabs.forEach((other) => other.toggleAttribute("aria-current", other === tab));
         if (frame && frame.contentWindow) {
-          frame.contentWindow.location.hash = path;
+          // replace(), so the tab does not add a Back step to the page. The
+          // address is absolute: a relative one resolves against this page.
+          const here = frame.contentWindow.location;
+          here.replace(here.href.split("#")[0] + "#" + path);
         } else {
           loadDemo(path);
         }

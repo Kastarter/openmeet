@@ -6,8 +6,10 @@ import { unhandled } from "./mock/http";
 import { missingActions } from "./mock/actions";
 import { applyThemeFromQuery } from "./theme";
 import { normalizeAddress } from "./router";
+import { installEmbedScrolling } from "./embed";
 
 installDemoRuntime();
+installEmbedScrolling();
 applyThemeFromQuery();
 normalizeAddress();
 

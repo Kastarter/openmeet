@@ -1053,17 +1053,24 @@ svg {
    space until the iframe has loaded, then fades out. */
 .demo-stage {
   position: relative;
+  overflow: hidden;
   height: clamp(600px, 80vh, 780px);
   background: var(--app);
 }
 
+/* The app renders at 75%, so a laptop-sized window fits the whole screen:
+   the frame is 1/0.75 of the stage, scaled down from the top left. */
 .demo-stage iframe {
+  --demo-zoom: 0.75;
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: calc(100% / var(--demo-zoom));
+  height: calc(100% / var(--demo-zoom));
   border: 0;
+  transform: scale(var(--demo-zoom));
+  transform-origin: 0 0;
   opacity: 0;
   transition: opacity 0.35s var(--ease);
 }
