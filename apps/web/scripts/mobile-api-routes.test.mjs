@@ -141,3 +141,29 @@ test("valid bodies get past validation (they reach the database stub)", async ()
   );
   assert.deepEqual(state.revalidated, []);
 });
+
+test("partial action item edits keep the stored values of omitted fields", async () => {
+  const { mergeActionItemEdit } = await jiti.import(path.resolve("lib/action-items.ts"));
+  const current = { due: "Friday", owner: "Sam", text: "Ship it" };
+  assert.deepEqual(mergeActionItemEdit(current, { due: "Monday" }), { due: "Monday", owner: "Sam", text: "Ship it" });
+  assert.deepEqual(mergeActionItemEdit(current, { owner: "Lee" }), { due: "Friday", owner: "Lee", text: "Ship it" });
+  assert.deepEqual(mergeActionItemEdit(current, { due: null, owner: null }), { due: null, owner: null, text: "Ship it" });
+  assert.deepEqual(mergeActionItemEdit(current, { text: "Ship v2" }), { due: "Friday", owner: "Sam", text: "Ship v2" });
+  assert.deepEqual(mergeActionItemEdit(current, {}), current);
+});
+
+test("partial and combined PATCH bodies get past validation", async () => {
+  state.user = fullUser;
+  for (const body of [{ due: "Monday" }, { owner: null }, { done: false, owner: "Lee" }, { done: true, text: "Ship it" }]) {
+    await assert.rejects(itemRoute.PATCH(jsonRequest("PATCH", body), context("i")), /database reached/);
+  }
+});
+
+test("PUT /api/meetings/[id]/notes errors are not cached", async () => {
+  for (const user of [null, inviteUser, fullUser]) {
+    state.user = user;
+    const response = await meetingNotesRoute.PUT(jsonRequest("PUT", {}), context("m"));
+    assert.ok([400, 401, 403].includes(response.status));
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  }
+});

@@ -590,14 +590,44 @@ export async function setOwnedActionItemDone(
   });
 }
 
+export interface ActionItemEdit {
+  /** New done state; undefined leaves it as it is. */
+  done?: boolean;
+  /** undefined keeps the stored value; null clears it. */
+  due?: string | null;
+  /** undefined keeps the stored value; null clears it. */
+  owner?: string | null;
+  /** undefined keeps the stored text. */
+  text?: string;
+}
+
+/**
+ * Fills the fields an edit leaves out (undefined) from the stored item, so a
+ * partial edit only changes what it sends. Pure: callers run it on the row
+ * read inside their locked transaction.
+ */
+export function mergeActionItemEdit(
+  current: { due: string | null; owner: string | null; text: string },
+  edit: Pick<ActionItemEdit, "due" | "owner" | "text">,
+): ActionItemInput {
+  return {
+    due: edit.due === undefined ? current.due : edit.due,
+    owner: edit.owner === undefined ? current.owner : edit.owner,
+    text: edit.text === undefined ? current.text : edit.text,
+  };
+}
+
 /**
  * Edits a visible action item's text, owner and due date (it becomes a manual
- * item). Returns null when the item is not visible to the user.
+ * item), and optionally its done state, in one transaction. Fields left
+ * undefined keep the values stored when the meeting lock is held, so
+ * concurrent partial edits do not overwrite each other. Returns null when the
+ * item is not visible to the user (or was removed before the lock).
  */
 export async function updateVisibleActionItem(
   user: Pick<CurrentUser, "email" | "id">,
   actionItemId: string,
-  input: ActionItemInput,
+  input: ActionItemEdit,
 ) {
   const actionItem = await findVisibleActionItem(user, actionItemId);
 
@@ -605,13 +635,27 @@ export async function updateVisibleActionItem(
     return null;
   }
 
-  const item = sanitizeActionItemInput({
-    due: input.due,
-    owner: input.owner,
-    text: typeof input.text === "string" ? input.text : "",
-  });
+  if (input.text !== undefined && typeof input.text !== "string") {
+    throw new ActionItemInputError("Action item text is required.");
+  }
+
   const savedItem = await prisma.$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actionItem.meetingId}))::text`;
+
+    const current = await transaction.actionItem.findFirst({
+      select: { due: true, id: true, owner: true, text: true },
+      where: {
+        dismissedAt: null,
+        id: actionItem.id,
+        meeting: visibleMeetingWhereForUser(user),
+      },
+    });
+
+    if (!current) {
+      return null;
+    }
+
+    const item = sanitizeActionItemInput(mergeActionItemEdit(current, input));
 
     const duplicate = await transaction.actionItem.findUnique({
       select: { id: true },
@@ -632,6 +676,7 @@ export async function updateVisibleActionItem(
     const saved = await transaction.actionItem.update({
       data: {
         dismissedAt: null,
+        ...(typeof input.done === "boolean" ? { done: input.done } : {}),
         due: item.due,
         normalizedText: item.normalizedText,
         owner: item.owner,
@@ -644,6 +689,10 @@ export async function updateVisibleActionItem(
     await projectActionItemSearchDocumentBestEffort(transaction, saved.id);
     return saved;
   });
+
+  if (!savedItem) {
+    return null;
+  }
 
   return {
     item: serializeActionItem(savedItem),

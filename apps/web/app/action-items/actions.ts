@@ -34,7 +34,12 @@ export async function updateActionItemAction(
   input: Omit<SaveActionItemInput, "meetingId">,
 ) {
   const user = await requireCurrentUser();
-  const saved = await updateVisibleActionItem(user, actionItemId, input);
+  // The form always sends every field: a missing owner or due clears it.
+  const saved = await updateVisibleActionItem(user, actionItemId, {
+    due: input.due ?? null,
+    owner: input.owner ?? null,
+    text: typeof input.text === "string" ? input.text : "",
+  });
 
   if (!saved) {
     throw new Error("Action item not found.");

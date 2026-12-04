@@ -85,7 +85,7 @@ export async function saveEnhancedNotesForUser(
   }
 
   if (!meeting.enhancedNotes) {
-    throw new EnhancedNotesSaveError("AI notes have not been generated yet.", 409);
+    throw new EnhancedNotesSaveError("AI notes have not been generated yet.", 404);
   }
 
   const editedAt = new Date();

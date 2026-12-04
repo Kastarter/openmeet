@@ -52,13 +52,17 @@ export async function GET(_request: Request, context: RouteContext) {
  * Saves the organizer's edit of the AI notes (same as saveEnhancedNotesAction).
  * Body: { contentMd: string, expectedVersion: number } where expectedVersion
  * is the AI notes version the edit started from. A stale version answers 409
- * with { conflict: true, ok: false, message }.
+ * with { conflict: true, ok: false, message }; AI notes that were never
+ * generated answer 404 with { error } (nothing to edit).
  */
 export async function PUT(request: Request, context: RouteContext) {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { headers: NO_STORE_HEADERS, status: 401 });
   if (user.sessionScope !== "full") {
-    return NextResponse.json({ error: "Full portal access is required." }, { status: 403 });
+    return NextResponse.json(
+      { error: "Full portal access is required." },
+      { headers: NO_STORE_HEADERS, status: 403 },
+    );
   }
 
   const body = await readJsonObjectBody(request);
@@ -74,7 +78,7 @@ export async function PUT(request: Request, context: RouteContext) {
       {
         error: `Send JSON with contentMd (string up to ${MAX_ENHANCED_NOTES_LENGTH} characters) and expectedVersion (non-negative integer).`,
       },
-      { status: 400 },
+      { headers: NO_STORE_HEADERS, status: 400 },
     );
   }
 
@@ -94,7 +98,7 @@ export async function PUT(request: Request, context: RouteContext) {
     return NextResponse.json(result, { headers: NO_STORE_HEADERS, status: result.ok ? 200 : 409 });
   } catch (error) {
     if (error instanceof EnhancedNotesSaveError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      return NextResponse.json({ error: error.message }, { headers: NO_STORE_HEADERS, status: error.status });
     }
     throw error;
   }

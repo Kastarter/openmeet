@@ -5,7 +5,6 @@ import {
   ActionItemDuplicateError,
   ActionItemInputError,
   deleteVisibleActionItem,
-  findVisibleActionItem,
   type SerializedActionItem,
   setVisibleActionItemDone,
   updateVisibleActionItem,
@@ -37,7 +36,8 @@ async function requireFullUser() {
 /**
  * Edits an action item. Any of text/owner/due runs the same update as
  * updateActionItemAction (text is required then, owner and due keep their
- * current values when left out); done runs the toggle. Both may be sent.
+ * current values when left out); done alone runs the toggle. When both are
+ * sent they are saved together in one transaction.
  */
 export async function PATCH(request: Request, context: RouteContext) {
   const auth = await requireFullUser();
@@ -66,22 +66,18 @@ export async function PATCH(request: Request, context: RouteContext) {
     );
   }
 
-  let item: SerializedActionItem | null = null;
-  let meetingSlug: string | undefined;
+  let saved: { item: SerializedActionItem; meetingSlug: string } | null;
 
   if (editsFields) {
-    const current = await findVisibleActionItem(user, id);
-    if (!current) return NextResponse.json(NOT_FOUND, { status: 404 });
-
+    // Fields and done are applied in one transaction; omitted fields keep the
+    // values stored when the meeting lock is held.
     try {
-      const saved = await updateVisibleActionItem(user, id, {
-        due: due === undefined ? current.due : due,
-        owner: owner === undefined ? current.owner : owner,
-        text: typeof text === "string" ? text : current.text,
+      saved = await updateVisibleActionItem(user, id, {
+        done: typeof done === "boolean" ? done : undefined,
+        due,
+        owner,
+        text: typeof text === "string" ? text : undefined,
       });
-      if (!saved) return NextResponse.json(NOT_FOUND, { status: 404 });
-      item = saved.item;
-      meetingSlug = saved.meetingSlug;
     } catch (error) {
       if (error instanceof ActionItemInputError) {
         return NextResponse.json({ error: error.message }, { status: 400 });
@@ -91,14 +87,12 @@ export async function PATCH(request: Request, context: RouteContext) {
       }
       throw error;
     }
+  } else {
+    saved = await setVisibleActionItemDone(user, id, done as boolean);
   }
 
-  if (typeof done === "boolean") {
-    const saved = await setVisibleActionItemDone(user, id, done);
-    if (!saved) return NextResponse.json(NOT_FOUND, { status: 404 });
-    item = saved.item;
-    meetingSlug = saved.meetingSlug;
-  }
+  if (!saved) return NextResponse.json(NOT_FOUND, { status: 404 });
+  const { item, meetingSlug } = saved;
 
   revalidateActionItemSurfaces(meetingSlug);
 
