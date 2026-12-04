@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Text } from "react-native";
 import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation";
 
+import { sectionLink } from "@/lib/section-link";
 import { useResetOnTabPress, useTabSection } from "@/lib/use-tab-press-reset";
 
 function fakeNavigation() {
@@ -141,5 +142,32 @@ describe("useResetOnTabPress", () => {
     await act(async () => fake.focus());
     expect(screen.getByText("updates")).toBeTruthy();
     expect(fake.navigation.setParams).not.toHaveBeenCalled();
+  });
+
+  it("opens a link to the same view while the tab is focused when its linkAt changes", async () => {
+    const fake = fakeNavigation();
+    fake.setFocused(true);
+    const screen = await render(withRoute(fake.navigation, { linkAt: "1", view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("updates")).toBeTruthy();
+
+    // Focused: a tab press resets, no focus event follows.
+    await act(async () => fake.emit("tabPress"));
+    expect(screen.getByText("activity")).toBeTruthy();
+
+    // Same params re-rendered (no new link): stays put.
+    await screen.rerender(withRoute(fake.navigation, { linkAt: "1", view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("activity")).toBeTruthy();
+
+    // A new link to the same view, no blur or focus in between: linkAt alone opens it.
+    await screen.rerender(withRoute(fake.navigation, { linkAt: "2", view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("updates")).toBeTruthy();
+    expect(fake.navigation.setParams).not.toHaveBeenCalled();
+  });
+});
+
+describe("sectionLink", () => {
+  it("stamps every in-app section link so repeats are distinct", () => {
+    expect(sectionLink("/meetings", "webinars", 42)).toBe("/meetings?view=webinars&linkAt=42");
+    expect(sectionLink("/notes", "todos", 1)).not.toBe(sectionLink("/notes", "todos", 2));
   });
 });

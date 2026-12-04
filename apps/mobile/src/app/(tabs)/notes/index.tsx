@@ -17,6 +17,7 @@ import {
   type NotesRowItem,
 } from "@/lib/queries/notes";
 import { EmptyState, ErrorState, gutter, hairline, Icon, type IconName, ListSkeleton, Pressable, radius, SearchField, SectionTabs, type SectionTabOption, space, Text, useTheme } from "@/ui";
+import { useRefetchOnFocus } from "@/lib/use-refetch-on-focus";
 
 const FILE_ICON: IconName = { android: "description", ios: "doc.text" };
 
@@ -46,6 +47,7 @@ function NotesList({ header }: { header: ReactNode }) {
   const { colors } = useTheme();
   const { timeZone } = useMeetingTimeZone();
   const notes = useNotesQuery();
+  useRefetchOnFocus(notes.refetch);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const debouncedQuery = useDebouncedValue(query, NOTES_SEARCH_DEBOUNCE_MS);

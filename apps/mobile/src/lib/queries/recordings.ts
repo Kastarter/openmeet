@@ -35,6 +35,8 @@ export function useRecordingsQuery() {
     queryFn: ({ signal }) =>
       api.get<{ recordings?: RecordingSummary[] }>("/api/recordings", { signal }).then((response) => (Array.isArray(response.recordings) ? response.recordings : [])),
     queryKey: queryKeys.recordings.list(),
+    // Section lists refetch every time their section is shown (cached rows stay while it runs).
+    refetchOnMount: "always",
   });
 }
 

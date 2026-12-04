@@ -7,6 +7,7 @@ import { hrefForPush, pushDataFromNotification } from "../push/deep-link";
 import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 import { serverUrl } from "../urls";
+import { sectionLink } from "../section-link";
 
 export type UpdateKind =
   | "action-item"
@@ -51,6 +52,8 @@ export function useUpdatesQuery() {
           generatedAt: response.generatedAt ?? new Date().toISOString(),
         })),
     queryKey: queryKeys.updates.list(),
+    // Section lists refetch every time their section is shown (cached rows stay while it runs).
+    refetchOnMount: "always",
   });
 }
 
@@ -108,14 +111,14 @@ export function updateTargetForHref(href: string): UpdateTarget {
       view: meeting[2] ? "notes" : "detail",
     };
   if (path === "/todos")
-    return { href: "/notes?view=todos" as Href, kind: "route" };
+    return { href: sectionLink("/notes", "todos"), kind: "route" };
   if (path === "/recordings")
-    return { href: "/meetings?view=recordings" as Href, kind: "route" };
+    return { href: sectionLink("/meetings", "recordings"), kind: "route" };
   if (path === "/webinars")
-    return { href: "/meetings?view=webinars" as Href, kind: "route" };
-  if (path === "/notes") return { href: "/(tabs)/notes", kind: "route" };
+    return { href: sectionLink("/meetings", "webinars"), kind: "route" };
+  if (path === "/notes") return { href: sectionLink("/notes", "notes"), kind: "route" };
   if (path === "/updates" || path === "/")
-    return { href: "/activity?view=updates" as Href, kind: "route" };
+    return { href: sectionLink("/activity", "updates"), kind: "route" };
   if (path === "/contacts") return { href: "/contacts" as Href, kind: "route" };
   if (path === "/chat") {
     const data = pushDataFromNotification({ href, id: "", type: "" });

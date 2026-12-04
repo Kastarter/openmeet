@@ -27,6 +27,7 @@ import {
   Text,
   useTheme,
 } from "@/ui";
+import { useRefetchOnFocus } from "@/lib/use-refetch-on-focus";
 
 const VIDEO_ICON: IconName = icons.video;
 const LOCK_ICON: IconName = { android: "lock", ios: "lock.fill" };
@@ -36,6 +37,7 @@ export function RecordingsView({ header }: { header?: ReactNode }) {
   const { colors } = useTheme();
   const { timeZone } = useMeetingTimeZone();
   const recordings = useRecordingsQuery();
+  useRefetchOnFocus(recordings.refetch);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const rows = useMemo(

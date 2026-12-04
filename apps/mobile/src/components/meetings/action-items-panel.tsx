@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { describeError } from "@/lib/api";
 import type { ActionItem } from "@/lib/api/meeting-types";
@@ -144,19 +144,28 @@ export function ActionItemEditorSheet({
   const [text, setText] = useState("");
   const [owner, setOwner] = useState("");
   const [due, setDue] = useState("");
-  const [selectedMeetingId, setSelectedMeetingId] = useState(meetingId ?? "");
+  // The meeting the user picked; until they pick, the given meeting or the first in the list
+  // (which may arrive after the sheet opens).
+  const [pickedMeetingId, setSelectedMeetingId] = useState("");
+  const selectedMeetingId = pickedMeetingId || meetingId || meetings?.[0]?.id || "";
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!visible) return;
-    setText(initial?.text ?? "");
-    setOwner(initial?.owner ?? "");
-    setDue(initial?.due ?? "");
-    setSelectedMeetingId(meetingId ?? meetings?.[0]?.id ?? "");
-    setError(null);
-    setSaving(false);
-  }, [initial, meetingId, meetings, visible]);
+  // Reset the form each time the sheet opens, during render rather than in an effect. Keyed on
+  // the item id so a refetch of `initial` or `meetings` while open keeps what the user typed.
+  const openKey = visible ? `open:${initial?.id ?? "new"}` : "closed";
+  const [shownKey, setShownKey] = useState("closed");
+  if (openKey !== shownKey) {
+    setShownKey(openKey);
+    if (visible) {
+      setText(initial?.text ?? "");
+      setOwner(initial?.owner ?? "");
+      setDue(initial?.due ?? "");
+      setSelectedMeetingId("");
+      setError(null);
+      setSaving(false);
+    }
+  }
 
   const submit = async () => {
     if (!text.trim()) return setError("Enter the action item.");

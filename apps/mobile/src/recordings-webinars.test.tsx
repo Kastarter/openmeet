@@ -17,7 +17,10 @@ jest.mock("@/ui/sheet", () => ({ Sheet: () => null }));
 jest.mock("expo-router", () => ({ router: { push: (...args: unknown[]) => mockPush(...args) }, Stack: { Screen: () => null } }));
 jest.mock("@/lib/session", () => ({ useApi: () => ({ baseUrl: "https://meet.example.com", get: jest.fn() }) }));
 jest.mock("@/lib/browser", () => ({ openExternalUrl: (url: string) => mockOpenUrl(url) }));
-jest.mock("@/lib/queries/meetings", () => ({ useMeetingTimeZone: () => ({ device: "UTC", profile: null, timeZone: "UTC" }) }));
+jest.mock("@/lib/queries/meetings", () => ({
+  openJoin: (...args: unknown[]) => jest.requireActual("@/lib/queries/meetings").openJoin(...args),
+  useMeetingTimeZone: () => ({ device: "UTC", profile: null, timeZone: "UTC" }),
+}));
 jest.mock("@/lib/queries/recordings", () => ({
   ...jest.requireActual("@/lib/queries/recordings"),
   useRecordingsQuery: () => ({ ...mockRecordings, refetch: jest.fn(() => Promise.resolve()) }),
@@ -141,7 +144,7 @@ describe("Webinars", () => {
     expect(webinarStats(list)).toEqual({ answeredQuestions: 0, attendanceRate: "75%", upcomingCount: 2, upcomingRegistrations: 40 });
   });
 
-  it("shows upcoming rows with LIVE and host badges, and joins in the browser", async () => {
+  it("shows upcoming rows with LIVE and host badges, and joins through the app's pre-join screen", async () => {
     mockWebinars = { ...idle, data: list };
     await render(<WebinarsView />);
 
@@ -152,8 +155,13 @@ describe("Webinars", () => {
     expect(screen.getByText("Dec 1, 4:00 PM UTC · 60 min · Hosted by Sam")).toBeTruthy();
     expect(screen.queryByText("Launch")).toBeNull();
 
+    expect(screen.getByTestId("webinars-join-live")).toHaveProp("accessibilityLabel", "Start Roadmap");
+    expect(screen.getByTestId("webinars-join-late")).toHaveProp("accessibilityLabel", "Join Later");
     await fireEvent.press(screen.getByTestId("webinars-join-live"));
-    expect(mockOpenUrl).toHaveBeenCalledWith("https://meet.example.com/webinar/live?slug=w1");
+    expect(mockPush).toHaveBeenCalledWith({ params: { id: "live", slug: "w1", title: "Roadmap" }, pathname: "/join/[id]" });
+    await fireEvent.press(screen.getByTestId("webinars-join-late"));
+    expect(mockPush).toHaveBeenLastCalledWith({ params: { id: "late", slug: "w1", title: "Later" }, pathname: "/join/[id]" });
+    expect(mockOpenUrl).not.toHaveBeenCalled();
   });
 
   it("shows past rows with attendance and question badges", async () => {

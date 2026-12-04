@@ -2,18 +2,15 @@ import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { StatusPill } from "@/components/status-pill";
 import { describeError } from "@/lib/api";
-import { openExternalUrl } from "@/lib/browser";
 import {
   groupWebinars,
   pastWebinarMeta,
   upcomingWebinarMeta,
   useWebinarsQuery,
-  webinarLivePath,
   webinarStats,
   type WebinarSummary,
 } from "@/lib/queries/webinars";
-import { useApi } from "@/lib/session";
-import { serverUrl } from "@/lib/urls";
+import { openJoin } from "@/lib/queries/meetings";
 import {
   Button,
   EmptyState,
@@ -30,6 +27,7 @@ import {
   Text,
   useTheme,
 } from "@/ui";
+import { useRefetchOnFocus } from "@/lib/use-refetch-on-focus";
 
 type WebinarTab = "past" | "upcoming";
 
@@ -42,8 +40,8 @@ const TABS: { label: string; value: WebinarTab }[] = [
 /** Webinars section of the Meetings tab. `header` (the section switch) renders above the list, inside its one scroller. */
 export function WebinarsView({ header }: { header?: ReactNode }) {
   const { colors } = useTheme();
-  const api = useApi();
   const webinars = useWebinarsQuery();
+  useRefetchOnFocus(webinars.refetch);
   const [tab, setTab] = useState<WebinarTab>("upcoming");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -63,14 +61,10 @@ export function WebinarsView({ header }: { header?: ReactNode }) {
     await webinars.refetch().finally(() => setRefreshing(false));
   }, [webinars]);
 
-  // The webinar room (registration, stage, Q&A) is web only; open it in the in-app browser.
-  const join = useCallback(
-    (webinar: WebinarSummary) => {
-      const url = serverUrl(api.baseUrl, webinarLivePath(webinar.slug));
-      if (url) openExternalUrl(url);
-    },
-    [api.baseUrl],
-  );
+  // Webinars run in the normal call path: hosts and co-hosts publish, attendees get a watch-only token.
+  const join = useCallback((webinar: WebinarSummary) => {
+    openJoin(webinar.id, webinar.slug, webinar.title);
+  }, []);
 
   const clearSearch = hasQuery
     ? { label: "Clear search", onPress: () => setQuery("") }

@@ -18,6 +18,7 @@ import { ActivityIndicator, Alert, AppState, BackHandler, StyleSheet, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatPanel, ChatWatcher } from "@/components/call/chat-sheet";
 import { ControlButton } from "@/components/call/control-button";
+import { MediaControls } from "@/components/call/media-controls";
 import { MorePanel, type MoreAction } from "@/components/call/more-sheet";
 import { CaptionsOverlay, KnockBanner, NoticePill, ReactionsOverlay } from "@/components/call/overlays";
 import { ParticipantsPanel, type HostActions } from "@/components/call/participants-sheet";
@@ -38,7 +39,7 @@ import {
   participantRole,
   type ControlMessage,
 } from "@/lib/call/protocol";
-import { useConnectionQuality, useParticipantAttributes } from "@/lib/call/use-participant";
+import { useCanPublish, useConnectionQuality, useParticipantAttributes } from "@/lib/call/use-participant";
 import {
   endMeetingForAll,
   meetingHeartbeat,
@@ -174,17 +175,20 @@ function Call() {
     );
   }
 
+  // Webinar attendees get a token that cannot publish: never ask LiveKit for mic or camera.
+  const attendee = grant.role === "attendee";
   return (
     <LiveKitRoom
-      audio={params.mic !== "0"}
+      audio={!attendee && params.mic !== "0"}
       connect
       onError={(caught) => setError(caught.message)}
       options={{ adaptiveStream: { pixelDensity: "screen" }, dynacast: true }}
       serverUrl={grant.url}
       token={grant.token}
-      video={params.camera === "1" ? { facingMode: "user" } : false}
+      video={!attendee && params.camera === "1" ? { facingMode: "user" } : false}
     >
       <CallStage
+        attendee={attendee}
         canModerate={grant.capabilities?.roomAdmin !== false}
         isHost={grant.role === "host"}
         meetingId={params.id}
@@ -198,6 +202,7 @@ function Call() {
 }
 
 function CallStage({
+  attendee,
   canModerate,
   isHost,
   meetingId,
@@ -206,6 +211,7 @@ function CallStage({
   slug,
   title,
 }: {
+  attendee: boolean;
   canModerate: boolean;
   isHost: boolean;
   meetingId: string;
@@ -223,6 +229,7 @@ function CallStage({
   const { timeZone } = useMeetingTimeZone();
   const { isCameraEnabled, isMicrophoneEnabled, localParticipant } = useLocalParticipant();
   const localAttributes = useParticipantAttributes(localParticipant);
+  const canPublish = useCanPublish(localParticipant, !attendee);
   const localQuality = useConnectionQuality(localParticipant);
   const participants = useParticipants().filter((participant) => !isAgent(participant));
   const speaking = useSpeakingParticipants();
@@ -394,6 +401,7 @@ function CallStage({
 
   // Local actions.
   async function toggleMic() {
+    if (!canPublish) return;
     try {
       await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
     } catch {
@@ -401,6 +409,7 @@ function CallStage({
     }
   }
   async function toggleCamera() {
+    if (!canPublish) return;
     try {
       await localParticipant.setCameraEnabled(!isCameraEnabled, { facingMode: cameraFront ? "user" : "environment" });
     } catch {
@@ -640,14 +649,16 @@ function CallStage({
           testID="audio-route"
           variant="tinted"
         />
-        <IconButton
-          accessibilityLabel="Switch camera"
-          disabled={!isCameraEnabled}
-          icon={{ android: "cameraswitch", ios: "arrow.triangle.2.circlepath.camera" }}
-          onPress={() => void flipCamera()}
-          style={styles.topButton}
-          variant="tinted"
-        />
+        {canPublish ? (
+          <IconButton
+            accessibilityLabel="Switch camera"
+            disabled={!isCameraEnabled}
+            icon={{ android: "cameraswitch", ios: "arrow.triangle.2.circlepath.camera" }}
+            onPress={() => void flipCamera()}
+            style={styles.topButton}
+            variant="tinted"
+          />
+        ) : null}
       </View>
 
       <View style={styles.flex}>
@@ -658,7 +669,7 @@ function CallStage({
           {screenSharer && ui.layout === "speaker" ? <NoticePill icon={{ android: "screen_share", ios: "rectangle.on.rectangle" }} text={`${screenSharer.participant.name || "Someone"} is presenting`} /> : null}
           {recordingNotice && recordingNotice.kind === "recording" ? <NoticePill icon={{ android: "fiber_manual_record", ios: "record.circle" }} text={recordingNotice.state === "started" ? "Recording started" : "Recording stopped"} tone="danger" /> : null}
           {lowerNotice ? <NoticePill text="The host lowered your hand" /> : null}
-          {ask ? (
+          {ask && canPublish ? (
             <Pressable
               accessibilityHint="Turns your microphone on"
               feedback="scale"
@@ -691,19 +702,12 @@ function CallStage({
 
       {/* Controls */}
       <View style={[styles.controls, { paddingBottom: insets.bottom + 10 }]}>
-        <ControlButton
-          active={!isMicrophoneEnabled}
-          icon={isMicrophoneEnabled ? { android: "mic", ios: "mic.fill" } : { android: "mic_off", ios: "mic.slash.fill" }}
-          label={isMicrophoneEnabled ? "Mute" : "Unmute"}
-          onPress={() => void toggleMic()}
-          testID="call-mic"
-        />
-        <ControlButton
-          active={!isCameraEnabled}
-          icon={isCameraEnabled ? { android: "videocam", ios: "video.fill" } : { android: "videocam_off", ios: "video.slash.fill" }}
-          label={isCameraEnabled ? "Stop video" : "Start video"}
-          onPress={() => void toggleCamera()}
-          testID="call-camera"
+        <MediaControls
+          cameraOn={isCameraEnabled}
+          canPublish={canPublish}
+          micOn={isMicrophoneEnabled}
+          onToggleCamera={() => void toggleCamera()}
+          onToggleMic={() => void toggleMic()}
         />
         <ControlButton
           badge={ui.unreadChat}

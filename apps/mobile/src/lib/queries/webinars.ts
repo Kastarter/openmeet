@@ -33,12 +33,9 @@ export function useWebinarsQuery() {
     queryFn: ({ signal }) =>
       api.get<{ webinars?: WebinarSummary[] }>("/api/webinars", { signal }).then((response) => (Array.isArray(response.webinars) ? response.webinars : [])),
     queryKey: queryKeys.webinars.list(),
+    // Section lists refetch every time their section is shown (cached rows stay while it runs).
+    refetchOnMount: "always",
   });
-}
-
-/** The web's live room path; mobile opens it in the in-app browser. */
-export function webinarLivePath(slug: string) {
-  return `/webinar/live?slug=${encodeURIComponent(slug)}`;
 }
 
 export function isUpcomingWebinar(webinar: Pick<WebinarSummary, "status">) {

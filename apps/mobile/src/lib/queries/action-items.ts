@@ -56,6 +56,8 @@ export function useActionItems() {
   return useQuery({
     queryFn: ({ signal }) => api.get<ActionItemsResponse>("/api/action-items", { signal }),
     queryKey: queryKeys.actionItems.list(),
+    // Section lists refetch every time their section is shown (cached rows stay while it runs).
+    refetchOnMount: "always",
   });
 }
 

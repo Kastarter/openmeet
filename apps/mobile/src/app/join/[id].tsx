@@ -7,18 +7,20 @@ import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ControlButton } from "@/components/call/control-button";
+import { MediaControls } from "@/components/call/media-controls";
 import { CALL } from "@/components/call/theme";
 import { describeError, isApiError } from "@/lib/api";
 import { putGrant } from "@/lib/call/grant-cache";
 import { ADMISSION_POLL_MS, initialLobby, lobbyEffect, lobbyReducer, waitedLabel } from "@/lib/meetings/lobby";
-import { admissionStatus, knock, meetingStatus, requestCallToken } from "@/lib/queries/meetings";
+import { admissionStatus, knock, meetingStatus, requestCallToken, useMeetingDetail } from "@/lib/queries/meetings";
 import { useApi, useSignedInUser } from "@/lib/session";
 import { Avatar, Button, ForceScheme, IconButton, icons, Text, useMotion } from "@/ui";
 
 /**
  * Pre-join: camera preview and mic/camera choices, then the token. With the
  * waiting room on, knock and wait here until the host admits you (the web's
- * /join/waiting flow), then go straight into the call.
+ * /join/waiting flow), then go straight into the call. A webinar attendee
+ * (watch-only token) gets no preview and no mic/camera choices.
  */
 export default function JoinScreen() {
   return (
@@ -41,10 +43,18 @@ function Join() {
   const [now, setNow] = useState(Date.now());
   const knockRetries = useRef(0);
   const effect = lobbyEffect(lobby);
+  // Webinar attendees join watch-only. While the detail loads the toggles stay
+  // disabled (and no preview starts); if it fails, behave as for a regular meeting.
+  const detail = useMeetingDetail(id);
+  const detailLoading = detail.isPending && !detail.isError;
+  const attendee = detail.data?.meeting.meetingType === "webinar" && !detail.data.meeting.viewer.isHost;
+  const canPublish = !detailLoading && !attendee;
+  const micOn = mic && !attendee;
+  const cameraOn = camera && !attendee;
 
   // Camera preview while the camera is on (released before the call takes it).
   useEffect(() => {
-    if (!camera) return undefined;
+    if (!camera || !canPublish) return undefined;
     let track: LocalVideoTrack | null = null;
     let cancelled = false;
     // A device without a camera (the iOS simulator) would preview black; say so instead.
@@ -73,11 +83,11 @@ function Join() {
       track?.stop();
       setPreview(null);
     };
-  }, [camera]);
+  }, [camera, canPublish]);
 
   const connect = useCallback(() => {
-    router.replace({ params: { camera: camera ? "1" : "0", id, mic: mic ? "1" : "0", slug, title: title ?? "" }, pathname: "/call/[id]" });
-  }, [camera, id, mic, slug, title]);
+    router.replace({ params: { camera: cameraOn ? "1" : "0", id, mic: micOn ? "1" : "0", slug, title: title ?? "" }, pathname: "/call/[id]" });
+  }, [cameraOn, id, micOn, slug, title]);
 
   // Side effects the lobby asks for.
   useEffect(() => {
@@ -160,13 +170,13 @@ function Join() {
 
       <View style={styles.previewWrap}>
         <View style={styles.preview}>
-          {camera && preview ? (
+          {cameraOn && preview ? (
             <VideoView mirror objectFit="cover" style={StyleSheet.absoluteFill} videoTrack={preview} />
           ) : (
             <View style={styles.previewEmpty}>
               <Avatar name={name} seed={me?.id ?? name} size={104} />
               <Text color={CALL.textSecondary} variant="callout">
-                {camera ? "Starting camera…" : (cameraError ?? "Camera is off")}
+                {cameraOn && canPublish ? "Starting camera…" : (cameraError ?? "Camera is off")}
               </Text>
             </View>
           )}
@@ -175,7 +185,7 @@ function Join() {
               {name}
             </Text>
           </View>
-          {!mic ? (
+          {!micOn && !attendee ? (
             <View style={styles.mutedTag}>
               <Text color={CALL.text} variant="caption">
                 Muted
@@ -205,23 +215,31 @@ function Join() {
         ) : null}
 
         <View style={styles.toggles}>
-          <ControlButton
-            active={!mic}
-            icon={mic ? { android: "mic", ios: "mic.fill" } : { android: "mic_off", ios: "mic.slash.fill" }}
-            label={mic ? "Mic on" : "Mic off"}
-            onPress={() => setMic((value) => !value)}
-            testID="prejoin-mic"
-          />
-          <ControlButton
-            active={!camera}
-            icon={camera ? { android: "videocam", ios: "video.fill" } : { android: "videocam_off", ios: "video.slash.fill" }}
-            label={camera ? "Camera on" : "Camera off"}
-            onPress={() => {
-              setCameraError(null);
-              setCamera((value) => !value);
-            }}
-            testID="prejoin-camera"
-          />
+          {attendee ? (
+            <MediaControls cameraOn={false} canPublish={false} micOn={false} onToggleCamera={() => undefined} onToggleMic={() => undefined} />
+          ) : (
+            <>
+              <ControlButton
+                active={!mic}
+                disabled={detailLoading}
+                icon={mic ? { android: "mic", ios: "mic.fill" } : { android: "mic_off", ios: "mic.slash.fill" }}
+                label={mic ? "Mic on" : "Mic off"}
+                onPress={() => setMic((value) => !value)}
+                testID="prejoin-mic"
+              />
+              <ControlButton
+                active={!camera}
+                disabled={detailLoading}
+                icon={camera ? { android: "videocam", ios: "video.fill" } : { android: "videocam_off", ios: "video.slash.fill" }}
+                label={camera ? "Camera on" : "Camera off"}
+                onPress={() => {
+                  setCameraError(null);
+                  setCamera((value) => !value);
+                }}
+                testID="prejoin-camera"
+              />
+            </>
+          )}
         </View>
 
         {waiting ? (

@@ -5,6 +5,7 @@ import { ActionItemEditorSheet, ActionItemRow, useActionItemEditing } from "@/co
 import { describeError } from "@/lib/api";
 import { useActionItems, type ActionItemMeeting, type MeetingActionItem } from "@/lib/queries/action-items";
 import { Button, EmptyState, ErrorState, gutter, type IconName, ListSkeleton, Pressable, radius, SearchField, SegmentedControl, space, Text, useTheme } from "@/ui";
+import { useRefetchOnFocus } from "@/lib/use-refetch-on-focus";
 
 type TodoFilter = "all" | "done" | "open";
 
@@ -46,6 +47,7 @@ export function groupTodos(items: MeetingActionItem[]): TodoSection[] {
 export function TodosView({ header }: { header?: ReactNode }) {
   const { colors } = useTheme();
   const todos = useActionItems();
+  useRefetchOnFocus(todos.refetch);
   const editing = useActionItemEditing();
   const [filter, setFilter] = useState<TodoFilter>("all");
   const [query, setQuery] = useState("");

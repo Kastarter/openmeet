@@ -49,6 +49,8 @@ export function useNotesQuery() {
   return useQuery({
     queryFn: ({ signal }) => api.get<{ meetings: NotesMeetingSummary[] }>("/api/notes", { signal }).then((response) => response.meetings ?? []),
     queryKey: queryKeys.notes.list(),
+    // Section lists refetch every time their section is shown (cached rows stay while it runs).
+    refetchOnMount: "always",
   });
 }
 

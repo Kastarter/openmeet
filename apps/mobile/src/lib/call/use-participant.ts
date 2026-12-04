@@ -30,3 +30,24 @@ export function useConnectionQuality(participant: Participant | undefined) {
   }, [participant]);
   return quality;
 }
+
+/**
+ * Whether the local participant may publish mic, camera or screen, live.
+ * Webinar attendees join with a token that cannot publish; a host can change
+ * that mid-call (ParticipantPermissionsChanged). Before the room connects the
+ * participant has no permissions yet, so `fallback` (from the grant's role) decides.
+ */
+export function useCanPublish(participant: Participant | undefined, fallback: boolean) {
+  const read = () => participant?.permissions?.canPublish ?? fallback;
+  const [canPublish, setCanPublish] = useState(read);
+  useEffect(() => {
+    if (!participant) return undefined;
+    const update = () => setCanPublish(participant.permissions?.canPublish ?? fallback);
+    update();
+    participant.on(ParticipantEvent.ParticipantPermissionsChanged, update);
+    return () => {
+      participant.off(ParticipantEvent.ParticipantPermissionsChanged, update);
+    };
+  }, [fallback, participant]);
+  return canPublish;
+}

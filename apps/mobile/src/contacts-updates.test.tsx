@@ -196,7 +196,7 @@ it("renders update cards and maps actions to mobile routes", async () => {
   await fireEvent.press(
     screen.getByTestId("updates-action-action-item:1-Open tasks"),
   );
-  expect(mockPush).toHaveBeenCalledWith("/notes?view=todos");
+  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/notes\?view=todos&linkAt=\d+$/));
 
   await fireEvent.press(screen.getByTestId("updates-action-invite:2-Accept"));
   expect(mockRequest).toHaveBeenCalledWith("/api/meetings/m9/rsvp", {
@@ -217,23 +217,23 @@ it("maps web hrefs", () => {
     view: "detail",
   });
   expect(updateTargetForHref("/recordings")).toEqual({
-    href: "/meetings?view=recordings",
+    href: expect.stringMatching(/^\/meetings\?view=recordings&linkAt=\d+$/),
     kind: "route",
   });
   expect(updateTargetForHref("/webinars")).toEqual({
-    href: "/meetings?view=webinars",
+    href: expect.stringMatching(/^\/meetings\?view=webinars&linkAt=\d+$/),
     kind: "route",
   });
   expect(updateTargetForHref("/todos")).toEqual({
-    href: "/notes?view=todos",
+    href: expect.stringMatching(/^\/notes\?view=todos&linkAt=\d+$/),
     kind: "route",
   });
   expect(updateTargetForHref("/updates")).toEqual({
-    href: "/activity?view=updates",
+    href: expect.stringMatching(/^\/activity\?view=updates&linkAt=\d+$/),
     kind: "route",
   });
   expect(updateTargetForHref("/")).toEqual({
-    href: "/activity?view=updates",
+    href: expect.stringMatching(/^\/activity\?view=updates&linkAt=\d+$/),
     kind: "route",
   });
   expect(updateTargetForHref("/contacts")).toEqual({

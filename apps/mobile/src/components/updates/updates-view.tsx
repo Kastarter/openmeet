@@ -33,6 +33,7 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
+import { useRefetchOnFocus } from "@/lib/use-refetch-on-focus";
 
 const KIND_ICON: Record<UpdateKind, IconName> = {
   "action-item": { android: "checklist", ios: "checklist" },
@@ -70,6 +71,7 @@ function actionVariant(action: UpdateAction): ButtonVariant {
 export function UpdatesView({ header }: { header?: ReactElement | null }) {
   const { colors } = useTheme();
   const updates = useUpdatesQuery();
+  useRefetchOnFocus(updates.refetch);
   const queryClient = useQueryClient();
   const toast = useToast();
   const rsvp = useRsvp();
