@@ -121,3 +121,35 @@ it("shows the server's conflict message on 409 and offers a reload", async () =>
   expect(await screen.findByText("Someone else edited these notes.")).toBeTruthy();
   expect(screen.getByText("Reload")).toBeTruthy();
 });
+
+it("keeps Save off after a 409 refetch and edits again from the fresh notes on Reload", async () => {
+  mockRequest.mockRejectedValueOnce(new ApiError("conflict", "Someone else edited these notes.", { status: 409 }));
+  await renderScreen(true);
+  const fresh = notesPayload(true);
+  fresh.notes.aiNotes = { ...fresh.notes.aiNotes, contentMd: "Their version", version: 5 };
+  mockGet.mockImplementation(() => Promise.resolve(fresh));
+
+  await fireEvent.press(screen.getByTestId("notes-edit"));
+  await fireEvent.changeText(screen.getByTestId("notes-editor"), "my stale draft");
+  await fireEvent.press(screen.getByTestId("notes-save"));
+  expect(await screen.findByText("Someone else edited these notes.")).toBeTruthy();
+
+  // The conflict refetch brings version 5, but the open draft was based on 3.
+  await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(1));
+  expect(screen.getByTestId("notes-editor")).toHaveProp("value", "my stale draft");
+  expect(screen.getByTestId("notes-save")).toBeDisabled();
+  await fireEvent.press(screen.getByTestId("notes-save"));
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(mockRequest).toHaveBeenLastCalledWith("/api/meetings/m1/notes", { body: { contentMd: "my stale draft", expectedVersion: 3 }, method: "PUT" });
+
+  await fireEvent.press(screen.getByText("Reload"));
+  await waitFor(() => expect(screen.getByTestId("notes-editor")).toHaveProp("value", "Their version"));
+  expect(screen.queryByTestId("notes-conflict")).toBeNull();
+
+  mockRequest.mockResolvedValueOnce({ editedAt: null, editedByName: "Maya", ok: true, updatedAt: "2026-11-30T16:00:00.000Z", version: 6 });
+  await fireEvent.changeText(screen.getByTestId("notes-editor"), "merged");
+  await fireEvent.press(screen.getByTestId("notes-save"));
+  await waitFor(() =>
+    expect(mockRequest).toHaveBeenLastCalledWith("/api/meetings/m1/notes", { body: { contentMd: "merged", expectedVersion: 5 }, method: "PUT" }),
+  );
+});

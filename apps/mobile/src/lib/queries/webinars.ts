@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 
 export type WebinarStatus = "cancelled" | "ended" | "expired" | "live" | "upcoming";
@@ -26,17 +27,12 @@ export interface WebinarSummary {
   title: string;
 }
 
-export const webinarsKeys = {
-  all: ["webinars"] as const,
-  list: () => ["webinars", "list"] as const,
-};
-
 export function useWebinarsQuery() {
   const api = useApi();
   return useQuery({
     queryFn: ({ signal }) =>
       api.get<{ webinars?: WebinarSummary[] }>("/api/webinars", { signal }).then((response) => (Array.isArray(response.webinars) ? response.webinars : [])),
-    queryKey: webinarsKeys.list(),
+    queryKey: queryKeys.webinars.list(),
   });
 }
 

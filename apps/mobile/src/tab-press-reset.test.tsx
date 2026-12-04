@@ -26,6 +26,7 @@ function fakeNavigation() {
   return {
     addListener,
     emit: (type: string) => listeners.get(type)?.(),
+    blur: () => screenListeners.get("blur")?.(),
     focus: () => screenListeners.get("focus")?.(),
     navigation,
     setFocused: (value: boolean) => {
@@ -114,6 +115,31 @@ describe("useResetOnTabPress", () => {
     fake.emit("tabPress");
     await act(async () => fake.focus());
     expect(screen.getByText("activity")).toBeTruthy();
+    expect(fake.navigation.setParams).not.toHaveBeenCalled();
+  });
+
+  it("re-applies a link to the same view after a tab-press reset, but not on a plain return", async () => {
+    const fake = fakeNavigation();
+    const screen = await render(withRoute(fake.navigation, { view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("updates")).toBeTruthy();
+
+    // Tab press while away, then its focus: the reset wins.
+    await act(async () => fake.blur());
+    fake.emit("tabPress");
+    await act(async () => fake.focus());
+    expect(screen.getByText("activity")).toBeTruthy();
+
+    // Popping back with the same params keeps the reset section.
+    await act(async () => fake.blur());
+    await act(async () => fake.focus());
+    expect(screen.getByText("activity")).toBeTruthy();
+
+    // A new link to the same view (new params, same value), then a focus without a press.
+    await act(async () => fake.blur());
+    await screen.rerender(withRoute(fake.navigation, { view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("activity")).toBeTruthy();
+    await act(async () => fake.focus());
+    expect(screen.getByText("updates")).toBeTruthy();
     expect(fake.navigation.setParams).not.toHaveBeenCalled();
   });
 });

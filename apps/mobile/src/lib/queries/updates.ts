@@ -40,11 +40,6 @@ export interface UpdatesResponse {
   cards: UpdateCard[];
 }
 
-export const updatesKeys = {
-  all: ["updates"] as const,
-  list: () => ["updates", "list"] as const,
-};
-
 export function useUpdatesQuery() {
   const api = useApi();
   return useQuery({
@@ -55,7 +50,7 @@ export function useUpdatesQuery() {
           cards: Array.isArray(response.cards) ? response.cards : [],
           generatedAt: response.generatedAt ?? new Date().toISOString(),
         })),
-    queryKey: updatesKeys.list(),
+    queryKey: queryKeys.updates.list(),
   });
 }
 
@@ -70,7 +65,7 @@ export const UPDATE_KIND_LABELS: Record<UpdateKind, string> = {
 };
 
 /** The web's `formatRelativeTimestamp`: "Now", "5m ago", "In 2h", else "Nov 30". */
-export function formatUpdateTime(timestamp: string, generatedAt: string) {
+export function formatUpdateTime(timestamp: string, generatedAt: string, timeZone?: string) {
   const target = new Date(timestamp);
   const minutes = Math.round(
     (target.getTime() - new Date(generatedAt).getTime()) / 60_000,
@@ -82,7 +77,7 @@ export function formatUpdateTime(timestamp: string, generatedAt: string) {
   const hours = Math.round(minutes / 60);
   if (Math.abs(hours) < 24)
     return hours > 0 ? `In ${hours}h` : `${Math.abs(hours)}h ago`;
-  return target.toLocaleDateString("en", { day: "numeric", month: "short" });
+  return target.toLocaleDateString("en", { day: "numeric", month: "short", timeZone });
 }
 
 export function rsvpSuccessMessage(status: UpdateRsvpStatus) {

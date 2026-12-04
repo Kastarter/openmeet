@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "../api";
+import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 
 /** Unlocks a password-protected recording; the token plays it for 15 minutes (`?t=`). */
@@ -28,17 +29,12 @@ export interface RecordingSummary {
   status: RecordingStatus;
 }
 
-export const recordingsKeys = {
-  all: ["recordings"] as const,
-  list: () => ["recordings", "list"] as const,
-};
-
 export function useRecordingsQuery() {
   const api = useApi();
   return useQuery({
     queryFn: ({ signal }) =>
       api.get<{ recordings?: RecordingSummary[] }>("/api/recordings", { signal }).then((response) => (Array.isArray(response.recordings) ? response.recordings : [])),
-    queryKey: recordingsKeys.list(),
+    queryKey: queryKeys.recordings.list(),
   });
 }
 

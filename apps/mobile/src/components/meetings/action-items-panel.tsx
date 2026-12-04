@@ -30,7 +30,6 @@ export function confirmDeleteActionItem(item: Pick<ActionItem, "text">, onConfir
 export function ActionItemRow({
   disabled,
   editable,
-  index,
   item,
   last,
   onDelete,
@@ -40,7 +39,6 @@ export function ActionItemRow({
   disabled?: boolean;
   /** False for untracked AI items (ids like `notes-0`): shown, never written. */
   editable: boolean;
-  index: number;
   item: ActionItemRowItem;
   last: boolean;
   onDelete: (item: ActionItemRowItem) => void;
@@ -54,7 +52,7 @@ export function ActionItemRow({
   return (
     <View style={styles.row} testID={`action-item-${item.id}`}>
       <Pressable
-        accessibilityLabel={`Toggle action item ${index + 1}`}
+        accessibilityLabel={item.text}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: item.done, disabled: !editable || disabled }}
         disabled={!editable || disabled}
@@ -287,7 +285,6 @@ export function ActionItemsPanel({ canEdit, items, meetingId }: { canEdit: boole
           items.map((item, index) => (
             <ActionItemRow
               editable={canEdit && isTrackedActionItem(item)}
-              index={index}
               item={item}
               key={item.id}
               last={!canEdit && index === items.length - 1}

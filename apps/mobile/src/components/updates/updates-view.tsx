@@ -2,7 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { memo, type ReactElement, useCallback, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { describeError } from "@/lib/api";
-import { useRsvp } from "@/lib/queries/meetings";
+import { queryKeys } from "@/lib/query/keys";
+import { useMeetingTimeZone, useRsvp } from "@/lib/queries/meetings";
 import {
   formatUpdateTime,
   rsvpSuccessMessage,
@@ -10,7 +11,6 @@ import {
   type UpdateAction,
   type UpdateCard,
   type UpdateKind,
-  updatesKeys,
   useOpenUpdateAction,
   useUpdatesQuery,
 } from "@/lib/queries/updates";
@@ -73,6 +73,7 @@ export function UpdatesView({ header }: { header?: ReactElement | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const rsvp = useRsvp();
+  const { timeZone } = useMeetingTimeZone();
   const openAction = useOpenUpdateAction();
   const [savingId, setSavingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -103,7 +104,7 @@ export function UpdatesView({ header }: { header?: ReactElement | null }) {
             }),
           onSettled: () => {
             setSavingId(null);
-            void queryClient.invalidateQueries({ queryKey: updatesKeys.all });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.updates.all });
           },
           onSuccess: () => toast.show({ title: rsvpSuccessMessage(status) }),
         },
@@ -174,6 +175,7 @@ export function UpdatesView({ header }: { header?: ReactElement | null }) {
           last={index === cards.length - 1}
           onAction={press}
           savingId={savingId}
+          timeZone={timeZone}
         />
       )}
       style={{ backgroundColor: colors.groupedBackground }}
@@ -189,6 +191,7 @@ const UpdateRow = memo(function UpdateRow({
   last,
   onAction,
   savingId,
+  timeZone,
 }: {
   card: UpdateCard;
   first: boolean;
@@ -196,6 +199,7 @@ const UpdateRow = memo(function UpdateRow({
   last: boolean;
   onAction: (card: UpdateCard, action: UpdateAction) => void;
   savingId: string | null;
+  timeZone: string;
 }) {
   const { colors } = useTheme();
   return (
@@ -234,7 +238,7 @@ const UpdateRow = memo(function UpdateRow({
             tone={KIND_TONE[card.kind] ?? "neutral"}
           />
           <Text tone="secondary" variant="caption">
-            {formatUpdateTime(card.timestamp, generatedAt)}
+            {formatUpdateTime(card.timestamp, generatedAt, timeZone)}
           </Text>
         </View>
         <Text numberOfLines={2} variant="headline">

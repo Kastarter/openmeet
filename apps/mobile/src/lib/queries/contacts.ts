@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CreateMeetingResponse } from "../api";
+import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 import { openJoin } from "./meetings";
 
@@ -14,16 +15,11 @@ export interface OrgContact {
   hasAvatar: boolean;
 }
 
-export const contactsKeys = {
-  all: ["contacts"] as const,
-  list: () => ["contacts", "list"] as const,
-};
-
 export function useContactsQuery() {
   const api = useApi();
   return useQuery({
     queryFn: ({ signal }) => api.get<{ contacts?: OrgContact[] }>("/api/contacts", { signal }).then((response) => response.contacts ?? []),
-    queryKey: contactsKeys.list(),
+    queryKey: queryKeys.contacts.list(),
   });
 }
 
@@ -35,13 +31,13 @@ export function useToggleFavorite() {
     mutationFn: ({ contact, favorite }: { contact: OrgContact; favorite: boolean }) =>
       api.post("/api/contacts/favorites", { contactUserId: contact.id, favorite }),
     onMutate: async ({ contact, favorite }) => {
-      await queryClient.cancelQueries({ queryKey: contactsKeys.list() });
-      const previous = queryClient.getQueryData<OrgContact[]>(contactsKeys.list());
-      queryClient.setQueryData<OrgContact[]>(contactsKeys.list(), (list) => list?.map((item) => (item.id === contact.id ? { ...item, favorite } : item)));
+      await queryClient.cancelQueries({ queryKey: queryKeys.contacts.list() });
+      const previous = queryClient.getQueryData<OrgContact[]>(queryKeys.contacts.list());
+      queryClient.setQueryData<OrgContact[]>(queryKeys.contacts.list(), (list) => list?.map((item) => (item.id === contact.id ? { ...item, favorite } : item)));
       return { previous };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(contactsKeys.list(), context.previous);
+      if (context?.previous) queryClient.setQueryData(queryKeys.contacts.list(), context.previous);
     },
   });
 }
@@ -54,7 +50,7 @@ export function useStartMeetingWith() {
     mutationFn: (contact: OrgContact) =>
       api.post<CreateMeetingResponse>("/api/meetings", { participants: [contact.email], title: `Meeting with ${contact.name}` }).then((response) => response.meeting),
     onSuccess: (meeting) => {
-      void queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
       openJoin(meeting.id, meeting.slug, meeting.title);
     },
   });
@@ -93,5 +89,6 @@ export const FAVORITES_TAB = "favorites";
 export function contactsForTab(filtered: OrgContact[], tab: string) {
   if (tab === ALL_TAB) return filtered;
   if (tab === FAVORITES_TAB) return filtered.filter((contact) => contact.favorite);
-  return filtered.filter((contact) => contact.department?.trim() === tab);
+  const department = tab.toLocaleLowerCase("en");
+  return filtered.filter((contact) => contact.department?.trim().toLocaleLowerCase("en") === department);
 }

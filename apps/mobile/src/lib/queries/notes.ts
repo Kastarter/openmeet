@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { queryKeys } from "../query/keys";
 import { useApi } from "../session";
 
 /** One meeting on the Notes tab (`GET /api/notes`), as the web's `NotesMeetingSummary`. */
@@ -40,12 +41,6 @@ export interface NotesSearchResult {
 
 export type NotesRowItem = NotesMeetingSummary | NotesSearchResult;
 
-export const notesKeys = {
-  all: ["notes"] as const,
-  list: () => ["notes", "list"] as const,
-  search: (query: string) => ["notes", "search", query] as const,
-};
-
 /** Web search waits 260 ms after the last keystroke. */
 export const NOTES_SEARCH_DEBOUNCE_MS = 260;
 
@@ -53,7 +48,7 @@ export function useNotesQuery() {
   const api = useApi();
   return useQuery({
     queryFn: ({ signal }) => api.get<{ meetings: NotesMeetingSummary[] }>("/api/notes", { signal }).then((response) => response.meetings ?? []),
-    queryKey: notesKeys.list(),
+    queryKey: queryKeys.notes.list(),
   });
 }
 
@@ -67,7 +62,7 @@ export function useNotesSearch(query: string) {
       api
         .get<{ results?: NotesSearchResult[] }>(`/api/search?q=${encodeURIComponent(normalized)}`, { signal })
         .then((response) => (Array.isArray(response.results) ? response.results : [])),
-    queryKey: notesKeys.search(normalized),
+    queryKey: queryKeys.notes.search(normalized),
     placeholderData: keepPreviousData,
     retry: false,
   });

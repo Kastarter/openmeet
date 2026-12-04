@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
-import { FlatList, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { describeError, type Presence } from "@/lib/api";
 import { useAuthImage } from "@/lib/auth-image";
 import { openExternalUrl } from "@/lib/browser";
@@ -29,9 +29,9 @@ import {
   icons,
   type IconName,
   ListSkeleton,
-  Pressable,
   radius,
   SearchField,
+  SectionTabs,
   space,
   Text,
   useMenu,
@@ -170,25 +170,9 @@ export default function ContactsScreen() {
               Find people across your organization, check availability, and start a conversation.
             </Text>
             <SearchField onChangeText={setQuery} placeholder="Search by name, role, or department" testID="contacts-search" value={query} />
-            <ScrollView contentContainerStyle={styles.tabs} horizontal showsHorizontalScrollIndicator={false} style={styles.tabsScroll}>
-              {tabs.map((item) => {
-                const selected = item.value === tab;
-                return (
-                  <Pressable
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    key={item.value}
-                    onPress={() => setTab(item.value)}
-                    style={[styles.chip, { backgroundColor: selected ? colors.accentSoft : colors.surface, borderColor: selected ? colors.accent : colors.separator }]}
-                    testID={`contacts-tab-${item.value}`}
-                  >
-                    <Text color={selected ? colors.accentText : colors.text} variant="subhead">
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <View style={styles.tabsBleed}>
+              <SectionTabs accessibilityLabel="Contact groups" onChange={setTab} options={tabs} testID="contacts-tab" value={tab} />
+            </View>
           </View>
         }
         refreshControl={<RefreshControl onRefresh={refresh} refreshing={refreshing} />}
@@ -294,7 +278,7 @@ const ContactRow = memo(function ContactRow({
           size="small"
           style={styles.action}
           testID={`contacts-meet-${contact.id}`}
-          variant="primary"
+          variant="secondary"
         />
         <IconButton accessibilityLabel={`More options for ${contact.name}`} icon={icons.more} onPress={() => onMore(contact)} testID={`contacts-more-${contact.id}`} variant="tinted" />
       </View>
@@ -305,14 +289,12 @@ const ContactRow = memo(function ContactRow({
 const styles = StyleSheet.create({
   action: { flex: 1 },
   actions: { alignItems: "center", flexDirection: "row", gap: space.sm, paddingLeft: 48 + space.md },
-  chip: { borderCurve: "continuous", borderRadius: radius.pill, borderWidth: hairline, minHeight: 36, justifyContent: "center", paddingHorizontal: space.md },
   content: { paddingBottom: space.xxxl },
   header: { gap: space.md, paddingBottom: space.lg, paddingHorizontal: gutter, paddingTop: space.xs },
   name: { flexShrink: 1 },
   nameLine: { alignItems: "center", flexDirection: "row", gap: space.sm },
   row: { borderCurve: "continuous", gap: space.sm, marginHorizontal: gutter, overflow: "hidden", paddingHorizontal: gutter, paddingVertical: space.md },
-  tabs: { gap: space.sm, paddingHorizontal: gutter },
-  tabsScroll: { marginHorizontal: -gutter },
+  tabsBleed: { marginBottom: -space.md, marginHorizontal: -gutter },
   text: { flex: 1, gap: 2 },
   top: { alignItems: "center", flexDirection: "row", gap: space.md },
 });

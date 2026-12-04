@@ -135,7 +135,6 @@ export function TodosView({ header }: { header?: ReactNode }) {
           >
             <ActionItemRow
               editable
-              index={index}
               item={item}
               last={index === section.data.length - 1}
               onDelete={(row) => editing.onDelete(row, item.meetingId)}

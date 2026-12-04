@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import ContactsScreen from "@/app/contacts";
 import { UpdatesView } from "@/components/updates/updates-view";
-import type { OrgContact } from "@/lib/queries/contacts";
+import { contactDepartments, contactsForTab, type OrgContact } from "@/lib/queries/contacts";
 import {
   updateTargetForHref,
   type UpdatesResponse,
@@ -251,4 +251,14 @@ it("maps web hrefs", () => {
     kind: "web",
     path: "/settings",
   });
+});
+
+it("matches department tabs case-insensitively, like the deduped tab list", () => {
+  const mixed = [
+    { ...contacts[0]!, department: "Engineering", id: "c1" },
+    { ...contacts[0]!, department: " engineering ", id: "c2" },
+    { ...contacts[0]!, department: "Design", id: "c3" },
+  ];
+  expect(contactDepartments(mixed)).toEqual(["Design", "Engineering"]);
+  expect(contactsForTab(mixed, "Engineering").map((contact) => contact.id)).toEqual(["c1", "c2"]);
 });

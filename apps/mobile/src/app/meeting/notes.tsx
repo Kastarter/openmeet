@@ -1,5 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { CALL } from "@/components/call/theme";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { ActionItemsPanel } from "@/components/meetings/action-items-panel";
@@ -8,6 +9,7 @@ import { describeError, isApiError } from "@/lib/api";
 import type { MeetingRecording } from "@/lib/api/meeting-types";
 import { callClock } from "@/lib/call/call-state";
 import { formatLongDate, formatTimeIn } from "@/lib/meetings/time";
+import { queryKeys } from "@/lib/query/keys";
 import { useMeetingDetail, useMeetingNotes, useMeetingTimeZone, useSaveMeetingNotes, type MeetingNotesView } from "@/lib/queries/meetings";
 import {
   Banner,
@@ -235,39 +237,58 @@ function SummaryTab({
 }) {
   const ai = data.aiNotes;
   const save = useSaveMeetingNotes(meetingId);
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
+  // The notes as they were when editing started: Save always sends this
+  // version, so a refetch after a conflict can't turn a stale draft into an
+  // overwrite of someone else's edit.
+  const [base, setBase] = useState<{ markdown: string; version: number } | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const markdown = ai?.contentMd || ai?.summaryMd || "";
   const editable = canEdit && Boolean(ai) && ai?.status === "done";
 
-  function startEdit() {
+  function openEditor(notes: NonNullable<MeetingNotesView["aiNotes"]>) {
+    const text = notes.contentMd || notes.summaryMd || "";
     setConflict(null);
     setError(null);
-    setDraft(markdown);
+    setBase({ markdown: text, version: notes.version });
+    setDraft(text);
+  }
+
+  function closeEditor() {
+    setConflict(null);
+    setDraft(null);
+    setBase(null);
+  }
+
+  function startEdit() {
+    if (ai) openEditor(ai);
   }
 
   function submit() {
-    if (draft === null || !ai) return;
+    if (draft === null || !base || conflict) return;
     setConflict(null);
     setError(null);
     save.mutate(
-      { contentMd: draft, expectedVersion: ai.version },
+      { contentMd: draft, expectedVersion: base.version },
       {
         onError: (failure) => {
           if (isApiError(failure) && failure.status === 409) setConflict(failure.message || "Someone else changed these notes. Reload to see their version.");
           else if (isApiError(failure) && failure.status === 403) setError("Only the meeting organizer can edit these notes.");
           else setError(describeError(failure));
         },
-        onSuccess: () => setDraft(null),
+        onSuccess: closeEditor,
       },
     );
   }
 
+  /** Discards the draft and edits again from the server's current notes. */
   async function reload() {
-    setConflict(null);
-    setDraft(null);
+    closeEditor();
     await onReload();
+    const fresh = queryClient.getQueryData<MeetingNotesView>(queryKeys.meetings.notes(meetingId));
+    if (canEdit && fresh?.aiNotes?.status === "done") openEditor(fresh.aiNotes);
   }
 
   return (
@@ -293,8 +314,8 @@ function SummaryTab({
             value={draft}
           />
           <View style={styles.editActions}>
-            <Button disabled={save.isPending} label="Cancel" onPress={() => setDraft(null)} size="small" testID="notes-cancel" variant="secondary" />
-            <Button disabled={draft === markdown} label="Save" loading={save.isPending} onPress={submit} size="small" testID="notes-save" />
+            <Button disabled={save.isPending} label="Cancel" onPress={closeEditor} size="small" testID="notes-cancel" variant="secondary" />
+            <Button disabled={conflict !== null || draft === base?.markdown} label="Save" loading={save.isPending} onPress={submit} size="small" testID="notes-save" />
           </View>
         </>
       ) : (

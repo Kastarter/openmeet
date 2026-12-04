@@ -39,11 +39,6 @@ export interface ActionItemInput {
   text: string;
 }
 
-export const actionItemKeys = {
-  all: ["action-items"] as const,
-  list: () => ["action-items", "list"] as const,
-};
-
 /** The server rejects mutations without a JSON content type (400), even DELETE. */
 const JSON_HEADERS = { "content-type": "application/json" };
 const itemPath = (id: string) => `/api/action-items/${encodeURIComponent(id)}`;
@@ -60,13 +55,13 @@ export function useActionItems() {
   const api = useApi();
   return useQuery({
     queryFn: ({ signal }) => api.get<ActionItemsResponse>("/api/action-items", { signal }),
-    queryKey: actionItemKeys.list(),
+    queryKey: queryKeys.actionItems.list(),
   });
 }
 
 function invalidate(queryClient: QueryClient, meetingId: string) {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: actionItemKeys.list() }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.actionItems.list() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.meetings.notes(meetingId) }),
   ]);
 }
@@ -80,16 +75,16 @@ async function patchCaches(
   change: { list: (items: MeetingActionItem[]) => MeetingActionItem[]; notes: (items: ActionItem[]) => ActionItem[] },
 ): Promise<Snapshot> {
   await Promise.all([
-    queryClient.cancelQueries({ queryKey: actionItemKeys.list() }),
+    queryClient.cancelQueries({ queryKey: queryKeys.actionItems.list() }),
     queryClient.cancelQueries({ queryKey: queryKeys.meetings.notes(meetingId) }),
   ]);
   const snapshot: Snapshot = {
-    list: queryClient.getQueryData<ActionItemsResponse>(actionItemKeys.list()),
+    list: queryClient.getQueryData<ActionItemsResponse>(queryKeys.actionItems.list()),
     notes: queryClient.getQueryData<MeetingNotes>(queryKeys.meetings.notes(meetingId)),
   };
   if (snapshot.list) {
     const items = change.list(snapshot.list.items);
-    queryClient.setQueryData<ActionItemsResponse>(actionItemKeys.list(), { ...snapshot.list, items, openCount: items.filter((item) => !item.done).length });
+    queryClient.setQueryData<ActionItemsResponse>(queryKeys.actionItems.list(), { ...snapshot.list, items, openCount: items.filter((item) => !item.done).length });
   }
   if (snapshot.notes) {
     queryClient.setQueryData<MeetingNotes>(queryKeys.meetings.notes(meetingId), { ...snapshot.notes, actionItems: change.notes(snapshot.notes.actionItems) });
@@ -99,7 +94,7 @@ async function patchCaches(
 
 function restore(queryClient: QueryClient, meetingId: string, snapshot: Snapshot | undefined) {
   if (!snapshot) return;
-  if (snapshot.list) queryClient.setQueryData(actionItemKeys.list(), snapshot.list);
+  if (snapshot.list) queryClient.setQueryData(queryKeys.actionItems.list(), snapshot.list);
   if (snapshot.notes) queryClient.setQueryData(queryKeys.meetings.notes(meetingId), snapshot.notes);
 }
 

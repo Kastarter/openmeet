@@ -71,11 +71,6 @@ const SECTIONS: SectionTabOption<MeetingsSection>[] = [
   { label: "Webinars", value: "webinars" },
 ];
 
-function parseSection(value: string | string[] | undefined): MeetingsSection {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw === "recordings" || raw === "webinars" ? raw : "meetings";
-}
-
 /** Re-render once a minute so "Now", "Starts in" and Join stay current. */
 function useMinuteClock() {
   const [now, setNow] = useState(Date.now());

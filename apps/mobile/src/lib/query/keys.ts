@@ -57,4 +57,29 @@ export const queryKeys = {
     channels: (query: string) => ["chat", "channels", query] as const,
     meetingPreview: (slug: string) => ["chat", "meeting-preview", slug] as const,
   },
+  notes: {
+    all: ["notes"] as const,
+    list: () => ["notes", "list"] as const,
+    search: (query: string) => ["notes", "search", query] as const,
+  },
+  actionItems: {
+    all: ["action-items"] as const,
+    list: () => ["action-items", "list"] as const,
+  },
+  webinars: {
+    all: ["webinars"] as const,
+    list: () => ["webinars", "list"] as const,
+  },
+  contacts: {
+    all: ["contacts"] as const,
+    list: () => ["contacts", "list"] as const,
+  },
+  updates: {
+    all: ["updates"] as const,
+    list: () => ["updates", "list"] as const,
+  },
+  recordings: {
+    all: ["recordings"] as const,
+    list: () => ["recordings", "list"] as const,
+  },
 } as const;
