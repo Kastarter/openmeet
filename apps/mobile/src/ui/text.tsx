@@ -1,6 +1,6 @@
-import { Text as NativeText, type TextProps as NativeTextProps } from "react-native";
+import { Text as NativeText, StyleSheet, type StyleProp, type TextProps as NativeTextProps, type TextStyle } from "react-native";
 import { useTheme } from "./theme";
-import { type as typeScale, type Palette, type TypeVariant } from "./tokens";
+import { type as typeScale, withInter, type Palette, type TypeVariant } from "./tokens";
 
 export type TextTone = "primary" | "secondary" | "tertiary" | "accent" | "danger" | "success" | "onAccent" | "disabled";
 
@@ -34,17 +34,12 @@ export interface TextProps extends NativeTextProps {
 export function Text({ color, style, tabular, tone = "primary", uppercase, variant = "body", ...rest }: TextProps) {
   const { colors } = useTheme();
   const { maxScale, ...metrics } = typeScale[variant];
-  return (
-    <NativeText
-      maxFontSizeMultiplier={maxScale}
-      {...rest}
-      style={[
-        metrics,
-        { color: color ?? colors[TONE[tone]] },
-        tabular && { fontVariant: ["tabular-nums"] },
-        uppercase && { textTransform: "uppercase" },
-        style,
-      ]}
-    />
-  );
+  const flat: TextStyle = StyleSheet.flatten([
+    metrics,
+    { color: color ?? colors[TONE[tone]] },
+    tabular && { fontVariant: ["tabular-nums"] },
+    uppercase && { textTransform: "uppercase" },
+    style,
+  ] as StyleProp<TextStyle>) ?? {};
+  return <NativeText maxFontSizeMultiplier={maxScale} {...rest} style={withInter(flat)} />;
 }

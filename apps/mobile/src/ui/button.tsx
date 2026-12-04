@@ -76,7 +76,7 @@ export function Button({
         styles.base,
         {
           backgroundColor: muted && variant !== "ghost" ? colors.surfaceRaised : background,
-          borderRadius: size === "small" ? radius.sm : radius.md,
+          borderRadius: radius.pill,
           minHeight: HEIGHT[size],
           paddingHorizontal: size === "small" ? space.md : space.xl,
         },

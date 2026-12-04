@@ -9,7 +9,7 @@ import { useRoomMessagesQuery, useSendMessage } from "@/lib/queries/rooms";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { useSignedInUser } from "@/lib/session";
 import { useKeyboardHeight } from "@/lib/use-keyboard-height";
-import { Avatar, gutter, IconButton, icons, INPUT_MAX_SCALE, radius, space, Text, useTheme } from "@/ui";
+import { Avatar, gutter, IconButton, icons, INPUT_MAX_SCALE, interFamilies, radius, space, Text, useTheme } from "@/ui";
 
 /**
  * The call's chat is the meeting's chat room (the same room as in Chat), as
@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
   composer: { alignItems: "flex-end", borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", gap: space.sm, paddingHorizontal: gutter, paddingTop: space.sm },
   flex: { flex: 1, gap: 2 },
   flip: { transform: [{ scaleY: -1 }] },
-  input: { borderCurve: "continuous", borderRadius: radius.lg, flex: 1, fontSize: 16, maxHeight: 120, minHeight: 38, paddingHorizontal: space.md, paddingVertical: space.sm },
+  input: { fontFamily: interFamilies.regular, borderCurve: "continuous", borderRadius: radius.lg, flex: 1, fontSize: 16, maxHeight: 120, minHeight: 38, paddingHorizontal: space.md, paddingVertical: space.sm },
   list: { flex: 1 },
   meta: { alignItems: "baseline", flexDirection: "row", gap: space.sm },
   row: { flexDirection: "row", gap: space.sm + 2, paddingHorizontal: gutter, paddingTop: space.md },

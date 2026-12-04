@@ -17,7 +17,7 @@ import { buildTimeline } from "@/lib/chat/timeline";
 import { fetchOlderThread, useSendThreadReply, useThreadQuery, useUploadFile } from "@/lib/queries/chat";
 import { useRoomEvents } from "@/lib/realtime/use-room-events";
 import { useApi, useSession } from "@/lib/session";
-import { EmptyState, ErrorState, hairline, ListSkeleton, space, Text, type as typeScale, useTheme, useToast } from "@/ui";
+import { EmptyState, ErrorState, hairline, ListSkeleton, interFamilies, space, Text, type as typeScale, useTheme, useToast } from "@/ui";
 
 const FALLBACK_POLL_MS = 4_000;
 
@@ -142,7 +142,7 @@ export default function ThreadScreen() {
               ) : null}
             </View>
           ),
-          headerTitleStyle: { color: colors.text, fontSize: typeScale.headline.fontSize, fontWeight: "600" },
+          headerTitleStyle: { color: colors.text, fontFamily: interFamilies.semibold, fontSize: typeScale.headline.fontSize },
           headerTransparent: false,
           scrollEdgeEffects: { bottom: "hidden", left: "hidden", right: "hidden", top: "hidden" },
           title: "Thread",

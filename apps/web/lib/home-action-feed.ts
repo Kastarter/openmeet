@@ -314,7 +314,10 @@ export async function getHomeActionFeedForUser({
     if (card) cards.push(card);
   }
 
+  // A scheduled meeting that is live is in both groups; it already has its Join card.
+  const liveIds = new Set(meetingGroups.liveMeetings.map((meeting) => meeting.id));
   for (const meeting of meetingGroups.upcomingMeetings) {
+    if (liveIds.has(meeting.id)) continue;
     const card = createMeetingCard(meeting, now);
     if (card) cards.push(card);
   }

@@ -95,14 +95,70 @@ export function useMeetingDetail(meetingId: string | null | undefined) {
   });
 }
 
+/** One transcript line as the web shows it (`normalizeTranscriptSegments`). */
+export interface MeetingTranscriptSegment {
+  index: number;
+  speaker: string | null;
+  text: string;
+  timestamp: string | null;
+}
+
+/**
+ * `GET /api/meetings/[id]/notes` with the fields the notes screen needs on top
+ * of the base shape: who can edit, when the AI notes were edited, and the
+ * transcript's speaker segments. Older servers omit them, so all are optional.
+ */
+export type MeetingNotesView = Omit<MeetingNotes, "aiNotes" | "transcript"> & {
+  aiNotes: (NonNullable<MeetingNotes["aiNotes"]> & { editedAt?: string | null; editedByName?: string | null }) | null;
+  canEdit?: boolean;
+  transcript: (NonNullable<MeetingNotes["transcript"]> & { segments?: MeetingTranscriptSegment[] }) | null;
+};
+
 export function useMeetingNotes(meetingId: string) {
   const api = useApi();
   return useQuery({
     meta: { persist: false },
-    queryFn: ({ signal }) => api.get<{ notes: MeetingNotes }>(`${meetingPath(meetingId)}/notes`, { signal }).then((response) => response.notes),
+    queryFn: ({ signal }) => api.get<{ notes: MeetingNotesView }>(`${meetingPath(meetingId)}/notes`, { signal }).then((response) => response.notes),
     queryKey: queryKeys.meetings.notes(meetingId),
     // Notes generate a minute or two after a call; poll while they are being written.
     refetchInterval: (query) => (query.state.data?.aiNotes && /^(pending|running)$/.test(query.state.data.aiNotes.status) ? 15_000 : false),
+  });
+}
+
+export interface SaveMeetingNotesResult {
+  editedAt: string | null;
+  editedByName: string | null;
+  ok: true;
+  updatedAt: string;
+  version: number;
+}
+
+/**
+ * The organizer's edit of the AI notes (`PUT /api/meetings/[id]/notes`). A
+ * stale `expectedVersion` fails with a 409 ApiError carrying the server's
+ * conflict message; reload the notes and edit again.
+ */
+export function useSaveMeetingNotes(meetingId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contentMd, expectedVersion }: { contentMd: string; expectedVersion: number }) =>
+      api.request<SaveMeetingNotesResult>(`${meetingPath(meetingId)}/notes`, {
+        // The client sends JSON bodies with content-type: application/json.
+        body: { contentMd, expectedVersion },
+        method: "PUT",
+      }),
+    onSuccess: (result, { contentMd }) => {
+      queryClient.setQueryData<MeetingNotesView>(queryKeys.meetings.notes(meetingId), (current) =>
+        current?.aiNotes
+          ? {
+              ...current,
+              aiNotes: { ...current.aiNotes, contentMd, editedAt: result.editedAt, editedByName: result.editedByName, updatedAt: result.updatedAt, version: result.version },
+            }
+          : current,
+      );
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.meetings.notes(meetingId) }),
   });
 }
 

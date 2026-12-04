@@ -20,6 +20,12 @@ import {
 
 export type ActionItemSourceValue = "ai" | "manual";
 
+/** Bad input from the person (missing text or meeting). Routes map it to 400. */
+export class ActionItemInputError extends Error {}
+
+/** The edited text matches another item on the same meeting. Routes map it to 409. */
+export class ActionItemDuplicateError extends Error {}
+
 export interface ActionItemInput {
   due?: string | null;
   owner?: string | null;
@@ -138,7 +144,7 @@ export function sanitizeActionItemInput(input: ActionItemInput) {
     : null;
 
   if (!text || !normalizedText || !/[\p{L}\p{N}]/u.test(normalizedText)) {
-    throw new Error("Action item text is required.");
+    throw new ActionItemInputError("Action item text is required.");
   }
 
   return {
@@ -213,7 +219,7 @@ export async function inspectManualActionItemCreation(
   const meetingId = typeof input.meetingId === "string" ? input.meetingId.trim() : "";
 
   if (!meetingId) {
-    throw new Error("Meeting is required.");
+    throw new ActionItemInputError("Meeting is required.");
   }
 
   const meeting = await prisma.meeting.findFirst({
@@ -582,4 +588,149 @@ export async function setOwnedActionItemDone(
       meetingSlug: actionItem.meeting.slug,
     };
   });
+}
+
+export interface ActionItemEdit {
+  /** New done state; undefined leaves it as it is. */
+  done?: boolean;
+  /** undefined keeps the stored value; null clears it. */
+  due?: string | null;
+  /** undefined keeps the stored value; null clears it. */
+  owner?: string | null;
+  /** undefined keeps the stored text. */
+  text?: string;
+}
+
+/**
+ * Fills the fields an edit leaves out (undefined) from the stored item, so a
+ * partial edit only changes what it sends. Pure: callers run it on the row
+ * read inside their locked transaction.
+ */
+export function mergeActionItemEdit(
+  current: { due: string | null; owner: string | null; text: string },
+  edit: Pick<ActionItemEdit, "due" | "owner" | "text">,
+): ActionItemInput {
+  return {
+    due: edit.due === undefined ? current.due : edit.due,
+    owner: edit.owner === undefined ? current.owner : edit.owner,
+    text: edit.text === undefined ? current.text : edit.text,
+  };
+}
+
+/**
+ * Edits a visible action item's text, owner and due date (it becomes a manual
+ * item), and optionally its done state, in one transaction. Fields left
+ * undefined keep the values stored when the meeting lock is held, so
+ * concurrent partial edits do not overwrite each other. Returns null when the
+ * item is not visible to the user (or was removed before the lock).
+ */
+export async function updateVisibleActionItem(
+  user: Pick<CurrentUser, "email" | "id">,
+  actionItemId: string,
+  input: ActionItemEdit,
+) {
+  const actionItem = await findVisibleActionItem(user, actionItemId);
+
+  if (!actionItem) {
+    return null;
+  }
+
+  if (input.text !== undefined && typeof input.text !== "string") {
+    throw new ActionItemInputError("Action item text is required.");
+  }
+
+  const savedItem = await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actionItem.meetingId}))::text`;
+
+    const current = await transaction.actionItem.findFirst({
+      select: { due: true, id: true, owner: true, text: true },
+      where: {
+        dismissedAt: null,
+        id: actionItem.id,
+        meeting: visibleMeetingWhereForUser(user),
+      },
+    });
+
+    if (!current) {
+      return null;
+    }
+
+    const item = sanitizeActionItemInput(mergeActionItemEdit(current, input));
+
+    const duplicate = await transaction.actionItem.findUnique({
+      select: { id: true },
+      where: {
+        meetingId_normalizedText: {
+          meetingId: actionItem.meetingId,
+          normalizedText: item.normalizedText,
+        },
+      },
+    });
+
+    if (duplicate && duplicate.id !== actionItem.id) {
+      throw new ActionItemDuplicateError(
+        "This action item already exists for the meeting.",
+      );
+    }
+
+    const saved = await transaction.actionItem.update({
+      data: {
+        dismissedAt: null,
+        ...(typeof input.done === "boolean" ? { done: input.done } : {}),
+        due: item.due,
+        normalizedText: item.normalizedText,
+        owner: item.owner,
+        source: "manual",
+        text: item.text,
+        userEditedAt: new Date(),
+      },
+      where: { id: actionItem.id },
+    });
+    await projectActionItemSearchDocumentBestEffort(transaction, saved.id);
+    return saved;
+  });
+
+  if (!savedItem) {
+    return null;
+  }
+
+  return {
+    item: serializeActionItem(savedItem),
+    meetingSlug: actionItem.meeting.slug,
+  };
+}
+
+/**
+ * Removes a visible action item: AI items are dismissed (so regeneration does
+ * not bring them back), manual items are deleted. Null when not visible.
+ */
+export async function deleteVisibleActionItem(
+  user: Pick<CurrentUser, "email" | "id">,
+  actionItemId: string,
+) {
+  const actionItem = await findVisibleActionItem(user, actionItemId);
+
+  if (!actionItem) {
+    return null;
+  }
+
+  await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${actionItem.meetingId}))::text`;
+
+    if (actionItem.sourceHash) {
+      await transaction.actionItem.update({
+        data: { dismissedAt: new Date() },
+        where: { id: actionItem.id },
+      });
+      await projectActionItemSearchDocumentBestEffort(transaction, actionItem.id);
+      return;
+    }
+
+    await transaction.actionItem.delete({
+      where: { id: actionItem.id },
+    });
+    await deleteSearchDocumentBestEffort(transaction, "action_item", actionItem.id);
+  });
+
+  return { id: actionItem.id, meetingSlug: actionItem.meeting.slug };
 }

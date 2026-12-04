@@ -1,15 +1,19 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { CALL } from "@/components/call/theme";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { ActionItemsPanel } from "@/components/meetings/action-items-panel";
 import { NotesMarkdown } from "@/components/meetings/notes-markdown";
-import { describeError } from "@/lib/api";
+import { describeError, isApiError } from "@/lib/api";
 import type { MeetingRecording } from "@/lib/api/meeting-types";
 import { callClock } from "@/lib/call/call-state";
 import { formatLongDate, formatTimeIn } from "@/lib/meetings/time";
-import { useMeetingDetail, useMeetingNotes, useMeetingTimeZone } from "@/lib/queries/meetings";
+import { queryKeys } from "@/lib/query/keys";
+import { useMeetingDetail, useMeetingNotes, useMeetingTimeZone, useSaveMeetingNotes, type MeetingNotesView } from "@/lib/queries/meetings";
 import {
   Banner,
+  Button,
   EmptyState,
   ErrorState,
   gutter,
@@ -24,12 +28,16 @@ import {
   SkeletonGroup,
   space,
   Text,
+  TextField,
   useTheme,
 } from "@/ui";
 
-type Tab = "summary" | "notes" | "transcript";
+type Tab = "summary" | "transcript" | "tasks" | "ask";
 
-/** After the call: AI summary and action items, full notes, your own notes, the transcript and recordings. */
+/**
+ * After the call, as the web notes page: Summary (AI notes the organizer can edit, plus your own notes),
+ * Transcript (speaker lines), Tasks (action items) and Ask AI, with the recordings above.
+ */
 export default function MeetingNotesScreen() {
   const { colors } = useTheme();
   const { meetingId, title } = useLocalSearchParams<{ meetingId: string; title?: string }>();
@@ -42,7 +50,13 @@ export default function MeetingNotesScreen() {
   const data = notes.data;
   const ai = data?.aiNotes;
   const generating = ai ? ai.status === "pending" || ai.status === "running" : false;
+  const meeting = detail.data?.meeting;
+  const canEdit = data?.canEdit ?? meeting?.viewer.isOrganizer ?? false;
   const hasAnything = Boolean(ai?.summaryMd || ai?.contentMd || data?.actionItems.length || data?.transcript?.text || data?.roughNote?.contentMd);
+
+  function openAskAi() {
+    router.push({ params: { id: meetingId, title: data?.title ?? title ?? "" }, pathname: "/meeting-ai/[id]" });
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -80,8 +94,9 @@ export default function MeetingNotesScreen() {
           onChange={setTab}
           options={[
             { label: "Summary", value: "summary" },
-            { label: "Notes", value: "notes" },
             { label: "Transcript", value: "transcript" },
+            { label: "Tasks", value: "tasks" },
+            { label: "Ask AI", value: "ask" },
           ]}
           value={tab}
         />
@@ -91,66 +106,19 @@ export default function MeetingNotesScreen() {
           <Banner icon={icons.alert} message={ai.error ?? "Try again from the web app."} title="Notes couldn't be generated" tone="warning" />
         ) : null}
 
-        {tab === "summary" ? (
-          <>
-            <Card>
-              {ai?.summaryMd ? <NotesMarkdown markdown={ai.summaryMd} /> : <Muted text={generating ? "The summary is on its way." : "No summary for this meeting."} />}
-            </Card>
-            <SectionTitle text={data!.actionItems.length ? `Action items · ${data!.actionItems.length}` : "Action items"} />
-            <Card padded={false}>
-              {data!.actionItems.length ? (
-                data!.actionItems.map((item, index) => (
-                  <View key={item.id} style={styles.action} testID="action-item">
-                    <Icon
-                      color={item.done ? colors.success : colors.textTertiary}
-                      name={item.done ? { android: "check_circle", ios: "checkmark.circle.fill" } : { android: "radio_button_unchecked", ios: "circle" }}
-                      size={20}
-                      style={styles.actionIcon}
-                    />
-                    <View style={[styles.actionBody, index < data!.actionItems.length - 1 && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}>
-                      <Text style={item.done && styles.done} tone={item.done ? "secondary" : "primary"} variant="body">
-                        {item.text}
-                      </Text>
-                      {item.owner || item.due ? (
-                        <Text tone="secondary" variant="footnote">
-                          {[item.owner, item.due ? `Due ${item.due}` : null].filter(Boolean).join(" · ")}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ))
-              ) : (
-                <View style={styles.padded}>
-                  <Muted text="No action items." />
-                </View>
-              )}
-            </Card>
-          </>
-        ) : null}
+        {tab === "summary" ? <SummaryTab canEdit={canEdit} data={data!} generating={generating} meetingId={meetingId} onReload={refresh} /> : null}
 
-        {tab === "notes" ? (
-          <>
-            <Card>{ai?.contentMd ? <NotesMarkdown markdown={ai.contentMd} /> : <Muted text="No AI notes for this meeting." />}</Card>
-            {data?.roughNote?.contentMd ? (
-              <>
-                <SectionTitle text="Your notes" />
-                <Card>
-                  <NotesMarkdown markdown={data.roughNote.contentMd} />
-                </Card>
-              </>
-            ) : null}
-          </>
-        ) : null}
+        {tab === "transcript" ? <TranscriptTab transcript={data?.transcript ?? null} /> : null}
 
-        {tab === "transcript" ? (
+        {tab === "tasks" ? <ActionItemsPanel canEdit={canEdit} items={data!.actionItems} meetingId={meetingId} /> : null}
+
+        {tab === "ask" ? (
           <Card>
-            {data?.transcript?.text ? (
-              <Text selectable variant="callout">
-                {data.transcript.text}
-              </Text>
-            ) : (
-              <Muted text="No transcript. Turn on live captions in the call to keep one." />
-            )}
+            <View style={styles.ask}>
+              <Text variant="headline">Ask about this meeting</Text>
+              <Muted text="OpenMeet AI answers from the transcript and notes, with the lines it used." />
+              <Button icon={icons.sparkles} label="Ask AI" onPress={openAskAi} testID="ask-ai-open" />
+            </View>
           </Card>
         ) : null}
       </>
@@ -165,7 +133,7 @@ export default function MeetingNotesScreen() {
             <IconButton
               accessibilityLabel="Ask about this meeting"
               icon={icons.sparkles}
-              onPress={() => router.push({ params: { id: meetingId, title: data?.title ?? title ?? "" }, pathname: "/meeting-ai/[id]" })}
+              onPress={openAskAi}
               testID="ask-meeting-ai"
             />
           ),
@@ -183,10 +151,28 @@ export default function MeetingNotesScreen() {
           <Text accessibilityRole="header" variant="title2">
             {data?.title ?? detail.data?.meeting.title ?? title ?? "Meeting"}
           </Text>
-          {detail.data ? (
+          {meeting ? (
             <Text tone="secondary" variant="subhead">
-              {formatLongDate(detail.data.meeting.startsAt, timeZone)} · {formatTimeIn(detail.data.meeting.startsAt, timeZone)}
+              {[
+                formatLongDate(meeting.startsAt, timeZone),
+                formatTimeIn(meeting.startsAt, timeZone),
+                meeting.durationMinutes ? `${meeting.durationMinutes} min` : null,
+                meeting.organizer.name ? `Hosted by ${meeting.organizer.name}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
+          ) : null}
+          {meeting?.slug ? (
+            <Button
+              icon={{ android: "dashboard", ios: "square.grid.2x2" }}
+              label="Space"
+              onPress={() => router.push({ params: { meetingId, slug: meeting.slug, title: meeting.title }, pathname: "/spaces/[meetingId]" })}
+              size="small"
+              style={styles.spaceButton}
+              testID="meeting-space-link"
+              variant="secondary"
+            />
           ) : null}
         </View>
 
@@ -236,6 +222,159 @@ function RecordingCard({ index, meetingId, recording, timeZone }: { index: numbe
   );
 }
 
+function SummaryTab({
+  canEdit,
+  data,
+  generating,
+  meetingId,
+  onReload,
+}: {
+  canEdit: boolean;
+  data: MeetingNotesView;
+  generating: boolean;
+  meetingId: string;
+  onReload: () => Promise<void>;
+}) {
+  const ai = data.aiNotes;
+  const save = useSaveMeetingNotes(meetingId);
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<string | null>(null);
+  // The notes as they were when editing started: Save always sends this
+  // version, so a refetch after a conflict can't turn a stale draft into an
+  // overwrite of someone else's edit.
+  const [base, setBase] = useState<{ markdown: string; version: number } | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const markdown = ai?.contentMd || ai?.summaryMd || "";
+  const editable = canEdit && Boolean(ai) && ai?.status === "done";
+
+  function openEditor(notes: NonNullable<MeetingNotesView["aiNotes"]>) {
+    const text = notes.contentMd || notes.summaryMd || "";
+    setConflict(null);
+    setError(null);
+    setBase({ markdown: text, version: notes.version });
+    setDraft(text);
+  }
+
+  function closeEditor() {
+    setConflict(null);
+    setDraft(null);
+    setBase(null);
+  }
+
+  function startEdit() {
+    if (ai) openEditor(ai);
+  }
+
+  function submit() {
+    if (draft === null || !base || conflict) return;
+    setConflict(null);
+    setError(null);
+    save.mutate(
+      { contentMd: draft, expectedVersion: base.version },
+      {
+        onError: (failure) => {
+          if (isApiError(failure) && failure.status === 409) setConflict(failure.message || "Someone else changed these notes. Reload to see their version.");
+          else if (isApiError(failure) && failure.status === 403) setError("Only the meeting organizer can edit these notes.");
+          else setError(describeError(failure));
+        },
+        onSuccess: closeEditor,
+      },
+    );
+  }
+
+  /** Discards the draft and edits again from the server's current notes. */
+  async function reload() {
+    closeEditor();
+    await onReload();
+    const fresh = queryClient.getQueryData<MeetingNotesView>(queryKeys.meetings.notes(meetingId));
+    if (canEdit && fresh?.aiNotes?.status === "done") openEditor(fresh.aiNotes);
+  }
+
+  return (
+    <>
+      <View style={styles.sectionRow}>
+        <Text style={styles.flexTitle} tone="secondary" uppercase variant="overline">
+          AI summary
+        </Text>
+        {editable && draft === null ? <Button label="Edit" onPress={startEdit} size="small" testID="notes-edit" variant="ghost" /> : null}
+      </View>
+      {conflict ? (
+        <Banner action={{ label: "Reload", onPress: () => void reload() }} icon={icons.alert} message={conflict} testID="notes-conflict" title="Notes changed" tone="warning" />
+      ) : null}
+      {error ? <Banner icon={icons.alert} message={error} testID="notes-save-error" title="Couldn't save" tone="warning" /> : null}
+      {draft !== null ? (
+        <>
+          <TextField
+            accessibilityLabel="AI notes"
+            editable={!save.isPending}
+            multiline
+            onChangeText={setDraft}
+            testID="notes-editor"
+            value={draft}
+          />
+          <View style={styles.editActions}>
+            <Button disabled={save.isPending} label="Cancel" onPress={closeEditor} size="small" testID="notes-cancel" variant="secondary" />
+            <Button disabled={conflict !== null || draft === base?.markdown} label="Save" loading={save.isPending} onPress={submit} size="small" testID="notes-save" />
+          </View>
+        </>
+      ) : (
+        <Card>
+          {markdown ? <NotesMarkdown markdown={markdown} /> : <Muted text={generating ? "The summary is on its way." : "No AI notes for this meeting."} />}
+          {ai?.editedAt && ai.editedByName ? (
+            <Text style={styles.gapTopSmall} tone="secondary" variant="footnote">
+              Edited by {ai.editedByName}
+            </Text>
+          ) : null}
+        </Card>
+      )}
+      <SectionTitle text="Your notes" />
+      <Card>{data.roughNote?.contentMd?.trim() ? <NotesMarkdown markdown={data.roughNote.contentMd} /> : <Muted text="You didn't take notes in this meeting." />}</Card>
+    </>
+  );
+}
+
+function TranscriptTab({ transcript }: { transcript: MeetingNotesView["transcript"] }) {
+  const { colors } = useTheme();
+  const segments = transcript?.segments ?? [];
+  if (segments.length) {
+    return (
+      <Card padded={false}>
+        {segments.map((segment, index) => (
+          <View
+            key={segment.index}
+            style={[styles.segment, index < segments.length - 1 && { borderBottomColor: colors.separator, borderBottomWidth: hairline }]}
+            testID="transcript-segment"
+          >
+            <Text variant="footnote" tone="secondary">
+              {[segment.speaker, segment.timestamp].filter(Boolean).join(" · ")}
+            </Text>
+            <Text selectable variant="callout">
+              {segment.text}
+            </Text>
+          </View>
+        ))}
+      </Card>
+    );
+  }
+  const paragraphs = (transcript?.text ?? "").split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  return (
+    <Card>
+      {paragraphs.length ? (
+        <View style={styles.paragraphs}>
+          {paragraphs.map((line, index) => (
+            <Text key={index} selectable variant="callout">
+              {line}
+            </Text>
+          ))}
+        </View>
+      ) : (
+        <Muted text="No transcript. Turn on live captions in the call to keep one." />
+      )}
+    </Card>
+  );
+}
+
 function Card({ children, padded = true }: { children: React.ReactNode; padded?: boolean }) {
   const { colors } = useTheme();
   return <View style={[styles.card, padded && styles.padded, { backgroundColor: colors.surface }]}>{children}</View>;
@@ -258,20 +397,24 @@ function Muted({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  action: { alignItems: "flex-start", flexDirection: "row", gap: space.md, paddingLeft: gutter },
-  actionBody: { flex: 1, gap: 2, paddingRight: gutter, paddingVertical: space.md },
-  actionIcon: { marginTop: space.md },
+  ask: { alignItems: "flex-start", gap: space.sm },
   card: { borderCurve: "continuous", borderRadius: radius.lg, overflow: "hidden" },
   content: { gap: space.md, padding: gutter, paddingBottom: space.huge },
-  done: { textDecorationLine: "line-through" },
+  editActions: { flexDirection: "row", gap: space.sm, justifyContent: "flex-end" },
   flex: { flex: 1, gap: 2 },
+  flexTitle: { flex: 1 },
   gapTop: { marginTop: space.lg },
+  gapTopSmall: { marginTop: space.sm },
   heading: { gap: space.xs, marginBottom: space.sm },
   padded: { padding: gutter },
+  paragraphs: { gap: space.sm },
   play: { alignItems: "center", backgroundColor: CALL.subtle, borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   recording: { alignItems: "center", borderCurve: "continuous", borderRadius: radius.lg, flexDirection: "row", gap: space.md, padding: space.md },
   recordings: { gap: space.sm },
+  sectionRow: { alignItems: "center", flexDirection: "row", marginTop: space.sm, minHeight: 44, paddingHorizontal: gutter },
+  segment: { gap: 2, paddingHorizontal: gutter, paddingVertical: space.md },
   sectionTitle: { marginTop: space.sm, paddingHorizontal: gutter },
+  spaceButton: { alignSelf: "flex-start", marginTop: space.xs },
   skeleton: { gap: space.sm, paddingTop: space.lg },
   thumb: { alignItems: "center", borderCurve: "continuous", borderRadius: radius.md, height: 52, justifyContent: "center", width: 80 },
 });

@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { describeError, isApiError, type SignInProvider } from "@/lib/api";
@@ -32,6 +32,15 @@ export default function ConnectScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"server" | "password" | string | null>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  // The form is taller than the space left above the keyboard (and its
+  // Passwords bar), so the Sign in and Continue buttons ended up hidden under
+  // it. Bring the end of the form, where the button is, into view.
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => scrollRef.current?.scrollToEnd({ animated: true }));
+    return () => sub.remove();
+  }, []);
   const expired = state.status === "signedOut" && state.reason === "expired";
 
   useEffect(() => {
@@ -120,6 +129,7 @@ export default function ConnectScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.flex, { backgroundColor: colors.background }]}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xxl, paddingTop: insets.top + space.huge }]}
         keyboardShouldPersistTaps="handled"
         testID="connect-screen"

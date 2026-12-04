@@ -4,7 +4,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
 import { isSafeUrl, parseMarkdown, type InlineNode } from "@/lib/chat/markdown";
 import { useSession } from "@/lib/session";
-import { fonts, radius, space, type as typeScale, useTheme, type Palette } from "@/ui";
+import { fonts, interFamilies, radius, space, type as typeScale, useTheme, type Palette } from "@/ui";
 
 /**
  * Chat Markdown (`src/lib/chat/markdown.ts`): paragraphs, code blocks, quotes,
@@ -140,8 +140,8 @@ function renderInline(nodes: InlineNode[], ctx: InlineContext): ReactNode[] {
 
 const styles = StyleSheet.create({
   blocks: { gap: space.xs + 2 },
-  body: { fontSize: typeScale.body.fontSize, letterSpacing: typeScale.body.letterSpacing, lineHeight: typeScale.body.lineHeight },
-  bold: { fontWeight: "700" },
+  body: { fontFamily: interFamilies.regular, fontSize: typeScale.body.fontSize, letterSpacing: typeScale.body.letterSpacing, lineHeight: typeScale.body.lineHeight },
+  bold: { fontFamily: interFamilies.bold },
   codeBlock: { borderCurve: "continuous", borderRadius: radius.sm, paddingHorizontal: space.md - 2, paddingVertical: space.sm },
   codeText: { fontFamily: fonts.mono, fontSize: typeScale.footnote.fontSize, lineHeight: 18 },
   inlineCode: { fontFamily: fonts.mono, fontSize: typeScale.subhead.fontSize },
@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   list: { gap: space.xxs },
   listItem: { flexDirection: "row", gap: space.sm },
   listText: { flex: 1 },
-  mention: { fontWeight: "600" },
+  mention: { fontFamily: interFamilies.semibold },
   quote: { borderLeftWidth: 3, paddingLeft: space.md - 2 },
   strike: { textDecorationLine: "line-through" },
 });

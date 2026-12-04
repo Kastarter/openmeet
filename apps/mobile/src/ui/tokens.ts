@@ -5,9 +5,10 @@ import { Platform, StyleSheet, type TextStyle } from "react-native";
  * screen uses comes from here (through `useTheme()`), never a literal.
  *
  * Brand red follows docs/BRAND.md: #D92D33 carries white text in light mode,
- * #FF474C is the brand in dark mode. Neutrals are a slightly cool grey so they
- * sit quietly next to the red. Light borders are alpha (they recede); dark
- * borders are solid (alpha glows on black).
+ * #FF474C is the brand in dark mode. Neutrals, text, lines and status colors
+ * mirror the web tokens in packages/ui/src/styles.css: pure neutral greys,
+ * black/white text at 87/60/42/24% and lines at 8/10/14%. Dark `surface` is
+ * the web card (white 3%) composited onto the #161616 background.
  */
 const light = {
   // Brand
@@ -21,57 +22,57 @@ const light = {
 
   // Surfaces, back to front
   background: "#FFFFFF",
-  groupedBackground: "#F4F4F6",
+  groupedBackground: "#F5F5F5",
   surface: "#FFFFFF",
-  surfaceRaised: "#F4F4F6",
-  surfacePressed: "#EDEDF0",
+  surfaceRaised: "#F5F5F5",
+  surfacePressed: "#EEEEEE",
   /** Bottom sheets, menus and toasts. */
   elevated: "#FFFFFF",
-  backdrop: "rgba(10, 10, 14, 0.36)",
+  backdrop: "rgba(0, 0, 0, 0.36)",
   /** Neutral banners and pills: dark on light, raised on dark. */
-  inverseSurface: "#1C1C21",
+  inverseSurface: "#262626",
   inverseText: "#FFFFFF",
 
   // Lines
-  separator: "rgba(17, 17, 26, 0.10)",
-  border: "rgba(17, 17, 26, 0.12)",
-  borderStrong: "rgba(17, 17, 26, 0.22)",
+  separator: "rgba(0, 0, 0, 0.08)",
+  border: "rgba(0, 0, 0, 0.10)",
+  borderStrong: "rgba(0, 0, 0, 0.14)",
 
   // Text
-  text: "#0E0E11",
-  textSecondary: "#5E5E68",
-  textTertiary: "#9A9AA3",
-  textDisabled: "#BDBDC4",
+  text: "rgba(0, 0, 0, 0.87)",
+  textSecondary: "rgba(0, 0, 0, 0.60)",
+  textTertiary: "rgba(0, 0, 0, 0.42)",
+  textDisabled: "rgba(0, 0, 0, 0.24)",
 
   // Fields
-  inputBackground: "#F2F2F5",
-  inputBackgroundFocused: "#ECECF0",
-  placeholder: "#9A9AA3",
+  inputBackground: "#F5F5F5",
+  inputBackgroundFocused: "#EEEEEE",
+  placeholder: "rgba(0, 0, 0, 0.42)",
 
   // Status
-  success: "#15803D",
-  successSoft: "#E7F6EC",
-  warning: "#B45309",
-  warningSoft: "#FDF3E3",
-  danger: "#C81E1E",
-  dangerSoft: "#FDECEC",
-  info: "#2563EB",
-  infoSoft: "#E8EFFD",
-  presenceOnline: "#22A55A",
-  presenceAway: "#E0A100",
+  success: "#16A34A",
+  successSoft: "rgba(22, 163, 74, 0.10)",
+  warning: "#D97706",
+  warningSoft: "rgba(217, 119, 6, 0.10)",
+  danger: "#DC2626",
+  dangerSoft: "rgba(220, 38, 38, 0.10)",
+  info: "#0284C7",
+  infoSoft: "rgba(2, 132, 199, 0.10)",
+  presenceOnline: "#16A34A",
+  presenceAway: "#D97706",
   presenceBusy: "#D92D33",
-  presenceOffline: "#A1A1AA",
+  presenceOffline: "#A3A3A3",
 
   // Content
   bubbleSelf: "#FDECEC",
-  codeBackground: "rgba(17, 17, 26, 0.06)",
+  codeBackground: "rgba(0, 0, 0, 0.06)",
   mentionBackground: "rgba(217, 45, 51, 0.10)",
-  skeleton: "#ECECF0",
-  skeletonHighlight: "#F6F6F8",
+  skeleton: "#EEEEEE",
+  skeletonHighlight: "#F5F5F5",
 
   // Calls stay dark in both schemes
-  callBackground: "#0B0B0C",
-  tile: "#1C1C1F",
+  callBackground: "#0A0A0A",
+  tile: "#1F1F1F",
 };
 
 export type Palette = typeof light;
@@ -81,55 +82,55 @@ const dark: Palette = {
   accentPressed: "#FF6B6F",
   accentSoft: "rgba(255, 71, 76, 0.15)",
   accentText: "#FF7276",
-  /** docs/BRAND.md: dark mode puts a black foreground on #FF474C (6.3:1); white is only 3.4:1. */
-  onAccent: "#0C0C0E",
+  /** docs/BRAND.md: dark mode puts a black foreground on #FF474C (6.3:1); white is only 3.4:1. Web: --primary-foreground. */
+  onAccent: "#000000",
   onAccentSubtle: "rgba(0, 0, 0, 0.16)",
 
-  background: "#0C0C0E",
-  groupedBackground: "#0C0C0E",
-  surface: "#17171A",
-  surfaceRaised: "#1F1F23",
-  surfacePressed: "#26262B",
-  elevated: "#1C1C20",
+  background: "#161616",
+  groupedBackground: "#161616",
+  surface: "#1D1D1D",
+  surfaceRaised: "#262626",
+  surfacePressed: "#2E2E2E",
+  elevated: "#1D1D1D",
   backdrop: "rgba(0, 0, 0, 0.56)",
-  inverseSurface: "#1F1F23",
-  inverseText: "#F3F3F5",
+  inverseSurface: "#262626",
+  inverseText: "#F5F5F5",
 
-  separator: "#26262B",
-  border: "#2C2C32",
-  borderStrong: "#3A3A41",
+  separator: "rgba(255, 255, 255, 0.08)",
+  border: "rgba(255, 255, 255, 0.10)",
+  borderStrong: "rgba(255, 255, 255, 0.14)",
 
-  text: "#F3F3F5",
-  textSecondary: "#A3A3AD",
-  textTertiary: "#6E6E78",
-  textDisabled: "#4A4A52",
+  text: "rgba(255, 255, 255, 0.87)",
+  textSecondary: "rgba(255, 255, 255, 0.60)",
+  textTertiary: "rgba(255, 255, 255, 0.42)",
+  textDisabled: "rgba(255, 255, 255, 0.24)",
 
   /** One step above `elevated`, so fields stay visible inside sheets. */
-  inputBackground: "#25252A",
-  inputBackgroundFocused: "#2B2B31",
-  placeholder: "#6E6E78",
+  inputBackground: "#262626",
+  inputBackgroundFocused: "#2E2E2E",
+  placeholder: "rgba(255, 255, 255, 0.42)",
 
-  success: "#4ADE80",
-  successSoft: "rgba(74, 222, 128, 0.14)",
-  warning: "#FBBF24",
-  warningSoft: "rgba(251, 191, 36, 0.14)",
-  danger: "#F87171",
-  dangerSoft: "rgba(248, 113, 113, 0.15)",
-  info: "#60A5FA",
-  infoSoft: "rgba(96, 165, 250, 0.15)",
-  presenceOnline: "#34C46E",
-  presenceAway: "#F5B83D",
+  success: "#22C55E",
+  successSoft: "rgba(34, 197, 94, 0.14)",
+  warning: "#F59E0B",
+  warningSoft: "rgba(245, 158, 11, 0.14)",
+  danger: "#EF4444",
+  dangerSoft: "rgba(239, 68, 68, 0.15)",
+  info: "#0EA5E9",
+  infoSoft: "rgba(14, 165, 233, 0.15)",
+  presenceOnline: "#22C55E",
+  presenceAway: "#F59E0B",
   presenceBusy: "#FF474C",
-  presenceOffline: "#71717A",
+  presenceOffline: "#737373",
 
   bubbleSelf: "rgba(255, 71, 76, 0.14)",
   codeBackground: "rgba(255, 255, 255, 0.07)",
   mentionBackground: "rgba(255, 71, 76, 0.16)",
-  skeleton: "#1E1E22",
-  skeletonHighlight: "#2A2A2F",
+  skeleton: "#222222",
+  skeletonHighlight: "#2C2C2C",
 
   callBackground: "#000000",
-  tile: "#1C1C1F",
+  tile: "#1F1F1F",
 };
 
 export const palettes = { dark, light } as const;
@@ -278,13 +279,45 @@ export const fonts = {
 };
 
 /**
+ * Inter, the web app's typeface. Each weight is its own static family (loaded
+ * in app/_layout.tsx), because iOS cannot synthesize weights from one family.
+ * Keys match the names passed to `useFonts`.
+ */
+export const interFamilies = {
+  regular: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  semibold: "Inter_600SemiBold",
+  bold: "Inter_700Bold",
+} as const;
+
+/** Maps a fontWeight to the matching Inter family (100-400 regular, 800+ bold). */
+export function interFamily(weight: TextStyle["fontWeight"]): string {
+  const numeric =
+    weight === "bold" ? 700 : weight === "normal" || weight == null ? 400 : typeof weight === "number" ? weight : Number.parseInt(weight, 10) || 400;
+  if (numeric >= 700) return interFamilies.bold;
+  if (numeric >= 600) return interFamilies.semibold;
+  if (numeric >= 500) return interFamilies.medium;
+  return interFamilies.regular;
+}
+
+/**
+ * Swaps fontWeight for the Inter family of that weight. A style that already
+ * names a fontFamily (mono code spans) is left alone.
+ */
+export function withInter<T extends TextStyle>(style: T): T {
+  if (style.fontFamily) return style;
+  const { fontWeight, ...rest } = style;
+  return { ...rest, fontFamily: interFamily(fontWeight) } as T;
+}
+
+/**
  * Settings-style icon tiles (`ListRowIcon tint`): saturated fills that carry a
  * white glyph at 3:1 or better in both schemes, so they never take a pastel
  * status color (dark `warning` and `success` are too light for white).
  */
 export const tileColors = {
   blue: "#1F6FEB",
-  gray: "#76767F",
+  gray: "#737373",
   green: "#1E9447",
   indigo: "#5B4FD6",
   orange: "#DD6B0B",

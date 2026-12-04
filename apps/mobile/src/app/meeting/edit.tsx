@@ -17,6 +17,8 @@ import {
   icons,
   ListRow,
   ListRowIcon,
+  interFamilies,
+  interFamily,
   ListSection,
   Pressable,
   radius,
@@ -394,10 +396,10 @@ function ChipButton({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 const styles = StyleSheet.create({
-  agendaInput: { fontSize: typeScale.body.fontSize, lineHeight: typeScale.body.lineHeight, minHeight: 110, paddingHorizontal: gutter, paddingVertical: space.md, textAlignVertical: "top" },
+  agendaInput: { fontFamily: interFamilies.regular, fontSize: typeScale.body.fontSize, lineHeight: typeScale.body.lineHeight, minHeight: 110, paddingHorizontal: gutter, paddingVertical: space.md, textAlignVertical: "top" },
   footnoteError: { marginTop: space.xs, paddingHorizontal: gutter },
   titleCard: { borderWidth: 1.5 },
-  titleInput: { fontSize: typeScale.title3.fontSize, fontWeight: typeScale.title3.fontWeight, letterSpacing: typeScale.title3.letterSpacing, minHeight: 56, paddingHorizontal: gutter, paddingVertical: space.md },
+  titleInput: { fontFamily: interFamily(typeScale.title3.fontWeight), fontSize: typeScale.title3.fontSize, letterSpacing: typeScale.title3.letterSpacing, minHeight: 56, paddingHorizontal: gutter, paddingVertical: space.md },
   addIcon: { alignItems: "center", borderRadius: 16, height: 32, justifyContent: "center", width: 32 },
   card: { borderCurve: "continuous", borderRadius: radius.lg, overflow: "hidden" },
   chip: { borderCurve: "continuous", borderRadius: radius.sm, minWidth: 44, paddingHorizontal: space.sm + 2, paddingVertical: space.sm - 1 },

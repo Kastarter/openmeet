@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     paddingRight: gutter,
     paddingVertical: space.md - 1,
   },
-  card: { borderCurve: "continuous", borderRadius: radius.lg, overflow: "hidden" },
+  card: { borderCurve: "continuous", borderRadius: radius.md, overflow: "hidden" },
   flex: { flex: 1 },
   footer: { marginTop: space.sm, paddingHorizontal: gutter },
   leading: { alignSelf: "center" },

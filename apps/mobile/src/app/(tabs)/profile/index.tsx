@@ -116,9 +116,24 @@ export default function YouScreen() {
             <Text numberOfLines={largeText ? 2 : 1} variant="title3">
               {profile.data?.name ?? user.name}
             </Text>
-            <Text numberOfLines={largeText ? 3 : 1} tone="secondary" variant="subhead">
-              {profile.data?.jobTitle ? `${profile.data.jobTitle} · ${user.email}` : user.email}
-            </Text>
+            {largeText ? (
+              // At large sizes the joined line wrapped inside the address
+              // ("maya@example.c" / "om"); give the email its own line instead.
+              <>
+                {profile.data?.jobTitle ? (
+                  <Text numberOfLines={2} tone="secondary" variant="subhead">
+                    {profile.data.jobTitle}
+                  </Text>
+                ) : null}
+                <Text ellipsizeMode="middle" numberOfLines={1} tone="secondary" variant="subhead">
+                  {user.email}
+                </Text>
+              </>
+            ) : (
+              <Text numberOfLines={1} tone="secondary" variant="subhead">
+                {profile.data?.jobTitle ? `${profile.data.jobTitle} · ${user.email}` : user.email}
+              </Text>
+            )}
             {status.data?.statusText ? (
               <Text numberOfLines={1} tone="secondary" variant="footnote">
                 {status.data.statusText}
