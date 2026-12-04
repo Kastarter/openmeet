@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack } from "expo-router";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable, {
@@ -18,6 +18,7 @@ import {
   type CalendarEvent,
   type NotificationItem,
 } from "@/lib/api";
+import { useTabSection } from "@/lib/use-tab-press-reset";
 import { formatRelative } from "@/lib/format";
 import { hrefForPush, pushDataFromNotification } from "@/lib/push/deep-link";
 import {
@@ -85,8 +86,7 @@ type ActivityView = "activity" | "updates";
 
 export default function ActivityScreen() {
   const { colors } = useTheme();
-  const params = useLocalSearchParams<{ view?: string }>();
-  const view: ActivityView = params.view === "updates" ? "updates" : "activity";
+  const [view, selectView] = useTabSection<ActivityView>(["activity", "updates"], "activity");
   const updates = useUpdatesQuery();
   const updateCount = updates.data?.cards.length ?? 0;
   const queryClient = useQueryClient();
@@ -159,7 +159,7 @@ export default function ActivityScreen() {
     <View style={styles.sections}>
       <SectionTabs<ActivityView>
         accessibilityLabel="Activity sections"
-        onChange={(next) => router.setParams({ view: next })}
+        onChange={selectView}
         options={[
           { label: "Activity", value: "activity" },
           {

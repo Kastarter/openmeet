@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useTabSection } from "@/lib/use-tab-press-reset";
 import { perfMark } from "@/lib/perf";
 import {
   ActivityIndicator,
@@ -86,14 +87,13 @@ function useMinuteClock() {
 }
 
 export default function MeetingsScreen() {
-  const params = useLocalSearchParams<{ view?: string }>();
-  const section = parseSection(params.view);
+  const [section, selectSection] = useTabSection<MeetingsSection>(["meetings", "recordings", "webinars"], "meetings");
   const sectionTabs = (
     <View style={styles.sectionTabs}>
       <SectionTabs
         accessibilityLabel="Meetings section"
         onChange={(value) =>
-          router.setParams({ view: value === "meetings" ? undefined : value })
+          selectSection(value)
         }
         options={SECTIONS}
         testID="meetings-sections"

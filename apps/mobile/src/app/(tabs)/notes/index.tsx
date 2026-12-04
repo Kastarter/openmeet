@@ -1,7 +1,8 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router } from "expo-router";
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import { TodosView } from "@/components/todos/todos-view";
+import { useTabSection } from "@/lib/use-tab-press-reset";
 import { describeError } from "@/lib/api";
 import { useActionItems } from "@/lib/queries/action-items";
 import { useMeetingTimeZone } from "@/lib/queries/meetings";
@@ -23,8 +24,7 @@ type NotesSection = "notes" | "todos";
 
 /** Notes tab: Notes | To-dos, kept in the `view` route param so `openmeet:///notes?view=todos` deep links work. */
 export default function NotesScreen() {
-  const params = useLocalSearchParams<{ view?: string }>();
-  const view: NotesSection = params.view === "todos" ? "todos" : "notes";
+  const [view, selectView] = useTabSection<NotesSection>(["notes", "todos"], "notes");
   const todos = useActionItems();
   const openTodos = useMemo(() => (todos.data?.items ?? []).filter((item) => !item.done).length, [todos.data]);
   const options = useMemo<SectionTabOption<NotesSection>[]>(
@@ -36,7 +36,7 @@ export default function NotesScreen() {
   );
   const tabs = (
     <View style={styles.tabs}>
-      <SectionTabs accessibilityLabel="Notes sections" onChange={(value) => router.setParams({ view: value })} options={options} testID="notes-sections" value={view} />
+      <SectionTabs accessibilityLabel="Notes sections" onChange={selectView} options={options} testID="notes-sections" value={view} />
     </View>
   );
   return view === "todos" ? <TodosView header={tabs} /> : <NotesList header={tabs} />;

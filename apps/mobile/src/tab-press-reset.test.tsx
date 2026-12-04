@@ -1,0 +1,119 @@
+import { act, render } from "@testing-library/react-native";
+import type { ReactNode } from "react";
+import { Text } from "react-native";
+import { NavigationContext, NavigationRouteContext } from "expo-router/react-navigation";
+
+import { useResetOnTabPress, useTabSection } from "@/lib/use-tab-press-reset";
+
+function fakeNavigation() {
+  const listeners = new Map<string, () => void>();
+  const unsubscribe = jest.fn();
+  const addListener = jest.fn((type: string, listener: () => void) => {
+    listeners.set(type, listener);
+    return unsubscribe;
+  });
+  const screenListeners = new Map<string, () => void>();
+  let focused = false;
+  const navigation = {
+    addListener: jest.fn((type: string, listener: () => void) => {
+      screenListeners.set(type, listener);
+      return unsubscribe;
+    }),
+    getParent: () => ({ addListener }),
+    isFocused: () => focused,
+    setParams: jest.fn(),
+  };
+  return {
+    addListener,
+    emit: (type: string) => listeners.get(type)?.(),
+    focus: () => screenListeners.get("focus")?.(),
+    navigation,
+    setFocused: (value: boolean) => {
+      focused = value;
+    },
+    unsubscribe,
+  };
+}
+
+function withNavigation(navigation: object, children: ReactNode) {
+  return <NavigationContext.Provider value={navigation as never}>{children}</NavigationContext.Provider>;
+}
+
+function Probe({ reset }: { reset: () => void }) {
+  useResetOnTabPress(reset);
+  return null;
+}
+
+function SectionProbe() {
+  const [section] = useTabSection(["activity", "updates"] as const, "activity");
+  return <Text>{section}</Text>;
+}
+
+function withRoute(navigation: object, params: object | undefined, children: ReactNode) {
+  return withNavigation(
+    navigation,
+    <NavigationRouteContext.Provider value={{ key: "index", name: "index", params } as never}>{children}</NavigationRouteContext.Provider>,
+  );
+}
+
+describe("useResetOnTabPress", () => {
+  it("resets right away when the focused tab is pressed again, and unsubscribes on unmount", async () => {
+    const fake = fakeNavigation();
+    fake.setFocused(true);
+    const reset = jest.fn();
+    const screen = await render(withNavigation(fake.navigation, <Probe reset={reset} />));
+    expect(fake.addListener).toHaveBeenCalledWith("tabPress", expect.any(Function));
+    expect(reset).not.toHaveBeenCalled();
+    fake.emit("tabPress");
+    fake.emit("tabPress");
+    expect(reset).toHaveBeenCalledTimes(2);
+    await screen.unmount();
+    expect(fake.unsubscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it("when switching to the tab, resets on the focus that follows the press, once", async () => {
+    const fake = fakeNavigation();
+    const reset = jest.fn();
+    await render(withNavigation(fake.navigation, <Probe reset={reset} />));
+    fake.emit("tabPress");
+    expect(reset).not.toHaveBeenCalled();
+    fake.focus();
+    fake.focus();
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the latest reset without resubscribing", async () => {
+    const fake = fakeNavigation();
+    const first = jest.fn();
+    const second = jest.fn();
+    const screen = await render(withNavigation(fake.navigation, <Probe reset={first} />));
+    await screen.rerender(withNavigation(fake.navigation, <Probe reset={second} />));
+    fake.setFocused(true);
+    fake.emit("tabPress");
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(fake.addListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing outside a navigator", async () => {
+    await expect(render(<Probe reset={jest.fn()} />)).resolves.toBeDefined();
+  });
+
+  it("reads the section from the route and falls back for unknown values", async () => {
+    const fake = fakeNavigation();
+    const linked = await render(withRoute(fake.navigation, { view: "updates" }, <SectionProbe />));
+    expect(linked.getByText("updates")).toBeTruthy();
+    const unknown = await render(withRoute(fake.navigation, { view: "nope" }, <SectionProbe />));
+    expect(unknown.getByText("activity")).toBeTruthy();
+  });
+
+  it("returns a linked section to the default when the tab is pressed, without writing params", async () => {
+    const fake = fakeNavigation();
+    const screen = await render(withRoute(fake.navigation, { view: "updates" }, <SectionProbe />));
+    expect(screen.getByText("updates")).toBeTruthy();
+    fake.emit("tabPress");
+    await act(async () => fake.focus());
+    expect(screen.getByText("activity")).toBeTruthy();
+    expect(fake.navigation.setParams).not.toHaveBeenCalled();
+  });
+});
