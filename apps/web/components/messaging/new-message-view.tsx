@@ -2,6 +2,7 @@
 
 import {
   AgentAvatar,
+  Button,
   ChatComposer,
   ChatSendButton,
   RecipientPicker,
@@ -12,7 +13,7 @@ import {
   MarkdownComposerInput,
   type ComposerInputHandle,
 } from "@/components/messaging/markdown-composer-input";
-import { ArrowLeft, Hash, Lock, Users } from "lucide-react";
+import { ArrowLeft, Hash, Lock, Terminal, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import { DictationButton } from "@/components/voice/dictation-button";
@@ -49,6 +50,7 @@ export interface NewMessageViewProps {
   isArabic: boolean;
   labels: NewMessageViewLabels;
   onBack: () => void;
+  onConnectAgent?: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenRoom: (roomId: string) => void;
   /** Opens or creates the DM (one person) or group DM (several) and sends the text. */
@@ -71,6 +73,7 @@ export function NewMessageView({
   isArabic,
   labels,
   onBack,
+  onConnectAgent,
   onOpenAgent,
   onOpenRoom,
   onSend,
@@ -257,6 +260,12 @@ export function NewMessageView({
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[14px] text-muted-foreground">
         {selected.length > 1 ? <Users aria-hidden="true" className="size-5" /> : null}
         <p className="max-w-sm">{labels.emptyHint}</p>
+        {onConnectAgent && !selected.length && !text && (
+          <Button appearance="outline" className="mt-2 min-h-11" onClick={onConnectAgent} type="button" variant="secondary">
+            <Terminal aria-hidden="true" className="size-4" />
+            {isArabic ? "ربط وكيل سطر الأوامر" : "Connect a CLI agent"}
+          </Button>
+        )}
       </div>
       <div className="shrink-0 px-4 pb-3 sm:px-5">
         <ChatComposer

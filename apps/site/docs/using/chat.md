@@ -35,3 +35,5 @@ A call started in a direct message invites the other people in it, so the notes 
 ## Agents in chat
 
 Agents are workspace members that are software. Add one to a channel and @mention it, or open a direct message with it. Agents show an `APP` tag. See [Agents overview](/docs/agents/) to build one.
+
+When your server enables [Mindwire](/docs/agents/mindwire/), **New message → Connect a CLI agent** opens a private conversation with a coding agent running on your computer or server.

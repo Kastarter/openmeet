@@ -63,6 +63,8 @@ model User {
   orgAdminActionsAsTarget OrgAdminAudit[]         @relation("OrgAdminAuditTarget")
   searchDocuments         SearchDocument[]
   meetingBackgrounds      MeetingBackground[]
+  mindwireChats           MindwireChat[]
+  mindwireConnection      MindwireConnection?
   aiConversations         AiConversation[]
   aiConversationTurns     AiConversationTurn[]
   aiDrafts                AiDraft[]
@@ -73,6 +75,26 @@ model User {
   spaceCommentThreadsResolved SpaceCommentThread[] @relation("SpaceCommentThreadResolver")
   spaceComments           SpaceComment[]
   spaceFileVersions       SpaceFileVersion[]
+}
+
+/// Encrypt the server URL, token and working directory together.
+model MindwireConnection {
+  userId String @id
+  sealed String @db.Text
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Only sidebar metadata. Mindwire owns the transcript, runs and attachments.
+model MindwireChat {
+  id        String   @id @default(cuid())
+  userId    String
+  project   String
+  agent     String
+  title     String   @db.VarChar(120)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, project, updatedAt])
 }
 
 model Session {
