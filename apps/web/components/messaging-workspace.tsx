@@ -59,6 +59,7 @@ import {
   Plus,
   Search,
   Settings,
+  Terminal,
   Trash2,
   UserPlus,
   Users,
@@ -177,6 +178,8 @@ import {
   type ComposerChangeEvent,
   type ComposerInputHandle,
 } from "@/components/messaging/markdown-composer-input";
+import { MindwirePanel, useMindwireChats } from "@/components/messaging/mindwire-panel";
+import { agentNames } from "@/lib/mindwire/contracts";
 import { NewMessageView, type NewMessageViewLabels } from "@/components/messaging/new-message-view";
 import { agentsApi } from "@/components/agents/agents-api";
 import { absolutePortalUrl, copyText } from "@/lib/clipboard";
@@ -445,6 +448,8 @@ interface MessagingWorkspaceProps {
     reason: "configuration_missing" | "full_session_required" | "identity_required" | "membership_required" | null;
   };
   initialMessageId: string | null;
+  initialMindwireId: string | null;
+  mindwireEnabled: boolean;
   /**
    * Text to seed the composer with, carried from Home's OpenMeet AI prompt bar
    * alongside the `room` it just created.
@@ -1462,6 +1467,8 @@ function isScrolledToBottom(scroller: HTMLElement) {
 export function MessagingWorkspace({
   access,
   initialMessageId,
+  initialMindwireId,
+  mindwireEnabled,
   initialPrompt,
   initialRoomId,
   isArabic,
@@ -1657,6 +1664,8 @@ export function MessagingWorkspace({
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<MessagingSearchResultDto[]>([]);
   const [createChannelOpen, setCreateChannelOpen] = useState(false);
+  const [mindwireId, setMindwireId] = useState(initialMindwireId);
+  const mindwire = useMindwireChats(mindwireEnabled);
   const [newMessageOpen, setNewMessageOpen] = useState(false);
   const [startingDirectId, setStartingDirectId] = useState<string | null>(null);
   /**
@@ -2318,6 +2327,7 @@ export function MessagingWorkspace({
     (roomId: string | null, messageId: string | null = null, updateUrl = true) => {
       const target = roomId && messageId ? { messageId, roomId } : null;
       setNewMessageOpen(false);
+      setMindwireId(null);
       // Reselecting the open room does not refetch, so it must not show the loader.
       const reloads = roomId !== selectedRoomIdRef.current || target !== null;
       stopOwnTyping();
@@ -2374,6 +2384,22 @@ export function MessagingWorkspace({
     [clearRemoteTyping, closeThread, rooms, setConversationInfoPanel, stopOwnTyping],
   );
 
+  // CLI chats have their own history and stream. Leave the Rocket.Chat room
+  // before opening one so a hidden room cannot be marked read in the background.
+  const openMindwire = useCallback((id: string, history: "push" | "replace" | "none" = "push") => {
+    selectRoom(null, null, false);
+    setProfilePerson(null);
+    setMindwireId(id);
+    const path = `/chat?mindwire=${encodeURIComponent(id)}`;
+    if (history === "push") window.history.pushState(null, "", path);
+    if (history === "replace") window.history.replaceState(null, "", path);
+  }, [selectRoom]);
+
+  function openNewMessage() {
+    if (mindwireId) selectRoom(null);
+    setNewMessageOpen(true);
+  }
+
   function changeSearchQuery(value: string) {
     setSearchQuery(value);
     setSearchResults([]);
@@ -2412,6 +2438,8 @@ export function MessagingWorkspace({
             setMessageTarget(null);
             setMessageOpenError(Boolean(initialMessageId));
           }
+        } else if (initialMindwireId) {
+          next = null;
         } else if (initialMessageId) {
           setMessageOpenError(true);
         } else {
@@ -2459,7 +2487,7 @@ export function MessagingWorkspace({
       selectedRoomIdRef.current = next;
       setSelectedRoomId(next);
     },
-    [cache, clearRemoteTyping, closeThread, initialMessageId, initialRoomId],
+    [cache, clearRemoteTyping, closeThread, initialMessageId, initialMindwireId, initialRoomId],
   );
 
   // Paint the last known room list before the first frame; the fetch below
@@ -2754,6 +2782,11 @@ export function MessagingWorkspace({
     const openLocation = () => {
       const params = new URLSearchParams(window.location.search);
       const roomId = params.get("room")?.trim().slice(0, 200) || null;
+      const agentChat = params.get("mindwire")?.trim().slice(0, 200);
+      if (mindwireEnabled && agentChat && !roomId) {
+        openMindwire(agentChat, "none");
+        return;
+      }
       const messageId = params.get("msg")?.trim().slice(0, 200) || null;
       if (messageId && (!roomId || !rooms.some((room) => room.id === roomId))) {
         selectRoom(null, null, false);
@@ -2768,7 +2801,7 @@ export function MessagingWorkspace({
     };
     window.addEventListener("popstate", openLocation);
     return () => window.removeEventListener("popstate", openLocation);
-  }, [rooms, selectRoom]);
+  }, [mindwireEnabled, openMindwire, rooms, selectRoom]);
 
   useEffect(() => {
     if (!selectedRoomId || !access.available) return;
@@ -5994,7 +6027,7 @@ export function MessagingWorkspace({
     >
     <main
       className="portal-messaging-layout portal-chat-layout h-full min-h-[520px] min-w-0"
-      data-room-open={String(Boolean(selectedRoom) || newMessageOpen)}
+      data-room-open={String(Boolean(selectedRoom) || newMessageOpen || Boolean(mindwireId))}
       data-thread-open={String(Boolean((activeThreadId && !viewerThread) || profilePerson || showVoicePanel))}
       id="messages-content"
     >
@@ -6015,6 +6048,20 @@ export function MessagingWorkspace({
               label: ui.browseAgents,
               onSelect: () => router.push("/agents"),
             },
+            ...(mindwireEnabled ? [
+              {
+                icon: <Terminal aria-hidden="true" />,
+                id: "mindwire:new",
+                label: isArabic ? "محادثة وكيل جديدة" : "New agent chat",
+                onSelect: () => openMindwire("new"),
+              },
+              ...(mindwire.chats ?? []).map((chat) => ({
+                icon: <Terminal aria-hidden="true" />,
+                id: `mindwire:${chat.id}`,
+                label: chat.title || agentNames[chat.agent],
+                onSelect: () => openMindwire(chat.id),
+              })),
+            ] : []),
             ...agentRooms.map((room) => {
               const bot = agentBotForRoom(room)!;
               return {
@@ -6044,7 +6091,7 @@ export function MessagingWorkspace({
                 <ChatNavIconButton
                   className="size-8 [&_svg]:size-4"
                   label={NEW_MESSAGE_LABELS[isArabic ? "ar" : "en"].title}
-                  onClick={() => setNewMessageOpen(true)}
+                  onClick={openNewMessage}
                 >
                   <SquarePen aria-hidden="true" />
                 </ChatNavIconButton>
@@ -6159,7 +6206,7 @@ export function MessagingWorkspace({
           onArchiveThread={(room) => void archiveAiChat(room)}
           onBrowseChannels={openBrowseDialog}
           onNewChannel={() => setCreateChannelOpen(true)}
-          onNewDirect={() => setNewMessageOpen(true)}
+          onNewDirect={openNewMessage}
           onNewThread={() => void createAiChat()}
           onOpenAllThreads={() => setAiThreadsOpen(true)}
           onRenameThread={(room, title) => void renameAiChat(room, title)}
@@ -6219,7 +6266,7 @@ export function MessagingWorkspace({
           }
           presenceLabel={(presence) => presenceText(presence)}
           renderRoomMenu={(room) => renderRoomMenu(room)}
-          selectedRoomId={newMessageOpen ? null : selectedRoomId}
+          selectedRoomId={mindwireId ? `mindwire:${mindwireId}` : newMessageOpen ? null : selectedRoomId}
         />
       </aside>
 
@@ -6227,7 +6274,16 @@ export function MessagingWorkspace({
         aria-label={selectedRoom?.displayName}
         className="portal-messaging-conversation portal-chat-conversation flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
       >
-        {newMessageOpen ? (
+        {mindwireEnabled && mindwireId ? (
+          <MindwirePanel
+            id={mindwireId}
+            isArabic={isArabic}
+            key={mindwireId}
+            list={mindwire}
+            onBack={() => selectRoom(null)}
+            onOpen={(id) => openMindwire(id, "replace")}
+          />
+        ) : newMessageOpen ? (
           <NewMessageView
             agents={agentBots.bots
               .filter((bot) => bot.active && !bot.archived)
@@ -6241,6 +6297,7 @@ export function MessagingWorkspace({
             isArabic={isArabic}
             labels={NEW_MESSAGE_LABELS[isArabic ? "ar" : "en"]}
             onBack={() => setNewMessageOpen(false)}
+            onConnectAgent={mindwireEnabled ? () => openMindwire("new") : undefined}
             onOpenAgent={(agentId) => void openAgentConversation(agentId)}
             onOpenRoom={(roomId) => selectRoom(roomId)}
             onSend={sendNewMessage}

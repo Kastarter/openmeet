@@ -44,6 +44,8 @@ export interface CurrentUser {
   // Guests who joined from a meeting link are always "invite" scoped to the
   // meeting they joined, whatever method minted their session.
   sessionScope?: "full" | "invite";
+  /** Session authenticated by Better Auth, excluding shared access codes. */
+  betterAuthSession?: boolean;
   invitedMeetingSlug?: string;
   invitedMeetingInviteId?: string;
   /** A link guest (generated guest identity), not an emailed invitee. */
@@ -285,7 +287,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         if (isGuestIdentityEmail(normalized.email)) {
           return { ...normalized, guest: true, sessionScope: "invite" };
         }
-        return { ...normalized, sessionScope: "full" };
+        return { ...normalized, sessionScope: "full", betterAuthSession: true };
       }
     }
   }

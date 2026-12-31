@@ -4,7 +4,7 @@ description: Add OpenMeet to Claude Code, Cursor, Codex, VS Code, Claude Desktop
 order: 2
 ---
 
-There are two things a coding agent can do with OpenMeet:
+To chat directly with a CLI running on your computer, see [Chat with a CLI agent](/docs/agents/mindwire/). This page covers two other ways to use a coding agent with OpenMeet.
 
 - **Use OpenMeet as a tool.** Connect it to OpenMeet's MCP server and it can read your meetings, notes, calendar and messages, and act for you after a dry run and your confirmation. This page shows the setup for each client.
 - **Build an OpenMeet agent.** Choose **Copy prompt for a coding agent** at the top of this page, paste it into your coding agent and describe what the agent should do. The prompt links every doc it needs. See [Have it build an agent](#have-it-build-an-agent).

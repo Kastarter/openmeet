@@ -14,6 +14,8 @@ interface MessagingShellProps {
       | null;
   };
   initialMessageId: string | null;
+  initialMindwireId: string | null;
+  mindwireEnabled: boolean;
   initialPrompt: string | null;
   initialRoomId: string | null;
   isArabic: boolean;
@@ -23,6 +25,8 @@ interface MessagingShellProps {
 export function MessagingShell({
   access,
   initialMessageId,
+  initialMindwireId,
+  mindwireEnabled,
   initialPrompt,
   initialRoomId,
   isArabic,
@@ -48,6 +52,8 @@ export function MessagingShell({
       <MessagingWorkspace
         access={access}
         initialMessageId={initialMessageId}
+        initialMindwireId={initialMindwireId}
+        mindwireEnabled={mindwireEnabled}
         initialPrompt={initialPrompt}
         initialRoomId={initialRoomId}
         isArabic={isArabic}
