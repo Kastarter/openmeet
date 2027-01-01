@@ -15,6 +15,8 @@ test.use({
 
 test.setTimeout(150_000);
 
+const migrationTask = "Send migration follow-up to pilot customers.";
+
 test("notes page supports template confirmation, editing, actions, transcript, export, and pipeline state", async ({
   page,
 }) => {
@@ -59,11 +61,11 @@ test("notes page supports template confirmation, editing, actions, transcript, e
 
   await page.getByRole("tab", { name: "Tasks" }).click();
   const tasksPanel = page.getByRole("tabpanel", { name: "Tasks" });
-  const firstActionText = tasksPanel.getByText("Send migration follow-up to pilot customers.", {
+  const firstActionText = tasksPanel.getByText(migrationTask, {
     exact: true,
   });
   await expect(firstActionText).toBeVisible();
-  const firstActionToggle = tasksPanel.getByRole("checkbox", { name: "Toggle action item 2" });
+  const firstActionToggle = tasksPanel.getByRole("checkbox", { name: `Toggle action item ${migrationTask}` });
   await firstActionToggle.click();
   await expect(firstActionToggle).toBeChecked();
   await expect
@@ -90,4 +92,38 @@ test("notes page supports template confirmation, editing, actions, transcript, e
   await expect(
     page.getByRole("heading", { name: "Regenerate in Standup format?" }),
   ).toBeHidden();
+});
+
+test("a late task update preserves an in-progress note edit", async ({ page }) => {
+  const fixture = await createFeatureFixture("notes-task-race");
+  const path = `/m/${fixture.meetings.ready.slug}/notes`;
+  await loginAs(page, fixture, path);
+  const { promise: hold, resolve: release } = Promise.withResolvers<void>();
+  await page.route(path, async (route) => {
+    if (route.request().method() === "POST") await hold;
+    await route.continue();
+  });
+  const editor = page.getByLabel("Edit AI notes");
+  const draft = "Keep this text when the task update arrives.";
+  try {
+    await page.getByRole("tab", { name: "Tasks" }).click();
+    const toggle = page.getByRole("checkbox", { name: `Toggle action item ${migrationTask}` });
+    const updating = page.waitForRequest((request) =>
+      request.method() === "POST" && new URL(request.url()).pathname === path,
+    );
+    await toggle.click();
+    await updating;
+    await expect(toggle).toBeChecked();
+    await page.getByRole("tab", { name: "Summary" }).click();
+    await page.getByRole("button", { exact: true, name: "Edit" }).click();
+    await editor.fill(draft);
+  } finally {
+    release();
+  }
+  await expect(page.getByText(`Edited by ${fixture.userName}`)).toBeVisible({ timeout: 15_000 });
+  await expect(editor).toHaveValue(draft);
+  await page.reload();
+  await expect(page.getByText(draft)).toBeVisible();
+  await page.getByRole("tab", { name: "Tasks" }).click();
+  await expect(page.getByRole("checkbox", { name: `Toggle action item ${migrationTask}` })).toBeChecked();
 });
