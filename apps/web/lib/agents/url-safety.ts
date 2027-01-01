@@ -3,16 +3,17 @@ import "server-only";
 import { lookup as dnsLookup } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { isIP, type LookupFunction } from "node:net";
+import { isMultiTenant } from "@/lib/identity-config";
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici";
 
 /**
  * Outbound URLs (MCP servers, webhooks) are user supplied. Outside development
  * they must be https and must not resolve to loopback, private or link-local
  * addresses. Set AGENTS_ALLOW_PRIVATE_URLS=1 to allow internal hosts on a
- * private deployment.
+ * private, single-workspace deployment. Shared teams never inherit that switch.
  */
 function allowPrivate() {
-  return (
+  return !isMultiTenant() && (
     process.env.AGENTS_ALLOW_PRIVATE_URLS === "1" || process.env.NODE_ENV !== "production"
   );
 }
@@ -110,7 +111,7 @@ export function parseAgentOutboundUrl(value: string) {
 
 /** Call right before connecting; DNS can change after the URL was saved. */
 export async function assertAgentOutboundUrlAllowed(value: string | URL) {
-  const url = typeof value === "string" ? parseAgentOutboundUrl(value) : value;
+  const url = parseAgentOutboundUrl(value.toString());
   if (allowPrivate()) return url;
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = isIP(host) ? [host] : (await lookup(host, { all: true })).map((entry) => entry.address);
