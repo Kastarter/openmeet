@@ -12,6 +12,7 @@
     "db:deploy": "prisma migrate deploy && node scripts/configure-workspaces.mjs",
     "dev": "next dev -p 3000",
     "build": "next build",
+    "e2e:single": "playwright test --config=playwright.single.config.ts",
     "e2e:teams": "playwright test e2e/team-workspaces.spec.ts --workers=1",
     "e2e:calendar": "playwright test e2e/calendar.spec.ts --workers=1",
     "e2e:agent-gateway": "NODE_TLS_REJECT_UNAUTHORIZED=0 playwright test e2e/agent-gateway.spec.ts --workers=1",

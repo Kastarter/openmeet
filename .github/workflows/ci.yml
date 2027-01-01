@@ -145,6 +145,14 @@ jobs:
           npm run test:mobile-routes
           npm run test:ai-proposals
 
+      - name: Exercise single-workspace APIs and browser flows
+        working-directory: apps/web
+        env:
+          SINGLE_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:single
+
       - name: Activate shared teams and run isolation and upgrade tests
         working-directory: apps/web
         run: |
@@ -163,9 +171,7 @@ jobs:
 
       - name: Test the production app with local HTTPS and a test mailbox
         working-directory: apps/web
-        run: |
-          npx playwright install --with-deps chromium
-          npm run e2e:teams
+        run: npm run e2e:teams
 
   mobile:
     name: Mobile clients

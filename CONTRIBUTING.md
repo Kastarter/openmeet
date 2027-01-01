@@ -148,6 +148,8 @@ OPENMEET_MULTI_TENANT=0 npm run db:deploy
 npm run test:rate-limit
 npm run test:mobile-routes
 npm run test:ai-proposals
+npx playwright install chromium
+SINGLE_TEST_DATABASE_URL="$DATABASE_URL" npm run e2e:single
 OPENMEET_MULTI_TENANT=1 npm run db:deploy
 npm run test:teams
 
@@ -156,11 +158,10 @@ export OPENMEET_SESSION_SECRET="$(openssl rand -hex 32)"
 export BETTER_AUTH_URL=https://meet.example.test
 export OPENMEET_PORTAL_URL="$BETTER_AUTH_URL"
 npm run build
-npx playwright install chromium
 npm run e2e:teams
 ```
 
-The team browser suite starts the production app on loopback with a temporary certificate and local TLS mailbox. It covers browser and Expo-style HTTP sessions. For deployment instructions, see [shared teams](apps/site/docs/self-hosting/teams.md).
+The single-workspace suite starts a development portal and a temporary recording store on loopback ports 3331 and 3332. The team browser suite starts the production app on loopback with a temporary certificate and local TLS mailbox. It covers browser and Expo-style HTTP sessions. For deployment instructions, see [shared teams](apps/site/docs/self-hosting/teams.md).
 
 CI also checks the [native app](apps/mobile/README.md) from its independent lockfile, exports both platforms, tests the [offline demo](apps/site/docs/project/web-demo.md) and builds the docs. The complete job definitions are in [ci.yml](.github/workflows/ci.yml).
 
