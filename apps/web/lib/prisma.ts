@@ -29,6 +29,9 @@ const adapter = new PrismaPg({
   connectionString,
   max: poolMax,
   options: "-c timezone=UTC",
+  // Prisma can request independent relations concurrently on a checked-out
+  // transaction connection. Use pg's supported pipeline for these queries.
+  pipeline: true,
 });
 
 // In development the client is cached across hot reloads. After `prisma
