@@ -54,7 +54,7 @@
     "test:call-session": "node --test scripts/call-session-livekit.test.mjs",
     "worker": "node scripts/worker.mjs",
     "worker:once": "node scripts/worker.mjs --once",
-    "test:worker-integrity": "node --test scripts/worker-integrity.test.mjs",
+    "test:worker-integrity": "node --test scripts/worker-integrity.test.mjs scripts/operator.test.mjs",
     "start": "next start",
     "lint": "eslint",
     "prisma:generate": "prisma generate",

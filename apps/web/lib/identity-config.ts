@@ -12,6 +12,10 @@ export const ENTRA_CALLBACK_PATH = "/api/auth/callback/microsoft";
 export const MOBILE_APP_ORIGIN = "openmeet://";
 
 interface RuntimeEnvironment {
+  AI_JOB_RUNNER_SECRET?: string;
+  CAPTIONS_FINALIZE_SECRET?: string;
+  COLLAB_TOKEN_SECRET?: string;
+  RECORDINGS_INGEST_SECRET?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;
   ENTRA_CLIENT_ID?: string;
@@ -250,17 +254,29 @@ export function smtpUsesTls(environment: RuntimeEnvironment = process.env) {
   return false;
 }
 
+export function isStrongServerSecret(value: string) {
+  return value.length >= 32 && !/^(?:replace-with-|build-only-placeholder|openmeet-local-development-secret)/i.test(value);
+}
+
 export function assertCloudAuthConfiguration(environment: RuntimeEnvironment = process.env) {
   if (!isMultiTenant(environment) || environment.NODE_ENV !== "production") return;
 
   const authSecret = readEnvironmentValue(environment.BETTER_AUTH_SECRET);
   const sessionSecret = readEnvironmentValue(environment.OPENMEET_SESSION_SECRET);
-  if (!authSecret || authSecret.length < 32 || !sessionSecret || sessionSecret.length < 32 ||
-      authSecret === sessionSecret || [authSecret, sessionSecret].some((value) =>
-        /^(?:replace-with-|build-only-placeholder|openmeet-local-development-secret)/i.test(value))) {
+  if (!authSecret || !sessionSecret || authSecret === sessionSecret ||
+      !isStrongServerSecret(authSecret) || !isStrongServerSecret(sessionSecret)) {
     throw new Error(
       "Set independent BETTER_AUTH_SECRET and OPENMEET_SESSION_SECRET values of at least 32 characters.",
     );
+  }
+  const secrets = new Set([authSecret, sessionSecret]);
+  for (const key of ["AI_JOB_RUNNER_SECRET", "CAPTIONS_FINALIZE_SECRET", "COLLAB_TOKEN_SECRET", "RECORDINGS_INGEST_SECRET"] as const) {
+    const secret = readEnvironmentValue(environment[key]);
+    if (!secret) continue;
+    if (!isStrongServerSecret(secret) || secrets.has(secret)) {
+      throw new Error(`Set an independent ${key} of at least 32 characters or leave it empty.`);
+    }
+    secrets.add(secret);
   }
   const origin = parseUrl(readEnvironmentValue(environment.BETTER_AUTH_URL));
   if (!origin || origin.protocol !== "https:" || origin.username || origin.password ||

@@ -233,7 +233,7 @@ test("starting-soon production is per-meeting, per-user idempotent", () => {
   assert.match(producer, /notificationDedupeKey\(type, meeting\.id, recipient\.id\)/);
   assert.match(sources.notificationsService, /createMany\([\s\S]+?skipDuplicates: true/);
   assert.match(sources.migration, /CREATE UNIQUE INDEX "Notification_dedupeKey_key"/);
-  assert.match(sources.startingSoonRoute, /AI_JOB_RUNNER_SECRET/);
+  assert.match(sources.startingSoonRoute, /await jobBatchLimit\(request, 100, 500\)/);
   assert.match(sources.worker, /runStartingSoonNotifications/);
   assert.match(sources.workerIntegrity, /startingSoon: runStartingSoon/);
 });

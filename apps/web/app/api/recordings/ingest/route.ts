@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { authorizeOperator } from "@/lib/http/operator";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { isJsonRequest, readBoundedText } from "@/lib/http/request";
@@ -12,20 +12,12 @@ export const runtime = "nodejs";
 const id = z.string().trim().min(1).max(200).optional();
 const input = z.strictObject({ meetingId: id, slug: id });
 
-function isBearerAuthorized(request: Request) {
-  const secret = process.env.RECORDINGS_INGEST_SECRET;
-  if (!secret || (isMultiTenant() && secret.length < 32)) return false;
-  const supplied = Buffer.from(request.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret}`);
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
-}
-
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
-  const operator = isBearerAuthorized(request);
+  const operator = authorizeOperator(request, "ingest") === null;
   // Legacy disk imports scan a deployment-wide directory. Only the operator
   // may trigger them or see the file list on a shared installation.
   if (!operator && isMultiTenant()) return json({ error: "Not found" }, 404);
