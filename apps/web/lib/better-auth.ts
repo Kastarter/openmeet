@@ -18,6 +18,7 @@ import {
   isEmailOtpEnabled,
   isMultiTenant,
   trustedIpHeader,
+  verifiedEntraMailbox,
 } from "@/lib/identity-config";
 import {
   bindExternalIdentity,
@@ -109,13 +110,10 @@ async function mapEntraUser(idToken: string) {
   }
 
   const linkedIdentity = await getExternalIdentity(identity);
-  const assertedEmail = claimedEntraEmail(claims);
-  // In a shared deployment an unverified alias cannot claim an existing
-  // account or an invitation addressed to a different mailbox.
-  if (isMultiTenant() && !linkedIdentity &&
-      (claims.email_verified !== true || !assertedEmail || assertedEmail !== normalizeClaim(claims.email)?.toLowerCase())) {
-    return null;
-  }
+  const assertedEmail = isMultiTenant()
+    ? verifiedEntraMailbox(claims, linkedIdentity?.user.email)
+    : claimedEntraEmail(claims);
+  if (isMultiTenant() && (!assertedEmail || isGuestIdentityEmail(assertedEmail))) return null;
   const reconciledUser =
     linkedIdentity?.user ??
     (assertedEmail
@@ -174,6 +172,9 @@ async function validateMicrosoftAccount(
   }
 
   const existingIdentity = await getExternalIdentity(identity);
+  if (isMultiTenant() && (!claims || !verifiedEntraMailbox(claims, existingIdentity?.user.email))) {
+    throw new Error("Microsoft could not verify the account's email address.");
+  }
   if (existingIdentity && existingIdentity.userId !== account.userId) {
     throw new ExternalIdentityConflictError();
   }

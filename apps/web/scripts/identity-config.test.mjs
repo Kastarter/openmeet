@@ -9,6 +9,7 @@ import {
   isMultiTenant,
   isTrustedMutation,
   workspaceSessionProviders,
+  verifiedEntraMailbox,
 } from "../lib/identity-config.ts";
 
 const validEntraEnvironment = {
@@ -18,6 +19,18 @@ const validEntraEnvironment = {
   ENTRA_REDIRECT_URI: `https://meet.example.com${ENTRA_CALLBACK_PATH}`,
   ENTRA_TENANT_ID: "11111111-2222-4333-8444-555555555555",
 };
+
+test("shared Microsoft sign-in requires fresh proof of the linked mailbox", () => {
+  const claims = { email: "Member@example.test", email_verified: true };
+  assert.equal(verifiedEntraMailbox(claims), "member@example.test");
+  assert.equal(verifiedEntraMailbox(claims, "member@example.test"), "member@example.test");
+  assert.equal(verifiedEntraMailbox(claims, "different@example.test"), null);
+  for (const email_verified of [undefined, false, "true", 1]) {
+    assert.equal(verifiedEntraMailbox({ ...claims, email_verified }, claims.email), null);
+  }
+  assert.equal(verifiedEntraMailbox({ preferred_username: claims.email, email_verified: true }), null);
+  assert.equal(verifiedEntraMailbox({ ...claims, email: "not an address" }), null);
+});
 
 test("Entra remains disabled until every single-tenant setting is valid", () => {
   assert.equal(getEntraConfig({}), null);
@@ -107,6 +120,7 @@ test("cloud sign-in is explicit, verified and bound to a single trusted HTTPS or
   ]);
   for (const change of [
     { BETTER_AUTH_SECRET: "" },
+    { BETTER_AUTH_SECRET: "replace-with-a-different-at-least-32-character-secret" },
     { BETTER_AUTH_SECRET: cloud.OPENMEET_SESSION_SECRET },
     { OPENMEET_SESSION_SECRET: "short" },
     { OPENMEET_EMAIL_OTP: "0" },

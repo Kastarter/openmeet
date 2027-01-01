@@ -108,6 +108,18 @@ export function getEntraConfig(
   };
 }
 
+/** A stable Microsoft identity is tenant + object id. Invitations additionally
+ * need current proof of the same mailbox, including on subsequent logins. */
+export function verifiedEntraMailbox(
+  claims: { email?: unknown; email_verified?: unknown },
+  linkedEmail?: string,
+): string | null {
+  const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+  if (claims.email_verified !== true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (linkedEmail !== undefined && linkedEmail.trim().toLowerCase() !== email) return null;
+  return email;
+}
+
 /** Single-workspace installations keep their existing sign-in methods. */
 export function isMultiTenant(environment: RuntimeEnvironment = process.env) {
   return sharedTeamsEnabled(environment.OPENMEET_MULTI_TENANT ?? "");
@@ -244,7 +256,8 @@ export function assertCloudAuthConfiguration(environment: RuntimeEnvironment = p
   const authSecret = readEnvironmentValue(environment.BETTER_AUTH_SECRET);
   const sessionSecret = readEnvironmentValue(environment.OPENMEET_SESSION_SECRET);
   if (!authSecret || authSecret.length < 32 || !sessionSecret || sessionSecret.length < 32 ||
-      authSecret === sessionSecret) {
+      authSecret === sessionSecret || [authSecret, sessionSecret].some((value) =>
+        /^(?:replace-with-|build-only-placeholder|openmeet-local-development-secret)/i.test(value))) {
     throw new Error(
       "Set independent BETTER_AUTH_SECRET and OPENMEET_SESSION_SECRET values of at least 32 characters.",
     );
