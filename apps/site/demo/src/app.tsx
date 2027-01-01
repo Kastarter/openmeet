@@ -10,6 +10,7 @@ import { DemoNotFound, DemoRedirect, RouteParamsContext } from "./shims/next-nav
 import { navigate, useDemoLocation, useRefreshVersion } from "./router";
 import { matchPath } from "./routes";
 import { currentUser } from "./mock/people";
+import { currentTeam } from "./mock/domains/teams";
 import { THEME_STORAGE_KEY } from "./theme";
 import { resetDemo } from "./mock/reset";
 
@@ -98,7 +99,7 @@ function Routes() {
 
   if (matched.route.layout === "bare") return content;
   return (
-    <AppLayout isAdmin user={user}>
+    <AppLayout isAdmin={currentTeam().role === "admin"} user={{ ...user, teamName: currentTeam().name }}>
       {content}
     </AppLayout>
   );

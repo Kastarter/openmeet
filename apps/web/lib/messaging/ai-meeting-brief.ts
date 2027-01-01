@@ -20,6 +20,7 @@ const MAX_BRIEF_TRANSCRIPT_CHARS = 4_000;
 const MAX_RELATED_MESSAGES = 8;
 
 export type MeetingBriefActor = {
+  organizationId: string;
   email: string;
   id: string;
   name: string;

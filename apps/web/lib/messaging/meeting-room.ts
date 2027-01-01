@@ -15,7 +15,7 @@ import {
   type MessagingIdentityUser,
 } from "@/lib/messaging/identity";
 import { withSystemMessageNames } from "@/lib/messaging/system-names";
-import { RocketChatError, type RocketChatRoom } from "@/lib/messaging/rocketchat";
+import { RocketChatError } from "@/lib/messaging/rocketchat";
 import {
   getMessagingAvailability,
   normalizeMessagingChannelName,
@@ -35,15 +35,12 @@ const visibleMeetingRoomSelect = {
   },
   messagingRoomId: true,
   messagingRoomOrganizationId: true,
+  organizationId: true,
   organizer: {
     select: {
       deactivatedAt: true,
       email: true,
       id: true,
-      memberships: {
-        orderBy: { createdAt: "asc" },
-        select: { organizationId: true },
-      },
       name: true,
     },
   },
@@ -129,9 +126,9 @@ async function resolveEligibleMeetingParticipants(
 
   const callerMembership = await db.membership.findFirst({
     select: { id: true },
-    where: { organizationId: eligible.organizationId, userId: user.id },
+    where: { organizationId: eligible.organizationId, userId: user.id, deactivatedAt: null, user: { deactivatedAt: null } },
   });
-  if (!callerMembership) {
+  if (user.organizationId !== eligible.organizationId || !callerMembership) {
     throw new MeetingMessagingRoomAccessError();
   }
   if (eligible.participants.some((participant) => participant.id === user.id)) {
@@ -144,7 +141,7 @@ async function resolveEligibleMeetingParticipants(
   }
   return {
     organizationId: eligible.organizationId,
-    participants: [...eligible.participants, { email: user.email, id: user.id, name: user.name }],
+    participants: [...eligible.participants, identityUserOf(user, eligible.organizationId)],
   };
 }
 
@@ -162,9 +159,10 @@ async function isCallerInMeetingCall(user: CurrentUser, slug: string) {
  * the call. Everyone else gets null, so history stays organizer/invitee only.
  */
 async function loadMeetingRoomForCallParticipant(user: CurrentUser, meetingId: string) {
+  if (user.sessionScope !== "full") return null;
   const meeting = await prisma.meeting.findUnique({
     select: visibleMeetingRoomSelect,
-    where: { id: meetingId },
+    where: { id: meetingId, organizationId: user.organizationId },
   });
   if (!meeting || !(await isCallerInMeetingCall(user, meeting.slug))) return null;
   return meeting;
@@ -225,17 +223,9 @@ async function resolveMeetingRoomParticipants(
   db: RoomDatabase,
   meeting: VisibleMeetingRoom,
 ): Promise<EligibleMeetingParticipants> {
-  // A mapped room with a cleared organization is an intentional fail-closed
-  // condition: an Organization deletion must never migrate its chat to a
-  // different organization based on whichever membership happens to come first.
-  if (meeting.messagingRoomId && !meeting.messagingRoomOrganizationId) {
+  const { organizationId } = meeting;
+  if (!organizationId || (meeting.messagingRoomId && meeting.messagingRoomOrganizationId !== organizationId)) {
     throw new MeetingMessagingRoomRepairError();
-  }
-
-  const organizationId =
-    meeting.messagingRoomOrganizationId ?? meeting.organizer.memberships[0]?.organizationId;
-  if (!organizationId) {
-    throw new MeetingMessagingRoomAccessError();
   }
 
   const invitedEmails = meeting.invites
@@ -256,7 +246,7 @@ async function resolveMeetingRoomParticipants(
       NOT: { email: { endsWith: GUEST_EMAIL_SUFFIX } },
       OR: emailClauses,
       deactivatedAt: null,
-      memberships: { some: { organizationId } },
+      memberships: { some: { organizationId, deactivatedAt: null } },
     },
   });
   const participantIds = new Set(participants.map((participant) => participant.id));
@@ -271,7 +261,7 @@ async function resolveMeetingRoomParticipants(
     throw new MeetingMessagingRoomAccessError();
   }
 
-  return { organizationId, participants };
+  return { organizationId, participants: participants.map((user) => ({ ...user, organizationId })) };
 }
 
 /**
@@ -281,6 +271,7 @@ async function resolveMeetingRoomParticipants(
  */
 async function meetingRoomOwnerSession(meeting: VisibleMeetingRoom, roomId: string) {
   const organizer = {
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -294,9 +285,9 @@ async function meetingRoomOwnerSession(meeting: VisibleMeetingRoom, roomId: stri
   if (ownerRcIds.includes(organizerSession.identity.rcUserId)) return organizerSession;
   const owner = await prisma.messagingIdentity.findFirst({
     select: { user: { select: { email: true, id: true, name: true } } },
-    where: { rcUserId: { in: ownerRcIds } },
+    where: { organizationId: meeting.organizationId, rcUserId: { in: ownerRcIds } },
   });
-  return owner ? getMessagingUserSession(owner.user) : organizerSession;
+  return owner ? getMessagingUserSession({ ...owner.user, organizationId: meeting.organizationId }) : organizerSession;
 }
 
 async function requirePrivateRoomMembership(
@@ -401,6 +392,7 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
   // groups.members only answers for a member of the private group, and the
   // service account is not one; the organizer always is.
   const organizerSession = await getMessagingUserSession({
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -428,7 +420,7 @@ export async function syncMeetingMessagingRoomMembers(meetingId: string) {
   const strangerUsers = strangers.length > 0
     ? await prisma.messagingIdentity.findMany({
         select: { rcUserId: true, user: { select: { email: true, id: true, name: true } } },
-        where: { rcUserId: { in: strangers.map((member) => member.id) } },
+        where: { organizationId: meeting.organizationId, rcUserId: { in: strangers.map((member) => member.id) } },
       })
     : [];
   const portalUserByRcId = new Map(strangerUsers.map((entry) => [entry.rcUserId, entry.user]));
@@ -471,6 +463,7 @@ export async function listMeetingChatMembers(meetingId: string) {
   });
   if (!meeting?.messagingRoomId) return null;
   const organizerSession = await getMessagingUserSession({
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -479,7 +472,7 @@ export async function listMeetingChatMembers(meetingId: string) {
   const members = await organizerSession.client.listRoomMembers(organizerSession.credentials, room);
   const identities = await prisma.messagingIdentity.findMany({
     select: { rcUserId: true, user: { select: { email: true, id: true, name: true } } },
-    where: { rcUserId: { in: members.map((member) => member.id) } },
+    where: { organizationId: meeting.organizationId, rcUserId: { in: members.map((member) => member.id) } },
   });
   const byRcId = new Map(identities.map((entry) => [entry.rcUserId, entry.user]));
   return {
@@ -509,6 +502,7 @@ export async function listMeetingChatMessages(meetingId: string, count: number) 
   });
   if (!meeting?.messagingRoomId) return null;
   const organizerSession = await getMessagingUserSession({
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -530,6 +524,7 @@ export async function ensureMeetingRoomMember(meetingId: string, rcUserId: strin
   if (!meeting?.messagingRoomId) throw new MeetingMessagingRoomNotFoundError();
   const room = { id: meeting.messagingRoomId, kind: "private" as const };
   const organizerSession = await getMessagingUserSession({
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -581,6 +576,7 @@ async function resolveMeetingMessagingRoomInternal(
   // A call-only member never owns the meeting's group: the organizer creates it.
   const creatorSession = isCallOnly
     ? await getMessagingUserSession({
+        organizationId: initialMeeting.organizationId,
         email: initialMeeting.organizer.email,
         id: initialMeeting.organizer.id,
         name: initialMeeting.organizer.name,
@@ -707,8 +703,8 @@ export async function resolveMeetingMessagingRoom(
 // Meeting-scoped sessions (link guests and emailed-invite sessions)
 // ---------------------------------------------------------------------------
 
-function identityUserOf(user: CurrentUser): MessagingIdentityUser {
-  return { email: user.email, id: user.id, name: user.name };
+function identityUserOf(user: CurrentUser, organizationId: string): MessagingIdentityUser {
+  return { organizationId, email: user.email, id: user.id, name: user.name };
 }
 
 /**
@@ -726,6 +722,9 @@ async function loadScopedMeeting(user: CurrentUser, meetingId: string) {
   if (!meeting || meeting.slug !== user.invitedMeetingSlug) {
     throw new MeetingMessagingRoomNotFoundError();
   }
+  if (meeting.messagingRoomId && meeting.messagingRoomOrganizationId !== meeting.organizationId) {
+    throw new MeetingMessagingRoomRepairError();
+  }
   if (!(await isCallerInMeetingCall(user, meeting.slug))) {
     throw new MessagingError(
       "Meeting chat is available while you are in the call.",
@@ -740,6 +739,7 @@ async function loadScopedMeeting(user: CurrentUser, meetingId: string) {
 async function ensureMeetingGroupAsOrganizer(meeting: VisibleMeetingRoom) {
   if (meeting.messagingRoomId) return meeting.messagingRoomId;
   const organizerSession = await getMessagingUserSession({
+    organizationId: meeting.organizationId,
     email: meeting.organizer.email,
     id: meeting.organizer.id,
     name: meeting.organizer.name,
@@ -796,7 +796,7 @@ async function resolveScopedMeetingMessagingRoom(user: CurrentUser, meetingId: s
   const meeting = await loadScopedMeeting(user, meetingId);
   const roomId = await ensureMeetingGroupAsOrganizer(meeting);
 
-  const identityUser = identityUserOf(user);
+  const identityUser = identityUserOf(user, meeting.organizationId);
   if (isGuestEmail(user.email)) {
     // Guests get a chat account on first use (random username, their display
     // name, a password nobody knows). It is deactivated when they leave the
@@ -823,7 +823,7 @@ async function scopedRoomContext(user: CurrentUser, meetingId: string) {
     throw error;
   }
   if (!meeting.messagingRoomId) throw new MessagingError("Meeting not found.", 404, "not_found");
-  const session = await getMessagingUserSession(identityUserOf(user));
+  const session = await getMessagingUserSession(identityUserOf(user, meeting.organizationId));
   return { room: { id: meeting.messagingRoomId, kind: "private" as const }, session };
 }
 
@@ -836,7 +836,7 @@ export async function listScopedMeetingRoomMessages(
   try {
     const { room, session } = await scopedRoomContext(user, meetingId);
     const page = await session.client.listMessages(session.credentials, room, { count });
-    return { ...page, messages: await withSystemMessageNames(page.messages) };
+    return { ...page, messages: await withSystemMessageNames(session.identity.organizationId, page.messages) };
   } catch (error) {
     if (error instanceof RocketChatError) throw providerUnavailable(error);
     throw error;

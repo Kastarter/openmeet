@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { parseMeetingFeedbackSubmission } from "@/lib/meeting-feedback";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import {
   enforceRateLimit,
@@ -51,7 +51,7 @@ export async function POST(
 
   const meeting = await prisma.meeting.findFirst({
     select: { id: true, slug: true },
-    where: visibleMeetingByIdWhere(user, meetingId),
+    where: participantMeetingByIdWhere(user, meetingId),
   });
   if (!meeting) {
     return jsonError("Meeting not found", 404);

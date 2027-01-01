@@ -110,7 +110,7 @@ async function canUseActionItemDisplayName(
     select: { id: true },
     where: {
       id: { not: user.id },
-      memberships: { some: { organizationId: user.organizationId } },
+      memberships: { some: { deactivatedAt: null, organizationId: user.organizationId } },
       name: { equals: user.name, mode: "insensitive" },
     },
   });
@@ -207,7 +207,7 @@ export function serializeMeetingActionItem(item: {
 }
 
 export async function inspectManualActionItemCreation(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   input: ManualActionItemInput,
 ) {
   const meetingId = typeof input.meetingId === "string" ? input.meetingId.trim() : "";
@@ -232,7 +232,7 @@ export async function inspectManualActionItemCreation(
 }
 
 export async function createManualActionItemForVisibleMeeting(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   input: ManualActionItemInput,
 ) {
   const inspected = await inspectManualActionItemCreation(user, input);
@@ -389,7 +389,7 @@ export async function syncAiActionItemsForMeeting(
 }
 
 export async function getVisibleActionItemsForUser(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
 ) {
   const items = await prisma.actionItem.findMany({
     include: {
@@ -427,7 +427,7 @@ export async function getOwnedActionItemsForUser(user: ActionItemOwnerIdentity) 
 }
 
 export async function getOpenActionItemCountForUser(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
 ) {
   return prisma.actionItem.count({
     where: {
@@ -439,7 +439,7 @@ export async function getOpenActionItemCountForUser(
 }
 
 export async function getVisibleMeetingActionItems(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   meetingId: string,
 ) {
   const meeting = await prisma.meeting.findFirst({
@@ -466,7 +466,7 @@ export async function getVisibleMeetingActionItems(
 }
 
 export async function findVisibleActionItem(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   actionItemId: string,
 ) {
   return prisma.actionItem.findFirst({
@@ -501,7 +501,7 @@ export async function findOwnedActionItem(
 }
 
 export async function setVisibleActionItemDone(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   actionItemId: string,
   done: boolean,
 ) {

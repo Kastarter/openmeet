@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { MeetingNotesPageShell } from "@/components/meeting-notes-page-shell";
+import { getRocketChatConfigurationState } from "@/lib/messaging/rocketchat";
 import { AppLayout } from "@/components/connect/app-layout";
 import { PostMeetingFeedback } from "@/components/post-meeting-feedback";
 import type { AiActionItem } from "@/components/ai-notes-types";
@@ -36,7 +37,7 @@ interface MeetingNotesPageProps {
 
 const getMeetingMetadata = cache((
   slug: string,
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
 ) =>
   prisma.meeting.findFirst({
     select: {
@@ -193,7 +194,7 @@ export default async function MeetingNotesPage({
   const [foundMeeting, todoCount, adminMembership] = await Promise.all([
     findMeeting(),
     getOpenActionItemCountForUser(user),
-    getAdminOrganizationForUser(user.id),
+    getAdminOrganizationForUser(user.id, user.organizationId),
   ]);
   // A personal room's row is created on first open; its notes link works
   // before the owner has ever joined (an empty notes page, not a 404).
@@ -253,7 +254,7 @@ export default async function MeetingNotesPage({
 		          meetingTitle={meeting.title}
 		        />
 		      ) : null}
-			  <AppLayout isAdmin={Boolean(adminMembership)} user={user}>
+			  <AppLayout isAdmin={Boolean(adminMembership)} messagingEnabled={getRocketChatConfigurationState().available} user={user}>
 			  <MeetingNotesPageShell
 	      actionItems={meeting.actionItems.map(serializeActionItem)}
 	      aiNotes={{

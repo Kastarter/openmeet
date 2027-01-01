@@ -90,5 +90,6 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:  # keep the server up
             print(error, file=sys.stderr)
 
-print(f"python-echo listening on http://localhost:{PORT}")
-ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+with ThreadingHTTPServer(("", PORT), Handler) as server:
+    print(f"python-echo listening on http://localhost:{PORT}")
+    server.serve_forever()

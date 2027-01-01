@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default async function ContactsPage() {
   const user = await requireCurrentUser();
-  const contacts = await getContactsDirectory(user.id);
+  const contacts = await getContactsDirectory(user);
 
   return <ContactsShell contacts={contacts} />;
 }

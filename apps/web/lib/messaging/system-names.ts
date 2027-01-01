@@ -31,8 +31,8 @@ function cacheKey(username: string) {
   return username.toLocaleLowerCase("en");
 }
 
-function remember(username: string, person: Omit<ResolvedPerson, "expiresAt">, ttl: number) {
-  const key = cacheKey(username);
+function remember(organizationId: string, username: string, person: Omit<ResolvedPerson, "expiresAt">, ttl: number) {
+  const key = JSON.stringify([organizationId, cacheKey(username)]);
   cache.delete(key);
   if (cache.size >= MAX_ENTRIES) {
     const oldest = cache.keys().next().value;
@@ -41,12 +41,12 @@ function remember(username: string, person: Omit<ResolvedPerson, "expiresAt">, t
   cache.set(key, { ...person, expiresAt: Date.now() + ttl });
 }
 
-async function lookup(usernames: string[]) {
+async function lookup(organizationId: string, usernames: string[]) {
   const now = Date.now();
   const resolved = new Map<string, ResolvedPerson>();
   const missing: string[] = [];
   for (const username of usernames) {
-    const hit = cache.get(cacheKey(username));
+    const hit = cache.get(JSON.stringify([organizationId, cacheKey(username)]));
     if (hit && hit.expiresAt > now) resolved.set(cacheKey(username), hit);
     else missing.push(username);
   }
@@ -56,11 +56,11 @@ async function lookup(usernames: string[]) {
   const [identities, agents] = await Promise.all([
     prisma.messagingIdentity.findMany({
       select: { rcUserId: true, rcUsername: true, user: { select: { name: true } } },
-      where: { rcUsername: { in: missing } },
+      where: { organizationId, rcUsername: { in: missing } },
     }),
     prisma.agent.findMany({
       select: { botRcUserId: true, botRcUsername: true, name: true },
-      where: { botRcUsername: { in: missing } },
+      where: { organizationId, botRcUsername: { in: missing } },
     }),
   ]);
   const found = new Map<string, Omit<ResolvedPerson, "expiresAt">>();
@@ -78,15 +78,16 @@ async function lookup(usernames: string[]) {
     const key = cacheKey(username);
     const person =
       found.get(key) ?? (admin && key === admin ? { id: null, name: "OpenMeet" } : null);
-    if (person) remember(username, person, FOUND_TTL_MS);
-    else remember(username, { id: null, name: null }, MISSING_TTL_MS);
-    resolved.set(key, cache.get(key)!);
+    if (person) remember(organizationId, username, person, FOUND_TTL_MS);
+    else remember(organizationId, username, { id: null, name: null }, MISSING_TTL_MS);
+    resolved.set(key, cache.get(JSON.stringify([organizationId, key]))!);
   }
   return resolved;
 }
 
 /** Fills `system.target.name` and `.id`. A failed lookup leaves names null. */
 export async function withSystemMessageNames<T extends MessagingMessageDto>(
+  organizationId: string,
   messages: readonly T[],
 ): Promise<T[]> {
   const usernames = [
@@ -100,7 +101,7 @@ export async function withSystemMessageNames<T extends MessagingMessageDto>(
   if (!usernames.length) return [...messages];
   let people: Map<string, ResolvedPerson>;
   try {
-    people = await lookup(usernames);
+    people = await lookup(organizationId, usernames);
   } catch (error) {
     console.warn("[messaging] could not resolve system message names", error);
     return [...messages];
@@ -117,10 +118,10 @@ export async function withSystemMessageNames<T extends MessagingMessageDto>(
   });
 }
 
-export async function withSystemEventNames(event: MessagingRoomEventDto): Promise<MessagingRoomEventDto> {
+export async function withSystemEventNames(organizationId: string, event: MessagingRoomEventDto): Promise<MessagingRoomEventDto> {
   if (event.type !== "message.created" && event.type !== "message.updated") return event;
   if (!event.message.system?.target) return event;
-  const [message] = await withSystemMessageNames([event.message]);
+  const [message] = await withSystemMessageNames(organizationId, [event.message]);
   return { ...event, message };
 }
 
@@ -133,7 +134,7 @@ const PREVIEW_MENTION = /@([A-Za-z0-9._-]+)/g;
  */
 export async function withSystemPreviewNames<
   T extends { lastMessageSystem?: MessagingSystemEventDto | null; lastMessageText: string | null },
->(rooms: readonly T[]): Promise<T[]> {
+>(organizationId: string, rooms: readonly T[]): Promise<T[]> {
   const usernames = new Set<string>();
   for (const room of rooms) {
     const target = room.lastMessageSystem?.target?.username;
@@ -147,7 +148,7 @@ export async function withSystemPreviewNames<
   if (!usernames.size) return [...rooms];
   let people: Map<string, ResolvedPerson>;
   try {
-    people = await lookup([...usernames]);
+    people = await lookup(organizationId, [...usernames]);
   } catch (error) {
     console.warn("[messaging] could not resolve preview names", error);
     return [...rooms];
@@ -171,13 +172,13 @@ export async function withSystemPreviewNames<
 }
 
 /** Rewrites "@om_…" usernames in plain text to "@Display Name" (notification bodies). */
-export async function displayMentionText(text: string) {
+export async function displayMentionText(organizationId: string, text: string) {
   const usernames = [...new Set([...text.matchAll(PREVIEW_MENTION)].map((match) => match[1]))].filter(
     (username) => username !== "all" && username !== "here",
   );
   if (!usernames.length) return text;
   try {
-    const people = await lookup(usernames);
+    const people = await lookup(organizationId, usernames);
     return text.replace(PREVIEW_MENTION, (whole, username: string) => {
       const name = people.get(cacheKey(username))?.name;
       return name ? `@${name}` : whole;

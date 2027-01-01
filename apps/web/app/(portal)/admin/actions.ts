@@ -22,7 +22,7 @@ export async function setOrgRecordingAllowedAction(
   allowed: boolean,
 ): Promise<OrgSettingResult> {
   const user = await requireCurrentUser();
-  if (typeof organizationId !== "string" || !organizationId || typeof allowed !== "boolean") {
+  if (organizationId !== user.organizationId || typeof allowed !== "boolean") {
     return { error: "unavailable", ok: false };
   }
   try {
@@ -61,7 +61,7 @@ async function runAdminMutation({
   const user = await requireCurrentUser();
   let failure: string | null = null;
 
-  if (!organizationId || !targetUserId) {
+  if (organizationId !== user.organizationId || typeof targetUserId !== "string" || !targetUserId) {
     failure = "member_not_found";
   } else {
     try {

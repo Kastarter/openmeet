@@ -118,6 +118,7 @@ export async function PATCH(
         },
         where: {
           id: invite.id,
+          status: "invited",
           meeting: {
             cancelledAt: null,
             endedAt: null,
@@ -142,6 +143,8 @@ export async function PATCH(
         const sameOrganizationMembership = await transaction.membership.findFirst({
           select: { userId: true },
           where: {
+            deactivatedAt: null,
+            user: { deactivatedAt: null },
             organizationId: meeting.calendarEvent.organizationId,
             userId: user.id,
           },

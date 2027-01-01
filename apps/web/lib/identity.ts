@@ -1,9 +1,12 @@
 import "server-only";
 
-import { isDevLoginEnabled } from "@/lib/identity-config";
+import { isDevLoginEnabled, isMultiTenant } from "@/lib/identity-config";
 import { prisma } from "@/lib/prisma";
 
-export const DEFAULT_ORGANIZATION_ID = "openmeet-default-organization";
+import { DEFAULT_ORGANIZATION_ID, provisionInitialWorkspace } from "@/lib/workspaces/membership";
+import { isGuestIdentityEmail } from "@/lib/guest-identity";
+
+export { DEFAULT_ORGANIZATION_ID };
 export const DEFAULT_ORGANIZATION_SLUG = "openmeet";
 export const DEFAULT_ORGANIZATION_NAME = "OpenMeet";
 
@@ -60,6 +63,7 @@ function normalizeIdentityKey(key: ExternalIdentityKey) {
 }
 
 export async function ensureDefaultMembership(userId: string) {
+  if (isMultiTenant()) return provisionInitialWorkspace(userId);
   const [organization, user] = await Promise.all([
     prisma.organization.upsert({
       create: {
@@ -78,7 +82,8 @@ export async function ensureDefaultMembership(userId: string) {
       where: { id: userId },
     }),
   ]);
-  const bootstrapAdmin = user ? canBootstrapOrgAdmin(user) : false;
+  if (!user || isGuestIdentityEmail(user.email)) return null;
+  const bootstrapAdmin = canBootstrapOrgAdmin(user);
 
   await prisma.membership.upsert({
     create: {
@@ -96,6 +101,7 @@ export async function ensureDefaultMembership(userId: string) {
       },
     },
   });
+  return organization.id;
 }
 
 export async function getExternalIdentity(key: ExternalIdentityKey) {

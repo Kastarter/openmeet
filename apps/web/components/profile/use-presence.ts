@@ -1,7 +1,7 @@
 "use client";
 
 import { toast } from "@openmeet/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * Presence values the portal speaks to Rocket.Chat through
@@ -33,7 +33,10 @@ function isPresenceStatus(value: unknown): value is PresenceStatus {
   return value === "online" || value === "away" || value === "busy" || value === "offline";
 }
 
+export const PresenceEnabled = createContext(true);
+
 export function usePresence() {
+  const enabled = useContext(PresenceEnabled);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [status, setStatus] = useState<PresenceStatus>("online");
   const [statusText, setStatusTextState] = useState("");
@@ -44,6 +47,7 @@ export function usePresence() {
   });
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -78,7 +82,7 @@ export function usePresence() {
       controller.abort();
       window.removeEventListener(PRESENCE_EVENT, onPresence);
     };
-  }, []);
+  }, [enabled]);
 
   const save = useCallback(async (patch: Partial<{ status: PresenceStatus; statusText: string }>) => {
     const previous = statusRef.current;
@@ -114,7 +118,7 @@ export function usePresence() {
   }, []);
 
   return {
-    available,
+    available: enabled && available,
     pending,
     setStatus: (value: PresenceStatus) => save({ status: value }),
     setStatusText: (value: string) => save({ statusText: value }),

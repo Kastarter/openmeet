@@ -8,6 +8,7 @@ import {
   isJoinLifecycleClosed,
   type MeetingLifecycleStatus,
 } from "@/lib/meeting-lifecycle.mjs";
+import { needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -47,7 +48,7 @@ export interface JoinMeeting {
 
 type JoinUser = Pick<
   CurrentUser,
-  "email" | "id" | "invitedMeetingSlug" | "sessionScope"
+  "email" | "id" | "organizationId" | "invitedMeetingSlug" | "sessionScope"
 >;
 
 /**
@@ -90,6 +91,7 @@ export function normalizeJoinReference(raw: string | null | undefined) {
 }
 
 const joinMeetingSelect = {
+  isPersonalRoom: true,
   cancelledAt: true,
   createdAt: true,
   durationMinutes: true,
@@ -106,6 +108,8 @@ const joinMeetingSelect = {
       recordingDefaultEnabled: true,
     },
   },
+  organizerId: true,
+  passcode: true,
   passcodeRequired: true,
   scheduledAt: true,
   shortLinkId: true,
@@ -147,10 +151,11 @@ export async function resolveJoinMeeting({
         take: 1,
         // Prisma treats an empty OR as "matches nothing", which is exactly the
         // behaviour we want for an anonymous visitor with no invite token.
-        where: { OR: inviteFilters },
+        where: { OR: inviteFilters, status: "invited" },
       },
     },
     where: {
+      ...(user?.sessionScope === "full" ? { organizationId: user.organizationId ?? "" } : {}),
       OR: [{ slug: normalized }, { shortLinkId: normalized }],
     },
   });
@@ -168,14 +173,16 @@ export async function resolveJoinMeeting({
     return null;
   }
 
+  const passcodeRequired = await needsMeetingPasscode(meeting, user);
   const isInvited = meeting.invites.length > 0;
-  const isHost = Boolean(user) && meeting.organizer.id === user?.id;
+  const canSeeDetails = isInvited || (Boolean(user) && !passcodeRequired);
+  const isHost = user?.sessionScope === "full" && meeting.organizer.id === user.id;
 
   return {
     aiNotesEnabled: meeting.organizer.aiNotesDefaultEnabled,
     // A signed-in link holder already reaches the room body and its title; an
     // anonymous visitor only earns details by presenting a valid invite token.
-    canSeeDetails: Boolean(user) || isInvited,
+    canSeeDetails,
     durationMinutes: meeting.durationMinutes,
     id: meeting.id,
     isHost,
@@ -185,15 +192,14 @@ export async function resolveJoinMeeting({
     // told "This meeting has ended".
     lifecycle: getJoinLifecycleStatus(meeting),
     lobbyEnabled: meeting.lobbyEnabled,
-    organizerName:
-      Boolean(user) || isInvited ? meeting.organizer.name : null,
-    passcodeRequired: meeting.passcodeRequired,
+    organizerName: canSeeDetails ? meeting.organizer.name : null,
+    passcodeRequired,
     recordingEnabled:
       RECORDS_BY_DEFAULT && meeting.organizer.recordingDefaultEnabled,
     scheduledAt: meeting.scheduledAt?.toISOString() ?? null,
     shortLinkId: meeting.shortLinkId,
     slug: meeting.slug,
-    title: Boolean(user) || isInvited ? meeting.title : null,
+    title: canSeeDetails ? meeting.title : null,
   };
 }
 

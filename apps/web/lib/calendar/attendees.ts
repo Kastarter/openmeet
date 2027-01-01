@@ -21,7 +21,8 @@ export async function resolveCalendarAttendees(
         select: { email: true, id: true, name: true },
         where: {
           email: { in: normalizedEmails },
-          memberships: { some: { organizationId } },
+          deactivatedAt: null,
+          memberships: { some: { deactivatedAt: null, organizationId } },
         },
       })
     : [];

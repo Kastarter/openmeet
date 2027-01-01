@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   return handleNotificationApi(
     async (user) => {
       const input = parseReadInput(await readNotificationJson(request));
-      const updated = await markNotificationsRead(user.id, input);
+      const updated = await markNotificationsRead(user, input);
 
       return notificationJson({ data: { updated }, ok: true });
     },

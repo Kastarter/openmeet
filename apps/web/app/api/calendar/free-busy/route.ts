@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     const users = await getFreeBusy(userIds, {
       ...window,
       excludeMeetingId: searchParams.get("excludeMeetingId") ?? undefined,
+      organizationId: user.organizationId,
       viewerUserId: user.id,
     });
 

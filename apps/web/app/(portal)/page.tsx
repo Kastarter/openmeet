@@ -40,10 +40,10 @@ export default async function Home({ searchParams }: HomeProps) {
     searchParams,
   ]);
   const [meetingGroups, latestReadyNotes, notesMeetings, directory] = await Promise.all([
-    getMeetingSummariesForUser(user.id),
-    getLatestReadyNotesForUser(user.id),
-    getNotesMeetingSummariesForUser(user.id),
-    getCalendarDirectory(user.id),
+    getMeetingSummariesForUser(user),
+    getLatestReadyNotesForUser(user),
+    getNotesMeetingSummariesForUser(user),
+    getCalendarDirectory(user.id, user.organizationId),
   ]);
   const { generatedAt, liveMeetings, pastMeetings, upcomingMeetings } =
     meetingGroups;

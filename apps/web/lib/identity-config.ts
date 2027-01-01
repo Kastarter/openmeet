@@ -1,3 +1,5 @@
+import { sharedTeamsEnabled } from "./workspaces/database-mode.mjs";
+
 export const BETTER_AUTH_COOKIE_PREFIX = "openmeet-identity";
 export const ENTRA_PROVIDER_ID = "microsoft";
 export const ENTRA_CALLBACK_PATH = "/api/auth/callback/microsoft";
@@ -17,6 +19,9 @@ interface RuntimeEnvironment {
   ENTRA_REDIRECT_URI?: string;
   ENTRA_TENANT_ID?: string;
   OPENMEET_DEV_LOGIN?: string;
+  OPENMEET_MULTI_TENANT?: string;
+  OPENMEET_TRUSTED_IP_HEADER?: string;
+  OPENMEET_EMAIL_OTP?: string;
   OPENMEET_PORTAL_URL?: string;
   OPENMEET_SESSION_SECRET?: string;
   NEXT_PUBLIC_PORTAL_URL?: string;
@@ -98,12 +103,31 @@ export function getEntraConfig(
   };
 }
 
+/** Single-workspace installations keep their existing sign-in methods. */
+export function isMultiTenant(environment: RuntimeEnvironment = process.env) {
+  return sharedTeamsEnabled(environment.OPENMEET_MULTI_TENANT ?? "");
+}
+
+/** Only use an IP field overwritten by a trusted, exclusive ingress. Without
+ * one the shared service falls back to an anonymous bucket and email limits. */
+export function trustedIpHeader(environment: RuntimeEnvironment = process.env) {
+  const name = environment.OPENMEET_TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (!name) return null;
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) {
+    throw new Error("OPENMEET_TRUSTED_IP_HEADER must be one HTTP header name.");
+  }
+  return name;
+}
+
+export function isEmailOtpEnabled(environment: RuntimeEnvironment = process.env) {
+  return isMultiTenant(environment) && environment.OPENMEET_EMAIL_OTP === "1";
+}
+
 export function isDevLoginEnabled(
   environment: RuntimeEnvironment = process.env,
 ) {
-  return (
-    environment.NODE_ENV !== "production" ||
-    environment.OPENMEET_DEV_LOGIN === "1"
+  return !isMultiTenant(environment) && (
+    environment.NODE_ENV !== "production" || environment.OPENMEET_DEV_LOGIN === "1"
   );
 }
 
@@ -178,4 +202,49 @@ export function getBetterAuthTrustedOrigins(
   ].filter((origin): origin is string => Boolean(origin));
 
   return [...new Set(origins)];
+}
+
+/** A session is valid only while the operator trusts its sign-in provider. */
+export function workspaceSessionProviders(environment: RuntimeEnvironment = process.env) {
+  const entra = getEntraConfig(environment);
+  return [
+    ...(isEmailOtpEnabled(environment) ? ["email-otp"] : []),
+    ...(entra && isMultiTenant(environment) ? [`microsoft:${entra.tenantId}`] : []),
+  ];
+}
+
+export function assertCloudAuthConfiguration(environment: RuntimeEnvironment = process.env) {
+  if (!isMultiTenant(environment) || environment.NODE_ENV !== "production") return;
+
+  const authSecret = readEnvironmentValue(environment.BETTER_AUTH_SECRET);
+  const sessionSecret = readEnvironmentValue(environment.OPENMEET_SESSION_SECRET);
+  if (!authSecret || authSecret.length < 32 || !sessionSecret || sessionSecret.length < 32 ||
+      authSecret === sessionSecret) {
+    throw new Error(
+      "Set independent BETTER_AUTH_SECRET and OPENMEET_SESSION_SECRET values of at least 32 characters.",
+    );
+  }
+  const origin = parseUrl(readEnvironmentValue(environment.BETTER_AUTH_URL));
+  if (!origin || origin.protocol !== "https:" || origin.username || origin.password ||
+      origin.pathname !== "/" || origin.search || origin.hash) {
+    throw new Error("Set BETTER_AUTH_URL to the public HTTPS origin for this deployment.");
+  }
+  for (const value of [environment.OPENMEET_PORTAL_URL, environment.NEXT_PUBLIC_PORTAL_URL]) {
+    if (value?.trim() && parseUrl(value)?.origin !== origin.origin) {
+      throw new Error("The portal URL and BETTER_AUTH_URL must have the same origin.");
+    }
+  }
+  if (!workspaceSessionProviders(environment).length) {
+    throw new Error("Enable verified email sign-in or configure Microsoft Entra for cloud mode.");
+  }
+}
+
+/** Cross-site browser requests cannot mutate a cookie-authenticated session.
+ * Native apps may send expo-origin in place of browser fetch metadata. */
+export function isTrustedMutation(headers: Headers, requireOrigin = false) {
+  const site = headers.get("sec-fetch-site");
+  if (site === "cross-site") return false;
+  const origin = headers.get("origin") ?? (!site ? headers.get("expo-origin") : null);
+  if (origin !== null) return getBetterAuthTrustedOrigins().includes(origin);
+  return !requireOrigin && (!site || site === "same-origin");
 }

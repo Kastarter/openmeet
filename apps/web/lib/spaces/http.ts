@@ -1,6 +1,11 @@
 import "server-only";
 
-import { getCurrentUser } from "@/lib/auth";
+import { readBoundedText } from "@/lib/http/request";
+
+import { getCurrentUser, getVerifiedSessionId } from "@/lib/auth";
+import { isMultiTenant } from "@/lib/identity-config";
+import { presenceColor } from "./shared";
+import { mintCollabToken } from "./token";
 
 import { resolveSpaceAccess, type SpaceAccess } from "./access";
 import { canEditSpace } from "./policy";
@@ -48,8 +53,25 @@ export async function openSpaceRequest(
   return { ...access, spaceId: space.id };
 }
 
+export async function spaceConnectionToken(context: SpaceRequestContext) {
+  const { meeting, role, spaceId, user } = context;
+  const cloud = isMultiTenant();
+  const sessionId = cloud && user.sessionScope === "full" ? await getVerifiedSessionId(user) : null;
+  if (cloud && !sessionId && role === "edit") return null;
+  return mintCollabToken({
+    color: presenceColor(user.id),
+    meetingId: meeting.id,
+    name: user.name,
+    organizationId: cloud ? meeting.organizationId : undefined,
+    role,
+    sessionId: sessionId ?? undefined,
+    spaceId,
+    userId: user.id,
+  });
+}
+
 export async function readJsonBody(request: Request, limit = 64 * 1024): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > limit) throw new Error("Request is too large.");
+  const text = await readBoundedText(request, limit);
+  if (text === null) throw new Error("Request is too large.");
   return text ? JSON.parse(text) : {};
 }

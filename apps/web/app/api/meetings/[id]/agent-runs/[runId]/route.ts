@@ -29,7 +29,7 @@ async function resolve(context: RouteContext) {
   const meetingId = idSchema.safeParse(params.id);
   const runId = idSchema.safeParse(params.runId);
   if (!user || user.guest || !meetingId.success || !runId.success) return null;
-  return { meetingId: meetingId.data, runId: runId.data, userId: user.id };
+  return { meetingId: meetingId.data, runId: runId.data, user };
 }
 
 function serialize(run: { id: string; replyMessageId: string | null; status: string }) {

@@ -38,7 +38,8 @@ model User {
   accounts                Account[]
   memberships             Membership[]
   externalIdentities      ExternalIdentity[]
-  messagingIdentity       MessagingIdentity?
+  messagingIdentities     MessagingIdentity[]
+  teamInvitationsSent     TeamInvitation[]
   messagingRoomListMemberships MessagingRoomListMembership[]
   messagingRoomLists      MessagingRoomList[]
   messagingRoomPreferences MessagingRoomPreference[]
@@ -76,6 +77,11 @@ model User {
 }
 
 model Session {
+  /// Set only by a verified cloud sign-in. A legacy session cannot enter cloud mode.
+  workspaceProvider String? @db.VarChar(64)
+  /// Server-selected workspace, validated against active membership on every request.
+  activeOrganizationId String?
+  activeOrganization   Organization? @relation(fields: [activeOrganizationId], references: [id], onDelete: Restrict)
   id        String   @id @default(cuid())
   expiresAt DateTime
   token     String   @unique
@@ -89,6 +95,7 @@ model Session {
   mobilePushDevices MobilePushDevice[]
 
   @@index([userId])
+  @@index([activeOrganizationId, userId])
 }
 
 /// An Expo push token of the mobile app, bound to the Better Auth session that
@@ -144,6 +151,12 @@ model Verification {
   @@index([identifier])
 }
 
+/// Singleton mode latch. Only the database deployment job can activate shared teams.
+model WorkspaceInstallation {
+  id          Int       @id
+  activatedAt DateTime? @db.Timestamptz(3)
+}
+
 model Organization {
   id             String          @id @default(cuid())
   name           String
@@ -153,6 +166,15 @@ model Organization {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @default(now()) @updatedAt
   memberships    Membership[]
+  sessions       Session[]
+  invitations    TeamInvitation[]
+  meetings       Meeting[]
+  notifications  Notification[]
+  messagingIdentities MessagingIdentity[]
+  messagingRoomLists MessagingRoomList[]
+  messagingRoomPreferences MessagingRoomPreference[]
+  messagingChannels MessagingChannel[]
+  agentClients   AgentOAuthClient[]
   calendarEvents CalendarEvent[]
   agentGrants    AgentGrant[]
   agentAuditLogs AgentAuditLog[]
@@ -189,6 +211,9 @@ model SearchDocument {
 
   @@unique([kind, sourceId])
   @@index([organizationId, kind, updatedAt(sort: Desc)])
+  @@index([allowedUserEmails], type: Gin, map: "SearchDocument_allowedUserEmails_gin_idx")
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "SearchDocument_title_trgm_idx")
+  @@index([body(ops: raw("gin_trgm_ops"))], type: Gin, map: "SearchDocument_body_trgm_idx")
   @@index([ownerId])
 }
 
@@ -217,6 +242,11 @@ model Membership {
   organizationId String
   userId         String
   role           MembershipRole @default(member)
+  deactivatedAt  DateTime?      @db.Timestamptz(3)
+  personalRoomSlug            String  @unique @default(dbgenerated("('personal-room-'::text || (gen_random_uuid())::text)"))
+  personalRoomPasscode        String? @db.VarChar(64)
+  personalRoomWaitingRoom     Boolean @default(true)
+  personalRoomRequirePasscode Boolean @default(false)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @default(now()) @updatedAt
 
@@ -225,6 +255,25 @@ model Membership {
 
   @@unique([organizationId, userId])
   @@index([userId])
+}
+
+/// An invitation appears only in the signed-in recipient's verified inbox.
+/// Its id identifies the request. It is never a bearer credential.
+model TeamInvitation {
+  id             String    @id @default(cuid())
+  organizationId String
+  invitedById    String
+  email          String    @db.VarChar(254)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  acceptedAt     DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invitedBy    User         @relation(fields: [invitedById], references: [id], onDelete: Restrict)
+
+  @@index([email, expiresAt])
+  @@index([organizationId, expiresAt])
 }
 
 model OrgAdminAudit {
@@ -261,18 +310,34 @@ model ExternalIdentity {
   @@index([userId])
 }
 
+/// Only channels created in this organization can be discovered or joined.
+model MessagingChannel {
+  roomId         String       @id @db.VarChar(200)
+  organizationId String
+  name           String       @db.VarChar(80)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+}
+
 model MessagingIdentity {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   id         String   @id @default(cuid())
-  userId     String   @unique
+  userId     String
   rcUserId   String   @unique
   rcUsername String   @unique
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
 }
 
 model MessagingRoomPreference {
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   id             String    @id @default(cuid())
   userId         String
   roomId         String    @db.VarChar(200)
@@ -284,11 +349,13 @@ model MessagingRoomPreference {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, roomId])
+  @@unique([userId, organizationId, roomId])
   @@index([userId, pinned, favorited, updatedAt(sort: Desc)])
 }
 
 model MessagingRoomList {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   id          String                         @id @default(cuid())
   userId      String
   name        String                         @db.VarChar(80)
@@ -298,7 +365,7 @@ model MessagingRoomList {
   memberships MessagingRoomListMembership[]
   user        User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, name])
+  @@unique([userId, organizationId, name])
   @@index([userId, updatedAt(sort: Desc)])
 }
 
@@ -376,13 +443,15 @@ model CalendarEvent {
 
   organization           Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   owner                  User                     @relation("CalendarEventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  meeting                Meeting?                 @relation(fields: [meetingId], references: [id], onDelete: SetNull)
-  recurrenceParent       CalendarEvent?           @relation("CalendarEventRecurrenceExceptions", fields: [recurrenceParentId], references: [id], onDelete: Cascade)
+  meeting                Meeting?                 @relation(fields: [meetingId, organizationId], references: [id, organizationId], onDelete: NoAction, onUpdate: NoAction)
+  recurrenceParent       CalendarEvent?           @relation("CalendarEventRecurrenceExceptions", fields: [recurrenceParentId, organizationId], references: [id, organizationId], onDelete: Cascade, onUpdate: NoAction)
   recurrenceExceptions   CalendarEvent[]          @relation("CalendarEventRecurrenceExceptions")
   attendees              CalendarEventAttendee[]
   acl                    CalendarEventAcl[]
   emailOutbox              MeetingEmailOutbox[]
 
+  @@unique([id, organizationId])
+  @@unique([meetingId, organizationId])
   @@index([organizationId, startsAt, endsAt])
   @@index([organizationId, recurrenceFreq, startsAt])
   @@index([ownerId, startsAt])
@@ -426,6 +495,9 @@ model CalendarEventAcl {
 }
 
 model AgentOAuthClient {
+  /// Dynamic public clients have no owner. Their grants are still team-bound.
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   id           String    @id @default(cuid())
   clientId     String    @unique
   name         String
@@ -447,6 +519,8 @@ model AgentOAuthClient {
 }
 
 model AgentGrant {
+  /// Existing access-code grants have no authority in a shared deployment.
+  cloudConsent Boolean @default(false)
   id              String    @id @default(cuid())
   agentClientId   String
   organizationId  String
@@ -465,7 +539,7 @@ model AgentGrant {
   idempotencyKeys    AgentIdempotencyRecord[]
   auditLogs          AgentAuditLog[]
 
-  @@unique([agentClientId, delegatedUserId])
+  @@unique([agentClientId, delegatedUserId, organizationId])
   @@index([organizationId, delegatedUserId])
   @@index([delegatedUserId, revokedAt])
 }
@@ -579,6 +653,8 @@ model RateLimitCounter {
 }
 
 model Notification {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   id        String    @id @default(cuid())
   userId    String
   type      String    @db.VarChar(64)
@@ -596,14 +672,18 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([organizationId, userId, readAt, createdAt(sort: Desc)])
 }
 
 model Meeting {
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   id                String    @id @default(cuid())
   slug              String    @unique
   title             String
   agenda            String?   @db.Text
   organizerId       String
+  isPersonalRoom    Boolean   @default(false)
   scheduledAt       DateTime? @db.Timestamptz(3)
   scheduledTimeZone String?
   cancelledAt       DateTime? @db.Timestamptz(3)
@@ -650,6 +730,9 @@ model Meeting {
   space                   Space?
 
   @@index([organizerId])
+  @@unique([id, organizationId])
+  @@index([organizationId, organizerId, createdAt(sort: Desc)])
+  @@index([organizationId, scheduledAt])
   @@index([scheduledAt])
   @@index([messagingRoomOrganizationId])
 }
@@ -1169,7 +1252,8 @@ model AiConversation {
   proposals   AiProposal[]
   turns       AiConversationTurn[]
 
-  @@index([userId, archivedAt, lastMessageAt(sort: Desc)])
+  @@unique([id, userId, organizationId])
+  @@index([userId, organizationId, archivedAt, lastMessageAt(sort: Desc)])
   @@index([organizationId, updatedAt(sort: Desc)])
 }
 
@@ -1183,6 +1267,7 @@ enum AiConversationTurnRole {
 /// without fanning out N REST calls per question.
 model AiConversationTurn {
   id             String                 @id @default(cuid())
+  organizationId String
   conversationId String
   userId         String
   role           AiConversationTurnRole
@@ -1190,12 +1275,12 @@ model AiConversationTurn {
   rcMessageId    String?                @db.VarChar(200)
   createdAt      DateTime               @default(now()) @db.Timestamptz(3)
 
-  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation AiConversation @relation(fields: [conversationId, userId, organizationId], references: [id, userId, organizationId], onDelete: Cascade)
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, rcMessageId])
   @@index([conversationId, createdAt])
-  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, organizationId, createdAt(sort: Desc)])
 }
 
 enum AiDraftKind {
@@ -1237,7 +1322,8 @@ model AiDraft {
   proposals   AiProposal[]
   revisions   AiDraftRevision[]
 
-  @@index([userId, status, updatedAt(sort: Desc)])
+  @@unique([id, userId, organizationId])
+  @@index([userId, organizationId, status, updatedAt(sort: Desc)])
   @@index([organizationId, updatedAt(sort: Desc)])
 }
 
@@ -1300,13 +1386,14 @@ model AiProposal {
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
 
-  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  draft        AiDraft?       @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  conversation AiConversation @relation(fields: [conversationId, userId, organizationId], references: [id, userId, organizationId], onDelete: Cascade)
+  draft        AiDraft?       @relation(fields: [draftId, userId, organizationId], references: [id, userId, organizationId], onDelete: NoAction, onUpdate: NoAction)
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   attachments AiChatAttachment[]
 
+  @@unique([id, userId, organizationId])
   @@index([userId, status, createdAt(sort: Desc)])
   @@index([conversationId, createdAt])
 }
@@ -1321,6 +1408,7 @@ enum AiChatAttachmentKind {
 model AiChatAttachment {
   id             String               @id @default(cuid())
   userId         String
+  organizationId String
   conversationId String
   rcMessageId    String               @db.VarChar(200)
   kind           AiChatAttachmentKind
@@ -1329,9 +1417,9 @@ model AiChatAttachment {
   draftVersion   Int?
   createdAt      DateTime             @default(now()) @db.Timestamptz(3)
 
-  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  draft        AiDraft?       @relation(fields: [draftId], references: [id], onDelete: Cascade)
-  proposal     AiProposal?    @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  conversation AiConversation @relation(fields: [conversationId, userId, organizationId], references: [id, userId, organizationId], onDelete: Cascade)
+  draft        AiDraft?       @relation(fields: [draftId, userId, organizationId], references: [id, userId, organizationId], onDelete: Cascade)
+  proposal     AiProposal?    @relation(fields: [proposalId, userId, organizationId], references: [id, userId, organizationId], onDelete: Cascade)
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([rcMessageId, kind, proposalId, draftId])

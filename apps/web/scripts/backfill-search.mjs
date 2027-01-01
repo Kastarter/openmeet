@@ -26,7 +26,7 @@ try {
       SELECT
         'meeting'::"SearchDocumentKind" AS kind,
         meeting.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         meeting.title,
@@ -34,23 +34,16 @@ try {
         coalesce(meeting."scheduledAt", meeting."createdAt") AS "updatedAt"
       FROM "Meeting" meeting
       JOIN "User" organizer ON organizer.id = meeting."organizerId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
     ), rough_note_sources AS (
       SELECT
         'note'::"SearchDocumentKind" AS kind,
         note.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         note."userId" AS "ownerId",
         ARRAY[]::text[] AS "allowedUserEmails",
         meeting.title || ' — Rough notes' AS title,
@@ -58,18 +51,11 @@ try {
         note."updatedAt"
       FROM "MeetingNote" note
       JOIN "Meeting" meeting ON meeting.id = note."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
     ), enhanced_note_sources AS (
       SELECT
         'note'::"SearchDocumentKind" AS kind,
         notes.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         meeting.title || ' — AI notes' AS title,
@@ -77,17 +63,10 @@ try {
         notes."updatedAt"
       FROM "EnhancedNotes" notes
       JOIN "Meeting" meeting ON meeting.id = notes."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
       WHERE notes.status = 'done'
     ), event_sources AS (
@@ -120,7 +99,7 @@ try {
       SELECT
         'action_item'::"SearchDocumentKind" AS kind,
         item.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         item.text AS title,
@@ -128,17 +107,10 @@ try {
         item."updatedAt"
       FROM "ActionItem" item
       JOIN "Meeting" meeting ON meeting.id = item."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
       WHERE item."dismissedAt" IS NULL
     ), sources AS (

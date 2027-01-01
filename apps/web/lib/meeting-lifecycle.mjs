@@ -45,6 +45,7 @@ export function getMeetingLifecycleStatus(meeting, now = new Date()) {
 }
 
 export function isPersonalRoomMeeting(meeting) {
+  if (meeting.isPersonalRoom) return true;
   return Boolean(meeting.organizer?.personalRoomSlug)
     && meeting.slug === meeting.organizer.personalRoomSlug;
 }

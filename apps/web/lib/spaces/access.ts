@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
+import { callScopeWhere } from "@/lib/meeting-access";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 import { prisma } from "@/lib/prisma";
@@ -9,7 +10,7 @@ import { decideSpaceRole } from "./policy";
 import type { SpaceRole } from "./shared";
 
 export interface SpaceAccess {
-  meeting: { id: string; organizerId: string; slug: string; title: string };
+  meeting: { id: string; organizationId: string; organizerId: string; slug: string; title: string };
   role: SpaceRole;
   user: CurrentUser;
 }
@@ -34,16 +35,17 @@ export async function resolveSpaceAccess(
         take: 1,
         where: rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug }),
       },
+      organizationId: true,
       organizerId: true,
       slug: true,
       title: true,
     },
-    where: { id: meetingId, slug },
+    where: { id: meetingId, ...callScopeWhere(user, slug) },
   });
   if (!meeting) return null;
 
   const sessionScope = user.sessionScope === "invite" ? "invite" : "full";
-  const organizer = meeting.organizerId === user.id;
+  const organizer = user.sessionScope === "full" && meeting.organizerId === user.id;
   const invitee = meeting.invites.length > 0;
   const scopeMatches = sessionScope === "full" ? true : user.invitedMeetingSlug === meeting.slug;
   // The call check is a database round trip; skip it when the answer cannot change the role.
@@ -63,7 +65,7 @@ export async function resolveSpaceAccess(
   if (!role) return null;
 
   return {
-    meeting: { id: meeting.id, organizerId: meeting.organizerId, slug: meeting.slug, title: meeting.title },
+    meeting: { id: meeting.id, organizationId: meeting.organizationId, organizerId: meeting.organizerId, slug: meeting.slug, title: meeting.title },
     role,
     user,
   };

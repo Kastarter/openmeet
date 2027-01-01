@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     const input = parseCommonSlotSuggestionInput(
       await readCalendarJson(request),
     );
-    const result = await suggestCommonSlots(user.id, input);
+    const result = await suggestCommonSlots(user.id, user.organizationId, input);
 
     return NextResponse.json(result, {
       headers: {

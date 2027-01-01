@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getCalendarMembership } from "@/lib/calendar/access";
+import { activeMembership, type WorkspaceActor } from "@/lib/workspaces/membership";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
 import { prisma } from "@/lib/prisma";
 
@@ -25,29 +25,24 @@ export interface OrgContact {
  * `contact:` prefix so they can never collide with a Rocket.Chat room id
  * (RC ids are alphanumeric and never contain a colon), and every messaging
  * read path looks preferences up by a room id it already holds, so these rows
- * stay invisible to the chat surfaces. This keeps favorites in real Postgres
- * without a schema migration; move them to a dedicated table if contacts ever
- * grow more per-user preferences than a single boolean.
+ * stay invisible to the chat surfaces.
  */
-const CONTACT_FAVORITE_PREFIX = "contact:";
+const CONTACT_PREFIX = "contact:";
 
-export function contactFavoriteKey(contactUserId: string) {
-  return `${CONTACT_FAVORITE_PREFIX}${contactUserId}`;
-}
-
-export async function listContactFavoriteIds(userId: string) {
+export async function listContactFavoriteIds(actor: WorkspaceActor) {
   const preferences = await prisma.messagingRoomPreference.findMany({
     select: { roomId: true },
     where: {
       favorited: true,
-      roomId: { startsWith: CONTACT_FAVORITE_PREFIX },
-      userId,
+      organizationId: actor.organizationId,
+      roomId: { startsWith: CONTACT_PREFIX },
+      userId: actor.id,
     },
   });
 
   return new Set(
     preferences.map((preference) =>
-      preference.roomId.slice(CONTACT_FAVORITE_PREFIX.length),
+      preference.roomId.slice(CONTACT_PREFIX.length),
     ),
   );
 }
@@ -58,9 +53,9 @@ export async function listContactFavoriteIds(userId: string) {
  * client payload.
  */
 export async function getContactsDirectory(
-  viewerUserId: string,
+  actor: WorkspaceActor,
 ): Promise<OrgContact[]> {
-  const membership = await getCalendarMembership(viewerUserId);
+  const membership = await activeMembership(actor);
 
   if (!membership) {
     return [];
@@ -82,11 +77,11 @@ export async function getContactsDirectory(
       where: {
         deactivatedAt: null,
         email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
-        id: { not: viewerUserId },
-        memberships: { some: { organizationId: membership.organizationId } },
+        id: { not: actor.id },
+        memberships: { some: { deactivatedAt: null, organizationId: membership.organizationId } },
       },
     }),
-    listContactFavoriteIds(viewerUserId),
+    listContactFavoriteIds(actor),
   ]);
 
   return people.map((person) => ({
@@ -115,11 +110,11 @@ export class ContactFavoriteError extends Error {
  * forged contactUserId cannot create preference rows for arbitrary users.
  */
 export async function setContactFavorite(
-  viewerUserId: string,
+  actor: WorkspaceActor,
   contactUserId: string,
   favorited: boolean,
 ) {
-  const membership = await getCalendarMembership(viewerUserId);
+  const membership = await activeMembership(actor);
 
   if (!membership) {
     throw new ContactFavoriteError(
@@ -134,7 +129,7 @@ export async function setContactFavorite(
       deactivatedAt: null,
       email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       id: contactUserId,
-      memberships: { some: { organizationId: membership.organizationId } },
+      memberships: { some: { deactivatedAt: null, organizationId: membership.organizationId } },
     },
   });
 
@@ -142,11 +137,11 @@ export async function setContactFavorite(
     throw new ContactFavoriteError("That colleague could not be found.", 404);
   }
 
-  const roomId = contactFavoriteKey(colleague.id);
+  const roomId = CONTACT_PREFIX + colleague.id;
   await prisma.messagingRoomPreference.upsert({
-    create: { favorited, roomId, userId: viewerUserId },
+    create: { favorited, organizationId: actor.organizationId, roomId, userId: actor.id },
     update: { favorited },
-    where: { userId_roomId: { roomId, userId: viewerUserId } },
+    where: { userId_organizationId_roomId: { organizationId: actor.organizationId, roomId, userId: actor.id } },
   });
 
   return { contactUserId: colleague.id, favorite: favorited };

@@ -92,7 +92,7 @@ export async function getFreeBusy(
     );
   }
 
-  const viewerMembership = await requireCalendarMembership(window.viewerUserId);
+  const viewerMembership = await requireCalendarMembership(window.viewerUserId, window.organizationId);
   const excludedMeeting = excludeMeetingId
     ? await prisma.meeting.findFirst({
         select: {
@@ -101,6 +101,7 @@ export async function getFreeBusy(
         },
         where: {
           id: excludeMeetingId,
+          organizationId: viewerMembership.organizationId,
           organizerId: window.viewerUserId,
         },
       })
@@ -123,6 +124,8 @@ export async function getFreeBusy(
     },
     where: {
       organizationId: viewerMembership.organizationId,
+      deactivatedAt: null,
+      user: { deactivatedAt: null },
       userId: { in: uniqueUserIds },
     },
   });
@@ -224,11 +227,7 @@ export async function getFreeBusy(
         calendarEvent: { is: null },
         cancelledAt: null,
         ...(excludedMeeting ? { id: { not: excludedMeeting.id } } : {}),
-        organizer: {
-          memberships: {
-            some: { organizationId: viewerMembership.organizationId },
-          },
-        },
+        organizationId: viewerMembership.organizationId,
         scheduledAt: {
           gte: new Date(window.start.getTime() - DAY_MS),
           lt: window.end,

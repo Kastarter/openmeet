@@ -1,6 +1,8 @@
 import "server-only";
+import type { WorkspaceActor } from "@/lib/workspaces/membership";
 
 import type { AiDraft, AiDraftKind, Prisma } from "@/generated/prisma/client";
+import { requireAiConversationForUser } from "@/lib/messaging/ai-conversations";
 import { prisma } from "@/lib/prisma";
 import { MessagingError } from "@/lib/messaging/errors";
 
@@ -144,8 +146,12 @@ export async function createAiDraft(input: {
   title: string;
   userId: string;
 }): Promise<AiDraftRecord> {
+  await requireAiConversationForUser(
+    { id: input.userId, organizationId: input.organizationId },
+    input.conversationId,
+  );
   const activeCount = await prisma.aiDraft.count({
-    where: { status: "draft", userId: input.userId },
+    where: { status: "draft", organizationId: input.organizationId, userId: input.userId },
   });
   if (activeCount >= MAX_ACTIVE_DRAFTS) {
     throw new MessagingError(
@@ -196,20 +202,20 @@ export async function createAiDraft(input: {
 }
 
 export async function getAiDraftForUser(
-  userId: string,
+  actor: WorkspaceActor,
   draftId: string,
 ): Promise<AiDraftRecord | null> {
   const trimmed = draftId.trim();
   if (!trimmed) return null;
   const draft = await prisma.aiDraft.findFirst({
     select: AI_DRAFT_SELECT,
-    where: { id: trimmed, userId },
+    where: { id: trimmed, organizationId: actor.organizationId, userId: actor.id },
   });
   return draft ? mapDraft(draft) : null;
 }
 
-export async function requireAiDraftForUser(userId: string, draftId: string) {
-  const draft = await getAiDraftForUser(userId, draftId);
+export async function requireAiDraftForUser(actor: WorkspaceActor, draftId: string) {
+  const draft = await getAiDraftForUser(actor, draftId);
   if (!draft) {
     throw new MessagingError("That draft is unavailable.", 404, "messaging_not_found");
   }
@@ -220,6 +226,7 @@ export async function listAiDraftsForUser(input: {
   kind?: AiDraftKind;
   limit: number;
   status?: "discarded" | "draft" | "sent";
+  organizationId: string;
   userId: string;
 }): Promise<AiDraftRecord[]> {
   const drafts = await prisma.aiDraft.findMany({
@@ -227,6 +234,7 @@ export async function listAiDraftsForUser(input: {
     select: AI_DRAFT_SELECT,
     take: input.limit,
     where: {
+      organizationId: input.organizationId,
       userId: input.userId,
       ...(input.kind ? { kind: input.kind } : {}),
       ...(input.status ? { status: input.status } : {}),
@@ -251,9 +259,12 @@ export async function updateAiDraft(input: {
   recipients?: unknown;
   subject?: string | null;
   title?: string;
+  organizationId: string;
   userId: string;
 }): Promise<AiDraftRecord> {
-  const existing = await requireAiDraftForUser(input.userId, input.draftId);
+  const actor = { id: input.userId, organizationId: input.organizationId };
+  await requireAiConversationForUser(actor, input.conversationId);
+  const existing = await requireAiDraftForUser(actor, input.draftId);
   if (existing.status === "sent") {
     throw new MessagingError(
       "That draft has already been sent and can no longer be edited.",
@@ -284,7 +295,7 @@ export async function updateAiDraft(input: {
         title,
         version: existing.version + 1,
       },
-      where: { id: input.draftId, userId: input.userId, version: existing.version },
+      where: { id: input.draftId, organizationId: input.organizationId, userId: input.userId, version: existing.version },
     });
     if (!applied.count) {
       throw new MessagingError(
@@ -308,7 +319,7 @@ export async function updateAiDraft(input: {
     });
     return transaction.aiDraft.findUniqueOrThrow({
       select: AI_DRAFT_SELECT,
-      where: { id: input.draftId },
+      where: { id: input.draftId, organizationId: input.organizationId, userId: input.userId },
     });
   });
 
@@ -316,8 +327,8 @@ export async function updateAiDraft(input: {
 }
 
 /** Reversible by design: revisions are retained and the row is only flagged. */
-export async function discardAiDraft(userId: string, draftId: string) {
-  const existing = await requireAiDraftForUser(userId, draftId);
+export async function discardAiDraft(actor: WorkspaceActor, draftId: string) {
+  const existing = await requireAiDraftForUser(actor, draftId);
   if (existing.status === "sent") {
     throw new MessagingError(
       "That draft has already been sent.",
@@ -327,26 +338,27 @@ export async function discardAiDraft(userId: string, draftId: string) {
   }
   await prisma.aiDraft.updateMany({
     data: { status: "discarded" },
-    where: { id: draftId, userId },
+    where: { id: draftId, organizationId: actor.organizationId, userId: actor.id },
   });
-  return requireAiDraftForUser(userId, draftId);
+  return requireAiDraftForUser(actor, draftId);
 }
 
-export async function restoreAiDraft(userId: string, draftId: string) {
-  await requireAiDraftForUser(userId, draftId);
+export async function restoreAiDraft(actor: WorkspaceActor, draftId: string) {
+  await requireAiDraftForUser(actor, draftId);
   await prisma.aiDraft.updateMany({
     data: { status: "draft" },
-    where: { id: draftId, status: "discarded", userId },
+    where: { id: draftId, status: "discarded", organizationId: actor.organizationId, userId: actor.id },
   });
-  return requireAiDraftForUser(userId, draftId);
+  return requireAiDraftForUser(actor, draftId);
 }
 
 export async function listAiDraftRevisions(input: {
   draftId: string;
   limit: number;
+  organizationId: string;
   userId: string;
 }) {
-  await requireAiDraftForUser(input.userId, input.draftId);
+  await requireAiDraftForUser({ id: input.userId, organizationId: input.organizationId }, input.draftId);
   return prisma.aiDraftRevision.findMany({
     orderBy: { version: "desc" },
     select: {
@@ -362,10 +374,10 @@ export async function listAiDraftRevisions(input: {
   });
 }
 
-export async function markAiDraftSent(draftId: string, userId: string) {
+export async function markAiDraftSent(draftId: string, actor: WorkspaceActor) {
   await prisma.aiDraft.updateMany({
     data: { sentAt: new Date(), status: "sent" },
-    where: { id: draftId, userId },
+    where: { id: draftId, organizationId: actor.organizationId, userId: actor.id },
   });
 }
 
@@ -375,11 +387,13 @@ export async function markAiDraftSent(draftId: string, userId: string) {
  */
 export async function summarizeActiveAiDrafts(input: {
   limit: number;
+  organizationId: string;
   userId: string;
 }) {
   const drafts = await listAiDraftsForUser({
     limit: input.limit,
     status: "draft",
+    organizationId: input.organizationId,
     userId: input.userId,
   });
   return drafts.map((draft) => ({

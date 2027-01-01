@@ -77,7 +77,7 @@ services:
       url: ghcr.io/kastarter/openmeet-worker:latest
     plan: starter
     # The worker image carries the Prisma CLI; migrations run before each deploy.
-    preDeployCommand: npx --no-install prisma migrate deploy
+    preDeployCommand: npm run db:deploy
     envVars:
       - fromGroup: openmeet-shared
       - key: DATABASE_URL

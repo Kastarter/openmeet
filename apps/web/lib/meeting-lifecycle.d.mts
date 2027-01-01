@@ -38,6 +38,7 @@ export function getMeetingLifecycleStatus(
 ): MeetingLifecycleStatus;
 
 export interface PersonalRoomAwareMeeting {
+  isPersonalRoom?: boolean;
   organizer?: { personalRoomSlug: string | null } | null;
   slug: string;
 }

@@ -46,7 +46,7 @@ function errorResponse(error: unknown) {
 export async function GET() {
   try {
     const user = await requireFullSessionUser();
-    const favoriteIds = await listContactFavoriteIds(user.id);
+    const favoriteIds = await listContactFavoriteIds(user);
 
     return NextResponse.json(
       { favoriteContactIds: [...favoriteIds] },
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     }
 
     const result = await setContactFavorite(
-      user.id,
+      user,
       contactUserId,
       body.favorite,
     );

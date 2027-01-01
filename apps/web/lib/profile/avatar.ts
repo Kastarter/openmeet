@@ -2,6 +2,7 @@ import "server-only";
 
 import { sniffMessagingImageType } from "@/lib/messaging/files";
 import { prisma } from "@/lib/prisma";
+import type { WorkspaceActor } from "@/lib/workspaces/membership";
 
 export const MAX_AVATAR_BYTES = 1_024 * 1_024;
 const AVATAR_DATA_URI_PATTERN = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -46,37 +47,32 @@ export function decodeAvatarDataUri(value: string | null | undefined) {
   return { bytes, contentType: detectedType };
 }
 
-export async function findVisibleAvatarByUserId(viewerId: string, targetUserId: string) {
-  const viewerOrganizations = await prisma.membership.findMany({
-    select: { organizationId: true },
-    where: { userId: viewerId },
-  });
-  const organizationIds = viewerOrganizations.map((membership) => membership.organizationId);
-  if (targetUserId !== viewerId && organizationIds.length === 0) return null;
+function visibleAvatarScope(viewer: WorkspaceActor) {
+  return {
+    deactivatedAt: null,
+    memberships: {
+      some: {
+        deactivatedAt: null,
+        organizationId: viewer.organizationId,
+        organization: { memberships: { some: { userId: viewer.id, deactivatedAt: null } } },
+      },
+    },
+  };
+}
 
+export function findVisibleAvatarByUserId(viewer: WorkspaceActor, targetUserId: string) {
   return prisma.user.findFirst({
     select: { avatarDataUri: true, id: true },
-    where: {
-      id: targetUserId,
-      ...(targetUserId === viewerId
-        ? {}
-        : { memberships: { some: { organizationId: { in: organizationIds } } } }),
-    },
+    where: { id: targetUserId, ...visibleAvatarScope(viewer) },
   });
 }
 
-export async function findVisibleAvatarByMessagingId(viewerId: string, rcUserId: string) {
-  const organizationIds = (await prisma.membership.findMany({
-    select: { organizationId: true },
-    where: { userId: viewerId },
-  })).map((membership) => membership.organizationId);
-  if (organizationIds.length === 0) return null;
-
+export function findVisibleAvatarByMessagingId(viewer: WorkspaceActor, rcUserId: string) {
   return prisma.user.findFirst({
     select: { avatarDataUri: true, id: true },
     where: {
-      memberships: { some: { organizationId: { in: organizationIds } } },
-      messagingIdentity: { rcUserId },
+      ...visibleAvatarScope(viewer),
+      messagingIdentities: { some: { organizationId: viewer.organizationId, rcUserId } },
     },
   });
 }

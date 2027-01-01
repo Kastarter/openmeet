@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { parseAdmissionDecision } from "@/lib/meeting-admission";
 import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { getJoinLifecycleStatus, isJoinLifecycleClosed } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -46,6 +47,7 @@ export async function PATCH(
 
   const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       cancelledAt: true,
       createdAt: true,
       durationMinutes: true,
@@ -54,10 +56,11 @@ export async function PATCH(
       invites: {
         select: { isCoHost: true },
         take: 1,
-        where: { email: user.email },
+        where: { email: user.email, status: "invited" },
       },
       meetingType: true,
       lastActiveAt: true,
+      isPersonalRoom: true,
       organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
@@ -65,7 +68,7 @@ export async function PATCH(
     },
     where: visibleMeetingByIdWhere(user, meetingId),
   });
-  if (!meeting) {
+  if (!meeting || await needsMeetingPasscode(meeting, user)) {
     return jsonError("Meeting not found", 404);
   }
 

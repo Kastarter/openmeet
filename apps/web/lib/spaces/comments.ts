@@ -94,7 +94,8 @@ export async function countOpenThreads(spaceId: string) {
 export async function listMentionablePeople(meetingId: string): Promise<SpacePersonDto[]> {
   const meeting = await prisma.meeting.findUnique({
     select: {
-      invites: { select: { email: true } },
+      invites: { select: { email: true }, where: { status: "invited" } },
+      organizationId: true,
       organizer: { select: { email: true, id: true, name: true } },
     },
     where: { id: meetingId },
@@ -105,7 +106,11 @@ export async function listMentionablePeople(meetingId: string): Promise<SpacePer
     ? await prisma.user.findMany({
         select: { email: true, id: true, name: true },
         take: 300,
-        where: { deactivatedAt: null, email: { in: emails, mode: "insensitive" } },
+        where: {
+          deactivatedAt: null,
+          email: { in: emails, mode: "insensitive" },
+          memberships: { some: { deactivatedAt: null, organizationId: meeting.organizationId } },
+        },
       })
     : [];
   const people = new Map<string, SpacePersonDto>();
@@ -135,7 +140,7 @@ async function resolveMentions(meetingId: string, body: string, requested: strin
 }
 
 interface CommentContext {
-  meeting: { id: string; slug: string; title: string };
+  meeting: { id: string; organizationId: string; slug: string; title: string };
   role: SpaceRole;
   spaceId: string;
   user: { id: string; name: string };
@@ -152,6 +157,7 @@ async function notifyMentions(
     await prisma.$transaction(async (transaction) => {
       for (const target of targets) {
         await createNotification(transaction, {
+          organizationId: context.meeting.organizationId,
           body: input.body.slice(0, 180),
           dedupeKey: `mention:space-comment:${input.commentId}:${target.id}`,
           href,

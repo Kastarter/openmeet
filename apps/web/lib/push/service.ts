@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isMultiTenant, workspaceSessionProviders } from "@/lib/identity-config";
 import { prisma } from "@/lib/prisma";
 import {
   deliverPush,
@@ -21,30 +22,36 @@ import {
  * effort: a push failure is logged and never fails the operation behind it.
  */
 
-const prismaPushStore: PushDeliveryStore = {
-  async listDevices(userIds, category) {
-    const devices = await prisma.mobilePushDevice.findMany({
-      select: { token: true, user: { select: { pushPreferences: true } }, userId: true },
-      where: {
-        session: { expiresAt: { gt: new Date() } },
-        user: { deactivatedAt: null },
-        userId: { in: userIds },
-      },
-    });
-    return devices
-      .filter((device) => isPushCategoryEnabled(device.user.pushPreferences, category))
-      .map((device) => ({ token: device.token, userId: device.userId }));
-  },
-  markSent(tokens) {
-    return prisma.mobilePushDevice.updateMany({ data: { lastPushAt: new Date() }, where: { token: { in: tokens } } });
-  },
-  removeTokens(tokens) {
-    return prisma.mobilePushDevice.deleteMany({ where: { token: { in: tokens } } });
-  },
-};
+function prismaPushStore(organizationId: string): PushDeliveryStore {
+  return {
+    async listDevices(userIds, category) {
+      const devices = await prisma.mobilePushDevice.findMany({
+        select: { token: true, user: { select: { pushPreferences: true } }, userId: true },
+        where: {
+          session: {
+            activeOrganizationId: organizationId,
+            expiresAt: { gt: new Date() },
+            workspaceProvider: isMultiTenant() ? { in: workspaceSessionProviders() } : null,
+          },
+          user: { deactivatedAt: null, memberships: { some: { organizationId, deactivatedAt: null } } },
+          userId: { in: userIds },
+        },
+      });
+      return devices
+        .filter((device) => isPushCategoryEnabled(device.user.pushPreferences, category))
+        .map((device) => ({ token: device.token, userId: device.userId }));
+    },
+    markSent(tokens) {
+      return prisma.mobilePushDevice.updateMany({ data: { lastPushAt: new Date() }, where: { token: { in: tokens } } });
+    },
+    removeTokens(tokens) {
+      return prisma.mobilePushDevice.deleteMany({ where: { token: { in: tokens } } });
+    },
+  };
+}
 
-export async function sendPushToUsers(userIds: string[], content: PushContent) {
-  return deliverPush({ ...content, userIds }, { db: prismaPushStore, env: process.env });
+export async function sendPushToUsers(organizationId: string, userIds: string[], content: PushContent) {
+  return deliverPush({ ...content, userIds }, { db: prismaPushStore(organizationId), env: process.env });
 }
 
 export async function registerPushDevice(input: {
@@ -93,7 +100,7 @@ export async function pushNotificationsBestEffort(dedupeKeys: string[]) {
   if (!keys.length) return 0;
   try {
     const rows = await prisma.notification.findMany({
-      select: { body: true, href: true, id: true, meta: true, title: true, type: true, userId: true },
+      select: { body: true, href: true, id: true, meta: true, organizationId: true, title: true, type: true, userId: true },
       where: { dedupeKey: { in: keys }, pushedAt: null },
     });
     let pushed = 0;
@@ -106,7 +113,7 @@ export async function pushNotificationsBestEffort(dedupeKeys: string[]) {
       });
       if (claim.count !== 1) continue;
       const meta = row.meta && typeof row.meta === "object" && !Array.isArray(row.meta) ? (row.meta as Record<string, unknown>) : {};
-      await sendPushToUsers([row.userId], {
+      await sendPushToUsers(row.organizationId, [row.userId], {
         body: row.body,
         category,
         data: pushDeepLinkData({
@@ -128,6 +135,7 @@ export async function pushNotificationsBestEffort(dedupeKeys: string[]) {
 
 /** A direct message has no ledger row; it pushes straight to the people in it. */
 export async function pushDirectMessageBestEffort(input: {
+  organizationId: string;
   messageId: string;
   recipientUserIds: string[];
   roomId: string;
@@ -135,7 +143,7 @@ export async function pushDirectMessageBestEffort(input: {
   text: string;
 }) {
   try {
-    await sendPushToUsers(input.recipientUserIds, {
+    await sendPushToUsers(input.organizationId, input.recipientUserIds, {
       body: input.text || "Sent an attachment",
       category: "dm" satisfies PushCategory,
       data: pushDeepLinkData({

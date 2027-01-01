@@ -32,6 +32,9 @@ const jiti = createJiti(import.meta.url, {
   tsconfigPaths: path.join(portalRoot, "tsconfig.json"),
 });
 
+const { verifyWorkspaceInstallation } = await jiti.import(path.join(portalRoot, "lib/workspaces/startup.ts"));
+await verifyWorkspaceInstallation();
+
 const { createCollabServer } = await jiti.import(path.join(portalRoot, "lib/spaces/collab-server.ts"));
 
 const port = Number(process.env.COLLAB_PORT) || 8794;

@@ -381,6 +381,7 @@ async function runLiveKit(fixture) {
   const meeting = await prisma.meeting.create({
     data: {
       liveCaptionsRequestedAt: new Date(),
+      organizationId: "openmeet-default-organization",
       organizerId: organizer.id,
       scheduledAt: new Date(),
       slug,

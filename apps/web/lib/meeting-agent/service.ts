@@ -21,6 +21,7 @@ import {
 import { canExportOfficeFiles } from "@/lib/meeting-ai/files";
 import type { MeetingAiFile } from "@/lib/meeting-ai/protocol";
 import { meetingAiTools } from "@/lib/meeting-ai/tools";
+import { meetingSessionWhere } from "@/lib/meeting-access";
 import { isMeetingChatAbort } from "@/lib/meeting-chat";
 import { prepareMeetingTranscriptContext } from "@/lib/meeting-transcript-retrieval";
 import { MessagingError } from "@/lib/messaging/errors";
@@ -82,15 +83,18 @@ export async function checkMeetingAgentAsk({
   meetingId?: string;
   roomId?: string;
   text: string;
-  user: Pick<CurrentUser, "guest" | "id" | "invitedMeetingSlug">;
+  user: CurrentUser;
 }): Promise<{ meeting: MeetingForAgent; trigger: MeetingAgentTrigger } | null> {
   const trigger = parseMeetingAgentTrigger(text);
   if (!trigger) return null;
-  const meeting = roomId
-    ? await prisma.meeting.findUnique({ select: { id: true, slug: true }, where: { messagingRoomId: roomId } })
-    : meetingId
-      ? await prisma.meeting.findUnique({ select: { id: true, slug: true }, where: { id: meetingId } })
-      : null;
+  if (!roomId && !meetingId) return null;
+  const meeting = await prisma.meeting.findFirst({
+    select: { id: true, slug: true },
+    where: {
+      ...(roomId ? { messagingRoomId: roomId } : { id: meetingId }),
+      ...meetingSessionWhere(user),
+    },
+  });
   if (!meeting) return null;
   // A guest only learns this about its own meeting; anything else fails in the send.
   if (user.guest && meeting.slug !== user.invitedMeetingSlug) return null;
@@ -218,9 +222,10 @@ async function loadAgentMeeting(meetingId: string) {
         select: { actionItems: true, contentMd: true, sourceDigest: true, sourceRevision: true, status: true, summaryMd: true },
       },
       id: true,
-      invites: { orderBy: { email: "asc" }, select: { email: true, name: true } },
+      invites: { orderBy: { email: "asc" }, select: { email: true, name: true }, where: { status: "invited" } },
       notesTemplate: true,
       organizer: { select: { email: true, name: true } },
+      organizationId: true,
       organizerId: true,
       scheduledAt: true,
       slug: true,
@@ -245,7 +250,7 @@ async function loadEarlierSeriesMeetings(
         select: {
           enhancedNotes: { select: { actionItems: true, status: true, summaryMd: true } },
           id: true,
-          invites: { select: { email: true } },
+          invites: { select: { email: true }, where: { status: "invited" } },
           organizerId: true,
           scheduledAt: true,
           title: true,
@@ -255,8 +260,9 @@ async function loadEarlierSeriesMeetings(
     },
     take: EARLIER_MEETINGS * 3,
     where: {
+      organizationId: meeting.organizationId,
       OR: [{ id: root }, { recurrenceParentId: root }],
-      meetingId: { not: null },
+      meeting: { organizationId: meeting.organizationId },
       startsAt: { lt: event.startsAt },
     },
   });
@@ -298,7 +304,7 @@ async function buildSharedContext({
   const [chatMembers, earlier, botUsers, history] = await Promise.all([
     listMeetingChatMembers(meeting.id),
     loadEarlierSeriesMeetings(meeting),
-    prisma.agent.findMany({ select: { botRcUserId: true }, where: { botRcUserId: { not: null } } }),
+    prisma.agent.findMany({ select: { botRcUserId: true }, where: { botRcUserId: { not: null }, organizationId: meeting.organizationId } }),
     runAsMeetingAgentBot(({ client, credentials }) =>
       client.listMessages(credentials, { id: roomId, kind: "private" }, { count: CHAT_CONTEXT_MESSAGES }),
     ),
@@ -569,11 +575,21 @@ async function answerMeetingAgentRun({
   }
 }
 
+interface RunTarget {
+  meetingId: string;
+  runId: string;
+  user: CurrentUser;
+}
+
+function runWhere({ meetingId, runId, user }: RunTarget) {
+  return { askedById: user.id, id: runId, meeting: meetingSessionWhere(user), meetingId };
+}
+
 /** The asker's view of a run; marks a run nobody finished in 5 minutes as failed. */
-export async function getMeetingAgentRun({ meetingId, runId, userId }: { meetingId: string; runId: string; userId: string }) {
+export async function getMeetingAgentRun(target: RunTarget) {
   const run = await prisma.meetingAgentRun.findFirst({
     select: { createdAt: true, id: true, replyMessageId: true, status: true },
-    where: { askedById: userId, id: runId, meetingId },
+    where: runWhere(target),
   });
   if (!run) return null;
   if (run.status === "running" && Date.now() - run.createdAt.getTime() > STALE_RUN_MS) {
@@ -584,10 +600,10 @@ export async function getMeetingAgentRun({ meetingId, runId, userId }: { meeting
 }
 
 /** Only the person who asked may stop an answer. */
-export async function stopMeetingAgentRun({ meetingId, runId, userId }: { meetingId: string; runId: string; userId: string }) {
+export async function stopMeetingAgentRun(target: RunTarget) {
   await prisma.meetingAgentRun.updateMany({
     data: { status: "stopped" },
-    where: { askedById: userId, id: runId, meetingId, status: "running" },
+    where: { ...runWhere(target), status: "running" },
   });
-  return getMeetingAgentRun({ meetingId, runId, userId });
+  return getMeetingAgentRun(target);
 }

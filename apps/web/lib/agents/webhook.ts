@@ -11,6 +11,8 @@ import {
 } from "@/lib/agents/url-safety";
 import { AGENT_WEBHOOK_MAX_ATTEMPTS } from "@/lib/agents/catalog";
 import { ensureAgentWebhookRetryLoop } from "@/lib/agents/webhook-retry-loop";
+import { isMultiTenant } from "@/lib/identity-config";
+import { activeMembership } from "@/lib/workspaces/membership";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -246,6 +248,34 @@ export function buildAgentWebhookEvent(
   return { ...input, createdAt: new Date().toISOString(), id: `evt_${randomUUID()}` };
 }
 
+/** An event may wait in the retry queue through a suspension or consent change. */
+async function canDeliverWebhook(
+  agent: { createdById: string | null; oauthClientId: string | null; organizationId: string },
+  invokerId: string,
+) {
+  const { createdById, oauthClientId, organizationId } = agent;
+  if (!createdById || !oauthClientId) return false;
+  const [invoker, grant] = await Promise.all([
+    activeMembership({ id: invokerId, organizationId }),
+    prisma.agentGrant.findFirst({
+      select: { id: true },
+      where: {
+        agentClientId: oauthClientId,
+        agentClient: { organizationId, revokedAt: null },
+        cloudConsent: isMultiTenant(),
+        delegatedUserId: createdById,
+        delegatedUser: {
+          deactivatedAt: null,
+          memberships: { some: { deactivatedAt: null, organizationId } },
+        },
+        organizationId,
+        revokedAt: null,
+      },
+    }),
+  ]);
+  return Boolean(invoker && grant);
+}
+
 /**
  * Sends the first attempt now. When it fails in a retryable way (and it is
  * not a test event, whose result the creator is looking at), the event is
@@ -262,7 +292,16 @@ export async function deliverAgentWebhook({
   invokerId: string;
   test?: boolean;
 }) {
-  const webhook = await prisma.agentWebhook.findUnique({ where: { agentId: agent.id } });
+  const webhook = await prisma.agentWebhook.findUnique({
+    include: { agent: { select: { createdById: true, oauthClientId: true, organizationId: true } } },
+    where: {
+      agentId: agent.id,
+      agent: { archivedAt: null, organizationId: agent.organizationId, ...(test ? {} : { status: "published" }) },
+    },
+  });
+  if (webhook && !await canDeliverWebhook(webhook.agent, invokerId)) {
+    return { durationMs: 0, error: "Agent access is inactive.", ok: false, responseBody: null, status: null };
+  }
   if (!webhook) return { durationMs: 0, error: "No endpoint is set.", ok: false, responseBody: null, status: null as number | null };
   const body = JSON.stringify(event);
   const result = await sendAttempt(webhook.url, webhook.signingSecret, body, event, 1);
@@ -314,6 +353,7 @@ async function runRetry(claim: ClaimedRetry) {
   const agent = await prisma.agent.findUnique({
     select: {
       archivedAt: true,
+      createdById: true,
       id: true,
       oauthClientId: true,
       organizationId: true,
@@ -323,7 +363,8 @@ async function runRetry(claim: ClaimedRetry) {
     where: { id: claim.agentId },
   });
   const event = { id: claim.eventId, type: claim.eventType };
-  if (!agent?.webhook || agent.archivedAt || agent.status !== "published") {
+  if (!agent?.webhook || agent.archivedAt || agent.status !== "published" ||
+      !await canDeliverWebhook(agent, claim.invokerId)) {
     // Turned off, archived or endpoint removed: stop quietly.
     await prisma.agentWebhookRetry.deleteMany({ where: { id: claim.id } });
     return;

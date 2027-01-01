@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Toaster } from "@openmeet/ui";
 import { CallSessionProvider, useCallSession } from "@/components/call-session-provider";
+import { TeamSessionSync } from "@/components/connect/team-session";
 import { ParticipantJoinedNotificationReporter } from "@/components/participant-joined-notification-reporter";
 
 /**
@@ -33,6 +34,7 @@ function PortalToaster() {
 export function PortalRuntimeProvider({ children }: { children: ReactNode }) {
   return (
     <CallSessionProvider>
+      <TeamSessionSync />
       {children}
       <ParticipantJoinedNotificationReporter />
       <PortalToaster />

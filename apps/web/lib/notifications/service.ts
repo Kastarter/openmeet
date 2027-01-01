@@ -1,4 +1,5 @@
 import "server-only";
+import { activeMembership, type WorkspaceActor } from "@/lib/workspaces/membership";
 
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -46,10 +47,11 @@ type StartingSoonRecurrenceScanRow = Prisma.CalendarEventGetPayload<{
 
 type NotificationTransaction = Pick<
   Prisma.TransactionClient,
-  "meetingEmailOutbox" | "notification" | "user"
+  "meeting" | "membership" | "meetingEmailOutbox" | "notification" | "user"
 >;
 
 interface CreateNotificationInput {
+  organizationId: string;
   body: string;
   dedupeKey: string;
   href: string;
@@ -103,7 +105,14 @@ export async function createNotification(
     throw new TypeError("Unsupported notification type.");
   }
 
+  // An invitation can name an external email. Only an active member may
+  // receive the corresponding in-app notification, push or reminder.
+  if (!(await activeMembership({ id: input.userId, organizationId: input.organizationId }, transaction))) {
+    return null;
+  }
+
   const data = {
+    organizationId: input.organizationId,
     body: truncateNotificationText(input.body, 500),
     dedupeKey: truncateNotificationText(input.dedupeKey, 255),
     href: normalizeNotificationHref(input.href),
@@ -144,9 +153,14 @@ export async function createMatchedUserMeetingNotifications(
     return 0;
   }
 
+  const { organizationId } = await transaction.meeting.findUniqueOrThrow({
+    select: { organizationId: true },
+    where: { id: meetingId },
+  });
   const recipients = await transaction.user.findMany({
     select: { id: true },
     where: {
+      memberships: { some: { deactivatedAt: null, organizationId } },
       OR: emails.map((email) => ({
         email: { equals: email, mode: "insensitive" as const },
       })),
@@ -164,6 +178,7 @@ export async function createMatchedUserMeetingNotifications(
   const created = await Promise.all(
     recipients.map((recipient) =>
       createNotification(transaction, {
+        organizationId,
         body,
         dedupeKey: notificationDedupeKey(type, meetingId, recipient.id),
         href,
@@ -222,6 +237,10 @@ export async function createParticipantJoinedNotification(
     recipient,
   }: ParticipantJoinedNotificationInput,
 ) {
+  const { organizationId } = await transaction.meeting.findUniqueOrThrow({
+    select: { organizationId: true },
+    where: { id: meetingId },
+  });
   const type = "meeting_participant_joined" as const;
   const isArabic = recipient.preferredLanguage === "ar";
   const copy = isArabic ? PARTICIPANT_JOINED_COPY.ar : PARTICIPANT_JOINED_COPY.en;
@@ -229,6 +248,7 @@ export async function createParticipantJoinedNotification(
   const participantCount = Math.max(1, participantNames.length);
 
   return createNotification(transaction, {
+    organizationId,
     body: copy.body(participantName, participantCount),
     // Per call session: a personal room is one reusable meeting row, so a key
     // on the meeting alone notified for its first session ever and never again.
@@ -258,6 +278,10 @@ export async function createAiNotesReadyNotification(
     organizer,
   }: AiNotesReadyNotificationInput,
 ) {
+  const { organizationId } = await transaction.meeting.findUniqueOrThrow({
+    select: { organizationId: true },
+    where: { id: meetingId },
+  });
   const type = "ai_notes_ready" as const;
   // Notes are regenerated whenever the transcript changes (people rejoin, the
   // call ends, the captions agent leaves), each as a new generation job. Tell
@@ -270,12 +294,14 @@ export async function createAiNotesReadyNotification(
     where: {
       createdAt: { gte: new Date(Date.now() - AI_NOTES_READY_SESSION_MS) },
       meta: { equals: meetingId, path: ["meetingId"] },
+      organizationId,
       type,
       userId: organizer.id,
     },
   });
   if (announced) return null;
   const notification = await createNotification(transaction, {
+    organizationId,
     body: "Your AI-generated meeting notes are ready to review.",
     dedupeKey: notificationDedupeKey(type, generationJobId, organizer.id),
     href: `/m/${meetingSlug}/notes`,
@@ -318,6 +344,7 @@ export async function createMentionNotifications(
   {
     actorId,
     actorName,
+    organizationId,
     messageId,
     roomId,
     targets,
@@ -325,6 +352,7 @@ export async function createMentionNotifications(
   }: {
     actorId: string;
     actorName: string;
+    organizationId: string;
     messageId: string;
     roomId: string;
     targets: Array<{ id: string }>;
@@ -339,6 +367,7 @@ export async function createMentionNotifications(
       .filter((target) => target.id !== actorId)
       .map((target) =>
         createNotification(transaction, {
+          organizationId,
           body,
           dedupeKey: notificationDedupeKey(type, messageId, target.id),
           href,
@@ -364,7 +393,7 @@ export async function createCallInviteNotificationsBestEffort({
   recipientIds,
   roomId,
 }: {
-  actor: { id: string; name: string };
+  actor: { id: string; name: string; organizationId: string };
   meeting: { href: string; id: string };
   mode: "audio" | "video";
   recipientIds: string[];
@@ -378,6 +407,7 @@ export async function createCallInviteNotificationsBestEffort({
       Promise.all(
         recipients.map((userId) =>
           createNotification(transaction, {
+            organizationId: actor.organizationId,
             body: mode === "audio" ? "Audio call. Tap to join." : "Video call. Tap to join.",
             dedupeKey: notificationDedupeKey(type, meeting.id, userId),
             href: meeting.href,
@@ -497,7 +527,7 @@ export async function createStartingSoonNotifications({
     const result = await prisma.$transaction(async (transaction) => {
       const meeting = await transaction.meeting.findFirst({
         include: {
-          invites: { select: { email: true } },
+          invites: { select: { email: true }, where: { status: "invited" } },
           organizer: {
             select: {
               email: true,
@@ -536,6 +566,7 @@ export async function createStartingSoonNotifications({
               id: true,
             },
             where: {
+              memberships: { some: { deactivatedAt: null, organizationId: meeting.organizationId } },
               OR: invitedEmails.map((email) => ({
                 email: { equals: email, mode: "insensitive" as const },
               })),
@@ -551,6 +582,7 @@ export async function createStartingSoonNotifications({
       for (const recipient of recipients.values()) {
         const type = "meeting_starting_soon" as const;
         const notification = await createNotification(transaction, {
+          organizationId: meeting.organizationId,
           body: "Your meeting starts within 15 minutes.",
           dedupeKey: notificationDedupeKey(type, meeting.id, recipient.id),
           href: `/m/${meeting.slug}`,
@@ -684,6 +716,7 @@ export async function createStartingSoonNotifications({
               id: true,
             },
             where: {
+              memberships: { some: { deactivatedAt: null, organizationId: event.organizationId } },
               OR: [
                 ...(attendeeUserIds.length ? [{ id: { in: attendeeUserIds } }] : []),
                 ...attendeeEmails.map((email) => ({
@@ -705,6 +738,7 @@ export async function createStartingSoonNotifications({
         for (const recipient of recipients.values()) {
           const type = "meeting_starting_soon" as const;
           const notification = await createNotification(transaction, {
+            organizationId: event.organizationId,
             body: "Your calendar event starts within 15 minutes.",
             dedupeKey: notificationDedupeKey(type, occurrenceKey, recipient.id),
             href: "/calendar",
@@ -793,7 +827,7 @@ export function decodeNotificationCursor(value: string | null): NotificationCurs
 }
 
 export async function listNotificationsForUser(
-  userId: string,
+  { id: userId, organizationId }: WorkspaceActor,
   {
     cursor,
     limit = 20,
@@ -819,6 +853,7 @@ export async function listNotificationsForUser(
       take: pageSize + 1,
       where: {
         userId,
+        organizationId,
         ...(cursor
           ? {
               OR: [
@@ -829,7 +864,7 @@ export async function listNotificationsForUser(
           : {}),
       },
     }),
-    prisma.notification.count({ where: { readAt: null, userId } }),
+    prisma.notification.count({ where: { readAt: null, organizationId, userId } }),
   ]);
   const hasMore = rows.length > pageSize;
   const notifications = hasMore ? rows.slice(0, pageSize) : rows;
@@ -846,7 +881,7 @@ export async function listNotificationsForUser(
   const actors = actorIds.length
     ? await prisma.user.findMany({
         select: { id: true, image: true, name: true },
-        where: { id: { in: actorIds } },
+        where: { id: { in: actorIds }, memberships: { some: { deactivatedAt: null, organizationId } } },
       })
     : [];
   const actorById = new Map(actors.map((actor) => [actor.id, actor]));
@@ -867,23 +902,23 @@ export async function listNotificationsForUser(
 }
 
 /**
- * Removes the caller's own notification rows. Scoped to `userId` so a request
- * can never clear another member's ledger.
+ * Removes only the caller's notifications in the current workspace.
  */
-export async function clearNotificationsForUser(userId: string) {
-  const result = await prisma.notification.deleteMany({ where: { userId } });
+export async function clearNotificationsForUser({ id: userId, organizationId }: WorkspaceActor) {
+  const result = await prisma.notification.deleteMany({ where: { organizationId, userId } });
 
   return result.count;
 }
 
 export async function markNotificationsRead(
-  userId: string,
+  { id: userId, organizationId }: WorkspaceActor,
   input: { all: true } | { ids: string[] },
 ) {
   const result = await prisma.notification.updateMany({
     data: { readAt: new Date() },
     where: {
       readAt: null,
+      organizationId,
       userId,
       ...("ids" in input ? { id: { in: input.ids } } : {}),
     },

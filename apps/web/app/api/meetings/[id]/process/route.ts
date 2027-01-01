@@ -31,7 +31,7 @@ type ProcessRouteContext = {
 async function authorize() {
   const user = await getCurrentUser();
 
-  if (!user) {
+  if (!user || user.sessionScope !== "full") {
     return null;
   }
 
@@ -69,7 +69,7 @@ function meetingWhereForAuth(auth: AuthorizedRequest, meetingId: string) {
 }
 
 function meetingWhereForMutation(auth: AuthorizedRequest, meetingId: string) {
-  return { id: meetingId, organizerId: auth.user.id };
+  return { id: meetingId, organizationId: auth.user.organizationId, organizerId: auth.user.id };
 }
 
 async function readMeetingAiState(meetingId: string, auth: AuthorizedRequest) {
@@ -159,18 +159,6 @@ async function failLegacyWorkerPending(meetingId: string, error: string) {
   });
 }
 
-async function forbiddenOrNotFound(meetingId: string) {
-  const meeting = await prisma.meeting.findUnique({
-    select: { id: true },
-    where: { id: meetingId },
-  });
-
-  return NextResponse.json(
-    { error: meeting ? "Forbidden" : "Meeting not found" },
-    { status: meeting ? 403 : 404 },
-  );
-}
-
 export async function GET(request: Request, context: ProcessRouteContext) {
   void request;
   const auth = await authorize();
@@ -183,7 +171,7 @@ export async function GET(request: Request, context: ProcessRouteContext) {
   const state = await readMeetingAiState(id, auth);
 
   if (!state) {
-    return forbiddenOrNotFound(id);
+    return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
   }
 
   return NextResponse.json(state);
@@ -227,7 +215,7 @@ export async function POST(request: Request, context: ProcessRouteContext) {
     });
 
     if (!meeting) {
-      return forbiddenOrNotFound(id);
+      return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
     }
 
     if (notesTemplate) {
@@ -339,7 +327,7 @@ export async function PATCH(request: Request, context: ProcessRouteContext) {
   });
 
   if (!meeting) {
-    return forbiddenOrNotFound(id);
+    return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
   }
 
   try {

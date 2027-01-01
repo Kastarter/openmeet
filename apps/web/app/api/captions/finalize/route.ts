@@ -403,7 +403,7 @@ export async function POST(request: Request) {
   }
 
   const meetingIdentity = await prisma.meeting.findUnique({
-    select: { id: true, slug: true },
+    select: { id: true, organizationId: true, slug: true },
     where: { slug: payload.room },
   });
 
@@ -447,7 +447,11 @@ export async function POST(request: Request) {
       const publisher = publisherConditions.length
         ? await transaction.user.findFirst({
             select: { email: true, id: true },
-            where: { OR: publisherConditions },
+            where: {
+              deactivatedAt: null,
+              memberships: { some: { deactivatedAt: null, organizationId: meetingIdentity.organizationId } },
+              OR: publisherConditions,
+            },
           })
         : null;
 

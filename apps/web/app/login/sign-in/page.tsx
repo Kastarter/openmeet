@@ -3,11 +3,12 @@ import { AuthPageLayout, Separator } from "@openmeet/ui";
 import { HelpCircle } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { EmailSignIn } from "../email-sign-in";
 import { LoginForm } from "../login-form";
 import { IdentityLoginOptions } from "../identity-login-options";
 import { ConnectLogo } from "@/components/connect/connect-logo";
-import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser } from "@/lib/auth";
-import { getEntraConfig, isDevLoginEnabled } from "@/lib/identity-config";
+import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser, meetingSlugFromPath } from "@/lib/auth";
+import { getEntraConfig, isDevLoginEnabled, isEmailOtpEnabled, isMultiTenant } from "@/lib/identity-config";
 import { hasValidInviteForNext } from "@/lib/invite-access";
 import { safeRedirectPath } from "@/lib/redirects";
 
@@ -28,6 +29,8 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
   const nextPath = safeRedirectPath(params.next);
   const nextQuery = `?next=${encodeURIComponent(nextPath)}`;
   const showEntra = getEntraConfig() !== null;
+  const cloud = isMultiTenant();
+  const emailOtp = isEmailOtpEnabled();
   const showDevLogin = isDevLoginEnabled();
   const identityErrorCode = Array.isArray(params.error)
     ? params.error[0]
@@ -49,12 +52,9 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
       // room. For its own room, go there. For anything else (dashboard, other
       // rooms, notes) DO NOT redirect — show the login form so they can enter
       // the access code to upgrade, avoiding a bounce loop with the blocked route.
-      const targetSlug = nextPath.match(/^\/m\/([^/?]+)/)?.[1];
+      const targetSlug = meetingSlugFromPath(nextPath);
 
-      if (
-        targetSlug !== undefined &&
-        decodeURIComponent(targetSlug) === user.invitedMeetingSlug
-      ) {
+      if (targetSlug && targetSlug === user.invitedMeetingSlug) {
         redirect(nextPath);
       }
       // else: fall through and render the login form (upgrade path).
@@ -67,7 +67,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
   // A valid invite token in the next= URL pre-authorizes the invitee past the
   // team access code (they still enter a name). Strangers with no invite still
   // need the code.
-  const invited = await hasValidInviteForNext(nextPath);
+  const invited = !cloud && await hasValidInviteForNext(nextPath);
   const requireAccessCode =
     Boolean(process.env.OPENMEET_ACCESS_CODE?.trim()) && !invited;
 
@@ -81,7 +81,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         </div>
       }
       title="Sign in to OpenMeet"
-      description="Continue with your work account, or join a meeting with your name."
+      description={cloud ? "Use your work account to open your teams." : "Continue with your work account, or join a meeting with your name."}
     >
       <div className="flex flex-col gap-3">
         <IdentityLoginOptions
@@ -90,16 +90,21 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
           showDevLogin={showDevLogin}
           showEntra={showEntra}
         />
-        {showEntra || showDevLogin ? (
+        {(showEntra || showDevLogin) && (!cloud || emailOtp) ? (
           <div className="flex items-center gap-4">
             <Separator className="flex-1" />
             <span className="shrink-0 text-md text-muted-foreground">or</span>
             <Separator className="flex-1" />
           </div>
         ) : null}
-        <LoginForm nextPath={nextPath} requireAccessCode={requireAccessCode} />
+        {emailOtp ? <EmailSignIn nextPath={nextPath} /> : null}
+        {!cloud ? <LoginForm nextPath={nextPath} requireAccessCode={requireAccessCode} /> : null}
+        {cloud && !showEntra && !showDevLogin && !emailOtp ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Sign-in is unavailable. Ask your administrator to configure email or Microsoft sign-in.
+          </p>
+        ) : null}
       </div>
-      {/* The guest form above is the guest path; no second "join as guest" link. */}
       <div className="mt-6 flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
         <HelpCircle className="size-4" />
         <Link

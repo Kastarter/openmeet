@@ -67,7 +67,8 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
               deactivatedAt: null,
               email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
               id: { not: user.id },
-              messagingIdentity: { rcUserId: { in: room.peerUserIds } },
+              memberships: { some: { organizationId: user.organizationId, deactivatedAt: null } },
+              messagingIdentities: { some: { organizationId: user.organizationId, rcUserId: { in: room.peerUserIds } } },
             },
           })
         : [];
@@ -120,6 +121,7 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
         prisma.$transaction(
           async (transaction) => {
             const createdMeeting = await createMeetingWithInvites(transaction, {
+              organizationId: user.organizationId,
               agenda: null,
               durationMinutes: DEFAULT_MEETING_DURATION_MINUTES,
               notesTemplate: prepared.notesTemplate,
@@ -165,7 +167,7 @@ export async function POST(request: Request, context: RoomCallRouteContext) {
 
     // The people called from a DM see "<caller> is calling you" (ledger + push).
     await createCallInviteNotificationsBestEffort({
-      actor: { id: user.id, name: user.name },
+      actor: user,
       meeting: { href: meetingPath, id: meeting.id },
       mode,
       recipientIds: peers.map((peer) => peer.id),

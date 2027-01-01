@@ -1,7 +1,9 @@
+import { callScopeWhere } from "@/lib/meeting-access";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { isPersonalRoomMeeting, personalRoomSessionKey } from "@/lib/meeting-lifecycle.mjs";
 import { createParticipantJoinedNotification } from "@/lib/notifications/service";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -113,8 +115,11 @@ export async function POST(
   const meeting = await prisma.meeting.findFirst({
     select: {
       callGeneration: true,
+      ...meetingPasscodeSelect,
+      organizerId: true,
       createdAt: true,
       id: true,
+      isPersonalRoom: true,
       organizer: { select: { personalRoomSlug: true } },
       slug: true,
       title: true,
@@ -123,10 +128,10 @@ export async function POST(
       cancelledAt: null,
       endedAt: null,
       id: meetingId,
-      slug: input.meetingSlug,
+      ...callScopeWhere(user, input.meetingSlug),
     },
   });
-  if (!meeting) {
+  if (!meeting || await needsMeetingPasscode(meeting, user)) {
     return jsonError("Meeting not found", 404);
   }
 

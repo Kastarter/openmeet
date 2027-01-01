@@ -13,7 +13,7 @@ export async function GET(_request: Request, { params }: AvatarRouteContext) {
   const viewer = await getCurrentUser();
   if (!viewer || viewer.sessionScope === "invite") return new Response(null, { status: 404 });
   const { rcUserId } = await params;
-  const target = await findVisibleAvatarByMessagingId(viewer.id, rcUserId.trim());
+  const target = await findVisibleAvatarByMessagingId(viewer, rcUserId.trim());
   // Agent bot users have no portal account; their avatar lives on the agent.
   const avatar = decodeAvatarDataUri(
     target?.avatarDataUri ??

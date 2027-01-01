@@ -11,7 +11,7 @@ import { prisma } from "@/lib/prisma";
  * items use the same organizer/invite ACL as the portal notes page.
  */
 export async function getMeetingNotesForUser(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   meetingId: string,
 ) {
   const meeting = await prisma.meeting.findFirst({

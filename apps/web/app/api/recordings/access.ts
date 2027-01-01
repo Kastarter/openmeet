@@ -14,7 +14,7 @@ import { visibleMeetingWhereForUser } from "@/lib/meeting-access";
 export function visibleRecordingWhere(
   user: Pick<
     CurrentUser,
-    "email" | "id" | "invitedMeetingSlug" | "sessionScope"
+    "email" | "id" | "organizationId" | "invitedMeetingSlug" | "sessionScope"
   >,
   recordingId: string,
 ): Prisma.RecordingWhereInput {
@@ -38,17 +38,17 @@ export function visibleRecordingWhere(
  * account sessions, even in the impossible case that the ids line up.
  */
 export function manageableRecordingWhere(
-  user: Pick<CurrentUser, "id" | "sessionScope">,
+  user: Pick<CurrentUser, "id" | "organizationId" | "sessionScope">,
   recordingId: string,
 ): Prisma.RecordingWhereInput {
-  if (user.sessionScope === "invite") {
+  if (!user.organizationId || user.sessionScope === "invite") {
     return { id: recordingId, meeting: { id: { in: [] } } };
   }
 
   return {
     deletedAt: null,
     id: recordingId,
-    meeting: { organizerId: user.id },
+    meeting: { organizationId: user.organizationId, organizerId: user.id },
   };
 }
 

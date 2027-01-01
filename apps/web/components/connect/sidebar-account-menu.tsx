@@ -50,6 +50,7 @@ type AppUser = {
   image: string | null;
   name: string;
   personalRoomSlug: string;
+  teamName?: string;
 };
 
 async function copyText(value: string) {
@@ -106,7 +107,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
         }
         className="border-0 bg-transparent p-0 hover:bg-transparent"
         compact={state === "collapsed"}
-        email={user.email}
+        email={user.teamName ?? user.email}
         name={user.name}
       />
       <NavAccountMenuContent align="end" side="right">

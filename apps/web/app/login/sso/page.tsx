@@ -6,7 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { IdentityLoginOptions } from "../identity-login-options";
 import { ConnectLogo } from "@/components/connect/connect-logo";
-import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser } from "@/lib/auth";
+import { DEACTIVATED_ACCOUNT_MESSAGE, getCurrentUser, meetingSlugFromPath } from "@/lib/auth";
 import { getEntraConfig } from "@/lib/identity-config";
 import { safeRedirectPath } from "@/lib/redirects";
 
@@ -44,12 +44,9 @@ export default async function SsoPage({ searchParams }: SsoPageProps) {
   // bouncing against the scoped route.
   if (user) {
     if (user.sessionScope === "invite") {
-      const targetSlug = nextPath.match(/^\/m\/([^/?]+)/)?.[1];
+      const targetSlug = meetingSlugFromPath(nextPath);
 
-      if (
-        targetSlug !== undefined &&
-        decodeURIComponent(targetSlug) === user.invitedMeetingSlug
-      ) {
+      if (targetSlug && targetSlug === user.invitedMeetingSlug) {
         redirect(nextPath);
       }
     } else {

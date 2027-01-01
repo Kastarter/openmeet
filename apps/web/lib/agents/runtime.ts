@@ -1,5 +1,8 @@
 import "server-only";
 
+import { isMultiTenant } from "@/lib/identity-config";
+import { activeMembership } from "@/lib/workspaces/membership";
+
 import type { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { z } from "zod";
 import {
@@ -74,10 +77,10 @@ export type RuntimeAgent = NonNullable<
   Awaited<ReturnType<typeof loadRuntimeAgent>>
 >;
 
-export function loadRuntimeAgent(agentId: string) {
+export function loadRuntimeAgent(agentId: string, organizationId: string) {
   return prisma.agent.findFirst({
     select: RUNTIME_AGENT_SELECT,
-    where: { archivedAt: null, id: agentId },
+    where: { archivedAt: null, id: agentId, organizationId },
   });
 }
 
@@ -205,20 +208,27 @@ async function principalFor(
   invoker: AgentInvoker,
   scopes: string[],
 ): Promise<AgentPrincipal | "consent_required" | null> {
-  if (!agent.oauthClientId) return null;
+  if (!agent.oauthClientId || agent.organizationId !== invoker.organizationId || !(await activeMembership(invoker))) return null;
   const isCreator = agent.createdById === invoker.id;
   const existing = await prisma.agentGrant.findUnique({
-    where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: invoker.id } },
+    where: { agentClientId_delegatedUserId_organizationId: {
+      agentClientId: agent.oauthClientId,
+      delegatedUserId: invoker.id,
+      organizationId: invoker.organizationId,
+    } },
   });
   let grant = existing;
-  if (!isCreator) {
-    if (!grant || grant.revokedAt || grant.organizationId !== invoker.organizationId) return "consent_required";
-    if (scopes.some((scope) => !grant!.scopes.includes(scope))) return "consent_required";
+  if (existing && (existing.revokedAt || existing.cloudConsent !== isMultiTenant())) {
+    return "consent_required";
+  }
+  if (!isCreator && (!existing || scopes.some((scope) => !existing.scopes.includes(scope)))) {
+    return "consent_required";
   }
   if (!grant) {
     grant = await prisma.agentGrant.create({
       data: {
         agentClientId: agent.oauthClientId,
+        cloudConsent: isMultiTenant(),
         delegatedUserId: invoker.id,
         organizationId: invoker.organizationId,
         scopes,
@@ -227,7 +237,7 @@ async function principalFor(
   } else if (!grant.revokedAt && [...grant.scopes].sort().join(" ") !== scopes.join(" ")) {
     grant = await prisma.agentGrant.update({ data: { scopes }, where: { id: grant.id } });
   }
-  const client = await prisma.agentOAuthClient.findUnique({ select: { clientId: true, revokedAt: true }, where: { id: agent.oauthClientId } });
+  const client = await prisma.agentOAuthClient.findUnique({ select: { clientId: true, revokedAt: true }, where: { id: agent.oauthClientId, organizationId: invoker.organizationId } });
   if (!client || client.revokedAt) return null;
   const user = await prisma.user.findUnique({ select: { defaultNotesTemplate: true }, where: { id: invoker.id } });
   return {

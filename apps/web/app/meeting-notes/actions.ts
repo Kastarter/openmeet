@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth";
 import { projectMeetingNoteSearchDocumentBestEffort } from "@/lib/search/projection";
@@ -25,9 +26,9 @@ export async function saveMeetingNoteAction(input: SaveMeetingNoteInput) {
     throw new Error("Notes are too long to save.");
   }
 
-  const meeting = await prisma.meeting.findUnique({
+  const meeting = await prisma.meeting.findFirst({
     select: { id: true },
-    where: { id: meetingId },
+    where: visibleMeetingByIdWhere(user, meetingId),
   });
 
   if (!meeting) {

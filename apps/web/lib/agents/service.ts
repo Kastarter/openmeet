@@ -1,5 +1,8 @@
 import "server-only";
 
+import { isMultiTenant } from "@/lib/identity-config";
+import { activeMembership } from "@/lib/workspaces/membership";
+
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { issueAgentClientId, issueAgentSecret, hashAgentSecret } from "@/lib/agent-gateway/crypto";
@@ -61,16 +64,12 @@ const AGENT_INCLUDE = {
 
 type AgentRow = NonNullable<Awaited<ReturnType<typeof findAgentRow>>>;
 
-function findAgentRow(id: string) {
-  return prisma.agent.findFirst({ include: AGENT_INCLUDE, where: { archivedAt: null, id } });
+function findAgentRow(id: string, organizationId: string) {
+  return prisma.agent.findFirst({ include: AGENT_INCLUDE, where: { archivedAt: null, id, organizationId } });
 }
 
 async function actorMembership(actor: AgentActor) {
-  const membership = await prisma.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { organizationId: true, role: true },
-    where: { userId: actor.id },
-  });
+  const membership = await activeMembership(actor);
   if (!membership) {
     throw new MessagingError("Agents need an organization membership.", 403, "membership_required");
   }
@@ -96,7 +95,7 @@ function canUse(agent: { createdById: string | null; status: string; visibility:
 
 async function requireAgent(actor: AgentActor, id: string, { edit = false, moderate = false } = {}) {
   const membership = await actorMembership(actor);
-  const agent = await findAgentRow(id);
+  const agent = await findAgentRow(id, actor.organizationId);
   if (
     !agent ||
     agent.organizationId !== membership.organizationId ||
@@ -146,7 +145,7 @@ function hostOf(url: string) {
   }
 }
 
-type GrantRow = { revokedAt: Date | null; scopes: string[] } | null;
+type GrantRow = { cloudConsent: boolean; revokedAt: Date | null; scopes: string[] } | null;
 
 function accessFor(agent: AgentRow, actor: AgentActor, grant: GrantRow): AgentAccessDto {
   const dataTools = agent.kind === "nocode"
@@ -154,7 +153,8 @@ function accessFor(agent: AgentRow, actor: AgentActor, grant: GrantRow): AgentAc
     : [];
   const scopes = agent.kind === "nocode" ? agentScopesFor(agent.tools) : [];
   let state: AgentAccessDto["state"];
-  if (agent.createdById === actor.id) state = "creator";
+  if (grant && (grant.revokedAt || grant.cloudConsent !== isMultiTenant())) state = "needed";
+  else if (agent.createdById === actor.id) state = "creator";
   else if (!scopes.length) state = "not_needed";
   else if (!grant || grant.revokedAt) state = "needed";
   else state = scopes.every((scope) => grant.scopes.includes(scope)) ? "allowed" : "update_needed";
@@ -386,8 +386,12 @@ export async function listAgentBots(actor: AgentActor) {
 function findGrant(agent: { oauthClientId: string | null }, actor: AgentActor) {
   if (!agent.oauthClientId) return Promise.resolve(null);
   return prisma.agentGrant.findUnique({
-    select: { revokedAt: true, scopes: true },
-    where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id } },
+    select: { cloudConsent: true, revokedAt: true, scopes: true },
+    where: { agentClientId_delegatedUserId_organizationId: {
+      agentClientId: agent.oauthClientId,
+      delegatedUserId: actor.id,
+      organizationId: actor.organizationId,
+    } },
   });
 }
 
@@ -410,9 +414,13 @@ export async function allowAgentAccess(actor: AgentActor, id: string) {
   }
   const scopes = agentScopesFor(agent.tools);
   await prisma.agentGrant.upsert({
-    create: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, organizationId: membership.organizationId, scopes },
-    update: { organizationId: membership.organizationId, revokedAt: null, scopes },
-    where: { agentClientId_delegatedUserId: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id } },
+    create: { agentClientId: agent.oauthClientId, cloudConsent: isMultiTenant(), delegatedUserId: actor.id, organizationId: membership.organizationId, scopes },
+    update: { cloudConsent: isMultiTenant(), revokedAt: null, scopes },
+    where: { agentClientId_delegatedUserId_organizationId: {
+      agentClientId: agent.oauthClientId,
+      delegatedUserId: actor.id,
+      organizationId: actor.organizationId,
+    } },
   });
   return getAgentDetail(actor, id);
 }
@@ -424,11 +432,11 @@ export async function revokeAgentAccess(actor: AgentActor, id: string) {
     await prisma.$transaction([
       prisma.agentGrant.updateMany({
         data: { revokedAt: now },
-        where: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, revokedAt: null },
+        where: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, organizationId: actor.organizationId, revokedAt: null },
       }),
       prisma.agentAccessToken.updateMany({
         data: { revokedAt: now },
-        where: { grant: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id }, revokedAt: null },
+        where: { grant: { agentClientId: agent.oauthClientId, delegatedUserId: actor.id, organizationId: actor.organizationId }, revokedAt: null },
       }),
     ]);
   }
@@ -455,6 +463,7 @@ export async function createAgent(actor: AgentActor, raw: unknown) {
         clientId: issueAgentClientId(),
         clientSecretHash: hashAgentSecret(clientSecret),
         createdById: actor.id,
+        organizationId: actor.organizationId,
         name: `Agent: ${input.name}`,
         redirectUris: [],
       },
@@ -479,6 +488,7 @@ export async function createAgent(actor: AgentActor, raw: unknown) {
       await tx.agentGrant.create({
         data: {
           agentClientId: client.id,
+          cloudConsent: isMultiTenant(),
           delegatedUserId: actor.id,
           organizationId: membership.organizationId,
           scopes: [...REGISTERED_AGENT_SCOPES, ...(input.webhookScopes ?? [])],
@@ -585,7 +595,18 @@ export async function rotateAgentCredentials(actor: AgentActor, id: string) {
   const clientSecret = issueAgentSecret("cs");
   const signingSecret = issueAgentSecret("whsec");
   await prisma.$transaction([
-    prisma.agentOAuthClient.update({ data: { clientSecretHash: hashAgentSecret(clientSecret) }, where: { id: agent.oauthClientId } }),
+    prisma.agentOAuthClient.update({
+      data: { clientSecretHash: hashAgentSecret(clientSecret) },
+      where: { id: agent.oauthClientId, organizationId: actor.organizationId },
+    }),
+    // Only the creator may rotate. A mode change also needs new credentials.
+    prisma.agentGrant.updateMany({
+      data: { cloudConsent: isMultiTenant() },
+      where: {
+        agentClientId: agent.oauthClientId, delegatedUserId: actor.id,
+        organizationId: actor.organizationId, revokedAt: null,
+      },
+    }),
     prisma.agentAccessToken.updateMany({
       data: { revokedAt: new Date() },
       where: { grant: { agentClientId: agent.oauthClientId }, revokedAt: null },
@@ -773,7 +794,7 @@ export async function testAgent(actor: AgentActor, id: string, raw: unknown) {
   const { agent, membership } = await requireAgent(actor, id, { edit: true });
   if (agent.kind !== "nocode") throw new MessagingError("Test chat is for no-code agents.", 400, "invalid_arguments");
   await enforceRateLimit({ limit: 20, scope: "agent-test", userId: actor.id, windowMs: 60_000 });
-  const runtimeAgent = await loadRuntimeAgent(agent.id);
+  const runtimeAgent = await loadRuntimeAgent(agent.id, actor.organizationId);
   if (!runtimeAgent) throw messagingNotFound("Agent not found.");
   const latest = input.messages.at(-1)!;
   if (latest.role !== "user") throw new MessagingError("The last message must be yours.", 400, "invalid_arguments");

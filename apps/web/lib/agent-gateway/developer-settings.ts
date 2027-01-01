@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { AgentConnectionsPanelProps } from "@/components/settings/agent-connections-panel";
-import type { CurrentUser } from "@/lib/auth";
+import type { WorkspaceUser } from "@/lib/auth";
 import { isPersonalTokenClient } from "@/lib/agent-gateway/personal-tokens";
 import { getAgentToolCatalog } from "@/lib/agent-gateway/tools";
 import { getAgentGatewayUrls, getRequestAgentOrigin } from "@/lib/agent-gateway/urls";
@@ -18,7 +18,7 @@ function formatDate(value: Date | null | undefined, timeZone: string) {
  * trusted origin (or BETTER_AUTH_URL), the tool catalog, and the OAuth apps
  * the person approved. Workspace agents' own grants are managed on /agents.
  */
-export async function getAgentDeveloperSettings(user: CurrentUser): Promise<AgentConnectionsPanelProps> {
+export async function getAgentDeveloperSettings(user: WorkspaceUser): Promise<AgentConnectionsPanelProps> {
   const origin = await getRequestAgentOrigin();
   const [grants, profile] = await Promise.all([
     prisma.agentGrant.findMany({

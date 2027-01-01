@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default async function NotesPage() {
   const user = await requireCurrentUser();
-  const meetings = await getNotesMeetingSummariesForUser(user.id);
+  const meetings = await getNotesMeetingSummariesForUser(user);
 
   return <NotesShell meetings={meetings} />;
 }

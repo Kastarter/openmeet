@@ -2135,11 +2135,14 @@ export class RocketChatClient {
 
   async listPublicChannels(
     credentials: RocketChatCredentials,
-    options: { count?: number; offset?: number; query?: string } = {},
+    options: { count?: number; namePrefix?: string; offset?: number; query?: string } = {},
   ): Promise<RocketChatPublicChannelPage> {
     const count = Math.min(Math.max(options.count ?? 100, 1), 100);
     const offset = Math.max(options.offset ?? 0, 0);
     const search = options.query?.trim();
+    const pattern = options.namePrefix
+      ? `^${escapeRegex(options.namePrefix)}.*${escapeRegex(search ?? "")}`
+      : search && escapeRegex(search);
     const response = await this.request<{
       channels?: RcRoomShape[];
       count?: number;
@@ -2151,10 +2154,10 @@ export class RocketChatClient {
       query: {
         count,
         offset,
-        ...(search
+        ...(pattern
           ? {
               query: JSON.stringify({
-                name: { $options: "i", $regex: escapeRegex(search) },
+                name: { $options: "i", $regex: pattern },
               }),
             }
           : {}),

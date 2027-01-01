@@ -5,7 +5,7 @@ import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConnectLogo } from "@/components/connect/connect-logo";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, meetingSlugFromPath } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/redirects";
 
 interface LoginPageProps {
@@ -47,12 +47,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       // room. For its own room, go there. For anything else (dashboard, other
       // rooms, notes) DO NOT redirect — show the chooser so they can enter the
       // access code to upgrade, avoiding a bounce loop with the blocked route.
-      const targetSlug = nextPath.match(/^\/m\/([^/?]+)/)?.[1];
+      const targetSlug = meetingSlugFromPath(nextPath);
 
-      if (
-        targetSlug !== undefined &&
-        decodeURIComponent(targetSlug) === user.invitedMeetingSlug
-      ) {
+      if (targetSlug && targetSlug === user.invitedMeetingSlug) {
         redirect(nextPath);
       }
       // else: fall through and render the chooser (upgrade path).

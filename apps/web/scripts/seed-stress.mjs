@@ -259,8 +259,8 @@ async function cleanup(db) {
   const users = await db.query(`SELECT id FROM "User" WHERE email = ANY($1)`, [STRESS_EMAILS]);
   const ids = users.rows.map((row) => row.id);
   if (ids.length) {
-    const meetings = await db.query(`DELETE FROM "Meeting" WHERE "organizerId" = ANY($1)`, [ids]);
     const events = await db.query(`DELETE FROM "CalendarEvent" WHERE "ownerId" = ANY($1)`, [ids]);
+    const meetings = await db.query(`DELETE FROM "Meeting" WHERE "organizerId" = ANY($1)`, [ids]);
     await db.query(`DELETE FROM "User" WHERE id = ANY($1)`, [ids]);
     log(`Postgres: removed ${ids.length} people, ${meetings.rowCount} meetings, ${events.rowCount} calendar events (notifications and sessions cascade)`);
   }
@@ -374,8 +374,8 @@ async function seedNotifications(db, userId, roomId) {
     const type = types[i % types.length];
     const createdAt = new Date(Date.now() - i * 47 * 60_000);
     await db.query(
-      `INSERT INTO "Notification" (id, "userId", type, title, body, href, "readAt", "createdAt", "dedupeKey")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT ("dedupeKey") DO NOTHING`,
+      `INSERT INTO "Notification" (id, "userId", type, title, body, href, "readAt", "createdAt", "dedupeKey", "organizationId")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT ("dedupeKey") DO NOTHING`,
       [
         cuidLike(),
         userId,
@@ -386,6 +386,7 @@ async function seedNotifications(db, userId, roomId) {
         i % 3 === 0 ? null : createdAt,
         createdAt,
         `stress:${i}`,
+        ORGANIZATION_ID,
       ],
     );
   }

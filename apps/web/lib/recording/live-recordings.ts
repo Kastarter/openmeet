@@ -18,6 +18,8 @@ import {
   type EgressInfo,
 } from "livekit-server-sdk";
 import { Prisma } from "@/generated/prisma/client";
+import type { CurrentUser } from "@/lib/auth";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { getLiveKitConfig, liveKitRoomNameForSlug } from "@/lib/livekit";
 import { enqueueRecordingReadyEmailOutboxJob } from "@/lib/meeting-email-outbox";
 import { prisma } from "@/lib/prisma";
@@ -89,34 +91,13 @@ const LIVE_WHERE = {
   status: "recording",
 } satisfies Prisma.RecordingWhereInput;
 
-/**
- * The organization a meeting belongs to: its organizer's first membership
- * (the same rule meeting invites use).
- */
-async function meetingOrganization(meetingId: string) {
+/** Recording policy belongs to the meeting, independently of its host's other teams. */
+export async function isRecordingAllowedForMeeting(meetingId: string) {
   const meeting = await prisma.meeting.findUnique({
-    select: {
-      organizer: {
-        select: {
-          memberships: {
-            orderBy: { createdAt: "asc" },
-            select: { organization: { select: { id: true, recordingAllowed: true } } },
-            take: 1,
-          },
-        },
-      },
-    },
+    select: { organization: { select: { recordingAllowed: true } } },
     where: { id: meetingId },
   });
-  return meeting?.organizer.memberships[0]?.organization ?? null;
-}
-
-/**
- * The org admin "Allow recording" switch for this meeting's organization.
- * A meeting with no organization keeps the default: allowed.
- */
-export async function isRecordingAllowedForMeeting(meetingId: string) {
-  return (await meetingOrganization(meetingId))?.recordingAllowed ?? true;
+  return meeting?.organization.recordingAllowed ?? false;
 }
 
 /**
@@ -131,13 +112,11 @@ export async function stopOrganizationRecordings(organizationId: string) {
     take: 200,
     where: {
       ...LIVE_WHERE,
-      meeting: { organizer: { memberships: { some: { organizationId } } } },
+      meeting: { organizationId },
     },
   });
   const stopped: Array<{ finalize: (() => Promise<unknown>) | null; id: string }> = [];
   for (const row of live) {
-    // Only meetings that belong to this organization by the first-membership rule.
-    if ((await meetingOrganization(row.meetingId))?.id !== organizationId) continue;
     const result = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
     if (result) stopped.push({ finalize: result.finalize, id: result.id });
   }
@@ -357,7 +336,8 @@ export async function appendRecordingPart(input: {
   data: Uint8Array;
   recordingId: string;
   sequence: number;
-  userId: string;
+  meetingId: string;
+  user: CurrentUser;
 }) {
   const row = await prisma.recording.findFirst({
     select: {
@@ -371,7 +351,8 @@ export async function appendRecordingPart(input: {
       deletedAt: null,
       id: input.recordingId,
       source: "browser",
-      startedById: input.userId,
+      meeting: participantMeetingByIdWhere(input.user, input.meetingId),
+      startedById: input.user.id,
     },
   });
 

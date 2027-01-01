@@ -4,7 +4,7 @@ import {
   actionItemBelongsToUser,
   getVisibleActionItemsForUser,
 } from "@/lib/action-items";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser, WorkspaceUser } from "@/lib/auth";
 import type { CalendarDirectoryUser } from "@/lib/calendar/types";
 import type { MeetingRsvpStatus } from "@/lib/meeting-rsvp";
 import { displayMentionText } from "@/lib/messaging/system-names";
@@ -57,7 +57,7 @@ interface HomeActionFeedInput {
   directory: CalendarDirectoryUser[];
   latestReadyNotes: LatestReadyNotesSummary | null;
   meetingGroups: MeetingSummaryGroups;
-  user: Pick<CurrentUser, "email" | "id" | "name">;
+  user: Pick<WorkspaceUser, "email" | "id" | "name" | "organizationId">;
 }
 
 function isNameUniqueInDirectory(
@@ -247,6 +247,7 @@ export async function getHomeActionFeedForUser({
         title: true,
       },
       where: {
+        organizationId: user.organizationId,
         cancelledAt: null,
         endedAt: null,
         scheduledAt: { gte: now },
@@ -278,6 +279,7 @@ export async function getHomeActionFeedForUser({
       where: {
         email: user.email,
         meeting: {
+          organizationId: user.organizationId,
           cancelledAt: null,
           endedAt: null,
           scheduledAt: { gt: now },
@@ -304,7 +306,7 @@ export async function getHomeActionFeedForUser({
         status: "uploaded",
       },
     }),
-    listNotificationsForUser(user.id, { cursor: null, limit: ACTION_FEED_LIMIT }),
+    listNotificationsForUser(user, { cursor: null, limit: ACTION_FEED_LIMIT }),
   ]);
   const cards: HomeActionFeedCard[] = [];
   const allowDisplayName = isNameUniqueInDirectory(directory, user);
@@ -429,7 +431,7 @@ export async function getHomeActionFeedForUser({
       actions: [{ href: notification.href, label: "Open" }],
       body:
         notification.type === "mention" && notification.body.includes("@")
-          ? await displayMentionText(notification.body)
+          ? await displayMentionText(user.organizationId, notification.body)
           : notification.body,
       id: `notification:${notification.id}`,
       kind: "notification",

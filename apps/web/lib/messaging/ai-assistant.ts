@@ -794,6 +794,7 @@ async function runDefaultAssistantTool(
         recipients: input.recipients,
         subject: input.subject,
         title: input.title,
+        organizationId: user.organizationId,
         userId: user.id,
       });
       artifacts.draftIds.push(draft.id);
@@ -801,7 +802,7 @@ async function runDefaultAssistantTool(
     }
     case "get_draft": {
       const input = getDraftInputSchema.parse(rawInput);
-      return { draft: describeDraft(await requireAiDraftForUser(user.id, input.draftId)) };
+      return { draft: describeDraft(await requireAiDraftForUser(user, input.draftId)) };
     }
     case "list_drafts": {
       const input = listDraftsInputSchema.parse(rawInput);
@@ -809,18 +810,19 @@ async function runDefaultAssistantTool(
         kind: input.kind,
         limit: input.limit,
         status: input.status,
+        organizationId: user.organizationId,
         userId: user.id,
       });
       return { drafts: drafts.map(describeDraft), total: drafts.length };
     }
     case "discard_draft": {
       const input = discardDraftInputSchema.parse(rawInput);
-      const draft = await discardAiDraft(user.id, input.draftId);
+      const draft = await discardAiDraft(user, input.draftId);
       return { discarded: true, draft: describeDraft(draft) };
     }
     case "suggest_meeting_slots": {
       const input = suggestMeetingSlotsInputSchema.parse(rawInput);
-      const result = await suggestCommonSlots(user.id, {
+      const result = await suggestCommonSlots(user.id, user.organizationId, {
         attendeeEmails: input.attendeeEmails,
         durationMinutes: input.durationMinutes,
         optionalAttendeeEmails: [],
@@ -866,7 +868,7 @@ async function runDefaultAssistantTool(
     case "propose_email": {
       const input = proposeEmailInputSchema.parse(rawInput);
       const draft = input.draftId
-        ? await requireAiDraftForUser(user.id, input.draftId)
+        ? await requireAiDraftForUser(user, input.draftId)
         : null;
       const subject = draft?.subject ?? input.subject ?? "";
       const recipients = draft?.recipients.length
@@ -937,6 +939,7 @@ async function runDefaultAssistantTool(
         excludeConversationId: conversation?.id,
         limit: input.limit,
         query: input.query,
+        organizationId: user.organizationId,
         userId: user.id,
       });
       return {
@@ -956,6 +959,7 @@ async function runDefaultAssistantTool(
       const gists = await summarizeOtherAiConversations({
         currentConversationId: conversation?.id,
         limit: input.limit,
+        organizationId: user.organizationId,
         userId: user.id,
       });
       return {
@@ -993,7 +997,7 @@ async function runDefaultAssistantTool(
     }
     case "list_meetings": {
       const input = listMeetingsInputSchema.parse(rawInput);
-      const summaries = await getMeetingSummariesForUser(user.id);
+      const summaries = await getMeetingSummariesForUser(user);
       const source =
         input.range === "past"
           ? summaries.pastMeetings

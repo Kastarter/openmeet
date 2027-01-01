@@ -4,12 +4,12 @@ import { randomBytes } from "node:crypto";
 import { getSessionCookie } from "better-auth/cookies";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/better-auth";
 import { recordAccessCodeIdentity } from "@/lib/agent-gateway/eligibility";
-import { ensureDefaultMembership } from "@/lib/identity";
-import { BETTER_AUTH_COOKIE_PREFIX } from "@/lib/identity-config";
+import { DEFAULT_ORGANIZATION_ID, ensureDefaultMembership } from "@/lib/identity";
+import { activeMembership, sessionMembership } from "@/lib/workspaces/membership";
+import { BETTER_AUTH_COOKIE_PREFIX, isMultiTenant } from "@/lib/identity-config";
 import { invitedMeetingAccessForNext } from "@/lib/invite-access";
 import { GUEST_EMAIL_SUFFIX, isGuestIdentityEmail } from "@/lib/guest-identity";
 import { safeRedirectPath } from "@/lib/redirects";
@@ -28,7 +28,7 @@ import {
   verifySessionToken,
 } from "@/lib/session";
 
-export interface CurrentUser {
+interface AccountProfile {
   aiNotesDefaultEnabled: boolean;
   defaultNotesTemplate: string;
   email: string;
@@ -39,16 +39,29 @@ export interface CurrentUser {
   personalRoomSlug: string;
   preferredLanguage: string;
   recordingDefaultEnabled: boolean;
+}
+
+export type WorkspaceUser = AccountProfile & {
+  organizationId: string;
+  sessionScope: "full";
+  teamName?: string;
+  guest?: false;
+  invitedMeetingSlug?: never;
+  invitedMeetingInviteId?: never;
+};
+
+export type CurrentUser = WorkspaceUser | (AccountProfile & {
+  organizationId: null;
   // How this session was authenticated. An "invite" session may ONLY reach the
   // one meeting room named by invitedMeetingSlug — enforced by requireCurrentUser.
   // Guests who joined from a meeting link are always "invite" scoped to the
   // meeting they joined, whatever method minted their session.
-  sessionScope?: "full" | "invite";
+  sessionScope: "invite";
   invitedMeetingSlug?: string;
   invitedMeetingInviteId?: string;
   /** A link guest (generated guest identity), not an emailed invitee. */
   guest?: boolean;
-}
+});
 
 export interface LoginFormState {
   errors?: {
@@ -65,7 +78,6 @@ export const DEACTIVATED_ACCOUNT_MESSAGE =
   "This account has been deactivated. Contact your organization administrator to restore access.";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PERSONAL_ROOM_SLUG_ATTEMPTS = 10;
 
 function readString(formData: FormData, key: string) {
   const value = formData.get(key);
@@ -80,30 +92,6 @@ function buildGuestEmail() {
   return `guest-${randomBytes(16).toString("base64url")}${GUEST_EMAIL_SUFFIX}`;
 }
 
-function buildPersonalRoomSlug() {
-  return `personal-room-${randomBytes(16).toString("base64url")}`;
-}
-
-function isUniqueConstraintError(error: unknown) {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-}
-
-async function createUniquePersonalRoomSlug() {
-  for (let attempt = 0; attempt < PERSONAL_ROOM_SLUG_ATTEMPTS; attempt += 1) {
-    const personalRoomSlug = buildPersonalRoomSlug();
-    const existing = await prisma.user.findUnique({
-      select: { id: true },
-      where: { personalRoomSlug },
-    });
-
-    if (!existing) {
-      return personalRoomSlug;
-    }
-  }
-
-  throw new Error("Could not allocate a unique personal room slug.");
-}
-
 const currentUserSelect = {
   aiNotesDefaultEnabled: true,
   defaultNotesTemplate: true,
@@ -112,7 +100,6 @@ const currentUserSelect = {
   id: true,
   image: true,
   name: true,
-  personalRoomSlug: true,
   preferredLanguage: true,
   recordingDefaultEnabled: true,
 } as const;
@@ -140,100 +127,8 @@ export async function isUserDeactivatedByEmail(email: string) {
   return user?.deactivatedAt !== null && user?.deactivatedAt !== undefined;
 }
 
-async function ensurePersonalRoomSlug(
-  user: Omit<CurrentUser, "personalRoomSlug"> & {
-    deactivatedAt: Date | null;
-    personalRoomSlug: string | null;
-  },
-): Promise<CurrentUser | null> {
-  if (user.deactivatedAt) return null;
-
-  if (user.personalRoomSlug) {
-    return {
-      ...withoutDeactivationStatus(user),
-      personalRoomSlug: user.personalRoomSlug,
-    };
-  }
-
-  for (let attempt = 0; attempt < PERSONAL_ROOM_SLUG_ATTEMPTS; attempt += 1) {
-    const personalRoomSlug = await createUniquePersonalRoomSlug();
-
-    try {
-      const updatedUser = await prisma.user.update({
-        data: { personalRoomSlug },
-        select: currentUserStatusSelect,
-        where: { id: user.id },
-      });
-
-      if (updatedUser.deactivatedAt) return null;
-      return {
-        ...withoutDeactivationStatus(updatedUser),
-        personalRoomSlug,
-      };
-    } catch (error) {
-      if (!isUniqueConstraintError(error)) {
-        throw error;
-      }
-    }
-  }
-
-  throw new Error("Could not persist a unique personal room slug.");
-}
-
-async function upsertEmailUserWithPersonalRoomSlug({
-  email,
-  name,
-}: {
-  email: string;
-  name: string;
-}) {
-  for (let attempt = 0; attempt < PERSONAL_ROOM_SLUG_ATTEMPTS; attempt += 1) {
-    try {
-      return await prisma.user.upsert({
-        create: {
-          defaultNotesTemplate: DEFAULT_NOTES_TEMPLATE,
-          email,
-          name,
-          personalRoomSlug: await createUniquePersonalRoomSlug(),
-        },
-        select: currentUserStatusSelect,
-        update: { name },
-        where: { email },
-      });
-    } catch (error) {
-      if (!isUniqueConstraintError(error)) {
-        throw error;
-      }
-    }
-  }
-
-  throw new Error("Could not create or update the user session.");
-}
-
-async function createGuestUserWithPersonalRoomSlug(name: string) {
-  for (let attempt = 0; attempt < PERSONAL_ROOM_SLUG_ATTEMPTS; attempt += 1) {
-    try {
-      return await prisma.user.create({
-        data: {
-          defaultNotesTemplate: DEFAULT_NOTES_TEMPLATE,
-          email: buildGuestEmail(),
-          name,
-          personalRoomSlug: await createUniquePersonalRoomSlug(),
-        },
-        select: currentUserStatusSelect,
-      });
-    } catch (error) {
-      if (!isUniqueConstraintError(error)) {
-        throw error;
-      }
-    }
-  }
-
-  throw new Error("Could not create the guest user session.");
-}
-
 /** The meeting a join destination (`/join?meeting=`, `/m/<slug>`) is for. */
-function meetingSlugFromPath(path: string) {
+export function meetingSlugFromPath(path: string) {
   try {
     const url = new URL(path, "http://openmeet.local");
     const room = /^\/m\/([^/]+)\/?$/.exec(url.pathname);
@@ -254,6 +149,12 @@ export async function getSession() {
   return verifySessionToken(token);
 }
 
+/** Keep the backing session id separate from profiles sent to client components. */
+export async function getVerifiedSessionId(user: WorkspaceUser) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  return session?.user.emailVerified && session.user.id === user.id ? session.session.id : null;
+}
+
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const requestHeaders = await headers();
   const betterAuthToken = getSessionCookie(requestHeaders, {
@@ -272,22 +173,24 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       });
 
       if (betterAuthUser && !betterAuthUser.deactivatedAt) {
-        // ensureDefaultMembership does 2 upserts on every request; only needed
-        // once per user. Skip it when the user already has a personal room slug
-        // (a reliable "already provisioned" marker set at first sign-in).
-        if (!betterAuthUser.personalRoomSlug) {
-          await ensureDefaultMembership(betterAuthUser.id);
-        }
-        const normalized = await ensurePersonalRoomSlug(betterAuthUser);
-        if (!normalized) return null;
+        const normalized = withoutDeactivationStatus(betterAuthUser);
+        if (isGuestIdentityEmail(normalized.email)) return null;
+        if (isMultiTenant() && !betterAuthSession.user.emailVerified) return null;
+        const membership = await sessionMembership(normalized.id, betterAuthSession.session.id);
+        if (!membership) return null;
 
-        // Guest identities never get a workspace session, even by this path.
-        if (isGuestIdentityEmail(normalized.email)) {
-          return { ...normalized, guest: true, sessionScope: "invite" };
-        }
-        return { ...normalized, sessionScope: "full" };
+        return {
+          ...normalized,
+          organizationId: membership.organizationId,
+          personalRoomSlug: membership.personalRoomSlug,
+          ...(isMultiTenant() ? { teamName: membership.organization.name } : {}),
+          sessionScope: "full",
+        };
       }
     }
+    // Never let a stale identity cookie turn a meeting-scoped cookie into a
+    // workspace request. The proxy cannot validate a Better Auth session.
+    return null;
   }
 
   const session = await getSession();
@@ -305,17 +208,31 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     return null;
   }
 
-  const normalized = await ensurePersonalRoomSlug(user);
-  if (!normalized) return null;
+  const normalized = withoutDeactivationStatus(user);
   const guest = isGuestIdentityEmail(normalized.email);
   // Guest sessions minted before guests were scoped carry a full method; they
   // are scoped here too (to their meeting claim, or to nothing).
   const isInvite = session.authMethod === INVITE_SCOPE_SESSION_METHOD || guest;
 
+  if (!isInvite) {
+    if (isMultiTenant()) return null;
+    const membership = await activeMembership({ id: user.id, organizationId: DEFAULT_ORGANIZATION_ID });
+    if (!membership) return null;
+    return {
+      ...normalized,
+      organizationId: membership.organizationId,
+      personalRoomSlug: membership.personalRoomSlug,
+      sessionScope: "full",
+    };
+  }
+  if (isMultiTenant() && !guest) return null;
+
   return {
     ...normalized,
     ...(guest ? { guest: true } : {}),
-    sessionScope: isInvite ? "invite" : "full",
+    organizationId: null,
+    personalRoomSlug: "",
+    sessionScope: "invite",
     ...(isInvite && session.meetingScope
       ? { invitedMeetingSlug: session.meetingScope }
       : {}),
@@ -325,6 +242,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   };
 }
 
+export function requireCurrentUser(): Promise<WorkspaceUser>;
+export function requireCurrentUser(options: { allowInviteScopeForSlug: string }): Promise<CurrentUser>;
 export async function requireCurrentUser(
   options: { allowInviteScopeForSlug?: string } = {},
 ) {
@@ -351,11 +270,17 @@ export async function requireCurrentUser(
 }
 
 async function setSessionCookie(
-  user: CurrentUser,
+  user: Pick<AccountProfile, "id" | "name" | "email">,
   authMethod?: string,
   meetingScope?: string,
   meetingInviteScope?: string,
 ) {
+  // The browser may still have an expired or suspended identity cookie.
+  // Clear it before starting a guest session so the two session readers agree.
+  const requestHeaders = await headers();
+  if (getSessionCookie(requestHeaders, { cookiePrefix: BETTER_AUTH_COOKIE_PREFIX })) {
+    await auth.api.signOut({ headers: requestHeaders });
+  }
   const token = await signSessionToken({
     authMethod,
     email: user.email,
@@ -402,7 +327,11 @@ export async function loginWithFormData(
   // shared team access code (OPENMEET_ACCESS_CODE) so only people who have the
   // code can enter, until company SSO / verified magic-link replaces it. If no
   // code is configured in production, fail closed rather than allow open signup.
-  const requiredAccessCode = process.env.OPENMEET_ACCESS_CODE?.trim();
+  const multiTenant = isMultiTenant();
+  const requiredAccessCode = multiTenant ? undefined : process.env.OPENMEET_ACCESS_CODE?.trim();
+  if (multiTenant && (email || !meetingSlugFromPath(nextPath))) {
+    return { message: "Use a verified work account to sign in." };
+  }
 
   // An emailed invitee whose next= carries a valid invite token for that meeting
   // is pre-authorized (for that meeting only) and does not need the shared code.
@@ -410,7 +339,7 @@ export async function loginWithFormData(
   const invitedMeetingSlug = invitedMeetingAccess?.meetingSlug ?? null;
   const invitePreauthorized = invitedMeetingAccess !== null;
 
-  if (process.env.NODE_ENV === "production" && !invitePreauthorized) {
+  if (!multiTenant && process.env.NODE_ENV === "production" && !invitePreauthorized) {
     if (!requiredAccessCode) {
       return {
         message:
@@ -445,11 +374,12 @@ export async function loginWithFormData(
     }
   }
 
+  if (name.length > 100) errors.name = "Enter at most 100 characters.";
   if (name.length < 2) {
     errors.name = "Enter at least 2 characters.";
   }
 
-  if (email && !EMAIL_PATTERN.test(email)) {
+  if (email && (email.length > 254 || !EMAIL_PATTERN.test(email) || isGuestIdentityEmail(email))) {
     errors.email = "Enter a valid email address.";
   }
 
@@ -458,17 +388,6 @@ export async function loginWithFormData(
   }
 
   if (email && (await isUserDeactivatedByEmail(email))) {
-    return { message: DEACTIVATED_ACCOUNT_MESSAGE };
-  }
-
-  const userRecord = email
-    ? await upsertEmailUserWithPersonalRoomSlug({ email, name })
-    : await createGuestUserWithPersonalRoomSlug(name);
-  if (userRecord.deactivatedAt) {
-    return { message: DEACTIVATED_ACCOUNT_MESSAGE };
-  }
-  const normalizedUser = await ensurePersonalRoomSlug(userRecord);
-  if (!normalizedUser) {
     return { message: DEACTIVATED_ACCOUNT_MESSAGE };
   }
 
@@ -499,6 +418,31 @@ export async function loginWithFormData(
     // Local/dev: no code configured, full session.
     authMethod = ACCESS_CODE_SESSION_METHOD;
   }
+
+  if (multiTenant && (!meetingScope || meetingScope.length > 200 || !(await prisma.meeting.findUnique({
+    select: { id: true },
+    where: { cancelledAt: null, slug: meetingScope },
+  })))) {
+    return { message: "That meeting link is unavailable." };
+  }
+  // An invite is a capability for one recipient. It cannot rename another
+  // account or turn a caller-supplied email into an organizer identity.
+  const scoped = authMethod === INVITE_SCOPE_SESSION_METHOD;
+  if (email && scoped && invitedMeetingAccess?.email !== email) {
+    return { message: "Use the email address this invitation was sent to." };
+  }
+  const normalizedUser = email
+    ? await prisma.user.upsert({
+        create: { defaultNotesTemplate: DEFAULT_NOTES_TEMPLATE, email, name },
+        select: currentUserStatusSelect,
+        update: scoped ? {} : { name },
+        where: { email },
+      })
+    : await prisma.user.create({
+        data: { defaultNotesTemplate: DEFAULT_NOTES_TEMPLATE, email: buildGuestEmail(), name },
+        select: currentUserStatusSelect,
+      });
+  if (normalizedUser.deactivatedAt) return { message: DEACTIVATED_ACCOUNT_MESSAGE };
 
   if (authMethod === ACCESS_CODE_SESSION_METHOD) {
     await ensureDefaultMembership(normalizedUser.id);

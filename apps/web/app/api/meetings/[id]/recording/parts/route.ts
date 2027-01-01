@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { readBoundedBytes } from "@/lib/http/request";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import {
   parsePartSequence,
@@ -30,7 +32,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
   const url = new URL(request.url);
   const recordingId = url.searchParams.get("recordingId")?.trim() ?? "";
   const sequence = parsePartSequence(url.searchParams.get("seq"));
-  if (!meetingId || !recordingId || recordingId.length > 200 || sequence === null) {
+  if (!meetingId || meetingId.length > 200 || !recordingId || recordingId.length > 200 || sequence === null) {
     return json({ error: "invalid_request" }, 400);
   }
 
@@ -39,19 +41,25 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return json({ error: "chunk_too_large" }, 413);
   }
 
-  // The recording must belong to this meeting (the route's id), not just exist.
+  // Check the active team before accepting any media.
   const owned = await prisma.recording.findFirst({
     select: { id: true },
-    where: { id: recordingId, meetingId, startedById: user.id },
+    where: {
+      deletedAt: null,
+      id: recordingId,
+      meeting: participantMeetingByIdWhere(user, meetingId),
+      source: "browser",
+      startedById: user.id,
+    },
   });
   if (!owned) return json({ error: "not_found" }, 404);
 
-  const data = new Uint8Array(await request.arrayBuffer());
-  if (data.byteLength === 0) return json({ error: "empty_chunk" }, 400);
-  if (data.byteLength > RECORDING_PART_MAX_BYTES) return json({ error: "chunk_too_large" }, 413);
+  const data = await readBoundedBytes(request, RECORDING_PART_MAX_BYTES);
+  if (data === null) return json({ error: "chunk_too_large" }, 413);
+  if (!data.byteLength) return json({ error: "empty_chunk" }, 400);
 
   try {
-    const result = await appendRecordingPart({ data, recordingId, sequence, userId: user.id });
+    const result = await appendRecordingPart({ data, meetingId, recordingId, sequence, user });
     return json({ ok: true, ...result });
   } catch (error) {
     if (error instanceof RecordingError) {

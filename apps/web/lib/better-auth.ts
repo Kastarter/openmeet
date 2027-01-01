@@ -7,6 +7,7 @@ import { nextCookies } from "better-auth/next-js";
 import type { MicrosoftEntraIDProfile } from "better-auth/social-providers";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import {
+  assertCloudAuthConfiguration,
   BETTER_AUTH_COOKIE_PREFIX,
   ENTRA_PROVIDER_ID,
   getBetterAuthBaseUrl,
@@ -14,6 +15,9 @@ import {
   getBetterAuthTrustedOrigins,
   getEntraConfig,
   isDevLoginEnabled,
+  isEmailOtpEnabled,
+  isMultiTenant,
+  trustedIpHeader,
 } from "@/lib/identity-config";
 import {
   bindExternalIdentity,
@@ -23,6 +27,8 @@ import {
   reconcileExistingUserWithExternalIdentity,
 } from "@/lib/identity";
 import { prisma } from "@/lib/prisma";
+import { workspaceAuthPolicy, workspaceEmailOtp } from "@/lib/workspaces/email-otp";
+import { isGuestIdentityEmail } from "@/lib/guest-identity";
 
 interface EntraIdTokenClaims extends JWTPayload {
   email?: string;
@@ -33,10 +39,13 @@ interface EntraIdTokenClaims extends JWTPayload {
   tid?: string;
 }
 
+assertCloudAuthConfiguration();
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const entraConfig = getEntraConfig();
 const betterAuthBaseUrl = getBetterAuthBaseUrl();
 const betterAuthSecret = getBetterAuthSecret();
+const ipHeader = isMultiTenant() ? trustedIpHeader() : null;
 const entraJwks = entraConfig
   ? createRemoteJWKSet(
       new URL(
@@ -101,6 +110,12 @@ async function mapEntraUser(idToken: string) {
 
   const linkedIdentity = await getExternalIdentity(identity);
   const assertedEmail = claimedEntraEmail(claims);
+  // In a shared deployment an unverified alias cannot claim an existing
+  // account or an invitation addressed to a different mailbox.
+  if (isMultiTenant() && !linkedIdentity &&
+      (claims.email_verified !== true || !assertedEmail || assertedEmail !== normalizeClaim(claims.email)?.toLowerCase())) {
+    return null;
+  }
   const reconciledUser =
     linkedIdentity?.user ??
     (assertedEmail
@@ -125,7 +140,7 @@ async function mapEntraUser(idToken: string) {
     user: {
       email,
       emailVerified:
-        reconciledUser?.emailVerified ?? claims.email_verified === true,
+        reconciledUser?.emailVerified || claims.email_verified === true,
       name,
     },
   };
@@ -198,6 +213,15 @@ const socialProviders = entraConfig
     }
   : {};
 
+function workspaceProvider(context?: { path?: string; params?: Record<string, unknown> } | null) {
+  if (!isMultiTenant()) return null;
+  if (isEmailOtpEnabled() && context?.path === "/sign-in/email-otp") return "email-otp";
+  if (entraConfig && context?.path?.startsWith("/callback/") && context.params?.id === ENTRA_PROVIDER_ID) {
+    return `microsoft:${entraConfig.tenantId}`;
+  }
+  return null;
+}
+
 export const auth = betterAuth({
   account: {
     accountLinking: {
@@ -207,6 +231,7 @@ export const auth = betterAuth({
   },
   advanced: {
     cookiePrefix: BETTER_AUTH_COOKIE_PREFIX,
+    ...(isMultiTenant() ? { ipAddress: { ipAddressHeaders: ipHeader ? [ipHeader] : [] } } : {}),
   },
   appName: "OpenMeet",
   ...(betterAuthBaseUrl ? { baseURL: betterAuthBaseUrl } : {}),
@@ -227,25 +252,34 @@ export const auth = betterAuth({
     },
     session: {
       create: {
-        after: async (session) => {
-          await ensureDefaultMembership(session.userId);
+        after: async (session, context) => {
+          const provider = workspaceProvider(context);
+          if (provider === "email-otp") {
+            const identity = { provider: "email-otp", userId: session.userId };
+            await prisma.externalIdentity.upsert({
+              create: { ...identity, oid: session.userId, tid: "openmeet" },
+              update: {},
+              where: { provider_userId: identity },
+            });
+          }
+          const organizationId = await ensureDefaultMembership(session.userId);
+          if (organizationId) {
+            await prisma.session.updateMany({
+              data: { activeOrganizationId: organizationId, workspaceProvider: provider },
+              where: { activeOrganizationId: null, id: session.id, userId: session.userId },
+            });
+          }
         },
-        before: async (session) => {
+        before: async (session, context) => {
           const user = await prisma.user.findUnique({
-            select: { deactivatedAt: true },
+            select: { deactivatedAt: true, email: true, emailVerified: true },
             where: { id: session.userId },
           });
 
           // A missing user or a deactivated account must never receive a new
           // Better Auth session. Returning false makes session creation fail.
-          return Boolean(user && !user.deactivatedAt);
-        },
-      },
-    },
-    user: {
-      create: {
-        after: async (user) => {
-          await ensureDefaultMembership(user.id);
+          if (!user || user.deactivatedAt || isGuestIdentityEmail(user.email)) return false;
+          return !isMultiTenant() || (user.emailVerified && Boolean(workspaceProvider(context)));
         },
       },
     },
@@ -256,7 +290,8 @@ export const auth = betterAuth({
   },
   // expo() lets the mobile app sign in: it maps its `expo-origin` header to
   // Origin. nextCookies() must stay last.
-  plugins: [expo(), nextCookies()],
+  hooks: isMultiTenant() ? { before: workspaceAuthPolicy } : undefined,
+  plugins: [expo(), ...(isEmailOtpEnabled() ? [workspaceEmailOtp] : []), nextCookies()],
   ...(betterAuthSecret ? { secret: betterAuthSecret } : {}),
   socialProviders,
   trustedOrigins: getBetterAuthTrustedOrigins(),

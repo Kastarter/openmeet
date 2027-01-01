@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default async function CalendarPage() {
   const user = await requireCurrentUser();
-  const directory = await getCalendarDirectory(user.id);
+  const directory = await getCalendarDirectory(user.id, user.organizationId);
 
   return <CalendarShell directory={directory} user={user} />;
 }

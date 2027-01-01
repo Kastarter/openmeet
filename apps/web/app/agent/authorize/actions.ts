@@ -65,6 +65,10 @@ export async function switchAgentAccountAction(formData: FormData) {
 export async function approveAgentAuthorizationAction(formData: FormData) {
   const user = await requireCurrentUser();
   const query = formQuery(formData);
+  // The person may have switched teams since opening the consent screen.
+  if (formData.get("activeId") !== user.organizationId) {
+    redirect(authorizationRetryPath(query));
+  }
   // The consent screen lists each requested scope as a checkbox. Unticking
   // narrows the grant; the server keeps only scopes that were requested.
   const approvedScopes = formData
@@ -89,8 +93,9 @@ export async function approveAgentAuthorizationAction(formData: FormData) {
 }
 
 export async function denyAgentAuthorizationAction(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const destination = await denyAgentAuthorization({
+    organizationId: user.organizationId,
     query: formQuery(formData),
     urls: getAgentGatewayUrls(await getRequestAgentOrigin()),
   });

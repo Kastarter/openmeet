@@ -1,4 +1,5 @@
 import "server-only";
+import type { WorkspaceActor } from "@/lib/workspaces/membership";
 
 import { randomBytes } from "node:crypto";
 
@@ -138,6 +139,9 @@ export async function createAiProposal(input: {
   userId: string;
   now?: Date;
 }): Promise<AiProposalRecord> {
+  if (input.draftId) {
+    await requireAiDraftForUser({ id: input.userId, organizationId: input.organizationId }, input.draftId);
+  }
   const now = input.now ?? new Date();
   return prisma.aiProposal.create({
     data: {
@@ -157,17 +161,17 @@ export async function createAiProposal(input: {
   });
 }
 
-export async function getAiProposalForUser(userId: string, proposalId: string) {
+export async function getAiProposalForUser(actor: WorkspaceActor, proposalId: string) {
   const trimmed = proposalId.trim();
   if (!trimmed) return null;
   return prisma.aiProposal.findFirst({
     select: AI_PROPOSAL_SELECT,
-    where: { id: trimmed, userId },
+    where: { id: trimmed, organizationId: actor.organizationId, userId: actor.id },
   });
 }
 
-export async function requireAiProposalForUser(userId: string, proposalId: string) {
-  const proposal = await getAiProposalForUser(userId, proposalId);
+export async function requireAiProposalForUser(actor: WorkspaceActor, proposalId: string) {
+  const proposal = await getAiProposalForUser(actor, proposalId);
   if (!proposal) {
     throw new MessagingError("That proposal is unavailable.", 404, "messaging_not_found");
   }
@@ -177,22 +181,23 @@ export async function requireAiProposalForUser(userId: string, proposalId: strin
 export async function listAiProposalsForConversation(input: {
   conversationId: string;
   limit?: number;
+  organizationId: string;
   userId: string;
 }) {
   const proposals = await prisma.aiProposal.findMany({
     orderBy: { createdAt: "desc" },
     select: AI_PROPOSAL_SELECT,
     take: input.limit ?? 100,
-    where: { conversationId: input.conversationId, userId: input.userId },
+    where: { conversationId: input.conversationId, organizationId: input.organizationId, userId: input.userId },
   });
   return proposals.map((proposal) => mapAiProposalDto(proposal));
 }
 
-export async function discardAiProposal(userId: string, proposalId: string) {
-  await requireAiProposalForUser(userId, proposalId);
+export async function discardAiProposal(actor: WorkspaceActor, proposalId: string) {
+  await requireAiProposalForUser(actor, proposalId);
   const discarded = await prisma.aiProposal.updateMany({
     data: { status: "discarded" },
-    where: { id: proposalId, status: "pending", userId },
+    where: { id: proposalId, status: "pending", organizationId: actor.organizationId, userId: actor.id },
   });
   if (!discarded.count) {
     throw new MessagingError(
@@ -201,7 +206,7 @@ export async function discardAiProposal(userId: string, proposalId: string) {
       "ai_proposal_not_pending",
     );
   }
-  return mapAiProposalDto(await requireAiProposalForUser(userId, proposalId));
+  return mapAiProposalDto(await requireAiProposalForUser(actor, proposalId));
 }
 
 /**
@@ -283,7 +288,7 @@ async function executeSendEmail(
   if (draftId) {
     // Read the draft fresh: the employee may have revised it between the
     // proposal and the tap, and the version they see is the one they approved.
-    draft = await requireAiDraftForUser(actor.id, draftId);
+    draft = await requireAiDraftForUser(actor, draftId);
     subject = draft.subject ?? subject;
     body = draft.body;
     if (draft.recipients.length) {
@@ -341,7 +346,7 @@ async function executeSendEmail(
   }
 
   if (draft && delivered.length) {
-    await markAiDraftSent(draft.id, actor.id);
+    await markAiDraftSent(draft.id, actor);
   }
 
   if (!delivered.length && !skipped.length) {
@@ -389,7 +394,7 @@ async function executeCreateActionItem(
 ): Promise<ProposalExecution> {
   const input = proposeActionItemInputSchema.parse(payload);
   const saved = await createManualActionItemForVisibleMeeting(
-    { email: actor.email, id: actor.id },
+    actor,
     {
       due: input.dueAt ?? null,
       meetingId: input.meetingId,
@@ -446,7 +451,7 @@ export async function confirmAiProposal(
   proposalId: string,
   now = new Date(),
 ): Promise<ConfirmAiProposalResult> {
-  await requireAiProposalForUser(actor.id, proposalId);
+  await requireAiProposalForUser(actor, proposalId);
 
   // Claim by compare-and-set. Two taps race here and exactly one wins, so a
   // proposal cannot execute twice.
@@ -456,11 +461,12 @@ export async function confirmAiProposal(
       expiresAt: { gt: now },
       id: proposalId,
       status: "pending",
+      organizationId: actor.organizationId,
       userId: actor.id,
     },
   });
   if (!claimed.count) {
-    const current = await requireAiProposalForUser(actor.id, proposalId);
+    const current = await requireAiProposalForUser(actor, proposalId);
     const mapped = mapAiProposalDto(current, now);
     throw new MessagingError(
       mapped.status === "expired"
@@ -475,7 +481,7 @@ export async function confirmAiProposal(
   // is exactly what the employee was shown.
   const claimedProposal = await prisma.aiProposal.findUniqueOrThrow({
     select: { draftId: true, kind: true, payload: true },
-    where: { id: proposalId },
+    where: { id: proposalId, organizationId: actor.organizationId, userId: actor.id },
   });
 
   try {
@@ -487,11 +493,11 @@ export async function confirmAiProposal(
         resultRef: execution.resultRef,
         status: "executed",
       },
-      where: { id: proposalId, userId: actor.id },
+      where: { id: proposalId, organizationId: actor.organizationId, userId: actor.id },
     });
     return {
       message: execution.message,
-      proposal: mapAiProposalDto(await requireAiProposalForUser(actor.id, proposalId)),
+      proposal: mapAiProposalDto(await requireAiProposalForUser(actor, proposalId)),
     };
   } catch (error) {
     // A quota rejection happens before anything is attempted, so the proposal
@@ -500,7 +506,7 @@ export async function confirmAiProposal(
     if (error instanceof RateLimitExceededError) {
       await prisma.aiProposal.updateMany({
         data: { confirmedAt: null, status: "pending" },
-        where: { id: proposalId, status: "executing", userId: actor.id },
+        where: { id: proposalId, status: "executing", organizationId: actor.organizationId, userId: actor.id },
       });
       throw new MessagingError(
         `You have reached your sending quota. Try confirming again in ${error.result.retryAfterSeconds} seconds.`,
@@ -513,7 +519,7 @@ export async function confirmAiProposal(
     const message = sanitizeExecutionError(error);
     await prisma.aiProposal.updateMany({
       data: { error: message, status: "failed" },
-      where: { id: proposalId, userId: actor.id },
+      where: { id: proposalId, organizationId: actor.organizationId, userId: actor.id },
     });
     if (!(error instanceof MessagingError)) {
       console.error("OpenMeet AI proposal execution failed", error);

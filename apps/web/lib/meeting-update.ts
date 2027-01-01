@@ -34,6 +34,7 @@ export interface MeetingUpdateRequest {
 export interface OrganizedMeetingUpdateInput {
   actorEmail: string;
   actorId: string;
+  organizationId: string;
   agenda: string | null;
   desiredCoHostInviteeEmails?: string[];
   desiredInviteeEmails?: string[];
@@ -278,7 +279,7 @@ export async function updateOrganizedMeeting(
         select: { email: true, name: true },
       },
     },
-    where: { id: input.meetingId },
+    where: { id: input.meetingId, organizationId: input.organizationId },
   });
 
   if (!meeting) {
@@ -434,6 +435,7 @@ export async function updateOrganizedMeeting(
     where: {
       cancelledAt: null,
       id: meeting.id,
+      organizationId: input.organizationId,
       organizerId: input.actorId,
       ...versionPredicate(input.expectedVersion),
     },

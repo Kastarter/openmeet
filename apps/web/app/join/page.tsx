@@ -1,3 +1,4 @@
+import { otherTeamPrompt } from "@/app/join/other-team";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -13,7 +14,7 @@ import {
   normalizeJoinReference,
   resolveJoinMeeting,
 } from "./meeting-lookup";
-import { hasMeetingPasscodeAccess } from "./passcode-grant";
+import { meetingPasscodePath } from "@/lib/meeting-passcode";
 
 export const metadata: Metadata = {
   // Meeting titles stay out of page metadata; the body applies the real
@@ -58,6 +59,8 @@ export default async function JoinPage({ searchParams }: JoinPageProps) {
   });
 
   if (!meeting) {
+    const prompt = await otherTeamPrompt(currentUser, reference, inviteToken);
+    if (prompt) return prompt;
     return (
       <JoinShell>
         <JoinMeetingNotFoundCard />
@@ -82,11 +85,7 @@ export default async function JoinPage({ searchParams }: JoinPageProps) {
     );
   }
 
-  if (meeting.passcodeRequired && !(await hasMeetingPasscodeAccess(meeting.id))) {
-    redirect(
-      `/join/meeting-id?meeting=${encodeURIComponent(meeting.slug)}&locked=1`,
-    );
-  }
+  if (meeting.passcodeRequired) redirect(meetingPasscodePath(meeting.slug));
 
   return (
     <JoinPrejoin

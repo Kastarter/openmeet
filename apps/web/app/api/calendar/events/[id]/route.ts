@@ -34,7 +34,7 @@ export async function PATCH(
     const user = await requireCalendarApiUser();
     const { id } = await params;
     const input = parseUpdateCalendarEventInput(await readCalendarJson(request));
-    const result = await updateCalendarEvent(user.id, id, input);
+    const result = await updateCalendarEvent(user.id, id, input, user.organizationId);
 
     revalidatePath("/");
     revalidatePath("/calendar");
@@ -95,7 +95,7 @@ export async function DELETE(
       }
     }
     const target = parseCalendarMutationTarget(scopeValue, instanceValue);
-    const result = await deleteCalendarEvent(user.id, id, target);
+    const result = await deleteCalendarEvent(user.id, id, target, user.organizationId);
 
     revalidatePath("/");
     revalidatePath("/calendar");

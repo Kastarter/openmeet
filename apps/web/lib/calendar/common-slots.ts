@@ -392,10 +392,11 @@ export function rankCommonSlots(
 
 export async function suggestCommonSlots(
   viewerUserId: string,
+  organizationId: string,
   input: CommonSlotSuggestionInput,
   now = new Date(),
 ): Promise<CommonSlotSuggestionResult> {
-  const membership = await requireCalendarMembership(viewerUserId);
+  const membership = await requireCalendarMembership(viewerUserId, organizationId);
   const attendeeEmails = [
     ...new Set(
       input.attendeeEmails
@@ -425,6 +426,8 @@ export async function suggestCommonSlots(
     },
     where: {
       organizationId: membership.organizationId,
+      deactivatedAt: null,
+      user: { deactivatedAt: null },
       OR: [
         { userId: viewerUserId },
         {
@@ -473,6 +476,7 @@ export async function suggestCommonSlots(
     end: new Date(horizonEnd.epochMilliseconds),
     excludeMeetingId: input.excludeMeetingId,
     start: new Date(now.getTime()),
+    organizationId,
     viewerUserId,
   });
   const busyByUserId = new Map(

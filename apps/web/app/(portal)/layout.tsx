@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { getRocketChatConfigurationState } from "@/lib/messaging/rocketchat";
 import { AppLayout } from "@/components/connect/app-layout";
 import { requireCurrentUser } from "@/lib/auth";
 import { TimeZoneSync } from "@/components/time-zone-sync";
@@ -12,12 +13,12 @@ export default async function AuthenticatedPortalLayout({
 }>) {
   const user = await requireCurrentUser();
   const [adminMembership, timeZone] = await Promise.all([
-    getAdminOrganizationForUser(user.id),
+    getAdminOrganizationForUser(user.id, user.organizationId),
     getUserTimeZone(user.id),
   ]);
 
   return (
-    <AppLayout isAdmin={Boolean(adminMembership)} user={user}>
+    <AppLayout isAdmin={Boolean(adminMembership)} messagingEnabled={getRocketChatConfigurationState().available} user={user}>
       <TimeZoneSync missing={!timeZone} />
       {children}
     </AppLayout>

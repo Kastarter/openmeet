@@ -26,7 +26,7 @@ export function scheduleAgentTriggers(
         apiOrigin,
         message,
         roomId,
-        user: { email: user.email, id: user.id, name: user.name },
+        user: { email: user.email, id: user.id, name: user.name, organizationId: user.organizationId },
       });
     } catch (error) {
       console.error("Agent trigger failed", error);

@@ -24,7 +24,7 @@ export async function PATCH(
     const { id } = await params;
     const rsvpStatus = parseCalendarRsvpStatus(await readCalendarJson(request));
     const result = await updateCalendarEventRsvp(
-      { email: user.email, id: user.id },
+      user,
       id,
       rsvpStatus,
     );

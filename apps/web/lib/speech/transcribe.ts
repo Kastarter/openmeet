@@ -51,6 +51,10 @@ const TIMEOUT_MS = 40_000;
 const MAX_SECONDS = 180;
 const RATE = 16_000;
 
+function tooLong() {
+  return new TranscriptionError("too_long", `Recordings can be up to ${MAX_SECONDS / 60} minutes.`);
+}
+
 export function isTranscriptionConfigured() {
   return Boolean(readOpenAiCompatibleSpeechConfig());
 }
@@ -65,9 +69,14 @@ function isWav(bytes: Uint8Array) {
 
 function ffmpegToPcm(bytes: Uint8Array, signal: AbortSignal) {
   return new Promise<Int16Array>((resolve, reject) => {
+    // The image installs ffmpeg on PATH. Its location is independent of the
+    // app source tree and a recording cannot reference files or network URLs.
     const child = spawn(
-      process.env.FFMPEG_PATH?.trim() || "ffmpeg",
-      ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"],
+      /* turbopackIgnore: true */ process.env.FFMPEG_PATH?.trim() || "ffmpeg",
+      [
+        "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0",
+        "-t", String(MAX_SECONDS + 1), "-vn", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1",
+      ],
       { signal, stdio: ["pipe", "pipe", "ignore"] },
     );
     const chunks: Buffer[] = [];
@@ -88,8 +97,11 @@ async function toPcm16k(audio: Uint8Array, signal: AbortSignal) {
   if (isWav(audio)) {
     try {
       const { pcm, sampleRate } = wavToPcm(audio);
+      if (!sampleRate) throw new Error("Missing sample rate.");
+      if (pcm.length > MAX_SECONDS * sampleRate) throw tooLong();
       return resamplePcm(pcm, sampleRate, RATE);
     } catch (error) {
+      if (error instanceof TranscriptionError) throw error;
       throw new TranscriptionError("unsupported_audio", "That recording could not be read.", { cause: error });
     }
   }
@@ -128,7 +140,7 @@ export async function transcribeFile(
   const bytes = audio instanceof Uint8Array ? audio : new Uint8Array(audio);
   const pcm = await toPcm16k(bytes, signal);
   if (pcm.length > MAX_SECONDS * RATE) {
-    throw new TranscriptionError("too_long", `Recordings can be up to ${MAX_SECONDS / 60} minutes.`);
+    throw tooLong();
   }
 
   try {

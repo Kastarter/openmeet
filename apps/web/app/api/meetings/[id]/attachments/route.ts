@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import {
   normalizeMeetingAttachmentContentType,
   normalizeMeetingAttachmentFilename,
   validateMeetingAttachment,
 } from "@/lib/meeting-attachments";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import {
   enforceRateLimit,
@@ -43,27 +42,6 @@ function errorResponse(message: string, status: number, headers?: HeadersInit) {
       status,
     },
   );
-}
-
-function scopedVisibleMeetingWhere(
-  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
-  meetingId: string,
-) {
-  if (user.sessionScope !== "invite") {
-    return visibleMeetingByIdWhere(user, meetingId);
-  }
-
-  const slug = user.invitedMeetingSlug ?? "__invalid_invite_scope__";
-  return {
-    AND: [
-      { id: meetingId, slug },
-      {
-        invites: {
-          some: rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug }),
-        },
-      },
-    ],
-  };
 }
 
 function serializeAttachment(attachment: {
@@ -115,7 +93,7 @@ export async function GET(
         },
       },
     },
-    where: scopedVisibleMeetingWhere(user, meetingId),
+    where: participantMeetingByIdWhere(user, meetingId),
   });
 
   if (!meeting) {
@@ -145,7 +123,7 @@ export async function POST(
 
   const meeting = await prisma.meeting.findFirst({
     select: { id: true, slug: true },
-    where: scopedVisibleMeetingWhere(user, meetingId),
+    where: participantMeetingByIdWhere(user, meetingId),
   });
   if (!meeting) {
     return errorResponse("Meeting not found", 404);

@@ -13,6 +13,7 @@ export function safeRedirectPath(
     !path ||
     !path.startsWith("/") ||
     path.startsWith("//") ||
+    /\p{Cc}/u.test(path) ||
     path.includes("\\") ||
     /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(path)
   ) {

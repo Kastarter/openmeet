@@ -130,7 +130,7 @@ export default async function AgentAuthorizePage({
 
   try {
     [request, eligibility] = await Promise.all([
-      resolveAgentAuthorizationRequest(query, urls),
+      resolveAgentAuthorizationRequest(query, urls, user.organizationId),
       requireAgentEligibleIdentity(user),
     ]);
   } catch (error) {
@@ -146,6 +146,7 @@ export default async function AgentAuthorizePage({
   }
 
   const hiddenFields = {
+    activeId: user.organizationId,
     client_id: request.client.clientId,
     code_challenge: request.codeChallenge,
     code_challenge_method: "S256",

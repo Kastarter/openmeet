@@ -52,6 +52,7 @@ export async function createMeetingWithInvites(
     durationMinutes,
     meetingType,
     notesTemplate,
+    organizationId,
     organizerId,
     participants,
     scheduledAt,
@@ -63,6 +64,7 @@ export async function createMeetingWithInvites(
     durationMinutes: number;
     meetingType?: MeetingType;
     notesTemplate: string;
+    organizationId: string;
     organizerId: string;
     participants: MeetingParticipant[];
     scheduledAt: Date | null;
@@ -74,7 +76,11 @@ export async function createMeetingWithInvites(
   const normalizedAgenda = normalizeMeetingAgenda(agenda);
   const organizer = await transaction.user.findUniqueOrThrow({
     select: { email: true },
-    where: { id: organizerId },
+    where: {
+      id: organizerId,
+      deactivatedAt: null,
+      memberships: { some: { deactivatedAt: null, organizationId } },
+    },
   });
   assertOrganizerCanInviteAttendees(organizer.email, participants.length);
   const emailPlan = planMeetingCreationEmailRecipients(
@@ -122,6 +128,7 @@ export async function createMeetingWithInvites(
       },
       ...(meetingType ? { meetingType } : {}),
       notesTemplate,
+      organizationId,
       organizerId,
       scheduledAt,
       scheduledTimeZone,

@@ -28,7 +28,7 @@ export default async function ChatPage({
       initialPrompt={firstQueryValue(query.prompt)}
       initialRoomId={firstQueryValue(query.room)}
       isArabic={user.preferredLanguage === "ar"}
-      viewerId={user.id}
+      viewerId={user.teamName ? JSON.stringify([user.id, user.organizationId]) : user.id}
     />
   );
 }

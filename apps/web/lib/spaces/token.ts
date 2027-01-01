@@ -21,6 +21,9 @@ export interface CollabClaims {
   color: string;
   meetingId: string;
   name: string;
+  organizationId?: string;
+  /** Database id, never the session token. Cloud editors must have one. */
+  sessionId?: string;
   role: SpaceRole;
   spaceId: string;
   userId: string;
@@ -45,6 +48,8 @@ export async function mintCollabToken(claims: CollabClaims, ttlSeconds = COLLAB_
     color: claims.color,
     mid: claims.meetingId,
     name: claims.name,
+    org: claims.organizationId,
+    session: claims.sessionId,
     role: claims.role,
     sid: claims.spaceId,
   })
@@ -75,6 +80,8 @@ export async function verifyCollabToken(token: string): Promise<CollabClaims> {
   return {
     color: typeof payload.color === "string" ? payload.color.slice(0, 16) : "#3E63DD",
     meetingId: payload.mid,
+    organizationId: typeof payload.org === "string" ? payload.org : undefined,
+    sessionId: typeof payload.session === "string" ? payload.session : undefined,
     name: typeof payload.name === "string" ? payload.name.slice(0, 120) : "Someone",
     role,
     spaceId: payload.sid,

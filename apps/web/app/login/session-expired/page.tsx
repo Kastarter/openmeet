@@ -5,7 +5,7 @@ import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConnectLogo } from "@/components/connect/connect-logo";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, meetingSlugFromPath } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/redirects";
 
 interface SessionExpiredPageProps {
@@ -32,12 +32,9 @@ export default async function SessionExpiredPage({
   // rather than bouncing against the scoped route.
   if (user) {
     if (user.sessionScope === "invite") {
-      const targetSlug = nextPath.match(/^\/m\/([^/?]+)/)?.[1];
+      const targetSlug = meetingSlugFromPath(nextPath);
 
-      if (
-        targetSlug !== undefined &&
-        decodeURIComponent(targetSlug) === user.invitedMeetingSlug
-      ) {
+      if (targetSlug && targetSlug === user.invitedMeetingSlug) {
         redirect(nextPath);
       }
 

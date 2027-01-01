@@ -3,7 +3,9 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { getCurrentUser, loginWithFormData } from "@/lib/auth";
+import { destroySessionCookie, getCurrentUser, loginWithFormData } from "@/lib/auth";
+import { auth } from "@/lib/better-auth";
+import { isMultiTenant } from "@/lib/identity-config";
 import { consumeRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
 import {
@@ -13,10 +15,7 @@ import {
   resolveJoinMeeting,
   verifyMeetingPasscode,
 } from "./meeting-lookup";
-import {
-  grantMeetingPasscodeAccess,
-  hasMeetingPasscodeAccess,
-} from "./passcode-grant";
+import { grantMeetingPasscodeAccess } from "@/lib/meeting-passcode";
 
 /**
  * Meeting ids and passcodes are both guessable-by-brute-force surfaces, so they
@@ -93,7 +92,7 @@ export async function joinByMeetingIdAction(
 
   const meetingTitle = joinMeetingDisplayTitle(meeting);
 
-  if (meeting.passcodeRequired && !(await hasMeetingPasscodeAccess(meeting.id))) {
+  if (meeting.passcodeRequired) {
     if (!passcode) {
       return {
         meetingTitle,
@@ -111,7 +110,7 @@ export async function joinByMeetingIdAction(
       };
     }
 
-    await grantMeetingPasscodeAccess(meeting.id);
+    await grantMeetingPasscodeAccess(meeting.id, passcode);
   }
 
   // An anonymous holder of a valid link continues through the guest funnel; a
@@ -195,4 +194,14 @@ export async function startGuestSessionAction(
       name: result.errors?.name,
     },
   };
+}
+
+/** Explicit sign-out only. Merely following an external link never changes identity. */
+export async function signOutForGuestAction(activeId: string) {
+  if (!isMultiTenant()) return false;
+  const user = await getCurrentUser();
+  if (user?.sessionScope !== "full" || user.organizationId !== activeId) return false;
+  await auth.api.signOut({ headers: await headers() });
+  await destroySessionCookie();
+  return true;
 }

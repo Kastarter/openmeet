@@ -1,8 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import { deleteMeetingAttachmentObject } from "@/lib/storage";
 
@@ -21,27 +20,6 @@ function errorResponse(message: string, status: number) {
     { error: message },
     { headers: NO_STORE_HEADERS, status },
   );
-}
-
-function scopedVisibleMeetingWhere(
-  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
-  meetingId: string,
-) {
-  if (user.sessionScope !== "invite") {
-    return visibleMeetingByIdWhere(user, meetingId);
-  }
-
-  const slug = user.invitedMeetingSlug ?? "__invalid_invite_scope__";
-  return {
-    AND: [
-      { id: meetingId, slug },
-      {
-        invites: {
-          some: rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug }),
-        },
-      },
-    ],
-  };
 }
 
 export async function DELETE(
@@ -79,7 +57,7 @@ export async function DELETE(
     },
     where: {
       id: attachmentId,
-      meeting: scopedVisibleMeetingWhere(user, meetingId),
+      meeting: participantMeetingByIdWhere(user, meetingId),
     },
   });
   if (!attachment) {

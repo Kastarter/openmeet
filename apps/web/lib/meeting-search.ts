@@ -117,7 +117,7 @@ function bestCandidate(candidates: Array<MatchCandidate | null>) {
 }
 
 export async function searchVisibleMeetings(
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
   rawQuery: string,
 ): Promise<MeetingSearchResult[]> {
   const query = normalizeMeetingSearchQuery(rawQuery);

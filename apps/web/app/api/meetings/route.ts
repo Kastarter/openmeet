@@ -260,6 +260,7 @@ export async function POST(request: Request) {
   try {
     const meeting = await prisma.$transaction(async (transaction) => {
       return createMeetingWithInvites(transaction, {
+        organizationId: user.organizationId,
         agenda,
         durationMinutes,
         meetingType,

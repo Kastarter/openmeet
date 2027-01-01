@@ -6,6 +6,7 @@ import * as Y from "yjs";
 
 import { prisma } from "@/lib/prisma";
 
+import { canKeepSpaceConnection } from "./connection-access";
 import { seedItemDocument } from "./attachment-seed";
 import { parseDocName, parseSpaceSignal, sanitizeRect, type SpaceSignal } from "./shared";
 import { type CollabClaims, verifyCollabToken, verifyInternalSignalToken } from "./token";
@@ -99,6 +100,7 @@ export function createCollabServer(options: { host: string; port: number }) {
       let claims: CollabClaims;
       try {
         claims = await verifyCollabToken(token);
+        if (!(await canKeepSpaceConnection(claims))) throw new Error("Access expired.");
       } catch {
         throw new Error("Not authorized.");
       }
@@ -115,6 +117,21 @@ export function createCollabServer(options: { host: string; port: number }) {
       }
       connectionConfig.readOnly = claims.role !== "edit";
       return { user: claims };
+    },
+
+    async connected({ connection, context }) {
+      const user = context.user;
+      if (!user?.organizationId) return;
+      let checking = false;
+      const heartbeat = setInterval(async () => {
+        if (checking) return;
+        checking = true;
+        const valid = await canKeepSpaceConnection(user).catch(() => false);
+        if (!valid) connection.close({ code: 4403, reason: "Access expired." });
+        checking = false;
+      }, 15_000);
+      heartbeat.unref();
+      connection.onClose(() => clearInterval(heartbeat));
     },
 
     async onLoadDocument({ document, documentName }) {

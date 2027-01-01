@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { assertDatabaseMode } from "../lib/workspaces/database-mode.mjs";
 import {
   CreateBucketCommand,
   HeadBucketCommand,
@@ -29,16 +30,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { associateRecordingFiles } from "../lib/recording/association.mjs";
 import { resolveJibriFfmpegImage } from "../lib/ai/ffmpeg-image.mjs";
 import {
-  associateRecordingFile,
   buildInternalJobRequest,
   buildInternalPortalUrl,
   createRecordingTranscriptPart,
   groupAssociatedRecordings,
   mergeRecordingTranscripts,
-  parseJibriMetadata,
-  rejectCrossMeetingSessions,
   representedRecordingObjectKeys,
   runWorkerJobRunners,
   runWorkerPollTasks,
@@ -1003,52 +1002,6 @@ async function processRecordingBatch(pool, batch, recordingsDir) {
   );
 }
 
-async function associateRecordingFiles(files, meetings) {
-  const metadataCache = new Map();
-  const associations = [];
-  const rejected = [];
-
-  for (const file of files) {
-    const metadataPath = path.join(path.dirname(file.absolutePath), "metadata.json");
-
-    try {
-      let metadataPromise = metadataCache.get(metadataPath);
-
-      if (!metadataPromise) {
-        metadataPromise = readFile(metadataPath, "utf8").then((contents) =>
-          parseJibriMetadata(JSON.parse(contents), metadataPath),
-        );
-        metadataCache.set(metadataPath, metadataPromise);
-      }
-
-      const metadata = await metadataPromise;
-      associations.push(associateRecordingFile(file, metadata, meetings));
-    } catch (error) {
-      rejected.push({
-        file: file.relativePath,
-        reason:
-          error instanceof Error
-            ? error.message
-            : "Recording metadata could not be resolved.",
-      });
-    }
-  }
-
-  const partitioned = rejectCrossMeetingSessions(associations);
-
-  rejected.push(
-    ...partitioned.rejected.map(({ association, reason }) => ({
-      file: association.file.relativePath,
-      reason,
-    })),
-  );
-
-  return {
-    associations: partitioned.accepted,
-    rejected,
-  };
-}
-
 async function scanOnce(pool) {
   const recordingsDir = getRecordingsDir();
   const files = await collectMp4Files(recordingsDir);
@@ -1165,6 +1118,8 @@ async function main() {
   });
 
   try {
+    const { rows } = await pool.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1');
+    assertDatabaseMode(rows[0]?.activatedAt);
     await Promise.all([
       pollUntilStopped(runRecordingAndAiPoll, intervalMs),
       pollUntilStopped(runEmailPoll, emailIntervalMs),

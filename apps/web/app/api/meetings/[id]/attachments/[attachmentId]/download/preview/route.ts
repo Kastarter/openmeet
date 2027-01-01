@@ -1,6 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { MessagingError } from "@/lib/messaging/errors";
 import { convertMessagingFile } from "@/lib/messaging/file-conversion";
 import {
@@ -43,22 +42,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     return errorResponse("Attachment not found", 404);
   }
 
-  const meetingWhere =
-    user.sessionScope === "invite"
-      ? {
-          AND: [
-            { id: meetingId, slug: user.invitedMeetingSlug ?? "__invalid_invite_scope__" },
-            {
-              invites: {
-                some: rsvpMeetingInviteWhereForUser(user, {
-                  id: meetingId,
-                  slug: user.invitedMeetingSlug ?? "__invalid_invite_scope__",
-                }),
-              },
-            },
-          ],
-        }
-      : visibleMeetingByIdWhere(user, meetingId);
+  const meetingWhere = participantMeetingByIdWhere(user, meetingId);
   const attachment = await prisma.meetingAttachment.findFirst({
     select: { contentType: true, filename: true, id: true, storageKey: true },
     where: { id: attachmentId, meeting: meetingWhere },

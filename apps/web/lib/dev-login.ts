@@ -2,11 +2,6 @@ import "server-only";
 
 import { createHmac } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
-import {
-  DEFAULT_ORGANIZATION_ID,
-  DEFAULT_ORGANIZATION_NAME,
-  DEFAULT_ORGANIZATION_SLUG,
-} from "@/lib/identity";
 import { getBetterAuthSecret } from "@/lib/identity-config";
 import { prisma } from "@/lib/prisma";
 
@@ -47,30 +42,6 @@ export async function provisionDevIdentity({
         name,
       },
       where: { email: normalizedEmail },
-    });
-    const organization = await transaction.organization.upsert({
-      create: {
-        id: DEFAULT_ORGANIZATION_ID,
-        name: DEFAULT_ORGANIZATION_NAME,
-        slug: DEFAULT_ORGANIZATION_SLUG,
-      },
-      update: { name: DEFAULT_ORGANIZATION_NAME },
-      where: { id: DEFAULT_ORGANIZATION_ID },
-    });
-
-    await transaction.membership.upsert({
-      create: {
-        organizationId: organization.id,
-        role: "member",
-        userId: provisionedUser.id,
-      },
-      update: {},
-      where: {
-        organizationId_userId: {
-          organizationId: organization.id,
-          userId: provisionedUser.id,
-        },
-      },
     });
     await transaction.externalIdentity.upsert({
       create: {
