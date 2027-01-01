@@ -111,3 +111,40 @@ test("expired, declined and revoked invitations cannot be claimed", async () => 
     await assert.rejects(act(target, { action: "accept", invitationId }), { status: 404 });
   }
 });
+
+test("legacy membership review requires verified sign-in and approval of the current role", async () => {
+  const owner = await person("Owner");
+  const target = await person("Member");
+  const organizationId = owner.organizationId;
+  const actor = { actorUserId: owner.id, organizationId, targetUserId: target.id };
+  const restore = (reviewRole) => setOrgMemberDeactivated({ ...actor, deactivated: false, reviewRole });
+  const { id } = await prisma.membership.create({
+    data: { organizationId, role: "member", userId: target.id, deactivatedAt: new Date(), requiresReview: true },
+  });
+  assert.equal(await activeMembership({ id: target.id, organizationId }), null);
+  await assert.rejects(act(target, { action: "switch", teamId: organizationId }), { status: 404 });
+  await assert.rejects(restore("member"), { code: "verification_required" });
+  await prisma.externalIdentity.create({ data: { ...target.externalIdentity, userId: target.id } });
+  await assert.rejects(restore(), { code: "review_changed" });
+  await setOrgMemberRole({ ...actor, role: "admin" });
+  await assert.rejects(restore("member"), { code: "review_changed" });
+  await prisma.user.update({ where: { id: target.id }, data: { deactivatedAt: new Date() } });
+  await assert.rejects(restore("admin"), { code: "member_not_found" });
+  await prisma.user.update({ where: { id: target.id }, data: { deactivatedAt: null } });
+  await assert.rejects(
+    setOrgMemberDeactivated({ ...actor, actorUserId: target.id, deactivated: false, reviewRole: "admin" }),
+    OrgAdminAuthorizationError,
+  );
+  await restore("admin");
+  const membership = await prisma.membership.findUniqueOrThrow({ where: { id } });
+  assert.equal(membership.requiresReview, false);
+  assert.equal(membership.deactivatedAt, null);
+  const audit = await prisma.orgAdminAudit.findFirstOrThrow({
+    where: { organizationId, actorUserId: owner.id, targetUserId: target.id, action: "member.reactivated" },
+  });
+  assert.equal(audit.meta.reviewedLegacyMembership, true);
+  assert.equal(audit.meta.role, "admin");
+  await setOrgMemberDeactivated({ ...actor, deactivated: true });
+  await assert.rejects(restore("admin"), { code: "review_changed" });
+  assert.equal(await activeMembership({ id: target.id, organizationId }), null);
+});

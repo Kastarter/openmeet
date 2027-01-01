@@ -114,6 +114,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
         lastActivityLabel: formatDate(membership.user.lastActivityAt, timeZone),
         name: membership.user.name,
         role: membership.role,
+        review: membership.review,
         self: membership.user.id === user.id,
         userId: membership.user.id,
       }))}

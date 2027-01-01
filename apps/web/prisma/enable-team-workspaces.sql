@@ -41,6 +41,19 @@ BEGIN
   DROP INDEX "AiConversationTurn_userId_createdAt_idx";
   DROP INDEX "AiDraft_userId_status_updatedAt_idx";
 
+  -- A legacy access code or local developer login never proved ownership of
+  -- a typed email address. A later OTP must not silently inherit a prior
+  -- membership (including an admin role). Keep the row and its history for
+  -- review by an administrator. Only a previously verified Microsoft identity
+  -- has an external binding that predates team sign-in.
+  UPDATE "Membership" m
+  SET "deactivatedAt" = now(), "requiresReview" = true, "updatedAt" = now()
+  FROM "User" u
+  WHERE u.id = m."userId" AND m."deactivatedAt" IS NULL
+    AND (NOT u."emailVerified" OR NOT EXISTS (
+      SELECT 1 FROM "ExternalIdentity" i WHERE i."userId" = u.id AND i.provider = 'microsoft'
+    ));
+
   UPDATE "WorkspaceInstallation" SET "activatedAt" = now() WHERE id = 1;
 END $activate$;
 COMMIT;

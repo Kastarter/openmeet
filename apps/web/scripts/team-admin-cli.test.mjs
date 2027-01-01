@@ -45,3 +45,29 @@ test("a stale local environment cannot seed a database after activation", async 
     /Shared teams are active/,
   );
 });
+
+test("explicit CLI recovery only restores a reviewed legacy membership after mailbox verification", async () => {
+  const lead = await person("Legacy");
+  const user = await person("Member");
+  const organizationId = lead.organizationId;
+  const { id } = await prisma.membership.create({
+    data: { organizationId, role: "member", userId: user.id, requiresReview: true, deactivatedAt: new Date() },
+  });
+  const run = (...args) => execute(process.execPath, [command, user.email, "--team", organizationId, ...args]);
+  await assert.rejects(run(), /active member/);
+  await assert.rejects(run("--restore-legacy"), /verified sign-in/);
+  await prisma.externalIdentity.create({ data: { ...user.externalIdentity, userId: user.id } });
+  await run("--restore-legacy");
+  const member = await prisma.membership.findUniqueOrThrow({ where: { id } });
+  assert.equal(member.requiresReview, false);
+  assert.equal(member.deactivatedAt, null);
+  assert.equal(member.role, "admin");
+  const audit = await prisma.orgAdminAudit.findFirstOrThrow({
+    where: { organizationId, targetUserId: user.id, action: "member.reactivated" },
+  });
+  assert.equal(audit.meta.reviewedLegacyMembership, true);
+  assert.equal(audit.meta.via, "cli");
+  await prisma.membership.update({ where: { id }, data: { deactivatedAt: new Date() } });
+  await assert.rejects(run("--restore-legacy"), /legacy membership/);
+  await assert.rejects(run(), /active member/);
+});

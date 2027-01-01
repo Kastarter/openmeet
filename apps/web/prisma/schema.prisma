@@ -243,6 +243,7 @@ model Membership {
   userId         String
   role           MembershipRole @default(member)
   deactivatedAt  DateTime?      @db.Timestamptz(3)
+  requiresReview Boolean        @default(false)
   personalRoomSlug            String  @unique @default(dbgenerated("('personal-room-'::text || (gen_random_uuid())::text)"))
   personalRoomPasscode        String? @db.VarChar(64)
   personalRoomWaitingRoom     Boolean @default(true)

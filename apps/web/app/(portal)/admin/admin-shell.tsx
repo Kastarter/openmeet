@@ -44,6 +44,7 @@ export interface AdminMemberRow {
   lastActivityLabel: string;
   name: string;
   role: string;
+  review?: "ready" | "pending" | null;
   self: boolean;
   userId: string;
 }
@@ -93,6 +94,8 @@ const STATUS_COPY: Record<string, string> = {
 const ERROR_COPY: Record<string, string> = {
   last_admin: "The final active organization administrator cannot be demoted.",
   member_not_found: "That member is not available in this organization.",
+  review_changed: "The membership changed. Review the current role before restoring access.",
+  verification_required: "This person must verify their email before you can restore team access.",
   org_admin_required: "Organization administrator access is required.",
   self_deactivation: "You cannot deactivate your own account.",
   unavailable: "The request could not be completed. Please try again.",
@@ -102,7 +105,7 @@ type ConfirmKind = "deactivate" | "demote" | "promote" | "reactivate";
 
 const MEMBER_ACTIONS: Record<
   ConfirmKind,
-  (organizationId: string, targetUserId: string) => Promise<void>
+  (organizationId: string, targetUserId: string, reviewRole?: string) => Promise<void>
 > = {
   deactivate: deactivateOrgMemberAction,
   demote: demoteOrgMemberAction,
@@ -144,6 +147,15 @@ function confirmCopy(kind: ConfirmKind, member: AdminMemberRow) {
         title: "Promote this member to administrator?",
       };
     case "reactivate":
+      if (member.review) {
+        return {
+          confirmation: `This membership predates verified sign-in. Confirm that ${member.email} belongs to this team before restoring ${member.role === "admin" ? "administrator" : "member"} access, including access to earlier records.`,
+          destructive: false,
+          label: "Restore access",
+          pendingLabel: "Restoring…",
+          title: "Approve this membership?",
+        };
+      }
       return {
         confirmation: `Restore portal and messaging access for ${member.name}?`,
         destructive: false,
@@ -227,8 +239,8 @@ export function AdminShell({
               Organization admin
             </h1>
             <p className="mt-1 text-sm text-secondary-foreground">
-              Review access, assign administrators, and deactivate accounts while
-              preserving meeting and messaging history.
+              Review access, assign administrators, and manage team membership
+              while preserving meeting and messaging history.
             </p>
           </div>
         }
@@ -398,7 +410,9 @@ export function AdminShell({
                             size="sm"
                             variant="soft"
                           >
-                            {member.active ? "Active" : "Deactivated"}
+                            {member.review === "pending" ? "Awaiting verified sign-in"
+                              : member.review === "ready" ? "Review required"
+                              : member.active ? "Active" : "Deactivated"}
                           </Badge>
                         </div>
                         <p className="mt-1 truncate text-sm text-secondary-foreground" dir="ltr">
@@ -437,7 +451,7 @@ export function AdminShell({
                         )}
 
                         {/* Self-deactivation is never offered; the server also refuses it. */}
-                        {!member.active ? (
+                        {!member.active && member.review !== "pending" ? (
                           <Button
                             appearance="soft"
                             onClick={() => setConfirm({ kind: "reactivate", member })}
@@ -446,9 +460,9 @@ export function AdminShell({
                             startIcon={<RotateCcw className="size-4" />}
                             variant="primary"
                           >
-                            Reactivate
+                            {member.review ? "Review access" : "Reactivate"}
                           </Button>
-                        ) : !member.self ? (
+                        ) : member.active && !member.self ? (
                           <Button
                             appearance="soft"
                             onClick={() => setConfirm({ kind: "deactivate", member })}
@@ -655,6 +669,7 @@ export function AdminShell({
                     null,
                     organizationId,
                     confirm.member.userId,
+                    confirm.member.review === "ready" ? confirm.member.role : undefined,
                   )}
                 >
                   <ConfirmSubmitButton

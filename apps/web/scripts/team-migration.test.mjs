@@ -76,6 +76,7 @@ test("the workspace migration rolls back ambiguous upgrades and preserves team o
         VALUES ('event', 'studio', 'dual', 'Meeting', now(), now() + interval '1 hour', 'm2')
     `);
     await db.query(sql);
+    await db.query(await migration("20261231233000_review_legacy_memberships"));
 
     for (const table of ["Notification", "MessagingIdentity", "MessagingRoomList", "MessagingRoomPreference",
                          "SearchDocument", "AgentOAuthClient", "AiConversationTurn"]) {
@@ -117,12 +118,31 @@ test("the workspace migration rolls back ambiguous upgrades and preserves team o
     assert.deepEqual(await rows(`SELECT "personalRoomSlug" FROM "Membership" WHERE id = 'late'`),
       [{ personalRoomSlug: "late-room" }]);
     const activate = await readFile(new URL("../prisma/enable-team-workspaces.sql", import.meta.url), "utf8");
+    await db.query(`
+      UPDATE "User" SET "emailVerified" = true WHERE id IN ('dual', 'late');
+      INSERT INTO "ExternalIdentity" (id, "userId", provider, tid, oid)
+        VALUES ('external', 'dual', 'microsoft', 'tenant', 'oid'),
+               ('local', 'late', 'dev', 'dev', 'local');
+    `);
+    assert.deepEqual(await rows('SELECT id FROM "Membership" WHERE "requiresReview"'), []);
     await db.query(activate);
     const time = await activationTime();
     assertDatabaseMode(time, "1");
     assert.throws(() => assertDatabaseMode(time, "0"), /Shared teams are active/);
     await db.query(activate);
     assert.deepEqual(await activationTime(), time, "subsequent deployments keep the first activation");
+
+    assert.deepEqual(await rows(`
+      SELECT id FROM "Membership" WHERE "requiresReview" AND "deactivatedAt" IS NOT NULL ORDER BY id
+    `), [{ id: "late" }, { id: "one" }]);
+    assert.deepEqual(await rows('SELECT id FROM "Membership" WHERE "deactivatedAt" IS NULL ORDER BY id'),
+      [{ id: "three" }, { id: "two" }]);
+    await assert.rejects(db.query(`UPDATE "Membership" SET "deactivatedAt" = NULL WHERE id = 'one'`),
+      { code: "23514", constraint: "Membership_review_suspends_access" });
+    await db.query(`UPDATE "Membership" SET "deactivatedAt" = NULL, "requiresReview" = false WHERE id = 'one'`);
+    await db.query(activate);
+    assert.deepEqual(await rows(`SELECT "requiresReview" FROM "Membership" WHERE id = 'one'`),
+      [{ requiresReview: false }], "the next deployment keeps the admin review");
 
     // Defensive database constraints also apply outside the TypeScript API.
     await assert.rejects(db.query(`UPDATE "CalendarEvent" SET "organizationId" = '${legacy}'`), { code: "23503" });

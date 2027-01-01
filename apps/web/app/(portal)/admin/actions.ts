@@ -52,10 +52,12 @@ function errorCode(error: unknown) {
 async function runAdminMutation({
   mutation,
   organizationId,
+  reviewRole,
   targetUserId,
 }: {
   mutation: AdminMutation;
   organizationId: string;
+  reviewRole?: string;
   targetUserId: string;
 }) {
   const user = await requireCurrentUser();
@@ -76,6 +78,7 @@ async function runAdminMutation({
         await setOrgMemberDeactivated({
           actorUserId: user.id,
           deactivated: mutation === "deactivate",
+          reviewRole,
           organizationId,
           targetUserId,
         });
@@ -122,9 +125,11 @@ export async function deactivateOrgMemberAction(
 export async function reactivateOrgMemberAction(
   organizationId: string,
   targetUserId: string,
+  reviewRole?: string,
 ) {
   await runAdminMutation({
     mutation: "reactivate",
+    reviewRole,
     organizationId,
     targetUserId,
   });

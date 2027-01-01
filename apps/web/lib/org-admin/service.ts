@@ -27,6 +27,8 @@ export type OrgAdminAction =
 export type OrgAdminServiceErrorCode =
   | "last_admin"
   | "member_not_found"
+  | "verification_required"
+  | "review_changed"
   | "self_deactivation";
 
 const MESSAGING_IDENTITY_MISSING = {
@@ -42,6 +44,19 @@ export class OrgAdminServiceError extends Error {
     super(message);
     this.name = "OrgAdminServiceError";
   }
+}
+
+const mailboxProof = {
+  emailVerified: true,
+  externalIdentities: {
+    select: { id: true },
+    where: { provider: { in: ["email-otp", "microsoft"] } },
+    take: 1,
+  },
+} satisfies Prisma.UserSelect;
+
+function hasMailboxProof(user: { emailVerified: boolean; externalIdentities: { id: string }[] }) {
+  return user.emailVerified && user.externalIdentities.length > 0;
 }
 
 interface ListOrgMembersInput {
@@ -98,8 +113,10 @@ export async function listOrgAdminMembers({
       deactivatedAt: true,
       id: true,
       role: true,
+      requiresReview: true,
       user: {
         select: {
+          ...mailboxProof,
           deactivatedAt: true,
           email: true,
           id: true,
@@ -122,6 +139,7 @@ export async function listOrgAdminMembers({
   return {
     members: memberships.map(({ user, ...membership }) => ({
       ...membership,
+      review: membership.requiresReview ? (hasMailboxProof(user) ? "ready" as const : "pending" as const) : null,
       user: {
         deactivatedAt: membership.deactivatedAt ?? user.deactivatedAt,
         email: user.email,
@@ -209,9 +227,11 @@ async function scopedTargetMembership(
     select: {
       id: true,
       deactivatedAt: true,
+      requiresReview: true,
       role: true,
       user: {
         select: {
+          ...mailboxProof,
           _count: { select: { memberships: true } },
           deactivatedAt: true,
           id: true,
@@ -329,11 +349,13 @@ export async function setOrgMemberDeactivated({
   actorUserId,
   deactivated,
   organizationId,
+  reviewRole,
   targetUserId,
 }: {
   actorUserId: string;
   deactivated: boolean;
   organizationId: string;
+  reviewRole?: string;
   targetUserId: string;
 }) {
   if (deactivated && !canDeactivateOrgMember(actorUserId, targetUserId)) {
@@ -354,6 +376,17 @@ export async function setOrgMemberDeactivated({
     // Preserve the single-install account lifecycle. A team admin can suspend
     // only this membership, even if the operator has since disabled team mode.
     const teamOnly = isMultiTenant() || target.user._count.memberships > 1;
+    if (teamOnly && target.user.deactivatedAt !== null) {
+      // A team administrator cannot override an operator's account suspension,
+      // including by re-enabling the mirrored chat identity.
+      throw new OrgAdminServiceError("member_not_found", "This account has been disabled by the operator.");
+    }
+    if (!deactivated && target.requiresReview && !hasMailboxProof(target.user)) {
+      throw new OrgAdminServiceError("verification_required", "This member must verify their email before review.");
+    }
+    if (!deactivated && (target.requiresReview ? target.role !== reviewRole : reviewRole !== undefined)) {
+      throw new OrgAdminServiceError("review_changed", "Review the current membership and role before restoring access.");
+    }
     const previous = teamOnly ? target.deactivatedAt : target.user.deactivatedAt;
     const changed = (previous !== null) !== deactivated;
     const now = new Date();
@@ -362,7 +395,7 @@ export async function setOrgMemberDeactivated({
     if (changed) {
       if (teamOnly) {
         await transaction.membership.update({
-          data: { deactivatedAt: deactivated ? now : null },
+          data: { deactivatedAt: deactivated ? now : null, requiresReview: false },
           where: { id: target.id },
         });
       } else {
@@ -403,6 +436,7 @@ export async function setOrgMemberDeactivated({
       deactivatedAt: deactivated ? (previous ?? now).toISOString() : null,
       messagingSync: rcUserId ? ({ status: "pending" } as const) : MESSAGING_IDENTITY_MISSING,
       previousDeactivatedAt: previous?.toISOString() ?? null,
+      ...(target.requiresReview && changed ? { reviewedLegacyMembership: true, role: target.role } : {}),
     };
     const audit = await transaction.orgAdminAudit.create({
       data: {
