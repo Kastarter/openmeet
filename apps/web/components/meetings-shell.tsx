@@ -1187,7 +1187,9 @@ function ScheduleConfirmationCard({
               {meeting.meetingType === "webinar" ? "Webinar scheduled" : "Meeting scheduled"}
             </h2>
             <p style={{ color: "var(--fg2)", fontSize: "13.5px", lineHeight: 1.55, marginTop: "7px" }}>
-              Invitations queued for {meeting.title}.
+              {meeting.invites.length
+                ? `Invitations queued for ${meeting.title}.`
+                : "Share the meeting link when you’re ready."}
             </p>
           </div>
 
@@ -1267,7 +1269,9 @@ function ScheduleConfirmationCard({
                 <CheckCircle2 size={13} />
                 Scheduled
               </span>
-              <span style={badgeStyle("oasis")}>Invitations queued</span>
+              {meeting.invites.length > 0 ? (
+                <span style={badgeStyle("oasis")}>Invitations queued</span>
+              ) : null}
             </div>
           </div>
         </div>

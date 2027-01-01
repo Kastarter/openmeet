@@ -12,7 +12,6 @@ import {
   visibleMeetingWhereForUser,
 } from "@/lib/meeting-access";
 import {
-  getOpenActionItemCountForUser,
   serializeActionItem,
 } from "@/lib/action-items";
 import { ensurePersonalRoomMeeting } from "@/lib/personal-room";
@@ -191,9 +190,8 @@ export default async function MeetingNotesPage({
         AND: [{ slug }, visibleMeetingWhereForUser(user)],
       },
     });
-  const [foundMeeting, todoCount, adminMembership] = await Promise.all([
+  const [foundMeeting, adminMembership] = await Promise.all([
     findMeeting(),
-    getOpenActionItemCountForUser(user),
     getAdminOrganizationForUser(user.id, user.organizationId),
   ]);
   // A personal room's row is created on first open; its notes link works
@@ -256,6 +254,7 @@ export default async function MeetingNotesPage({
 		      ) : null}
 			  <AppLayout isAdmin={Boolean(adminMembership)} messagingEnabled={getRocketChatConfigurationState().available} user={user}>
 			  <MeetingNotesPageShell
+                key={meeting.id}
 	      actionItems={meeting.actionItems.map(serializeActionItem)}
 	      aiNotes={{
         actionItems: normalizeActionItems(meeting.enhancedNotes?.actionItems),
@@ -314,8 +313,6 @@ export default async function MeetingNotesPage({
         text: meeting.transcript?.text ?? "",
 		      }}
 		      templateOptions={templateOptions}
-		      todoCount={todoCount}
-		      user={user}
 			      />
 			  </AppLayout>
 		    </>

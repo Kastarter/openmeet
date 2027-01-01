@@ -1128,6 +1128,7 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   }, [endCall]);
 
   const startSession = useCallback((config: CallSessionConfig) => {
+    setMiniViewState(readMiniCallView(config.userId));
     setSession((current) => {
       if (current?.roomName === config.roomName) {
         // Already in this call (for example returning from Minimize): refresh
@@ -1192,9 +1193,6 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const miniViewUserId = session?.userId;
-  useEffect(() => {
-    setMiniViewState(readMiniCallView(miniViewUserId));
-  }, [miniViewUserId]);
   const setMiniView = useCallback(
     (view: MiniCallView) => {
       setMiniViewState(view);

@@ -66,7 +66,6 @@ import type {
   AiNotesPayload,
   AiNotesStatus,
 } from "@/components/ai-notes-types";
-import type { CurrentUser } from "@/lib/auth";
 import {
   resolveNotesTemplateFromOptions,
   type StructuredNotesTemplate,
@@ -114,9 +113,7 @@ interface MeetingNotesPageShellProps {
     segments: unknown[] | null;
     text: string;
   };
-  todoCount?: number;
   templateOptions: StructuredNotesTemplate[];
-  user: CurrentUser;
 }
 
 interface ApiState {
@@ -507,8 +504,6 @@ export function MeetingNotesPageShell({
   roughNotes,
   templateOptions,
   transcript,
-  todoCount,
-  user,
 }: MeetingNotesPageShellProps) {
   const router = useRouter();
   const timeZone = useBrowserTimeZone();
@@ -657,8 +652,6 @@ export function MeetingNotesPageShell({
 
   useEffect(() => {
     const controller = new AbortController();
-    setAttachments(null);
-    setAttachmentsError(null);
 
     async function loadAttachments() {
       try {

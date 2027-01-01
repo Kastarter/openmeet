@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { ImageIcon, LoaderCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -287,11 +288,15 @@ export function MeetingBackgroundPicker({
                     overflow: "hidden",
                   }}
                 >
-                  <img
+                  <Image
+                    height={300}
+                    unoptimized
+                    width={450}
                     alt={`${copy.backgroundLabel}: ${background.prompt}`}
                     src={background.imageUrl}
                     style={{
                       aspectRatio: "3 / 2",
+                      height: "auto",
                       display: "block",
                       objectFit: "cover",
                       width: "100%",

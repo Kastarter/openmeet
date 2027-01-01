@@ -11,7 +11,7 @@ import { recordingPlaybackPath } from "@/lib/recording-playback.mjs";
 import { notFound } from "next/navigation";
 import { currentUser, personById, viewer } from "../mock/people";
 import { getMeeting, isVisibleToViewer, meetingsSlice } from "../mock/domains/meetings-data";
-import { meetingActionItems, openActionItemCount } from "../mock/domains/meetings-shapes";
+import { meetingActionItems } from "../mock/domains/meetings-shapes";
 import type { PageProps } from "../routes";
 
 export default function MeetingNotesPage({ params, searchParams }: PageProps) {
@@ -45,6 +45,7 @@ export default function MeetingNotesPage({ params, searchParams }: PageProps) {
       ) : null}
       <AppLayout isAdmin user={user}>
         <MeetingNotesPageShell
+          key={meeting.id}
           actionItems={meetingActionItems(meeting.id)}
           aiNotes={{
             actionItems: notes?.actionItems ?? [],
@@ -94,14 +95,12 @@ export default function MeetingNotesPage({ params, searchParams }: PageProps) {
           recordings={recordings}
           roughNotes={rough}
           templateOptions={templateOptions}
-          todoCount={openActionItemCount()}
           transcript={{
             createdAt: transcript ? new Date(transcript.createdAt).toISOString() : null,
             provider: transcript ? "openmeet-live" : null,
             segments: transcript ? (JSON.parse(JSON.stringify(transcript.segments)) as unknown[]) : null,
             text: transcript?.text ?? "",
           }}
-          user={user}
         />
       </AppLayout>
     </>

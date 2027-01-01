@@ -77,9 +77,14 @@ function MeetingAttachmentsList({
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(
     null,
   );
+  const [snapshot, setSnapshot] = useState(attachments);
   const [rows, setRows] = useState(attachments);
 
-  useEffect(() => setRows(attachments), [attachments]);
+  // Replace local edits before presenting a newer server snapshot.
+  if (snapshot !== attachments) {
+    setSnapshot(attachments);
+    setRows(attachments);
+  }
 
   // Files Meeting AI creates appear here without a reload.
   useEffect(() => {

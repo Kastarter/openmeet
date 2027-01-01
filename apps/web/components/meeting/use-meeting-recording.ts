@@ -12,6 +12,7 @@ import {
   OPENMEET_CONTROL_TOPIC,
   parseMeetingMessage,
 } from "@/components/meeting/livekit-room";
+import { usePolling } from "@/components/meeting/use-polling";
 import {
   recorderTransition,
   type RecorderEvent,
@@ -106,15 +107,16 @@ export function useMeetingRecording({
     [apiBase, slug],
   );
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!enabled || !meetingId || !slug) return;
     const response = await fetch(`${apiBase}?slug=${encodeURIComponent(slug)}`, {
       cache: "no-store",
+      signal,
       headers: { Accept: "application/json" },
     }).catch(() => null);
     if (!response?.ok) return null;
     const payload = (await response.json().catch(() => null)) as RecordingStateResponse | null;
-    if (!payload) return null;
+    if (signal?.aborted || !payload) return null;
     setServer(payload);
 
     // Our own browser recording that this tab no longer holds (the page was
@@ -127,7 +129,7 @@ export function useMeetingRecording({
       !recorderRef.current &&
       statusRef.current === "idle"
     ) {
-      if (await postStop(active.id)) {
+      if (await postStop(active.id) && !signal?.aborted) {
         toast.info("Your earlier recording was saved. Start recording again to continue.");
         broadcastMeetingMessage({ kind: "recording", state: "stopped" });
         setServer({ ...payload, active: null });
@@ -136,19 +138,11 @@ export function useMeetingRecording({
     return payload;
   }, [apiBase, enabled, meetingId, postStop, slug, userId]);
 
-  // Join, poll, and refresh on hints.
-  useEffect(() => {
-    if (!enabled) {
-      lastActiveIdRef.current = null;
-      return;
-    }
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), POLL_MS);
-    return () => window.clearInterval(interval);
-  }, [enabled, refresh]);
+  usePolling(refresh, enabled, POLL_MS);
 
   useEffect(() => {
     if (!enabled || !room) return;
+    const controller = new AbortController();
     const onData = (
       payload: Uint8Array,
       participant?: { attributes: Record<string, string> },
@@ -158,13 +152,14 @@ export function useMeetingRecording({
       if (topic !== OPENMEET_CONTROL_TOPIC) return;
       const message = parseMeetingMessage(payload);
       if (message?.kind === "recording" && participant?.attributes["openmeet.role"] === "host") {
-        void refresh();
+        void refresh(controller.signal);
       }
     };
-    const onRecordingStatus = () => void refresh();
+    const onRecordingStatus = () => void refresh(controller.signal);
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.RecordingStatusChanged, onRecordingStatus);
     return () => {
+      controller.abort();
       room.off(RoomEvent.DataReceived, onData);
       room.off(RoomEvent.RecordingStatusChanged, onRecordingStatus);
     };
@@ -174,6 +169,10 @@ export function useMeetingRecording({
 
   // The consent notice: everyone hears when recording starts and stops.
   useEffect(() => {
+    if (!enabled) {
+      lastActiveIdRef.current = null;
+      return;
+    }
     const id = active?.id ?? null;
     if (id === lastActiveIdRef.current) return;
     const previous = lastActiveIdRef.current;
@@ -195,7 +194,7 @@ export function useMeetingRecording({
     } else if (previous) {
       toast.info("Recording stopped.");
     }
-  }, [active?.id, active?.startedById, server?.lastEnded, userId]);
+  }, [active?.id, active?.startedById, enabled, server?.lastEnded, userId]);
 
   const finishLocal = useCallback(
     async (reason: "limit" | "server" | "storage" | "user", message?: string) => {

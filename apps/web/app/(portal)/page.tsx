@@ -5,7 +5,6 @@ import { getHomeActionFeedForUser } from "@/lib/home-action-feed";
 import {
   getLatestReadyNotesForUser,
   getMeetingSummariesForUser,
-  getNotesMeetingSummariesForUser,
 } from "@/lib/meeting-summaries";
 import { RATE_LIMIT_MESSAGES, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
@@ -39,10 +38,9 @@ export default async function Home({ searchParams }: HomeProps) {
     requireCurrentUser(),
     searchParams,
   ]);
-  const [meetingGroups, latestReadyNotes, notesMeetings, directory] = await Promise.all([
+  const [meetingGroups, latestReadyNotes, directory] = await Promise.all([
     getMeetingSummariesForUser(user),
     getLatestReadyNotesForUser(user),
-    getNotesMeetingSummariesForUser(user),
     getCalendarDirectory(user.id, user.organizationId),
   ]);
   const { generatedAt, liveMeetings, pastMeetings, upcomingMeetings } =
@@ -60,8 +58,6 @@ export default async function Home({ searchParams }: HomeProps) {
       currentUserId={user.id}
       directory={directory}
       generatedAt={generatedAt}
-      latestNotes={notesMeetings[0] ?? null}
-      latestReadyNotes={latestReadyNotes}
       liveMeetings={liveMeetings}
       pastMeetings={pastMeetings}
       rateLimitMessage={getRateLimitMessage(params.rateLimit)}

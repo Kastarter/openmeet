@@ -163,12 +163,7 @@ export function InMeetingInvitePicker({
   }, [open]);
 
   useEffect(() => {
-    if (!open || !trimmedQuery) {
-      setLoading(false);
-      setPeople([]);
-      setSearchError("");
-      return;
-    }
+    if (!open || !trimmedQuery) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -183,7 +178,7 @@ export function InMeetingInvitePicker({
           if (!response.ok) {
             throw new Error(errorFromPayload(payload) || "Colleagues could not be loaded.");
           }
-          setPeople(parseDirectoryPeople(payload));
+          if (!controller.signal.aborted) setPeople(parseDirectoryPeople(payload));
         })
         .catch((error) => {
           if (!controller.signal.aborted) {
@@ -360,7 +355,13 @@ export function InMeetingInvitePicker({
               autoComplete="off"
               id={`${titleId}-search`}
               onChange={(event) => {
-                setQuery(event.target.value);
+                const next = event.target.value;
+                if (next.trim() !== trimmedQuery) {
+                  setLoading(Boolean(next.trim()));
+                  setPeople([]);
+                  setSearchError("");
+                }
+                setQuery(next);
                 setSelected(null);
                 setRequestError("");
               }}

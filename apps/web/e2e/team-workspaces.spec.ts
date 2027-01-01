@@ -99,3 +99,68 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     await server.close();
   }
 });
+
+test("meeting drafts reset on cancel and a creator's meetings stay in the selected team", async ({ browser }) => {
+  const server = await startTeamServer();
+  const desktop = await browser.newContext({
+    baseURL: server.origin,
+    ignoreHTTPSErrors: true,
+    timezoneId: "America/New_York",
+    viewport: { width: 1440, height: 960 },
+  });
+  try {
+    const page = await desktop.newPage();
+    await expect.poll(async () => (await page.request.get("/api/health")).status(), { timeout: 25_000 }).toBe(200);
+    await signIn(page, `robin.${randomUUID()}@example.test`, "Robin Wells", server.messages);
+    await page.goto("/");
+    const dialog = page.getByRole("dialog");
+    const title = dialog.getByPlaceholder("Meeting title");
+    const openSchedule = async () => {
+      await page.getByRole("button", { name: "New meeting", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
+    };
+    await openSchedule();
+    await title.fill("Discard this");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await openSchedule();
+    await expect(title).toHaveValue("");
+    await title.fill("Planning session");
+    await dialog.getByRole("button", { name: "Schedule meeting", exact: true }).click();
+    const confirmation = page.getByRole("dialog", { name: "Scheduled meeting confirmation" });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).not.toContainText("Invitations queued");
+    await confirmation.getByRole("link", { name: "Done" }).click();
+    await page.waitForURL("**/meetings");
+
+    const openEdit = async () => {
+      await page.getByRole("button", { name: "More options for Planning session" }).click();
+      await page.getByRole("menuitem", { name: "Edit meeting" }).click();
+      await expect(title).toBeEnabled();
+      await expect(title).toHaveValue("Planning session");
+    };
+    await openEdit();
+    await title.fill("Discard this edit");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await openEdit();
+    await title.fill("Private planning");
+    await dialog.getByRole("button", { name: "Save changes" }).click();
+    const saved = page.getByRole("button", { name: "More options for Private planning" });
+    await expect(saved).toBeVisible();
+    await page.goto("/teams");
+    await page.getByLabel("Team name").fill("Design Studio");
+    await page.getByRole("button", { name: "Create team" }).click();
+    const personal = page.getByRole("button", { name: "Switch to Robin Wells's workspace" });
+    await expect(personal).toBeVisible();
+    await page.goto("/meetings");
+    await expect(page.getByRole("heading", { name: "Meetings", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Private planning", { exact: true })).toHaveCount(0);
+    await page.goto("/teams");
+    await personal.click();
+    await expect(page.getByRole("button", { name: "Switch to Design Studio" })).toBeVisible();
+    await page.goto("/meetings");
+    await expect(saved).toBeVisible();
+  } finally {
+    await desktop.close();
+    await server.close();
+  }
+});
