@@ -5,6 +5,7 @@ import { request as playwrightRequest, expect, test, type APIRequestContext } fr
 import dotenv from "dotenv";
 import { Client, type QueryResultRow } from "pg";
 import {
+  addFixtureMembership,
   baseUrl,
   createFeatureFixture,
   type FeatureFixture,
@@ -285,6 +286,7 @@ async function createOutsideUser(label: string) {
       `,
       [user.userId, user.userEmail, user.userName, `api-outside-room-${suffix}`],
     );
+    await addFixtureMembership(client, user.userId);
   } finally {
     await client.end();
   }
@@ -461,7 +463,7 @@ async function expectAuthGate(
 ) {
   await expect((await requestFactory(contexts.unauthContext)).status()).toBe(401);
   await expect((await requestFactory(contexts.ownerContext)).status()).toBe(200);
-  await expect((await requestFactory(contexts.outsiderContext)).status()).toBe(403);
+  await expect((await requestFactory(contexts.outsiderContext)).status()).toBe(404);
 }
 
 async function writeFakeRecording(slug: string) {
@@ -767,7 +769,7 @@ test("caption finalize authenticates relay epochs and preserves canonical idempo
     });
     expect(noSecretResponse.status()).toBe(401);
     expect(await noSecretResponse.json()).toEqual({
-      error: "Finalize authorization is required.",
+      error: "Authorization is required.",
     });
 
     const wrongSecretResponse = await unauthContext.post("/api/captions/finalize", {
@@ -778,7 +780,7 @@ test("caption finalize authenticates relay epochs and preserves canonical idempo
     });
     expect(wrongSecretResponse.status()).toBe(403);
     expect(await wrongSecretResponse.json()).toEqual({
-      error: "Finalize authorization is invalid.",
+      error: "Authorization is invalid.",
     });
 
     const finalizeSecret = await readCaptionsFinalizeSecret();

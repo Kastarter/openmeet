@@ -234,6 +234,16 @@ export async function readUserPreferences(userId: string) {
   }
 }
 
+// These tests insert accounts directly, bypassing the default membership
+// created during an ordinary single-workspace sign-in.
+export async function addFixtureMembership(client: Client, userId: string) {
+  await client.query(
+    `INSERT INTO "Membership" (id, "organizationId", "userId")
+     VALUES ($1, 'openmeet-default-organization', $2)`,
+    [randomUUID(), userId],
+  );
+}
+
 export async function createFeatureFixture(label: string): Promise<FeatureFixture> {
   const safeLabel = normalizeLabel(label);
   const suffix = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -266,6 +276,8 @@ export async function createFeatureFixture(label: string): Promise<FeatureFixtur
       `,
       [userId, userEmail, userName, `personal-room-${suffix}`],
     );
+
+    await addFixtureMembership(client, userId);
 
     const meetings = {} as FeatureFixture["meetings"];
 

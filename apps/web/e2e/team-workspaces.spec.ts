@@ -98,6 +98,25 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     await owner.getByRole("button", { name: "Manage team" }).click();
     await owner.waitForURL("**/admin");
     await expect(owner.getByText("Casey Ortiz", { exact: true }).first()).toBeVisible();
+
+    // A team admin can suspend the shared membership. The same person's
+    // session in their own team must remain usable throughout.
+    const changeAccess = async (action: "Deactivate" | "Reactivate") => {
+      await owner.getByRole("button", { name: action, exact: true }).click();
+      const prompt = owner.getByRole("alertdialog");
+      await expect(prompt).toContainText("Casey Ortiz");
+      await prompt.getByRole("button", { name: "Confirm " + action, exact: true }).click();
+      await owner.waitForURL("**/admin?status=" + action.toLowerCase());
+    };
+    await changeAccess("Deactivate");
+    const suspended = await teams(member);
+    expect(suspended.activeId).toBe(personalId);
+    expect(suspended.teams.map(({ id }) => id)).toEqual([personalId]);
+    await changeAccess("Reactivate");
+    const restored = await teams(member);
+    expect(restored.activeId).toBe(personalId);
+    expect(restored.teams.find(({ id }) => id === active.activeId)?.role).toBe("member");
+
     const cached = await owner.evaluate(async () => {
       const cachesOnOrigin = await Promise.all((await caches.keys()).map((key) => caches.open(key)));
       const requests = await Promise.all(cachesOnOrigin.map((cache) => cache.keys()));
