@@ -69,6 +69,8 @@ jobs:
           npm run test:org-admin
           npm run test:session-security
           npm run test:ai-generation-retry
+          npm run test:ai-enhancement
+          npx playwright test --list
           npm run test:spaces
           npm run test:mobile-push
           npm run test:notifications

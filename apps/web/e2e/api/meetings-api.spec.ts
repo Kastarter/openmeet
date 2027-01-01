@@ -14,8 +14,8 @@ import {
   signSessionToken,
 } from "../../lib/session";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 const recordingsDir =
   process.env.JIBRI_RECORDINGS_DIR ??

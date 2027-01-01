@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
+import { createRequire } from "node:module";
 import { createServer, type Server } from "node:net";
 import { createServer as createTlsServer } from "node:tls";
 import { tmpdir } from "node:os";
@@ -108,7 +109,7 @@ export async function startTeamServer() {
 
   const origin = `https://${host}:${await listen(proxy)}`;
   const smtpPort = await listen(smtp);
-  const child = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "start", "-H", host, "-p", String(port)], {
+  const child = spawn(process.execPath, [createRequire(import.meta.url).resolve("next/dist/bin/next"), "start", "-H", host, "-p", String(port)], {
     env: {
       HOME: process.env.HOME, PATH: process.env.PATH, NODE_ENV: "production",
       NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: database, NODE_EXTRA_CA_CERTS: certificate.caPath,

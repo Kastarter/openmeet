@@ -8,8 +8,8 @@ import {
   normalizeGeneratedActionItemText,
 } from "../../lib/action-item-integrity.mjs";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 export const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 export const featureViewport = { height: 900, width: 1440 };

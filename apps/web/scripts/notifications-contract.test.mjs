@@ -17,6 +17,7 @@ import { parseMeetingEmailOutboxPayload } from "../lib/meeting-email-outbox-poli
 import { personalRoomSessionKey } from "../lib/meeting-lifecycle.mjs";
 
 const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+process.env.BETTER_AUTH_URL ??= "https://meet.example.test";
 process.env.DATABASE_URL ??=
   "postgresql://contract-test:contract-test@127.0.0.1:1/contract-test";
 

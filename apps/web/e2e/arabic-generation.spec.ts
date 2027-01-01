@@ -14,8 +14,8 @@ import {
   loginAs,
 } from "./features/fixtures";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 const ARABIC_HEADINGS = [
   "ملخص الاجتماع",

@@ -10,6 +10,7 @@ import {
 } from "../lib/messaging/permalink.ts";
 
 const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+process.env.BETTER_AUTH_URL ??= "https://meet.example.test";
 process.env.DATABASE_URL ??= "postgresql://contract-test:contract-test@127.0.0.1:1/contract-test";
 const jiti = createJiti(import.meta.url, {
   alias: {

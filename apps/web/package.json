@@ -2,6 +2,7 @@
   "name": "@openmeet/web",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22"
@@ -18,7 +19,7 @@
     "e2e:api": "playwright test e2e/api/*.spec.ts",
     "e2e:invites": "playwright test e2e/invites.spec.ts",
     "e2e:livekit": "playwright test e2e/livekit-call.spec.ts --workers=1",
-    "test:ai-enhancement": "NODE_OPTIONS=--conditions=react-server playwright test e2e/ai-enhancement-resilience.spec.ts",
+    "test:ai-enhancement": "playwright test e2e/ai-enhancement-resilience.spec.ts --workers=1",
     "test:ai-generation-retry": "node --test scripts/ai-generation-retry.test.mjs",
     "test:agent-url-safety": "node --conditions=react-server --experimental-strip-types --test scripts/agent-url-safety.test.mjs",
     "test:agent-gateway": "node --conditions=react-server --experimental-strip-types --test scripts/agent-gateway-integrity.test.mjs scripts/agent-messaging-contract.test.mjs scripts/agent-tool-surface-contract.test.mjs scripts/agent-mcp-connect.test.mjs scripts/agent-builder-contract.test.mjs",
