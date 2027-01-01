@@ -32,8 +32,10 @@ async function checkViewport(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-test("verified sign-in, cross-tab switching, team membership and admin boundaries", async ({ browser }) => {
+test("verified sign-in, cross-tab switching, team membership and admin boundaries", async ({ playwright }) => {
   const server = await startTeamServer();
+  const browser = await playwright.chromium.launch({ args: server.browserArgs });
+  // The Playwright HTTP client is separate from Chromium and only calls this loopback origin.
   const options = { baseURL: server.origin, ignoreHTTPSErrors: true };
   const desktop = await browser.newContext({ ...options, viewport: { width: 1440, height: 960 } });
   const phone = await browser.newContext({ ...options, viewport: { width: 390, height: 844 } });
@@ -47,11 +49,13 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     await phone.addInitScript(() => localStorage.setItem("openmeet-theme", "dark"));
     await expect.poll(async () => (await owner.request.get("/api/health")).status(), { timeout: 25_000 }).toBe(200);
     await signIn(owner, `morgan.${account}@example.test`, "Morgan Lee", server.messages);
+    await expect.poll(() => owner.evaluate(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state), { timeout: 10_000 }).toBe("activated");
     await secondTab.goto("/teams");
     await expect(secondTab.getByRole("heading", { name: "Your teams" })).toBeVisible();
     const starter = await teams(owner);
     expect(starter.teams).toHaveLength(1);
-    await owner.getByLabel("Team name").fill(teamName);
+    await owner.getByRole("textbox", { name: "Team name" }).fill(teamName);
     await owner.getByRole("button", { name: "Create team" }).click();
     for (const page of [owner, secondTab]) {
       await expect(page.getByText(teamName, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
@@ -67,7 +71,7 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     expect(forged.status()).toBe(403);
     expect((await teams(owner)).activeId).toBe(active.activeId);
 
-    await owner.getByLabel("Member email").fill(invitee);
+    await owner.getByRole("textbox", { name: "Member email" }).fill(invitee);
     await owner.getByRole("button", { name: "Invite member" }).click();
     await expect(owner.getByText(invitee, { exact: true })).toBeVisible();
     expect(server.messages.get(invitee)).toContain(teamName);
@@ -94,14 +98,24 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     await owner.getByRole("button", { name: "Manage team" }).click();
     await owner.waitForURL("**/admin");
     await expect(owner.getByText("Casey Ortiz", { exact: true }).first()).toBeVisible();
+    const cached = await owner.evaluate(async () => {
+      const cachesOnOrigin = await Promise.all((await caches.keys()).map((key) => caches.open(key)));
+      const requests = await Promise.all(cachesOnOrigin.map((cache) => cache.keys()));
+      return requests.flat().map(({ url }) => new URL(url).pathname);
+    });
+    expect(cached).toContain("/manifest.webmanifest");
+    expect(cached.filter((path) => !path.startsWith("/_next/static/") && !path.startsWith("/icons/") &&
+      !["/icon.svg", "/manifest.webmanifest"].includes(path))).toEqual([]);
   } finally {
     await Promise.all([desktop.close(), phone.close()]);
+    await browser.close();
     await server.close();
   }
 });
 
-test("meeting drafts reset on cancel and a creator's meetings stay in the selected team", async ({ browser }) => {
+test("meeting drafts reset on cancel and a creator's meetings stay in the selected team", async ({ playwright }) => {
   const server = await startTeamServer();
+  const browser = await playwright.chromium.launch({ args: server.browserArgs });
   const desktop = await browser.newContext({
     baseURL: server.origin,
     ignoreHTTPSErrors: true,
@@ -147,7 +161,7 @@ test("meeting drafts reset on cancel and a creator's meetings stay in the select
     const saved = page.getByRole("button", { name: "More options for Private planning" });
     await expect(saved).toBeVisible();
     await page.goto("/teams");
-    await page.getByLabel("Team name").fill("Design Studio");
+    await page.getByRole("textbox", { name: "Team name" }).fill("Design Studio");
     await page.getByRole("button", { name: "Create team" }).click();
     const personal = page.getByRole("button", { name: "Switch to Robin Wells's workspace" });
     await expect(personal).toBeVisible();
@@ -161,6 +175,7 @@ test("meeting drafts reset on cancel and a creator's meetings stay in the select
     await expect(saved).toBeVisible();
   } finally {
     await desktop.close();
+    await browser.close();
     await server.close();
   }
 });

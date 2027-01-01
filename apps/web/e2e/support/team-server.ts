@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
@@ -86,12 +86,15 @@ export async function startTeamServer() {
   const reservation = createServer();
   const port = await listen(reservation);
   reservation.close();
+  // Each isolated test deployment owns a distinct loopback client. Repeated
+  // runs against one test database still exercise the real per-IP limiter.
+  const clientIp = "127." + randomBytes(3).join(".");
   const proxy = createHttpsServer(certificate, (incoming, outgoing) => {
     const upstream = request({
       host, port, method: incoming.method, path: incoming.url,
       headers: {
         ...incoming.headers,
-        "x-openmeet-client-ip": host,
+        "x-openmeet-client-ip": clientIp,
         "x-forwarded-proto": "https",
         "x-forwarded-host": incoming.headers.host,
       },
@@ -125,7 +128,12 @@ export async function startTeamServer() {
     stdio: ["ignore", "ignore", "inherit"],
   });
   const exited = once(child, "exit");
+  const publicKey = new X509Certificate(certificate.cert).publicKey.export({ type: "spki", format: "der" });
+  const pin = createHash("sha256").update(publicKey).digest("base64");
   const server = {
+    // Chromium's page-level ignoreHTTPSErrors does not cover service workers.
+    // Trust only this test's ephemeral key in a fresh browser.
+    browserArgs: [`--ignore-certificate-errors-spki-list=${pin}`],
     messages,
     origin,
     async close() {
