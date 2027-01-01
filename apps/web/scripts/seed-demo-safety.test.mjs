@@ -30,3 +30,17 @@ test("seed-demo refuses direct execution without the explicit opt-in", () => {
     /Demo seeding is disabled\. Set OPENMEET_SEED_DEMO=1/,
   );
 });
+
+test("neither tool can create or remove seed users on a shared deployment, even with its opt-in", () => {
+  for (const script of ["seed-demo.mjs", "seed-stress.mjs"]) {
+    const result = spawnSync(process.execPath, [path.join(scriptDir, script), "--cleanup"], {
+      encoding: "utf8",
+      env: {
+        ...process.env, DATABASE_URL: "", OPENMEET_MULTI_TENANT: "1",
+        OPENMEET_SEED_DEMO: "1", OPENMEET_SEED_STRESS: "1",
+      },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /seeding are disabled on shared installations/);
+  }
+});

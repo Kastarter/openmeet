@@ -31,6 +31,7 @@ import zlib from "node:zlib";
 import { hashPassword } from "better-auth/crypto";
 import dotenv from "dotenv";
 import pg from "pg";
+import { assertSingleWorkspaceSeed, checkSeedDatabase } from "./seed-guard.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const portalDir = path.resolve(scriptDir, "..");
@@ -40,6 +41,8 @@ dotenv.config({ path: path.join(portalDir, ".env.local"), override: false, quiet
 if (!["1", "true", "yes"].includes(process.env.OPENMEET_SEED_STRESS?.trim().toLowerCase() ?? "")) {
   throw new Error("Stress seeding is disabled. Set OPENMEET_SEED_STRESS=1 for an intentional run.");
 }
+
+assertSingleWorkspaceSeed();
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -438,6 +441,7 @@ async function seedMeetings(db, session, userId) {
 const db = new pg.Client({ connectionString: databaseUrl });
 await db.connect();
 try {
+  await checkSeedDatabase(db);
   if (args.has("cleanup")) {
     await cleanup(db);
   } else {

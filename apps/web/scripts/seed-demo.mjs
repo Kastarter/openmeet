@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { hashPassword } from "better-auth/crypto";
 import dotenv from "dotenv";
 import pg from "pg";
+import { assertSingleWorkspaceSeed, checkSeedDatabase } from "./seed-guard.mjs";
 import { normalizeGeneratedActionItemText } from "../lib/action-item-integrity.mjs";
 
 const { Client } = pg;
@@ -43,6 +44,8 @@ if (!["1", "true", "yes"].includes(seedOptIn ?? "")) {
     "Demo seeding is disabled. Set OPENMEET_SEED_DEMO=1 only for an intentional demo-data run.",
   );
 }
+
+assertSingleWorkspaceSeed();
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -771,6 +774,7 @@ const db = new Client({ connectionString: databaseUrl });
 await db.connect();
 
 try {
+  await checkSeedDatabase(db);
   log("People");
   const ids = {};
   for (const [key, person] of Object.entries(people)) {

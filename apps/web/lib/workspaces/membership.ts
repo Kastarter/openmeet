@@ -5,8 +5,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { isGuestIdentityEmail } from "@/lib/guest-identity";
 import { isMultiTenant, workspaceSessionProviders } from "@/lib/identity-config";
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_ORGANIZATION_ID } from "./database-mode.mjs";
 
-export const DEFAULT_ORGANIZATION_ID = "openmeet-default-organization";
+export { DEFAULT_ORGANIZATION_ID };
 
 const selection = {
   organization: { select: { id: true, name: true, slug: true } },

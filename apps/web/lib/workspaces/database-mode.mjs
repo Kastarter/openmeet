@@ -1,3 +1,5 @@
+export const DEFAULT_ORGANIZATION_ID = "openmeet-default-organization";
+
 /** Shared by the Next server, collaboration server and plain Node workers. */
 export function sharedTeamsEnabled(value = process.env.OPENMEET_MULTI_TENANT) {
   const mode = value?.trim();
