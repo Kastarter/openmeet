@@ -10,7 +10,8 @@ It is not in the App Store or Google Play. You build it yourself, either on your
 
 ## What it does
 
-- **Sign in**: enter your server's address once. The app shows the sign-in methods your server offers: **Continue with Microsoft** (Microsoft Entra, through the system browser) and, on development and demo servers, email and password. The session lives in the iOS Keychain or Android Keystore. A cold start opens straight into the app, also offline.
+- **Sign in** with the methods your server offers. These can include a code delivered to your email, Microsoft in a system browser, or a developer password on a demo server. The app stores your session in the iOS Keychain or Android Keystore.
+- **Teams** under **You** lets you switch teams, create one, review invitations and invite members as an administrator. A switch resets the current screen, cached lists and unsent drafts. Your browser and other phones keep their own team selections.
 - **Chat**: channels, direct messages, groups, OpenMeet AI threads and meeting chats, with the same unread and mention badges as the web app. The open conversation updates live (new, edited and deleted messages, typing). Threads, reactions, edit and delete, @mentions, Markdown, photo, camera and file uploads with progress, image and file previews, message search, new DMs, group DMs and channels, channel browsing, and a draft per conversation. Sends show at once and retry when they fail.
 - **Meetings**: a day and week agenda in your OpenMeet time zone, meeting details with invitees and replies, **Meet now**, and scheduling or editing a meeting with a people picker, repeat and waiting room.
 - **Calls**: a pre-join screen with camera preview, the waiting room (knock, then admitted or denied), speaker and grid views, the people list, in-call chat, live captions, raise hand and reactions, audio output choice (speaker, phone, Bluetooth, AirPlay), picture in picture on iOS and background audio. Hosts can admit people, mute, mute all, remove and end the meeting for all. Calls use your server's LiveKit.
@@ -20,7 +21,7 @@ It is not in the App Store or Google Play. You build it yourself, either on your
 - **OpenMeet AI**: the same AI threads as the web app, with replies that stream in and Stop. **Meeting AI** answers questions about a meeting from its transcript, notes and files.
 - **Spaces**: read only. The docs, sheets and files of your meetings' Spaces.
 - **You**: name, photo, status, time zone, notification choices, light or dark appearance, the server, About with the AGPL-3.0 notice and library licenses, and sign out.
-- **Offline**: lists and conversations show what was last loaded (kept for 24 hours), a banner says when the server can't be reached, and everything refreshes when it can.
+- **Offline access** on single-workspace servers uses a 24-hour device cache. Shared teams check the active membership online at startup and keep lists and drafts in memory.
 
 ## Limits
 
@@ -33,7 +34,7 @@ It is not in the App Store or Google Play. You build it yourself, either on your
 ## Server requirements
 
 - A server version with mobile sign-in support (Better Auth's `expo()` plugin and the `openmeet://` trusted origin). Older servers answer sign-in with 403.
-- Microsoft sign-in needs the server's Entra settings (`ENTRA_*`). Email and password sign-in is only offered when the server runs with `OPENMEET_DEV_LOGIN=1`, which you should only use for local and demo servers.
+- Use your public HTTPS server address. Microsoft sign-in needs the server's Entra settings. Email codes need a [shared server](/docs/self-hosting/teams/) with mail delivery enabled. Developer passwords are available only on appropriately configured single-workspace servers.
 - The phone must reach the server and its LiveKit address. A real phone needs the server's public or LAN address, not `localhost`.
 - Push needs `MOBILE_PUSH_ENABLED=true` on the server, and an EAS project id in the app (below).
 

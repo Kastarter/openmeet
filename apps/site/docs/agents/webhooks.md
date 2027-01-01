@@ -142,7 +142,7 @@ The agent page keeps the last 50 deliveries under **Deliveries**, with the statu
 ## Endpoint rules
 
 - Production servers accept only public `https` Event URLs. OpenMeet checks the address again when it connects, so a host name cannot switch to a private address later.
-- A server admin can allow private addresses with `AGENTS_ALLOW_PRIVATE_URLS=1`.
+- Only single-workspace servers can allow private addresses with `AGENTS_ALLOW_PRIVATE_URLS=1`. Shared teams always require public HTTPS URLs.
 - Development servers accept `http://localhost`.
 
 ## Rate limits

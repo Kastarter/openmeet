@@ -32,11 +32,15 @@ Deployments that ignore documented settings are out of scope, for example `OPENM
 
 - Keep `OPENMEET_DEV_LOGIN` unset or `0` in production. It lets anyone sign in as anyone.
 - Never put a secret in a `NEXT_PUBLIC_*` variable. Those are sent to browsers.
-- Share `OPENMEET_ACCESS_CODE` with your team only. Anyone with it can sign in.
+- Share `OPENMEET_ACCESS_CODE` only within a trusted single workspace. Anyone with the code can enter an email address. Use [shared teams](/docs/self-hosting/teams/) when separate groups need verified sign-in.
+- Keep the application behind an exclusive ingress that overwrites any configured client IP header. Restrict direct access to the database, Rocket.Chat and storage.
 - Back up `.env` somewhere safe. It holds the secrets that sign sessions and encrypt agent secrets.
-- Leave `AGENTS_ALLOW_PRIVATE_URLS` off unless agents must reach internal hosts. With it off, agents and their MCP servers can reach only public `https` addresses.
+- Only a single-workspace installation can opt into private agent URLs. Shared teams require public HTTPS endpoints for user-defined webhooks and MCP servers.
 
 ## How OpenMeet protects data
+
+- Shared sessions carry one active team. Requests load the current membership and role from the server. Switching teams leaves other devices alone. Suspending a member revokes their sessions and delegated grants for that team.
+- The service worker stores only the public application shell and static bundles. Shared-mode mobile lists and drafts stay in memory.
 
 - Every API call rechecks access: room membership before every chat write, meeting visibility for notes, transcripts and recordings, and the person's own access for every agent tool call.
 - Link guests can open only the meeting they joined.

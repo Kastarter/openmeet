@@ -38,6 +38,8 @@ OpenMeet has no tagged release yet. Only the `main` branch receives security fix
 
 ## Scope
 
+For design and review, see the [security guide](SECURITY_GUIDE.md). Operators can follow the [shared deployment runbook](apps/site/docs/self-hosting/teams.md).
+
 In scope:
 
 - The web app in `apps/web`, including API routes, the agent gateway (OAuth, MCP, and REST), the notes worker, and the captions relay.

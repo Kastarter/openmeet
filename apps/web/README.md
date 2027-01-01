@@ -34,7 +34,7 @@ Then apply migrations and start the dev server:
 
 ```bash
 cd apps/web
-npx prisma migrate deploy
+npm run db:deploy
 npm run dev
 ```
 
@@ -43,6 +43,12 @@ Open http://localhost:3000. Mail sent in development shows up in Mailpit at http
 To load demo data (users `jordan@example.com`, `alex@example.com`, and `sam@example.com`), run `OPENMEET_SEED_DEMO=1 node scripts/seed-demo.mjs`.
 
 `scripts/start-all.sh` at the repository root starts the full stack, including the captions relay and notes worker.
+
+## Shared teams
+
+For a separate local database and Mailpit, set `OPENMEET_MULTI_TENANT=1`, `OPENMEET_EMAIL_OTP=1` and `BETTER_AUTH_URL=http://localhost:3000` alongside the local values above. Use a real sender address in the test domain and independent random secrets. Run `npm run db:deploy` with the flag set before starting the app. Open Mailpit to retrieve the sign-in code. Shared mode disables password sign-in and demo seeds.
+
+Production requires HTTPS. Read the [activation and recovery guide](../site/docs/self-hosting/teams.md) before upgrading any installation.
 
 ## Configuration
 
@@ -62,7 +68,7 @@ To load demo data (users `jordan@example.com`, `alex@example.com`, and `sam@exam
 ## Checks
 
 ```bash
-npm run lint
+npm run lint -- --max-warnings=0
 NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit
 npm run test:meeting-integrity   # one of several contract suites, see package.json
 ```

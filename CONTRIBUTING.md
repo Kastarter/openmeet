@@ -60,21 +60,22 @@ You need Node.js 22 (see `.nvmrc`), npm, and Docker with Compose. Live captions 
 
    `OPENMEET_DEV_LOGIN=1` turns on developer sign-in, where you type any name and email. Never set it in production. Never put a secret in a `NEXT_PUBLIC_*` variable.
 
-3. Start the backing services.
+3. Start PostgreSQL and apply the migrations before the meeting agent or collaboration server connects.
 
    ```sh
-   scripts/dev-services.sh start     # also: stop, status
+   docker compose -f apps/web/docker-compose.yml up -d --wait postgres
+   npm run db:deploy -w apps/web
    ```
 
-   This runs Postgres on `localhost:5433`, Rocket.Chat on `localhost:3100`, LiveKit on `localhost:7880` and the meeting agent. On the first run it creates `docker/messaging/.env` with generated secrets. Copy the Rocket.Chat values into `apps/web/.env.local` as described in [docker/messaging/README.md](docker/messaging/README.md).
-
-4. Apply the database migrations and start the web app.
+4. Start the remaining services and the web app.
 
    ```sh
+   scripts/dev-services.sh start
    cd apps/web
-   npx prisma migrate deploy
    npx next dev -p 3001
    ```
+
+   The scripts use PostgreSQL on `localhost:5433`, Rocket.Chat on `localhost:3100` and LiveKit on `localhost:7880`. On the first run, copy the generated Rocket.Chat values from `docker/messaging/.env` into `apps/web/.env.local` as described in [docker/messaging/README.md](docker/messaging/README.md).
 
    Open http://localhost:3001 and use developer sign-in.
 
@@ -101,14 +102,15 @@ Run these from `apps/web` before you open a pull request. CI runs the same set.
 # Type check. The project is large, so raise the heap limit.
 NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit
 
-# Lint: 0 errors. Some react-hooks rules are warnings for now.
-npm run lint
+# CI treats lint warnings as failures.
+npm run lint -- --max-warnings=0
 
 # Contract tests that need no database or other service
 npm run test:speech
 npm run test:meeting-agent
 npm run test:identity
 npm run test:seed-safety
+npm run test:installer
 npm run test:meeting-integrity
 npm run test:recording-playback
 npm run test:worker-integrity
@@ -120,13 +122,49 @@ npm run test:agent-url-safety
 npm run test:org-admin
 npm run test:session-security
 npm run test:ai-generation-retry
+npm run test:ai-enhancement
+npx playwright test --list
 npm run test:spaces
 npm run test:mobile-push
+npm run test:notifications
+npm run test:search
+npm run test:guest-scope
+npm run test:meeting-ai
+npm run test:live-recording
 ```
 
-`npx tsc --noEmit` currently reports one known error in `lib/better-auth.ts`. Do not add others.
+The installer tests simulate Docker operations. CI also runs ShellCheck and validates the generated configuration with Docker Compose. Set `OPENMEET_TEST_DOCKER="$(command -v docker)"` to include that validation locally. `npm run test:media` uses local `ffmpeg` and `ffprobe` binaries.
 
-Other `test:*` scripts need Postgres (`test:rate-limit`, `test:ai-proposals`). Playwright specs in `apps/web/e2e` run against a running app:
+### Database and browser checks
+
+Use a **new disposable local database** on PostgreSQL 17. Do not point any of these variables at application data. These tests write fixtures and activate shared teams permanently in that database. In a clean shell in `apps/web`, set `DATABASE_URL` to the test database, then run the following.
+
+```sh
+export AI_PROPOSAL_TEST_DATABASE_URL="$DATABASE_URL"
+export TEAM_TEST_DATABASE_URL="$DATABASE_URL"
+npx prisma validate
+npx prisma generate
+OPENMEET_MULTI_TENANT=0 npm run db:deploy
+npm run test:rate-limit
+npm run test:mobile-routes
+npm run test:ai-proposals
+OPENMEET_MULTI_TENANT=1 npm run db:deploy
+npm run test:teams
+
+export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+export OPENMEET_SESSION_SECRET="$(openssl rand -hex 32)"
+export BETTER_AUTH_URL=https://meet.example.test
+export OPENMEET_PORTAL_URL="$BETTER_AUTH_URL"
+npm run build
+npx playwright install chromium
+npm run e2e:teams
+```
+
+The team browser suite starts the production app on loopback with a temporary certificate and local TLS mailbox. It covers browser and Expo-style HTTP sessions. For deployment instructions, see [shared teams](apps/site/docs/self-hosting/teams.md).
+
+CI also checks the [native app](apps/mobile/README.md) from its independent lockfile, exports both platforms, tests the [offline demo](apps/site/docs/project/web-demo.md) and builds the docs. The complete job definitions are in [ci.yml](.github/workflows/ci.yml).
+
+Other Playwright specs in `apps/web/e2e` need a running application with the appropriate services.
 
 ```sh
 E2E_BASE_URL=http://localhost:3001 npm run e2e:livekit                       # two-person call
@@ -140,6 +178,8 @@ To measure caption accuracy (WER/CER and latency) after a speech change, run `no
 If you change `prisma/schema.prisma`, add a migration with `npx prisma migrate dev --name <short_name>` and commit it. Migrations must be additive and safe to apply before the code that uses them is deployed.
 
 ## Conventions
+
+For authorization, data model, worker or client-cache changes, review the [security guide](SECURITY_GUIDE.md). Include a test for the same account in two different teams as well as a request by an unrelated account.
 
 The full list is in [AGENTS.md](AGENTS.md). The ones reviewers check first:
 
@@ -224,7 +264,7 @@ A maintainer reviews every pull request. Pull requests are squash-merged, so the
 
 ### Checklist
 
-- [ ] Type check shows no new errors and lint shows 0 errors.
+- [ ] TypeScript and lint pass with no errors or warnings.
 - [ ] The service-free contract tests pass.
 - [ ] New behavior has tests; schema changes have a migration.
 - [ ] UI changes checked in light and dark, at 1440px and 390px.

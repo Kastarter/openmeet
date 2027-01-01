@@ -20,6 +20,8 @@ order: 8
 
 ## Render
 
+The blueprint starts in single-workspace mode. To enable [shared teams](/docs/self-hosting/teams/), configure sign-in in the shared environment group, drain the old instances and run the worker's pre-deploy command before starting the new web service. Coordinate the first activation manually across services.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Kastarter/openmeet)
 
 `render.yaml` creates `openmeet-web` (from the prebuilt image, health check on `/api/health`), `openmeet-worker` (runs migrations as its pre-deploy command), `openmeet-chat` (Rocket.Chat as a private service with a disk) and a Postgres database. Render asks for:
