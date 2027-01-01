@@ -35,6 +35,7 @@ self.addEventListener("fetch", (event) => {
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
     request.mode === "navigate" ||
+    url.pathname.startsWith("/api/") ||
     request.headers.has("authorization") ||
     request.cache === "no-store" ||
     !isStaticAsset(url)
