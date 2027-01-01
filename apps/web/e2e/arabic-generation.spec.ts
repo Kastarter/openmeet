@@ -293,9 +293,9 @@ async function createFixture(client: Client): Promise<ArabicGenerationFixture> {
           "scheduledTimeZone",
           "durationMinutes",
           "notesTemplate",
-          "createdAt"
+          "createdAt", "organizationId"
         )
-        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 45, 'general', $6)
+        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 45, 'general', $6, 'openmeet-default-organization')
       `,
       [meetingId, slug, meetingTitle, userId, meetingTime, createdAt],
     );

@@ -301,6 +301,10 @@ test("dictation transcribeFile: OpenAI-compatible server, any WAV rate, noise is
       try {
         process.env.SPEECH_OPENAI_BASE_URL = base;
         assert.equal(transcribe.isTranscriptionConfigured(), true);
+        // Validate decoded duration before allocating resampled output.
+        const long = vad.pcmToWav(new Int16Array(181), 1);
+        await assert.rejects(transcribe.transcribeFile(long), { code: "too_long" });
+        assert.equal(hits.length, 0);
         // 22.05 kHz input is converted before it is sent.
         const wav = vad.pcmToWav(vad.resamplePcm(tone(800), 16_000, 22_050), 22_050);
         let result = await transcribe.transcribeFile(wav);

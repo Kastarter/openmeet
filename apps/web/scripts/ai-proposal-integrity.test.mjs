@@ -116,7 +116,7 @@ if (!testDatabaseUrl) {
 
   test("a proposal starts pending and does nothing on its own", async () => {
     const proposal = await makeProposal();
-    const stored = await requireAiProposalForUser(userId, proposal.id);
+    const stored = await requireAiProposalForUser(actor(), proposal.id);
 
     assert.equal(stored.status, "pending");
     assert.equal(stored.executedAt, null);
@@ -173,7 +173,7 @@ if (!testDatabaseUrl) {
       where: { id: proposal.id },
     });
 
-    const stored = await requireAiProposalForUser(userId, proposal.id);
+    const stored = await requireAiProposalForUser(actor(), proposal.id);
     assert.equal(mapAiProposalDto(stored).status, "expired");
     assert.equal(mapAiProposalDto(stored).expired, true);
 
@@ -185,7 +185,7 @@ if (!testDatabaseUrl) {
 
     assert.equal(await prisma.aiProposal.count({ where: { id: proposal.id, userId: otherUserId } }), 0);
     await assert.rejects(
-      () => requireAiProposalForUser(otherUserId, proposal.id),
+      () => requireAiProposalForUser(actor({ id: otherUserId }), proposal.id),
       /unavailable/i,
     );
     await assert.rejects(
@@ -195,16 +195,16 @@ if (!testDatabaseUrl) {
 
     // The rejected cross-user attempt must not have disturbed the real owner's
     // proposal.
-    const stored = await requireAiProposalForUser(userId, proposal.id);
+    const stored = await requireAiProposalForUser(actor(), proposal.id);
     assert.equal(stored.status, "pending");
   });
 
   test("discarding is only possible while pending, and blocks later confirmation", async () => {
     const proposal = await makeProposal();
-    const discarded = await discardAiProposal(userId, proposal.id);
+    const discarded = await discardAiProposal(actor(), proposal.id);
 
     assert.equal(discarded.status, "discarded");
-    await assert.rejects(() => discardAiProposal(userId, proposal.id), /no longer pending/i);
+    await assert.rejects(() => discardAiProposal(actor(), proposal.id), /no longer pending/i);
     await assert.rejects(() => confirmAiProposal(actor(), proposal.id), /already discarded/i);
   });
 

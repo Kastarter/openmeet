@@ -267,7 +267,7 @@ test("devices are session-bound and filtered by live session and preferences", a
   assert.match(model, /token\s+String\s+@unique/);
   assert.match(model, /session Session @relation\(fields: \[sessionId\], references: \[id\], onDelete: Cascade\)/);
   const service = await read("lib/push/service.ts");
-  assert.match(service, /session: \{ expiresAt: \{ gt: new Date\(\) \} \}/);
+  assert.match(service, /session: \{\s+activeOrganizationId: organizationId,\s+expiresAt: \{ gt: new Date\(\) \},\s+workspaceProvider: isMultiTenant\(\) \? \{ in: workspaceSessionProviders\(\) \} : null/);
   assert.match(service, /isPushCategoryEnabled\(device\.user\.pushPreferences, category\)/);
   // A ledger row pushes once: the claim only succeeds while pushedAt is null.
   assert.match(service, /where: \{ id: row\.id, pushedAt: null \}/);

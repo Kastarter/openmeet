@@ -246,7 +246,7 @@ test("ended page data path covers participants, link holders, signed-out users, 
   );
   assert.match(
     page,
-    /if \(!meeting\) \{\s*notFound\(\)/,
+    /if \(!meeting\) \{\s*const prompt = await otherTeamPrompt\(user, slug, [^;]+;\s*if \(prompt\) return prompt;\s*notFound\(\)/,
     "nonexistent slugs keep the true 404 path",
   );
   assert.ok(
@@ -358,7 +358,7 @@ test("personal rooms revive after idle expiry for owners and link holders withou
   );
   assert.match(
     revival,
-    /meeting\.slug !== meeting\.organizer\.personalRoomSlug[\s\S]*?getMeetingLifecycleStatus\(meeting\) !== "expired"/,
+    /!isPersonalRoomMeeting\(meeting\)[\s\S]*?getMeetingLifecycleStatus\(meeting\) !== "expired"/,
   );
   assert.match(revival, /await reviveIdlePersonalRoomMeeting\(meeting\.id\);/);
   const reset = section(
@@ -585,15 +585,18 @@ test("meeting status route confines invite-scoped sessions to their invited slug
 
 test("personal room meetings carry the owner's waiting room and passcode settings", async () => {
   // The call access check reads Meeting.lobbyEnabled; the setting lives on the
-  // User row, so it must reach the meeting row or the waiting room never applies.
+  // membership row, so it must reach the meeting row or the waiting room never applies.
   const personalRoom = sources.personalRoom;
-  assert.match(personalRoom, /lobbyEnabled: settings\?\.personalRoomWaitingRoom \?\? true/u);
-  assert.match(personalRoom, /passcodeRequired: settings\?\.personalRoomRequirePasscode \?\? false/u);
+  assert.match(personalRoom, /lobbyEnabled: settings\.personalRoomWaitingRoom/u);
+  assert.match(personalRoom, /passcodeRequired: settings\.personalRoomRequirePasscode/u);
   assert.match(personalRoom, /export async function syncPersonalRoomMeetingSettings/u);
+  assert.match(personalRoom, /prisma\.membership\.findUnique\([\s\S]+?organizationId_userId: \{ organizationId, userId \}/u);
+  assert.match(personalRoom, /settings\.personalRoomSlug !== slug/u);
+  assert.equal(isPersonalRoomMeeting({ isPersonalRoom: true, slug: "team-room" }), true);
   const actions = await readFile(path.join(portalRoot, "app/(portal)/meetings/actions.ts"), "utf8");
   assert.match(
     actions,
-    /personalRoomWaitingRoom: waitingRoom,[\s\S]*?await syncPersonalRoomMeetingSettings\(user\.id, \{ passcode, requirePasscode, waitingRoom \}\);/u,
+    /personalRoomWaitingRoom: waitingRoom,[\s\S]*?await syncPersonalRoomMeetingSettings\(user\.id, user\.organizationId, user\.personalRoomSlug, \{ passcode, requirePasscode, waitingRoom \}\);/u,
   );
   const access = await readFile(path.join(portalRoot, "lib/meeting-call-access.ts"), "utf8");
   assert.match(access, /if \(!isHost && lobbyEnabled\)/u);

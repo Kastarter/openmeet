@@ -54,7 +54,7 @@ test("the mobile app scheme is a trusted Better Auth origin", () => {
 test("the server registers expo() before nextCookies()", () => {
   const source = readFileSync(new URL("../lib/better-auth.ts", import.meta.url), "utf8");
   assert.match(source, /import \{ expo \} from "@better-auth\/expo";/);
-  assert.match(source, /plugins: \[expo\(\), nextCookies\(\)\]/);
+  assert.match(source, /plugins: \[expo\(\), \.\.\.\(isEmailOtpEnabled\(\) \? \[workspaceEmailOtp\] : \[\]\), nextCookies\(\)\]/);
 });
 
 test("a mobile sign-in with expo-origin gets a session cookie that authenticates", async () => {

@@ -301,8 +301,8 @@ async function createNonCancellableMeetings(organizerEmail: string) {
     if (!organizerId) throw new Error(`Organizer ${organizerEmail} was not persisted.`);
     await client.query(
       `
-        INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt")
-        VALUES ($1, $1, $2, $3, NOW() - INTERVAL '5 minutes', 30, 'general', NOW())
+        INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt", "organizationId")
+        VALUES ($1, $1, $2, $3, NOW() - INTERVAL '5 minutes', 30, 'general', NOW(), 'openmeet-default-organization')
       `,
       [`started-no-cancel-${suffix}`, startedTitle, organizerId],
     );

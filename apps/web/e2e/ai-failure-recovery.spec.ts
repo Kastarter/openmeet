@@ -200,9 +200,9 @@ async function createFixture(client: Client): Promise<FailureRecoveryFixture> {
           "scheduledTimeZone",
           "durationMinutes",
           "notesTemplate",
-          "createdAt"
+          "createdAt", "organizationId"
         )
-        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 30, 'general', $6)
+        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 30, 'general', $6, 'openmeet-default-organization')
       `,
       [
         meetingId,

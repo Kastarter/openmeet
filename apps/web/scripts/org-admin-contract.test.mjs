@@ -299,13 +299,13 @@ test("deactivated accounts are rejected by access-code, Better Auth, and current
   assert.match(auth, /DEACTIVATED_ACCOUNT_MESSAGE/);
   assert.ok(
     accessCodeLogin.indexOf("isUserDeactivatedByEmail(email)") <
-      accessCodeLogin.indexOf("upsertEmailUserWithPersonalRoomSlug"),
+      accessCodeLogin.indexOf("prisma.user.upsert"),
     "access-code login must reject before changing the user record",
   );
   assert.match(auth, /if \(!user \|\| user\.deactivatedAt\) \{\s*return null/);
   assert.match(auth, /betterAuthUser && !betterAuthUser\.deactivatedAt/);
   assert.match(betterAuth, /session:[\s\S]+create:[\s\S]+before:/);
-  assert.match(betterAuth, /return Boolean\(user && !user\.deactivatedAt\)/);
+  assert.match(betterAuth, /if \(!user \|\| user\.deactivatedAt \|\| isGuestIdentityEmail\(user\.email\)\) return false/);
   assert.match(loginActions, /isUserDeactivatedByEmail\(email\)/);
   assert.match(loginActions, /DEACTIVATED_ACCOUNT_MESSAGE/);
   for (const loginPage of [signInPage, ssoPage]) {
@@ -315,17 +315,18 @@ test("deactivated accounts are rejected by access-code, Better Auth, and current
 });
 
 test("agent access tokens, principals, auth codes, and refresh tokens reject deactivated users", async () => {
-  const [auth, oauth] = await Promise.all([
+  const [eligibility, auth, oauth] = await Promise.all([
+    source("lib/agent-gateway/eligibility.ts"),
     source("lib/agent-gateway/auth.ts"),
     source("lib/agent-gateway/oauth.ts"),
   ]);
 
   assert.ok(
-    [...auth.matchAll(/delegatedUser\.deactivatedAt/g)].length >= 2,
+    [...auth.matchAll(/!isActiveAgentGrant\(/g)].length >= 2,
     "token validation and principal loading must both reject deactivation",
   );
   assert.ok(
-    [...oauth.matchAll(/delegatedUser\.deactivatedAt/g)].length >= 2,
+    [...oauth.matchAll(/!isActiveAgentGrant\(/g)].length >= 2,
     "authorization-code and refresh-token exchange must both reject deactivation",
   );
   assert.ok(
@@ -333,6 +334,11 @@ test("agent access tokens, principals, auth codes, and refresh tokens reject dea
     "deactivation status must be selected for both auth queries",
   );
   assert.ok([...oauth.matchAll(/deactivatedAt: true/g)].length >= 2);
+  assert.match(eligibility, /!delegatedUser\.deactivatedAt/);
+  assert.match(eligibility, /membership\.organizationId === organizationId/);
+  for (const file of [auth, oauth]) {
+    assert.equal([...file.matchAll(/memberships: \{ select: \{ organizationId: true \}, where: \{ deactivatedAt: null \}/g)].length, 2);
+  }
 });
 
 test("Rocket.Chat lifecycle sync uses users.setActiveStatus and isolates provider failure", async () => {
@@ -384,7 +390,9 @@ test("Rocket.Chat lifecycle sync uses users.setActiveStatus and isolates provide
       service.indexOf("await setMessagingUserActiveStatusBestEffort"),
     "the portal transaction must commit before the provider sync begins",
   );
-  assert.match(service, /messagingSync: target\.user\.messagingIdentity/);
+  assert.match(service, /const rcUserId = target\.user\.messagingIdentities\[0\]/);
+  assert.match(service, /messagingIdentities: \{[\s\S]{0,140}where: \{ organizationId \}/);
+  assert.match(service, /messagingSync: rcUserId/);
   assert.match(service, /prisma\.orgAdminAudit\.update/);
   assert.match(service, /\.\.\.result\.auditMeta,[\s\S]+messagingSync/);
   assert.match(service, /Rocket\.Chat sync audit enrichment failed/);
@@ -453,7 +461,9 @@ test("Rocket.Chat lifecycle sync uses users.setActiveStatus and isolates provide
 test("deactivation invalidates sessions but preserves historical business records", async () => {
   const service = await source("lib/org-admin/service.ts");
 
-  assert.match(service, /transaction\.session\.deleteMany\(\{ where: \{ userId: targetUserId \} \}\)/);
+  assert.match(service, /transaction\.session\.deleteMany\(\{\s*where: \{ userId: targetUserId, \.\.\.\(teamOnly \? \{ activeOrganizationId: organizationId \}/);
+  assert.match(service, /transaction\.membership\.update/);
+  assert.match(service, /transaction\.agentGrant\.updateMany/);
   assert.match(service, /data: \{ deactivatedAt: deactivated \? now : null \}/);
   assert.match(service, /setMessagingUserActiveStatusBestEffort/);
   for (const model of ["meeting", "meetingNote", "message", "user", "membership"]) {
@@ -472,10 +482,10 @@ test("the admin surface is server-gated and provides search, pagination, and con
     source("app/(portal)/admin/admin-shell.tsx"),
   ]);
 
-  assert.match(layout, /getAdminOrganizationForUser\(user\.id\)/);
+  assert.match(layout, /getAdminOrganizationForUser\(user\.id, user\.organizationId\)/);
   assert.match(layout, /isAdmin=\{Boolean\(adminMembership\)\}/);
   assert.match(accountMenu, /\{isAdmin \? \(\s*<NavAccountMenuItem[\s\S]{0,120}?router\.push\("\/admin"\)/);
-  assert.match(page, /getAdminOrganizationForUser\(user\.id\)/);
+  assert.match(page, /getAdminOrganizationForUser\(user\.id, user\.organizationId\)/);
   assert.match(page, /if \(!adminMembership\) redirect\("\/"\)/);
   assert.match(page, /listOrgAdminMembers/);
   assert.match(shell, /name="q"/);

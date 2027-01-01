@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertCloudAuthConfiguration,
   ENTRA_CALLBACK_PATH,
   getEntraConfig,
   isDevLoginEnabled,
+  isMultiTenant,
+  isTrustedMutation,
+  workspaceSessionProviders,
 } from "../lib/identity-config.ts";
 
 const validEntraEnvironment = {
@@ -72,4 +76,56 @@ test("developer sign-in is automatic outside production and explicit in producti
     }),
     true,
   );
+});
+
+test("cloud sign-in is explicit, verified and bound to a single trusted HTTPS origin", () => {
+  const cloud = {
+    BETTER_AUTH_SECRET: "a".repeat(32),
+    BETTER_AUTH_URL: "https://meet.example.test",
+    NODE_ENV: "production",
+    OPENMEET_DEV_LOGIN: "1",
+    OPENMEET_EMAIL_OTP: "1",
+    OPENMEET_MULTI_TENANT: "1",
+    OPENMEET_SESSION_SECRET: "b".repeat(32),
+  };
+  assert.equal(isMultiTenant({}), false);
+  assert.throws(() => isMultiTenant({ OPENMEET_MULTI_TENANT: "true" }));
+  assert.equal(isDevLoginEnabled(cloud), false);
+  assert.equal(isDevLoginEnabled({ ...cloud, NODE_ENV: "development" }), false);
+  assert.doesNotThrow(() => assertCloudAuthConfiguration(cloud));
+  assert.deepEqual(workspaceSessionProviders(cloud), ["email-otp"]);
+  assert.deepEqual(workspaceSessionProviders({ ...cloud, ...validEntraEnvironment }), [
+    "email-otp", "microsoft:" + validEntraEnvironment.ENTRA_TENANT_ID,
+  ]);
+  for (const change of [
+    { BETTER_AUTH_SECRET: "" },
+    { BETTER_AUTH_SECRET: cloud.OPENMEET_SESSION_SECRET },
+    { OPENMEET_SESSION_SECRET: "short" },
+    { OPENMEET_EMAIL_OTP: "0" },
+    { BETTER_AUTH_URL: "http://meet.example.test" },
+    { BETTER_AUTH_URL: "https://meet.example.test/unexpected" },
+    { OPENMEET_PORTAL_URL: "https://other.example.test" },
+  ]) assert.throws(() => assertCloudAuthConfiguration({ ...cloud, ...change }));
+});
+
+test("state-changing browser requests must come from a trusted origin", () => {
+  const previous = process.env.BETTER_AUTH_URL;
+  const origin = "https://meet.example.test";
+  process.env.BETTER_AUTH_URL = origin;
+  try {
+    assert.equal(isTrustedMutation(new Headers({ origin })), true);
+    assert.equal(isTrustedMutation(new Headers({ "expo-origin": "openmeet://" })), true);
+    assert.equal(isTrustedMutation(new Headers(), true), false);
+    for (const headers of [
+      { origin: "null" },
+      { origin: "https://elsewhere.example.test" },
+      { origin: "https://elsewhere.example.test", "expo-origin": "openmeet://" },
+      { origin, "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "same-site" },
+      { "sec-fetch-site": "cross-site", "expo-origin": "openmeet://" },
+    ]) assert.equal(isTrustedMutation(new Headers(headers)), false);
+  } finally {
+    if (previous === undefined) delete process.env.BETTER_AUTH_URL;
+    else process.env.BETTER_AUTH_URL = previous;
+  }
 });

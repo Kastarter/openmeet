@@ -337,7 +337,7 @@ test("database outbox constraints accept legacy and notification email payloads"
   );
 });
 
-test("notification API requires a full session without organization membership", async () => {
+test("notification API requires a full session in the selected workspace", async () => {
   const jiti = createJiti(import.meta.url, {
     alias: {
       "@": portalRoot,
@@ -368,12 +368,14 @@ test("notification API requires a full session without organization membership",
       rateLimitCalls += 1;
       assert.equal(policy.scope, "notifications-read");
     },
-    getCurrentUser: async () => ({ id: "user-1", sessionScope: "full" }),
+    getCurrentUser: async () => ({ id: "user-1", organizationId: "team-1", sessionScope: "full" }),
   });
   assert.equal(fullSession.status, 200);
   assert.equal(actionCalls, 1);
   assert.equal(rateLimitCalls, 1);
-  assert.doesNotMatch(sources.notificationsRoute, /organization|membership/i);
+  assert.match(sources.notificationsRoute, /listNotificationsForUser\(user,/);
+  assert.match(sources.notificationsRoute, /clearNotificationsForUser\(user\)/);
+  assert.match(sources.readRoute, /markNotificationsRead\(user, input\)/);
 });
 
 test("list and read API shapes remain cursor-paginated and user-scoped", () => {
@@ -389,7 +391,9 @@ test("list and read API shapes remain cursor-paginated and user-scoped", () => {
   assert.match(list, /take: pageSize \+ 1/);
   assert.match(list, /nextCursor/);
   assert.match(list, /unreadCount/);
-  assert.match(list, /userId,/);
+  assert.match(list, /where: \{\s*userId,\s*organizationId,/);
+  assert.match(list, /readAt: null, organizationId, userId/);
+  assert.match(read, /organizationId,\s*userId,/);
   assert.match(read, /where: \{[\s\S]+?userId,/);
   assert.match(read, /id: \{ in: input\.ids \}/);
   assert.match(sources.readRoute, /\{ all: true \}/);

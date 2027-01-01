@@ -71,3 +71,81 @@ jobs:
           npm run test:ai-generation-retry
           npm run test:spaces
           npm run test:mobile-push
+          npm run test:notifications
+          npm run test:search
+          npm run test:guest-scope
+          npm run test:meeting-ai
+          npm run test:live-recording
+
+      - name: Check the site and browser demo
+        run: |
+          npm ci --prefix apps/site
+          npm ci --prefix apps/site/demo
+          npm run typecheck --prefix apps/site/demo
+          npm test --prefix apps/site/demo
+          npm run site:build
+
+  database:
+    name: Team isolation and production browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      AI_PROPOSAL_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      TEAM_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies and audit production packages
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+
+      - name: Migrate and verify a single workspace
+        working-directory: apps/web
+        run: |
+          npx prisma validate
+          npx prisma generate
+          npm run db:deploy
+          npm run test:rate-limit
+          npm run test:mobile-routes
+          npm run test:ai-proposals
+
+      - name: Activate shared teams and run isolation and upgrade tests
+        working-directory: apps/web
+        run: |
+          OPENMEET_MULTI_TENANT=1 npm run db:deploy
+          npm run test:teams
+
+      - name: Build the web app
+        working-directory: apps/web
+        run: |
+          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          export OPENMEET_SESSION_SECRET="$(openssl rand -hex 32)"
+          npm run build
+
+      - name: Test the production app with local HTTPS and a test mailbox
+        working-directory: apps/web
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:teams

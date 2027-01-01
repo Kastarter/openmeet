@@ -288,9 +288,9 @@ export async function createFeatureFixture(label: string): Promise<FeatureFixtur
             "scheduledAt",
             "durationMinutes",
             "notesTemplate",
-            "createdAt"
+            "createdAt", "organizationId"
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'openmeet-default-organization')
         `,
         [
           id,

@@ -197,7 +197,8 @@ test("delegated messaging search runs in parallel and remains a separate group",
     "\n}",
   );
   assert.ok(
-    globalSearchEntry.indexOf("searchMessages(user, organizationId, query)")
+    globalSearchEntry.indexOf("searchMessages(user, query)") >= 0 &&
+    globalSearchEntry.indexOf("searchMessages(user, query)")
       < globalSearchEntry.indexOf("drainSearchProjectionOutboxBestEffort(prisma)"),
   );
   assert.match(globalSearchEntry, /Promise\.all\(\[[\s\S]+?searchDocuments\([\s\S]+?messagesPromise/);
