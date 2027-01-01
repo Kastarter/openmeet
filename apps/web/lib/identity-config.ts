@@ -22,6 +22,11 @@ interface RuntimeEnvironment {
   OPENMEET_MULTI_TENANT?: string;
   OPENMEET_TRUSTED_IP_HEADER?: string;
   OPENMEET_EMAIL_OTP?: string;
+  OPENMEET_EMAIL_FROM?: string;
+  OPENMEET_SMTP_HOST?: string;
+  OPENMEET_SMTP_PORT?: string;
+  OPENMEET_SMTP_TLS?: string;
+  RESEND_API_KEY?: string;
   OPENMEET_PORTAL_URL?: string;
   OPENMEET_SESSION_SECRET?: string;
   NEXT_PUBLIC_PORTAL_URL?: string;
@@ -218,6 +223,21 @@ export function workspaceSessionProviders(environment: RuntimeEnvironment = proc
   ];
 }
 
+/** Implicit SMTP TLS. An unencrypted, non-local relay in a shared deployment
+ * requires the operator to explicitly select a trusted private connection. */
+export function smtpUsesTls(environment: RuntimeEnvironment = process.env) {
+  const setting = environment.OPENMEET_SMTP_TLS?.trim();
+  if (setting === "1") return true;
+  if (setting === "0") return false;
+  if (setting) throw new Error("OPENMEET_SMTP_TLS must be 0 or 1.");
+  if (Number(environment.OPENMEET_SMTP_PORT) === 465) return true;
+  const host = environment.OPENMEET_SMTP_HOST?.trim().toLowerCase();
+  if (host && isMultiTenant(environment) && !["127.0.0.1", "localhost", "::1"].includes(host)) {
+    throw new Error("Set OPENMEET_SMTP_TLS=1 for implicit TLS or 0 for a trusted private relay.");
+  }
+  return false;
+}
+
 export function assertCloudAuthConfiguration(environment: RuntimeEnvironment = process.env) {
   if (!isMultiTenant(environment) || environment.NODE_ENV !== "production") return;
 
@@ -237,6 +257,19 @@ export function assertCloudAuthConfiguration(environment: RuntimeEnvironment = p
   for (const value of [environment.OPENMEET_PORTAL_URL, environment.NEXT_PUBLIC_PORTAL_URL]) {
     if (value?.trim() && parseUrl(value)?.origin !== origin.origin) {
       throw new Error("The portal URL and BETTER_AUTH_URL must have the same origin.");
+    }
+  }
+  if (isEmailOtpEnabled(environment)) {
+    const from = environment.OPENMEET_EMAIL_FROM?.trim();
+    if (!from || !from.includes("@") || /[\r\n]/.test(from)) {
+      throw new Error("Set OPENMEET_EMAIL_FROM for email sign-in.");
+    }
+    if (!environment.RESEND_API_KEY?.trim()) {
+      const port = Number(environment.OPENMEET_SMTP_PORT);
+      if (!environment.OPENMEET_SMTP_HOST?.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error("Set a Resend API key or an SMTP host and port for email sign-in.");
+      }
+      smtpUsesTls(environment);
     }
   }
   if (!workspaceSessionProviders(environment).length) {

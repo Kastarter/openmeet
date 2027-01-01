@@ -5,6 +5,10 @@ import {
   jiti, organizations, people, person, prisma, sessionMembership,
 } from "./team-fixtures.mjs";
 
+// Startup validates the transport. The test replaces delivery below.
+process.env.OPENMEET_EMAIL_FROM = "OpenMeet <signin@example.test>";
+process.env.OPENMEET_SMTP_HOST = "127.0.0.1";
+process.env.OPENMEET_SMTP_PORT = "2525";
 const mail = await jiti.import("../lib/email.ts");
 const { auth } = await jiti.import("../lib/better-auth.ts");
 const origin = process.env.BETTER_AUTH_URL;

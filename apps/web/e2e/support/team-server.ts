@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createServer, type Server } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,9 +19,9 @@ async function listen(server: Server) {
   return address.port;
 }
 
-// Captures only the plain-text test emails in memory. No outbound relay.
-function mailbox(messages: Map<string, string>) {
-  return createServer((socket) => {
+// An implicit-TLS mailbox with an ephemeral CA. It never relays messages.
+function mailbox(messages: Map<string, string>, certificate: ReturnType<typeof localCertificate>) {
+  return createTlsServer(certificate, (socket) => {
     let pending = "";
     let body: string | null = null;
     socket.setEncoding("utf8");
@@ -64,9 +65,10 @@ function localCertificate() {
       "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:" + host,
       "-keyout", key, "-out", cert,
     ], { stdio: "ignore" });
-    return { cert: readFileSync(cert), key: readFileSync(key) };
-  } finally {
+    return { cert: readFileSync(cert), key: readFileSync(key), caPath: cert, dir };
+  } catch (error) {
     rmSync(dir, { force: true, recursive: true });
+    throw error;
   }
 }
 
@@ -78,11 +80,12 @@ export async function startTeamServer() {
     throw new Error("Set TEAM_TEST_DATABASE_URL to a local disposable team database.");
   }
   const messages = new Map<string, string>();
-  const smtp = mailbox(messages);
+  const certificate = localCertificate();
+  const smtp = mailbox(messages, certificate);
   const reservation = createServer();
   const port = await listen(reservation);
   reservation.close();
-  const proxy = createHttpsServer(localCertificate(), (incoming, outgoing) => {
+  const proxy = createHttpsServer(certificate, (incoming, outgoing) => {
     const upstream = request({
       host, port, method: incoming.method, path: incoming.url,
       headers: {
@@ -108,14 +111,14 @@ export async function startTeamServer() {
   const child = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "start", "-H", host, "-p", String(port)], {
     env: {
       HOME: process.env.HOME, PATH: process.env.PATH, NODE_ENV: "production",
-      NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: database,
+      NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: database, NODE_EXTRA_CA_CERTS: certificate.caPath,
       OPENMEET_MULTI_TENANT: "1", OPENMEET_EMAIL_OTP: "1",
       BETTER_AUTH_URL: origin, OPENMEET_PORTAL_URL: origin, NEXT_PUBLIC_PORTAL_URL: origin,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       OPENMEET_SESSION_SECRET: randomBytes(32).toString("hex"),
       OPENMEET_TRUSTED_IP_HEADER: "X-OpenMeet-Client-IP",
       OPENMEET_EMAIL_FROM: "portal@example.test",
-      OPENMEET_SMTP_HOST: host, OPENMEET_SMTP_PORT: String(smtpPort),
+      OPENMEET_SMTP_HOST: host, OPENMEET_SMTP_PORT: String(smtpPort), OPENMEET_SMTP_TLS: "1",
       RESEND_API_KEY: "", ENTRA_CLIENT_SECRET: "", ROCKETCHAT_URL: "",
     },
     stdio: ["ignore", "ignore", "inherit"],
@@ -132,6 +135,7 @@ export async function startTeamServer() {
       const timeout = setTimeout(() => child.kill("SIGKILL"), 5_000);
       await exited;
       clearTimeout(timeout);
+      rmSync(certificate.dir, { force: true, recursive: true });
     },
   };
 

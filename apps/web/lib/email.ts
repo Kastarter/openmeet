@@ -1,6 +1,8 @@
 import "server-only";
 
-import { createConnection, type Socket } from "node:net";
+import { createConnection, isIP, type Socket } from "node:net";
+import { connect as connectTls } from "node:tls";
+import { smtpUsesTls } from "@/lib/identity-config";
 import {
   buildMeetingIcs,
   buildStandaloneCalendarEventIcs,
@@ -86,6 +88,7 @@ interface SmtpConfig {
   fromHeader: string;
   host: string;
   port: number;
+  tls: boolean;
   timeoutMs: number;
 }
 
@@ -277,6 +280,7 @@ function getSmtpConfig() {
     fromHeader,
     host,
     port: Math.floor(rawPort),
+    tls: smtpUsesTls(),
     timeoutMs: Math.max(
       1_000,
       Math.min(60_000, Number(process.env.OPENMEET_SMTP_TIMEOUT_MS) || 10_000),
@@ -1118,11 +1122,11 @@ class SmtpSession {
     });
   }
 
-  static async connect(config: Pick<SmtpConfig, "host" | "port" | "timeoutMs">) {
-    const socket = createConnection({
-      host: config.host,
-      port: config.port,
-    });
+  static async connect(config: Pick<SmtpConfig, "host" | "port" | "timeoutMs" | "tls">) {
+    const options = { host: config.host, port: config.port };
+    const socket = config.tls
+      ? connectTls({ ...options, rejectUnauthorized: true, servername: isIP(config.host) ? undefined : config.host })
+      : createConnection(options);
     socket.setTimeout(config.timeoutMs, () => {
       socket.destroy(new Error(`SMTP connection timed out after ${config.timeoutMs}ms.`));
     });
@@ -1130,7 +1134,7 @@ class SmtpSession {
 
     try {
       await new Promise<void>((resolve, reject) => {
-        socket.once("connect", resolve);
+        socket.once(config.tls ? "secureConnect" : "connect", resolve);
         socket.once("error", reject);
       });
       await session.expect([220]);

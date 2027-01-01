@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertCloudAuthConfiguration,
+  smtpUsesTls,
   ENTRA_CALLBACK_PATH,
   getEntraConfig,
   isDevLoginEnabled,
@@ -85,6 +86,9 @@ test("cloud sign-in is explicit, verified and bound to a single trusted HTTPS or
     NODE_ENV: "production",
     OPENMEET_DEV_LOGIN: "1",
     OPENMEET_EMAIL_OTP: "1",
+    OPENMEET_EMAIL_FROM: "OpenMeet <signin@example.test>",
+    OPENMEET_SMTP_HOST: "mail.example.test",
+    OPENMEET_SMTP_PORT: "465",
     OPENMEET_MULTI_TENANT: "1",
     OPENMEET_SESSION_SECRET: "b".repeat(32),
   };
@@ -93,6 +97,10 @@ test("cloud sign-in is explicit, verified and bound to a single trusted HTTPS or
   assert.equal(isDevLoginEnabled(cloud), false);
   assert.equal(isDevLoginEnabled({ ...cloud, NODE_ENV: "development" }), false);
   assert.doesNotThrow(() => assertCloudAuthConfiguration(cloud));
+  assert.equal(smtpUsesTls(cloud), true);
+  assert.equal(smtpUsesTls({ ...cloud, OPENMEET_SMTP_PORT: "25", OPENMEET_SMTP_TLS: "0" }), false);
+  assert.equal(smtpUsesTls({ ...cloud, OPENMEET_SMTP_PORT: "2465", OPENMEET_SMTP_TLS: "1" }), true);
+  assert.doesNotThrow(() => assertCloudAuthConfiguration({ ...cloud, OPENMEET_SMTP_HOST: "", RESEND_API_KEY: "test" }));
   assert.deepEqual(workspaceSessionProviders(cloud), ["email-otp"]);
   assert.deepEqual(workspaceSessionProviders({ ...cloud, ...validEntraEnvironment }), [
     "email-otp", "microsoft:" + validEntraEnvironment.ENTRA_TENANT_ID,
@@ -102,6 +110,11 @@ test("cloud sign-in is explicit, verified and bound to a single trusted HTTPS or
     { BETTER_AUTH_SECRET: cloud.OPENMEET_SESSION_SECRET },
     { OPENMEET_SESSION_SECRET: "short" },
     { OPENMEET_EMAIL_OTP: "0" },
+    { OPENMEET_EMAIL_FROM: "" },
+    { OPENMEET_SMTP_HOST: "" },
+    { OPENMEET_SMTP_PORT: "70000" },
+    { OPENMEET_SMTP_PORT: "25" },
+    { OPENMEET_SMTP_TLS: "true" },
     { BETTER_AUTH_URL: "http://meet.example.test" },
     { BETTER_AUTH_URL: "https://meet.example.test/unexpected" },
     { OPENMEET_PORTAL_URL: "https://other.example.test" },
