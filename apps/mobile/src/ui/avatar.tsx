@@ -59,7 +59,7 @@ export function Avatar({ imageHeaders, imageUrl, name, presence, seed, size = 40
         {imageUrl ? (
           <Image
             accessibilityIgnoresInvertColors
-            cachePolicy="memory-disk"
+            cachePolicy={imageHeaders ? "none" : "memory-disk"}
             contentFit="cover"
             source={{ headers: imageHeaders, uri: imageUrl }}
             style={[StyleSheet.absoluteFill, { borderRadius: corner }]}

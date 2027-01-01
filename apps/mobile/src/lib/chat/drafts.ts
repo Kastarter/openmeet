@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useCallback, useSyncExternalStore } from "react";
-import { registerSignOutTask } from "../sign-out-tasks";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import type { MentionToken } from "./mentions";
 
 /**
@@ -60,6 +59,7 @@ export function parseStoredDrafts(raw: string | null): DraftMap {
 
 export function createDraftStore(storage: Pick<typeof AsyncStorage, "getItem" | "removeItem" | "setItem"> = AsyncStorage) {
   let drafts: DraftMap = {};
+  let generation = 0;
   let loaded = false;
   let loading: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +76,7 @@ export function createDraftStore(storage: Pick<typeof AsyncStorage, "getItem" | 
 
   return {
     clearAll: async () => {
+      generation++;
       if (timer) clearTimeout(timer);
       timer = null;
       drafts = {};
@@ -91,9 +92,11 @@ export function createDraftStore(storage: Pick<typeof AsyncStorage, "getItem" | 
     get: (key: string): Draft | undefined => drafts[key],
     isLoaded: () => loaded,
     load: () => {
+      const initial = generation;
       loading ??= storage
         .getItem(DRAFTS_STORAGE_KEY)
         .then((raw) => {
+          if (initial !== generation) return;
           // Typing that happened before the load finished wins.
           drafts = { ...parseStoredDrafts(raw), ...drafts };
         })
@@ -126,15 +129,16 @@ export function createDraftStore(storage: Pick<typeof AsyncStorage, "getItem" | 
 
 export type DraftStore = ReturnType<typeof createDraftStore>;
 
-/** The app's one draft store. Signing out forgets every draft on the device. */
+/** SessionCache supplies a separate store to each account and team. */
 export const drafts = createDraftStore();
-registerSignOutTask(() => drafts.clearAll());
+export const DraftStoreContext = createContext(drafts);
 
 /** Has a saved draft (room list "Draft" label). Re-renders when drafts change. */
 export function useDraft(key: string) {
+  const drafts = useContext(DraftStoreContext);
   const subscribe = useCallback((listener: () => void) => {
     void drafts.load();
     return drafts.subscribe(listener);
-  }, []);
+  }, [drafts]);
   return useSyncExternalStore(subscribe, () => drafts.get(key));
 }

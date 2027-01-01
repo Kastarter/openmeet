@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Keyboard, Platform, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { drafts } from "@/lib/chat/drafts";
+import { DraftStoreContext } from "@/lib/chat/drafts";
 import { activeMentionQuery, applyMention, humanizeMentions, liveTokens, serializeMentions, type MentionToken } from "@/lib/chat/mentions";
 import type { CachedMessage } from "@/lib/chat/message-cache";
 import { useMentionCandidates, useTypingSignal } from "@/lib/queries/chat";
@@ -32,6 +32,7 @@ export interface ComposerProps {
  */
 export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdit, onSaveEdit, onSend, placeholder, roomId }: ComposerProps) {
   const { colors } = useTheme();
+  const drafts = useContext(DraftStoreContext);
   const inputLineHeight = useInputLineHeight(21);
   const { reduced } = useMotion();
   const insets = useSafeAreaInsets();
@@ -67,7 +68,7 @@ export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdi
     return () => {
       active = false;
     };
-  }, [draftKey]);
+  }, [draftKey, drafts]);
 
   // Editing: stash the draft, show the message (mentions as names), restore after.
   const stash = useRef<{ text: string; tokens: MentionToken[] } | null>(null);
@@ -94,7 +95,7 @@ export function Composer({ draftKey, editing, initialText, onAttach, onCancelEdi
   useEffect(() => {
     if (editing) return;
     drafts.set(draftKey, text, liveTokens(text, tokens));
-  }, [draftKey, editing, text, tokens]);
+  }, [draftKey, drafts, editing, text, tokens]);
 
   const mentionQuery = useMemo(() => (focused ? activeMentionQuery(text, cursor) : null), [cursor, focused, text]);
   const ranked = useMentionCandidates(roomId, mentionQuery ? mentionQuery.query : null);

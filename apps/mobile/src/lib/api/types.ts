@@ -283,7 +283,7 @@ export interface SignInProvider {
 export interface HealthResponse {
   ok: boolean;
   service: string;
-  signIn?: { password: boolean; providers: SignInProvider[] };
+  signIn?: { emailOtp?: boolean; password: boolean; providers: SignInProvider[]; teams?: boolean };
 }
 
 /** `/m/<slug>` or `/m/<slug>/notes` → `<slug>`. */

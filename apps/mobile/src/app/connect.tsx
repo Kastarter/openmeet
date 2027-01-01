@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { EmailCodeSignIn } from "@/components/email-code-sign-in";
 import { describeError, isApiError, type SignInProvider } from "@/lib/api";
 import { DEFAULT_SERVER_URL, normalizeServerUrl } from "@/lib/preferences";
 import { useSession } from "@/lib/session";
-import { Banner, Button, haptics, hairline, Icon, icons, Pressable, radius, space, Text, TextField, useMotion, useTheme } from "@/ui";
+import { Banner, Button, haptics, hairline, hitTarget, Icon, icons, Pressable, radius, space, Text, TextField, useMotion, useTheme } from "@/ui";
 
 const PROVIDER_ICON: Record<string, { android: "business"; ios: "building.2.fill" }> = {
   microsoft: { android: "business", ios: "building.2.fill" },
@@ -16,7 +17,7 @@ const PROVIDER_ICON: Record<string, { android: "business"; ios: "building.2.fill
 /**
  * First run: pick the OpenMeet server, then sign in with whatever it offers:
  * the organization's single sign-on (Microsoft Entra) in the system browser,
- * and email + password where the server allows it.
+ * email codes for teams, or password sign-in on self-hosted servers.
  * `openmeet://connect?server=<url>&email=<address>` pre-fills both fields.
  */
 export default function ConnectScreen() {
@@ -114,7 +115,7 @@ export default function ConnectScreen() {
       return server;
     }
   })();
-  const methods = signInMethods ?? { password: true, providers: [] };
+  const methods = signInMethods ?? { emailOtp: false, password: false, providers: [] };
   const enter = reduced ? FadeIn.duration(120) : FadeInDown.duration(260);
 
   return (
@@ -164,6 +165,7 @@ export default function ConnectScreen() {
             <Pressable
               accessibilityHint="Choose a different server"
               accessibilityLabel={`Server ${host}. Change`}
+              disabled={Boolean(busy)}
               feedback="opacity"
               onPress={() => {
                 setError(null);
@@ -190,11 +192,11 @@ export default function ConnectScreen() {
                 loading={busy === provider.id}
                 onPress={() => void submitProvider(provider)}
                 testID={`sign-in-${provider.id}`}
-                variant={methods.password ? "secondary" : "primary"}
+                variant={methods.password || methods.emailOtp ? "secondary" : "primary"}
               />
             ))}
 
-            {methods.providers.length > 0 && methods.password ? (
+            {methods.providers.length > 0 && (methods.password || methods.emailOtp) ? (
               <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.divider}>
                 <View style={[styles.rule, { backgroundColor: colors.separator }]} />
                 <Text tone="tertiary" variant="footnote">
@@ -202,6 +204,10 @@ export default function ConnectScreen() {
                 </Text>
                 <View style={[styles.rule, { backgroundColor: colors.separator }]} />
               </View>
+            ) : null}
+
+            {methods.emailOtp ? (
+              <EmailCodeSignIn busy={busy} initialEmail={email} key={host} setBusy={setBusy} setError={setError} />
             ) : null}
 
             {methods.password ? (
@@ -255,7 +261,9 @@ export default function ConnectScreen() {
                 onPress={submitPassword}
                 testID="sign-in-submit"
               />
-            ) : methods.providers.length === 0 ? (
+            ) : !signInMethods ? (
+              <Button label="Check sign-in options" loading={busy === "server"} onPress={submitServer} testID="check-methods" />
+            ) : !methods.emailOtp && methods.providers.length === 0 ? (
               <Text tone="secondary" variant="subhead">
                 This server has no sign-in method the app can use. Ask your admin to enable single sign-on.
               </Text>
@@ -292,7 +300,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: space.sm,
     maxWidth: "100%",
-    minHeight: 36,
+    minHeight: hitTarget,
     paddingHorizontal: space.md + 2,
   },
   subtitle: { marginTop: space.sm },

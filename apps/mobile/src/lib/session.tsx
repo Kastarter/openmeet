@@ -1,6 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, createApiClient, fallbackMessage, type ApiClient, type HealthResponse, type SignInProvider } from "./api";
+import { ApiError, createApiClient, fallbackMessage, type ApiClient, type HealthResponse, type SignInProvider, type TeamsView } from "./api";
 import { clearAuthStorage, createOpenMeetAuthClient, type OpenMeetAuthClient } from "./auth-client";
 import {
   claimFreshInstall,
@@ -12,7 +11,7 @@ import {
   saveStoredUser,
   type StoredUser,
 } from "./preferences";
-import { queryPersister } from "./query/client";
+import { clearAccountStorage } from "./query/storage";
 import { runSignOutTasks } from "./sign-out-tasks";
 
 export type SessionUser = StoredUser;
@@ -24,8 +23,10 @@ export type SessionState =
 
 /** What the server offers on its sign-in screen (from `/api/health`). */
 export interface SignInMethods {
+  emailOtp?: boolean;
   password: boolean;
   providers: SignInProvider[];
+  teams?: boolean;
 }
 
 /** Servers from before mobile SSO don't report methods; they only had password sign-in for the app. */
@@ -41,6 +42,10 @@ interface SessionContextValue {
   signInMethods: SignInMethods | null;
   /** `server` overrides the remembered server (a sign-in right after connect). */
   signInWithPassword: (email: string, password: string, server?: string) => Promise<void>;
+  sendEmailCode: (email: string) => Promise<void>;
+  signInWithEmailCode: (email: string, name: string, code: string) => Promise<void>;
+  /** Commit a successful server-side workspace change to this device. */
+  activateWorkspace: (workspaceId: string) => Promise<void>;
   /** Browser-based sign-in (Microsoft Entra and any other configured provider). */
   signInWithProvider: (providerId: string) => Promise<void>;
   /** Ends the session on the server, then clears the cookie, the cached user and the query cache. */
@@ -89,6 +94,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 function methodsFrom(health: HealthResponse): SignInMethods {
   if (!health.signIn) return LEGACY_METHODS;
   return {
+    emailOtp: health.signIn.emailOtp === true,
+    teams: health.signIn.teams === true,
     password: health.signIn.password === true,
     providers: Array.isArray(health.signIn.providers)
       ? health.signIn.providers.filter((provider) => typeof provider?.id === "string" && typeof provider?.label === "string")
@@ -100,8 +107,25 @@ function toUser(user: { email: string; id: string; image?: string | null; name: 
   return { email: user.email, id: user.id, image: user.image ?? null, name: user.name };
 }
 
+async function resolveWorkspace(url: string, client: OpenMeetAuthClient) {
+  const api = createApiClient({ baseUrl: url, getCookie: () => client.getCookie(), timeoutMs: SESSION_CHECK_TIMEOUT_MS });
+  const view = await api.get<TeamsView>("/api/teams");
+  if (!view?.activeId || !view.teams?.some((team) => team.id === view.activeId)) {
+    throw new ApiError("unauthorized", "Sign in again to open your team.");
+  }
+  return view.activeId;
+}
+
+function codeError(status?: number) {
+  if (status === 429) return new ApiError("rateLimited", "Too many attempts. Wait a few minutes and try again.");
+  if (status === 400 || status === 401) return new ApiError("invalid", "Check your email address and code, or request a new code.");
+  return new ApiError("server", "Could not sign in by email. Try again in a moment.");
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
+  // Captured by requests. An old response cannot expire a later sign-in or
+  // re-use its cookie, including when the user reconnects to the same server.
+  const generation = useRef(0);
   const [state, setState] = useState<SessionState>({ status: "loading" });
   const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [signInMethods, setSignInMethods] = useState<SignInMethods | null>(null);
@@ -114,59 +138,77 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearLocalSession = useCallback(async () => {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    await Promise.all([queryPersister.removeClient(), clearAuthStorage(), saveStoredUser(null)]);
-  }, [queryClient]);
+    generation.current++;
+    clientRef.current = null;
+    await Promise.all([clearAccountStorage(), clearAuthStorage(), saveStoredUser(null)]);
+  }, []);
 
-  const markSignedIn = useCallback(async (url: string, user: SessionUser) => {
+  const markSignedIn = useCallback(async (url: string, user: SessionUser, epoch = generation.current) => {
+    if (epoch !== generation.current) return;
     await Promise.all([saveStoredUser(user), saveLastEmail(user.email)]);
+    if (epoch !== generation.current) return;
     setLastEmail(user.email);
     setState({ serverUrl: url, status: "signedIn", user });
   }, []);
 
-  // Cold start: open straight into the app with the stored user (works offline),
-  // then confirm the session with the server in the background.
+  // Self-hosted sessions can open offline. Cloud sessions wait for the
+  // server's current membership, including after an interrupted switch.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      // A reinstall starts signed out (the Keychain outlives the app on iOS).
       if (await claimFreshInstall()) await clearLocalSession();
       const [saved, storedUser, email] = await Promise.all([loadServerUrl(), loadStoredUser(), loadLastEmail()]);
       if (cancelled) return;
       setServerUrl(saved);
       setLastEmail(email);
       if (!saved) {
+        if (storedUser) await clearLocalSession();
         setState({ serverUrl: null, status: "signedOut" });
         return;
       }
       const client = clientFor(saved);
+      const epoch = generation.current;
+      const current = () => !cancelled && epoch === generation.current;
+      const methods = fetchHealth(saved).then((health) => {
+        const result = methodsFrom(health);
+        if (current()) setSignInMethods(result);
+        return result;
+      }).catch(() => null);
       const cookie = await client.getCookie();
-      if (storedUser && cookie) setState({ serverUrl: saved, status: "signedIn", user: storedUser });
-
-      void fetchHealth(saved)
-        .then((health) => !cancelled && setSignInMethods(methodsFrom(health)))
-        .catch(() => undefined);
-
-      try {
-        // Without a stored user the splash waits on this answer; a stalled
-        // network must not hold it forever.
-        const { data, error } = await withTimeout(client.getSession(), SESSION_CHECK_TIMEOUT_MS);
-        if (cancelled) return;
-        if (data?.user) {
-          await markSignedIn(saved, toUser(data.user));
-        } else if (!error || error.status === 401) {
-          // The server answered: there is no session any more.
-          if (storedUser) await clearLocalSession();
-          setState({ reason: storedUser ? "expired" : undefined, serverUrl: saved, status: "signedOut" });
-        } else if (!storedUser) {
-          setState({ serverUrl: saved, status: "signedOut" });
-        }
-      } catch {
-        // Offline or the server is down: keep the stored session if there is one.
-        if (!cancelled && !storedUser) setState({ serverUrl: saved, status: "signedOut" });
+      if (!current()) return;
+      const offline = storedUser && cookie && !storedUser.workspaceId;
+      if (offline) setState({ serverUrl: saved, status: "signedIn", user: storedUser });
+      if (!cookie) {
+        if (storedUser) await clearLocalSession();
+        setState({ serverUrl: saved, status: "signedOut" });
+        return;
       }
-    })();
+      try {
+        const { data, error } = await withTimeout(client.getSession(), SESSION_CHECK_TIMEOUT_MS);
+        if (!current()) return;
+        if (data?.user) {
+          const user = toUser(data.user);
+          const capabilities = await methods;
+          if (!current()) return;
+          if (storedUser?.workspaceId || capabilities?.teams) user.workspaceId = await resolveWorkspace(saved, client);
+          else if (!capabilities && !offline) throw new ApiError("network", fallbackMessage("network"));
+          if (current()) await markSignedIn(saved, user, epoch);
+          return;
+        }
+        if (error && error.status !== 401) throw new ApiError("network", fallbackMessage("network"));
+      } catch (error) {
+        if (!current()) return;
+        const denied = error instanceof ApiError && (error.kind === "unauthorized" || error.kind === "forbidden");
+        if (!denied) {
+          if (!offline) setState({ serverUrl: saved, status: "signedOut" });
+          return;
+        }
+      }
+      await clearLocalSession();
+      if (!cancelled) setState({ reason: storedUser ? "expired" : undefined, serverUrl: saved, status: "signedOut" });
+    })().catch(() => {
+      if (!cancelled) setState({ serverUrl: null, status: "signedOut" });
+    });
     return () => {
       cancelled = true;
     };
@@ -209,19 +251,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [clientFor, markSignedIn, serverUrl],
   );
 
+  const sendEmailCode = useCallback(async (email: string) => {
+    if (!serverUrl || !signInMethods?.emailOtp) throw new ApiError("invalid", "Connect to a server with email sign-in.");
+    const { error } = await clientFor(serverUrl).emailOtp.sendVerificationOtp({ email: email.trim().toLowerCase(), type: "sign-in" });
+    if (error) throw codeError(error.status);
+  }, [clientFor, serverUrl, signInMethods]);
+
+  const signInWithEmailCode = useCallback(async (email: string, name: string, otp: string) => {
+    if (!serverUrl || !signInMethods?.emailOtp) throw new ApiError("invalid", "Connect to a server with email sign-in.");
+    const client = clientFor(serverUrl);
+    const epoch = generation.current;
+    const { data, error } = await client.signIn.emailOtp({ email: email.trim().toLowerCase(), name: name.trim(), otp });
+    if (error || !data?.user) throw codeError(error?.status);
+    const workspaceId = await resolveWorkspace(serverUrl, client);
+    await markSignedIn(serverUrl, { ...toUser(data.user), workspaceId }, epoch);
+  }, [clientFor, markSignedIn, serverUrl, signInMethods]);
+
   const signInWithProvider = useCallback(
     async (providerId: string) => {
       if (!serverUrl) throw new ApiError("invalid", "Choose a server first.");
       const client = clientFor(serverUrl);
+      const epoch = generation.current;
       // The Expo plugin opens the provider in an auth browser session and stores
       // the cookie the server hands back on `openmeet:///?cookie=…`.
       const { error } = await client.signIn.social({ callbackURL: "/", provider: providerId });
       if (error) throw new ApiError(error.status === 429 ? "rateLimited" : "server", error.message || "Sign-in failed.", { status: error.status });
       const { data } = await client.getSession();
       if (!data?.user) throw new ApiError("aborted", "Sign-in was cancelled.");
-      await markSignedIn(serverUrl, toUser(data.user));
+      const workspaceId = signInMethods?.teams ? await resolveWorkspace(serverUrl, client) : undefined;
+      await markSignedIn(serverUrl, { ...toUser(data.user), workspaceId }, epoch);
     },
-    [clientFor, markSignedIn, serverUrl],
+    [clientFor, markSignedIn, serverUrl, signInMethods],
   );
 
   const signOut = useCallback(async () => {
@@ -232,34 +292,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState({ serverUrl, status: "signedOut" });
   }, [clearLocalSession, clientFor, serverUrl]);
 
+  const userId = state.status === "signedIn" ? state.user.id : null;
+  const workspaceId = state.status === "signedIn" ? state.user.workspaceId : undefined;
+  const epoch = generation.current;
+
   const updateUser = useCallback(
     async (patch: Partial<Pick<SessionUser, "image" | "name">>) => {
       if (state.status !== "signedIn") return;
-      await markSignedIn(state.serverUrl, { ...state.user, ...patch });
+      await markSignedIn(state.serverUrl, { ...state.user, ...patch }, epoch);
     },
-    [markSignedIn, state],
+    [epoch, markSignedIn, state],
   );
 
-  const expireSession = useCallback(() => {
-    setState((current) => {
-      if (current.status !== "signedIn") return current;
-      void clearLocalSession();
-      return { reason: "expired", serverUrl: current.serverUrl, status: "signedOut" };
-    });
-  }, [clearLocalSession]);
+  const activateWorkspace = useCallback(async (activeId: string) => {
+    if (epoch !== generation.current || state.status !== "signedIn" || !state.user.workspaceId || !activeId) return;
+    if (activeId === state.user.workspaceId) return;
+    generation.current++;
+    const user = { ...state.user, workspaceId: activeId };
+    setState({ ...state, user });
+    // If the OS refuses a write, cold start still resolves the server's current team.
+    await saveStoredUser(user).catch(() => undefined);
+  }, [epoch, state]);
 
   const api = useMemo(() => {
-    if (!serverUrl) return null;
+    if (!serverUrl || !userId) return null;
+    const current = () => epoch === generation.current && clientRef.current?.url === serverUrl;
     return createApiClient({
       baseUrl: serverUrl,
-      getCookie: () => clientFor(serverUrl).getCookie(),
-      onUnauthorized: expireSession,
+      getCookie: async () => {
+        if (!current()) return "";
+        const cookie = await clientRef.current!.client.getCookie();
+        return current() ? cookie : "";
+      },
+      onUnauthorized: () => {
+        if (!current()) return;
+        void clearLocalSession().then(() => setState({ reason: "expired", serverUrl, status: "signedOut" }));
+      },
+      workspaceId,
     });
-  }, [clientFor, expireSession, serverUrl]);
+  }, [clearLocalSession, epoch, serverUrl, userId, workspaceId]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state, updateUser }),
-    [api, connect, lastEmail, serverUrl, signInMethods, signInWithPassword, signInWithProvider, signOut, state, updateUser],
+    () => ({
+      activateWorkspace, api, connect, lastEmail, sendEmailCode, serverUrl, signInMethods, signInWithEmailCode,
+      signInWithPassword, signInWithProvider, signOut, state, updateUser,
+    }),
+    [activateWorkspace, api, connect, lastEmail, sendEmailCode, serverUrl, signInMethods, signInWithEmailCode,
+      signInWithPassword, signInWithProvider, signOut, state, updateUser],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

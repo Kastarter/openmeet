@@ -121,7 +121,7 @@ export async function startTeamServer() {
     stdio: ["ignore", "ignore", "inherit"],
   });
   const exited = once(child, "exit");
-  return {
+  const server = {
     messages,
     origin,
     async close() {
@@ -134,4 +134,17 @@ export async function startTeamServer() {
       clearTimeout(timeout);
     },
   };
+
+  // A spawned process is not necessarily listening. Exercise the health
+  // handler before handing either a browser or a native client the proxy.
+  const deadline = Date.now() + 20_000;
+  while (child.exitCode === null && Date.now() < deadline) {
+    const response = await fetch(`http://${host}:${port}/api/health`, {
+      signal: AbortSignal.timeout(5_000),
+    }).then(async (result) => result.ok && (await result.json()).service === "openmeet").catch(() => false);
+    if (response) return server;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await server.close();
+  throw new Error("OpenMeet did not become ready for team tests.");
 }

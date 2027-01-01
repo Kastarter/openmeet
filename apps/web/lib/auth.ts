@@ -178,6 +178,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         if (isMultiTenant() && !betterAuthSession.user.emailVerified) return null;
         const membership = await sessionMembership(normalized.id, betterAuthSession.session.id);
         if (!membership) return null;
+        // An older native request can arrive after the session switched teams.
+        // The client can require a match, never select its own membership.
+        const expected = requestHeaders.get("x-openmeet-workspace");
+        if (expected !== null && expected !== membership.organizationId) return null;
 
         return {
           ...normalized,

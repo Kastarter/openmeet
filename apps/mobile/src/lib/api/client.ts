@@ -1,3 +1,4 @@
+import { serverUrl } from "../urls";
 import { ApiError, fallbackMessage, kindForStatus, parseRetryAfter } from "./errors";
 
 export interface RequestOptions {
@@ -28,6 +29,8 @@ export interface ApiClientConfig {
   getCookie: () => string | Promise<string>;
   /** Called once per 401 response; the session signs out. */
   onUnauthorized?: () => void;
+  /** Pins requests (and streamed responses) to this server-verified team. */
+  workspaceId?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
@@ -54,10 +57,14 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
 
   async function authHeaders(): Promise<Record<string, string>> {
     const cookie = await config.getCookie();
-    return cookie ? { cookie } : {};
+    if (!cookie) return {};
+    if (!config.workspaceId) return { cookie };
+    return { cookie, "expo-origin": "openmeet://", "x-openmeet-workspace": config.workspaceId };
   }
 
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const url = serverUrl(baseUrl, path);
+    if (!url) throw new ApiError("invalid", "This link belongs to a different server.");
     const { body, method = body === undefined ? "GET" : "POST", signal, timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS } = options;
     const controller = new AbortController();
     let timedOut = false;
@@ -85,7 +92,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     let text: string;
     try {
       if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-      response = await fetchImpl(`${baseUrl}${path}`, {
+      response = await fetchImpl(url, {
         body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         credentials: "omit",
         headers,

@@ -1,17 +1,17 @@
 import { registerGlobals } from "@livekit/react-native";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import Constants from "expo-constants";
 import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { LogBox } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ConnectionBanner } from "@/components/connection-banner";
+import { clearChatDownloads } from "@/lib/chat/files";
 import { useDevAutomation } from "@/lib/dev-automation";
 import { perfMark, startStallMonitor } from "@/lib/perf";
 import { PushProvider } from "@/lib/push/push-provider";
-import { createQueryClient, PERSIST_MAX_AGE_MS, queryPersister, shouldPersistQuery, wireQueryToDevice } from "@/lib/query/client";
+import { wireQueryToDevice } from "@/lib/query/client";
+import { SessionCache } from "@/lib/query/session-cache";
 import { SessionProvider, useSession } from "@/lib/session";
 import { ThemePreferenceProvider } from "@/lib/theme-preference";
 import { MenuProvider, ToastProvider, useTheme } from "@/ui";
@@ -27,28 +27,19 @@ wireQueryToDevice();
 LogBox.ignoreLogs(["Sending `onAnimatedValueUpdate` with no listeners registered"]);
 
 export default function RootLayout() {
-  const [queryClient] = useState(createQueryClient);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemePreferenceProvider>
-          <PersistQueryClientProvider
-            client={queryClient}
-            persistOptions={{
-              buster: Constants.expoConfig?.version ?? "0",
-              dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
-              maxAge: PERSIST_MAX_AGE_MS,
-              persister: queryPersister,
-            }}
-          >
-            <SessionProvider>
+          <SessionProvider>
+            <SessionCache>
               <ToastProvider>
                 <MenuProvider>
                   <RootNavigator />
                 </MenuProvider>
               </ToastProvider>
-            </SessionProvider>
-          </PersistQueryClientProvider>
+            </SessionCache>
+          </SessionProvider>
         </ThemePreferenceProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -59,6 +50,9 @@ function RootNavigator() {
   const { state } = useSession();
   const { colors, isDark } = useTheme();
   useDevAutomation();
+  useEffect(() => {
+    clearChatDownloads();
+  }, []);
 
   useEffect(() => {
     if (state.status !== "loading") void SplashScreen.hideAsync();
@@ -108,6 +102,9 @@ function RootNavigator() {
           <Stack.Screen name="spaces/index" options={{ headerLargeTitle: true, headerLargeTitleShadowVisible: false, headerShadowVisible: false, title: "Spaces" }} />
           <Stack.Screen name="spaces/[meetingId]" options={{ title: "" }} />
           <Stack.Screen name="spaces/item" options={{ title: "" }} />
+          <Stack.Protected guard={state.status === "signedIn" && Boolean(state.user.workspaceId)}>
+            <Stack.Screen name="teams" options={{ title: "Teams" }} />
+          </Stack.Protected>
           <Stack.Screen name="settings/profile" options={{ presentation: "modal", title: "Edit profile" }} />
           <Stack.Screen name="settings/time-zone" options={{ title: "Time zone" }} />
           <Stack.Screen name="settings/notifications" options={{ title: "Notifications" }} />

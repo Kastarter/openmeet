@@ -9,7 +9,7 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   return new Response(body === undefined ? "" : JSON.stringify(body), { headers: { "content-type": "application/json", ...headers }, status });
 }
 
-function setup(fetchImpl: FetchMock, extra: { onUnauthorized?: () => void; timeoutMs?: number } = {}) {
+function setup(fetchImpl: FetchMock, extra: { onUnauthorized?: () => void; timeoutMs?: number; workspaceId?: string } = {}) {
   return createApiClient({
     baseUrl: "https://meet.example.com/",
     fetch: fetchImpl as unknown as typeof fetch,
@@ -29,6 +29,21 @@ describe("createApiClient", () => {
     expect(init.credentials).toBe("omit");
     expect(init.method).toBe("GET");
     expect((init.headers as Record<string, string>).cookie).toBe("openmeet-identity.session_token=abc");
+  });
+
+  it("pins cloud HTTP, downloads and streams to the authenticated team", async () => {
+    const fetchImpl = mockFetch(async () => jsonResponse(200, {}));
+    const api = setup(fetchImpl, { workspaceId: "team-1" });
+    const headers = { cookie: "openmeet-identity.session_token=abc", "expo-origin": "openmeet://", "x-openmeet-workspace": "team-1" };
+    expect(await api.authHeaders()).toEqual(headers);
+    await api.post("/api/teams", { action: "switch", teamId: "team-2" });
+    expect(fetchImpl.mock.calls[0]![1].headers).toMatchObject(headers);
+  });
+
+  it.each(["//elsewhere.test/room", "https://elsewhere.test/api", "@elsewhere.test/api"])("refuses a credentialed request to %s", async (path) => {
+    const fetchImpl = mockFetch(async () => jsonResponse(200, {}));
+    await expect(setup(fetchImpl).get(path)).rejects.toMatchObject({ kind: "invalid" });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("serializes JSON bodies with a content type", async () => {

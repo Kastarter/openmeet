@@ -164,3 +164,46 @@ test("meeting drafts reset on cancel and a creator's meetings stay in the select
     await server.close();
   }
 });
+
+test("the native client discovers verified sign-in and rejects requests from a previous team", async ({ playwright }) => {
+  const server = await startTeamServer();
+  const phone = await playwright.request.newContext({
+    baseURL: server.origin,
+    extraHTTPHeaders: { "expo-origin": "openmeet://" },
+    ignoreHTTPSErrors: true,
+  });
+  const email = `kai.${randomUUID()}@example.test`;
+  try {
+    const health = await phone.get("/api/health");
+    expect((await health.json()).signIn).toMatchObject({ emailOtp: true, password: false, teams: true });
+    const sent = await phone.post("/api/auth/email-otp/send-verification-otp", { data: { email, type: "sign-in" } });
+    expect(sent.status()).toBe(200);
+    const otp = server.messages.get(email)?.match(/\b\d{8}\b/)?.[0];
+    if (!otp) throw new Error("The native test did not receive a sign-in code.");
+    const signedIn = await phone.post("/api/auth/sign-in/email-otp", { data: { email, name: "Kai", otp } });
+    expect(signedIn.status()).toBe(200);
+    const initial = await phone.get("/api/teams");
+    expect(initial.status()).toBe(200);
+    const { activeId } = await initial.json();
+    const headers = { "x-openmeet-workspace": activeId };
+    const switched = await phone.post("/api/teams", {
+      data: { action: "create", activeId, name: "Fieldwork" },
+      headers,
+    });
+    expect(switched.status()).toBe(200);
+    const next = (await switched.json()).activeId;
+    expect(next).not.toBe(activeId);
+    expect((await phone.get("/api/teams", { headers })).status()).toBe(401);
+    const staleWrite = await phone.post("/api/teams", {
+      data: { action: "create", activeId: next, name: "Stale request" },
+      headers,
+    });
+    expect(staleWrite.status()).toBe(401);
+    const current = await phone.get("/api/teams", { headers: { "x-openmeet-workspace": next } });
+    expect(current.status()).toBe(200);
+    expect((await current.json()).teams).toHaveLength(2);
+  } finally {
+    await phone.dispose();
+    await server.close();
+  }
+});

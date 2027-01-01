@@ -132,6 +132,9 @@ export function isDevLoginEnabled(
 }
 
 export interface ClientSignInMethods {
+  /** Optional capabilities so earlier servers and app versions remain compatible. */
+  emailOtp?: true;
+  teams?: true;
   /** Email and password sign-in (developer login) is on. */
   password: boolean;
   /** Browser-based providers, in the order the sign-in screen shows them. */
@@ -147,6 +150,8 @@ export function getClientSignInMethods(
   environment: RuntimeEnvironment = process.env,
 ): ClientSignInMethods {
   return {
+    ...(isEmailOtpEnabled(environment) ? { emailOtp: true as const } : {}),
+    ...(isMultiTenant(environment) ? { teams: true as const } : {}),
     password: isDevLoginEnabled(environment),
     providers: getEntraConfig(environment)
       ? [{ id: ENTRA_PROVIDER_ID, label: "Microsoft" }]

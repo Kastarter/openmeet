@@ -139,6 +139,9 @@ jobs:
 
       - name: Build the web app
         working-directory: apps/web
+        env:
+          BETTER_AUTH_URL: https://meet.example.test
+          OPENMEET_PORTAL_URL: https://meet.example.test
         run: |
           export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
           export OPENMEET_SESSION_SECRET="$(openssl rand -hex 32)"
@@ -149,3 +152,35 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run e2e:teams
+
+  mobile:
+    name: Mobile clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install and audit the independent native dependency tree
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+      - name: Check types, accessibility and session isolation
+        run: |
+          npm run typecheck
+          npm test -- --runInBand
+
+      - name: Build both native JavaScript bundles
+        run: |
+          npx expo export --platform ios --output-dir "$RUNNER_TEMP/ios"
+          npx expo export --platform android --output-dir "$RUNNER_TEMP/android"

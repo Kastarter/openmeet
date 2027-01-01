@@ -59,6 +59,7 @@ export default function ImageViewerScreen() {
         >
           {valid && headers ? (
             <Image
+              cachePolicy="none"
               accessibilityLabel={name ? `Image, ${name}` : "Image"}
               contentFit="contain"
               onError={() => {

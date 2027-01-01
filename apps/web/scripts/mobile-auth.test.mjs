@@ -98,6 +98,10 @@ const ENTRA_CLIENT = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 test("health reports the sign-in methods the mobile app can offer", () => {
   assert.deepEqual(getClientSignInMethods({ NODE_ENV: "production" }), { password: false, providers: [] });
   assert.deepEqual(getClientSignInMethods({ NODE_ENV: "production", OPENMEET_DEV_LOGIN: "1" }), { password: true, providers: [] });
+  assert.deepEqual(
+    getClientSignInMethods({ NODE_ENV: "production", OPENMEET_MULTI_TENANT: "1", OPENMEET_EMAIL_OTP: "1", OPENMEET_DEV_LOGIN: "1" }),
+    { emailOtp: true, password: false, providers: [], teams: true },
+  );
   const entra = getClientSignInMethods({
     BETTER_AUTH_URL: "https://meet.example.com",
     ENTRA_CLIENT_ID: ENTRA_CLIENT,
@@ -181,4 +185,11 @@ test("the authorization proxy refuses a URL that is not the provider's", async (
     new Request(`${BASE_URL}/api/auth/expo-authorization-proxy?${new URLSearchParams({ authorizationURL })}`),
   );
   assert.equal(response.status, 400);
+});
+
+test("the standalone mobile package and portal agree on the teams wire format", () => {
+  const declarations = (path) => readFileSync(new URL(path, import.meta.url), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .trim();
+  assert.equal(declarations("../../mobile/src/lib/api/teams.ts"), declarations("../lib/workspaces/contracts.ts"));
 });

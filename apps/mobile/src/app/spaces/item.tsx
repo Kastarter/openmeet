@@ -143,6 +143,7 @@ export default function SpaceItemScreen() {
           </Text>
           {image && fileImage.uri ? (
             <Image
+              cachePolicy="none"
               accessibilityLabel={data.title}
               contentFit="contain"
               source={{ headers: fileImage.headers, uri: fileImage.uri }}
