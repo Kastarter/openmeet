@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "check:teams": "node --experimental-strip-types scripts/check-team-settings.mjs",
     "db:deploy": "prisma migrate deploy && node scripts/configure-workspaces.mjs",
     "dev": "next dev -p 3000",
     "build": "next build",
@@ -41,6 +42,7 @@
     "test:guest-scope": "node --conditions=react-server --test scripts/guest-scope-contract.test.mjs",
     "test:meeting-ai": "node --conditions=react-server --experimental-strip-types --test scripts/meeting-ai-contract.test.mjs scripts/notes-chat-contract.test.mjs scripts/notes-evidence-contract.test.mjs",
     "test:identity": "node --experimental-strip-types --test scripts/identity-config.test.mjs scripts/request-limits.test.mjs scripts/mobile-auth.test.mjs scripts/time-zone-contract.test.mjs",
+    "test:installer": "node --test scripts/installer.test.mjs",
     "test:seed-safety": "node --test scripts/seed-demo-safety.test.mjs",
     "seed:demo": "OPENMEET_SEED_DEMO=1 node scripts/seed-demo.mjs",
     "test:session-security": "node --experimental-strip-types --test scripts/session-security.test.mjs",

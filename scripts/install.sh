@@ -11,7 +11,7 @@
 #   3. Generates strong random secrets on the first run. Re-runs keep them.
 #   4. Pulls (or with --build, builds) the images and starts the stack.
 #      Database migrations run on every start.
-#   5. Prints the URL, the team access code and the first admin steps.
+#   5. Prints the URL and first steps for the configured sign-in method.
 #
 # Options:
 #   --domain NAME       Public domain (asked for when missing).
@@ -108,10 +108,13 @@ env_get() {
 
 env_set() {
   local key="$1" value="$2" tmp
+  [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "invalid setting name"
+  [[ "${value}" != *$'\n'* && "${value}" != *$'\r'* ]] || die "settings must be single-line values"
   touch "${ENV_FILE}"
   tmp="$(mktemp)"
   if grep -q -E "^${key}=" "${ENV_FILE}"; then
-    awk -v k="${key}" -v v="${value}" 'BEGIN { FS = OFS = "=" } $1 == k { print k "=" v; next } { print }' "${ENV_FILE}" >"${tmp}"
+    # awk -v processes backslash escapes and can turn a literal into a new setting.
+    SETTING_VALUE="${value}" awk -v k="${key}" 'BEGIN { FS = "=" } $1 == k { print k "=" ENVIRON["SETTING_VALUE"]; next } { print }' "${ENV_FILE}" >"${tmp}"
   else
     cat "${ENV_FILE}" >"${tmp}"
     printf '%s=%s\n' "${key}" "${value}" >>"${tmp}"
@@ -164,6 +167,21 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 
 first_run=0
 [[ -f "${ENV_FILE}" ]] || first_run=1
+# Keep the previous settings until preflight succeeds. A failed upgrade should
+# leave the next restart using the same credentials and database mode.
+previous_settings=""
+finish_settings() {
+  if [[ -n "${previous_settings}" ]]; then
+    if [[ "$1" == restore ]]; then cat "${previous_settings}" >"${ENV_FILE}"; fi
+    rm -f "${previous_settings}"
+    previous_settings=""
+  fi
+}
+if [[ "${first_run}" -eq 0 && "${START}" -eq 1 ]]; then
+  previous_settings="$(mktemp)"
+  cat "${ENV_FILE}" >"${previous_settings}"
+  trap 'finish_settings restore' EXIT
+fi
 touch "${ENV_FILE}"
 chmod 600 "${ENV_FILE}"
 
@@ -207,6 +225,8 @@ env_default SEARXNG_SECRET "$(random_hex 32)"
 env_default OPENMEET_MESSAGING_PILOT 1
 env_default OPENMEET_AGENTS_ACCESS_CODE 1
 env_default OPENMEET_DEV_LOGIN 0
+env_default OPENMEET_MULTI_TENANT 0
+env_default OPENMEET_EMAIL_OTP 0
 
 # Local test installs: Caddy's internal CA, and LiveKit advertises loopback.
 if [[ "${DOMAIN}" == "localhost" || "${DOMAIN}" == *.localhost ]]; then
@@ -232,6 +252,14 @@ for setting in "${EXTRA_SETTINGS[@]+"${EXTRA_SETTINGS[@]}"}"; do
   [[ "${setting}" == *=* ]] || die "--set expects KEY=VALUE, got: ${setting}"
   env_set "${setting%%=*}" "${setting#*=}"
 done
+
+# A one-way activation must come from this installation's .env, never an
+# unrelated shell setting taking precedence during Compose interpolation.
+OPENMEET_MULTI_TENANT="$(env_get OPENMEET_MULTI_TENANT)"
+case "${OPENMEET_MULTI_TENANT}" in
+  0|1) export OPENMEET_MULTI_TENANT ;;
+  *) die "OPENMEET_MULTI_TENANT must be 0 or 1" ;;
+esac
 
 # --- Server-side recording (LiveKit Egress, opt-in) ------------------------------
 # LIVEKIT_EGRESS_ENABLED is the switch. It keeps three things in step: the
@@ -308,7 +336,16 @@ compose() { docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DI
 
 compose config --quiet || die "docker-compose.yml or .env is invalid; see the message above."
 
-[[ "${START}" -eq 1 ]] || { bold "Files written to ${INSTALL_DIR}. Start with: cd ${INSTALL_DIR} && docker compose up -d"; exit 0; }
+if [[ "${START}" -ne 1 ]]; then
+  bold "Files written to ${INSTALL_DIR}."
+  if [[ "${OPENMEET_MULTI_TENANT}" == 1 ]]; then
+    info "Before starting shared teams, back up the database and stop older services."
+    info "Follow https://openmeet.io/docs/self-hosting/teams/ for activation."
+  else
+    info "Start with: cd ${INSTALL_DIR} && docker compose up -d"
+  fi
+  exit 0
+fi
 
 # --- Images ------------------------------------------------------------------
 
@@ -343,6 +380,24 @@ fi
 
 # --- Start -------------------------------------------------------------------
 
+if [[ "${OPENMEET_MULTI_TENANT}" == 1 ]]; then
+  # Check the selected image and settings before stopping any running app.
+  compose run --rm --no-deps -T worker npm run check:teams -- --require-shared
+  services=(web worker collab meeting-agent)
+  running="$(compose --profile captions ps --status running -q "${services[@]}")"
+  for container in ${running}; do
+    shared="$(docker inspect --format '{{ range .Config.Env }}{{ if eq . "OPENMEET_MULTI_TENANT=1" }}yes{{ end }}{{ end }}' "${container}")"
+    if [[ "${shared}" != yes ]]; then
+      bold "Stopping older OpenMeet services before shared team activation"
+      compose --profile captions stop "${services[@]}"
+      break
+    fi
+  done
+fi
+
+finish_settings commit
+trap - EXIT
+
 # Recording turned off: stop Egress and Redis from an earlier run (services
 # outside the active profiles are not orphans, so `up` leaves them running).
 if [[ "${RECORDING_ON}" -eq 0 ]]; then
@@ -368,7 +423,9 @@ public_url="$(env_get OPENMEET_PUBLIC_URL)"
 echo
 bold "OpenMeet is running at ${public_url}"
 echo
-info "Team access code: $(env_get OPENMEET_ACCESS_CODE)"
+if [[ "${OPENMEET_MULTI_TENANT}" == 0 ]]; then
+  info "Team access code: $(env_get OPENMEET_ACCESS_CODE)"
+fi
 info "Settings and secrets: ${ENV_FILE} (keep it private, back it up)"
 echo
 bold "First steps"
@@ -376,9 +433,14 @@ lk_tcp="$(env_get LIVEKIT_TCP_PORT)"; lk_udp="$(env_get LIVEKIT_UDP_PORT)"
 http_port="$(env_get HTTP_PORT)"
 info "1. DNS: point ${DOMAIN} at this server. Open ports ${http_port:-80}/tcp, ${https_port:-443}/tcp+udp,"
 info "   ${lk_tcp:-7881}/tcp and ${lk_udp:-7882}/udp in the firewall."
-info "2. Open ${public_url}, sign in with your name, email and the access code."
-info "3. Make yourself an admin after your first sign-in:"
-info "   cd ${INSTALL_DIR} && docker compose exec worker node scripts/make-admin.mjs ${EMAIL}"
+if [[ "${OPENMEET_MULTI_TENANT}" == 1 ]]; then
+  info "2. Open ${public_url} and sign in with your verified account."
+  info "3. Open Teams in the account menu to create a team or invite members."
+else
+  info "2. Open ${public_url}, sign in with your name, email and the access code."
+  info "3. Make yourself an admin after your first sign-in:"
+  info "   cd ${INSTALL_DIR} && docker compose exec worker node scripts/make-admin.mjs ${EMAIL}"
+fi
 info "4. AI notes and assistant: set the LLM values from .env.example in .env."
 if [[ "${RECORDING_ON}" -eq 1 ]]; then
   info "5. Recording: LiveKit Egress records on this server. Record one short test call;"
