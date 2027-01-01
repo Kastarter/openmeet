@@ -1,9 +1,11 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import type { CurrentUser } from "@/lib/auth";
+import type { CurrentUser, WorkspaceUser } from "@/lib/auth";
+import { calendarDetailsWhere } from "@/lib/calendar/access";
+import { visibleMeetingWhereForUser } from "@/lib/meeting-access";
 import { messagePermalinkPath } from "@/lib/messaging/permalink";
-import { searchMessagingMessages } from "@/lib/messaging/service";
+import { getMessagingAvailability, searchMessagingMessages } from "@/lib/messaging/service";
 import { prisma } from "@/lib/prisma";
 import { sanitizeSearchHeadline } from "@/lib/search/headline.mjs";
 import { drainSearchProjectionOutboxBestEffort } from "@/lib/search/projection";
@@ -101,52 +103,68 @@ async function searchDocuments(
     LIMIT ${GLOBAL_SEARCH_LIMIT}
   `);
 
-  const meetingIds = rows.filter((row) => row.kind === "meeting").map((row) => row.sourceId);
-  const noteIds = rows.filter((row) => row.kind === "note").map((row) => row.sourceId);
-  const [meetings, roughNotes, enhancedNotes] = await Promise.all([
+  // An index entry can outlive an invite, a calendar share or the record
+  // itself. Only emit a title or snippet after the current source ACL passes.
+  const ids = (kind: SearchResultKind) => rows.filter((row) => row.kind === kind).map((row) => row.sourceId);
+  const meeting = visibleMeetingWhereForUser({ ...user, organizationId });
+  const details = calendarDetailsWhere(user);
+  const noteIds = ids("note");
+  const [meetings, roughNotes, enhancedNotes, events, items] = await Promise.all([
     prisma.meeting.findMany({
       select: { id: true, slug: true },
-      where: { id: { in: meetingIds } },
+      where: { ...meeting, id: { in: ids("meeting") } },
     }),
     prisma.meetingNote.findMany({
       select: { id: true, meeting: { select: { slug: true } } },
-      where: { id: { in: noteIds } },
+      where: { id: { in: noteIds }, meeting, userId: user.id },
     }),
     prisma.enhancedNotes.findMany({
       select: { id: true, meeting: { select: { slug: true } } },
-      where: { id: { in: noteIds } },
+      where: { id: { in: noteIds }, meeting, status: "done" },
+    }),
+    prisma.calendarEvent.findMany({
+      select: { id: true },
+      where: {
+        id: { in: ids("event") },
+        organizationId,
+        OR: [
+          { recurrenceParentId: null, ...details },
+          { recurrenceParent: { organizationId, ...details } },
+        ],
+      },
+    }),
+    prisma.actionItem.findMany({
+      select: { id: true },
+      where: { id: { in: ids("action_item") }, dismissedAt: null, meeting },
     }),
   ]);
-  const meetingHrefs = new Map(meetings.map((meeting) => [meeting.id, `/m/${meeting.slug}`]));
-  const noteHrefs = new Map([
-    ...roughNotes.map((note) => [note.id, `/m/${note.meeting.slug}/notes`] as const),
-    ...enhancedNotes.map((note) => [note.id, `/m/${note.meeting.slug}/notes`] as const),
-  ]);
-
-  return rows.map((row): GlobalSearchResult => ({
-    href: row.kind === "meeting"
-      ? meetingHrefs.get(row.sourceId) ?? "/meetings"
-      : row.kind === "note"
-        ? noteHrefs.get(row.sourceId) ?? "/notes"
-        : row.kind === "event"
-          ? `/calendar?event=${encodeURIComponent(row.sourceId)}`
-          : `/todos?item=${encodeURIComponent(row.sourceId)}`,
-    id: row.sourceId,
-    kind: row.kind,
-    meta: row.kind === "action_item" ? "Action item" : row.kind[0].toUpperCase() + row.kind.slice(1),
-    snippet: sanitizeSearchHeadline(row.snippet),
-    title: sanitizeSearchHeadline(row.title),
-    updatedAt: row.updatedAt.toISOString(),
-  }));
+  const links = {
+    meeting: new Map(meetings.map(({ id, slug }) => [id, `/m/${slug}`])),
+    note: new Map([...roughNotes, ...enhancedNotes].map((note) => [note.id, `/m/${note.meeting.slug}/notes`])),
+    event: new Map(events.map(({ id }) => [id, `/calendar?event=${encodeURIComponent(id)}`])),
+    action_item: new Map(items.map(({ id }) => [id, `/todos?item=${encodeURIComponent(id)}`])),
+  };
+  return rows.flatMap((row): GlobalSearchResult[] => {
+    const href = links[row.kind].get(row.sourceId);
+    return href ? [{
+      href,
+      id: row.sourceId,
+      kind: row.kind,
+      meta: row.kind === "action_item" ? "Action item" : row.kind[0].toUpperCase() + row.kind.slice(1),
+      snippet: sanitizeSearchHeadline(row.snippet),
+      title: sanitizeSearchHeadline(row.title),
+      updatedAt: row.updatedAt.toISOString(),
+    }] : [];
+  });
 }
 
 async function searchMessages(
-  user: CurrentUser,
-  organizationId: string,
+  user: WorkspaceUser,
   query: string,
 ) {
+  if (!getMessagingAvailability().available) return [];
   try {
-    const result = await searchMessagingMessages({ ...user, organizationId }, query, 10);
+    const result = await searchMessagingMessages(user, query, 10);
     return result.results.map(({ message, room }): GlobalSearchResult => ({
       href: messagePermalinkPath(room.id, message.id),
       id: message.id,
@@ -162,12 +180,9 @@ async function searchMessages(
   }
 }
 
-export async function searchGlobal(
-  user: CurrentUser,
-  organizationId: string,
-  query: string,
-) {
-  const messagesPromise = searchMessages(user, organizationId, query);
+export async function searchGlobal(user: WorkspaceUser, query: string) {
+  const { organizationId } = user;
+  const messagesPromise = searchMessages(user, query);
   await drainSearchProjectionOutboxBestEffort(prisma);
   const [documents, messages] = await Promise.all([
     searchDocuments(organizationId, user, query),

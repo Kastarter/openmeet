@@ -1,5 +1,8 @@
-const STATIC_CACHE = "openmeet-static-v2";
-const STATIC_SHELL = ["/icon.svg", "/manifest.webmanifest"];
+const STATIC_CACHE = "openmeet-static-v3";
+const STATIC_SHELL = [
+  "/icon.svg", "/manifest.webmanifest", "/icons/icon-192.png",
+  "/icons/icon-512.png", "/icons/icon-maskable-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -19,10 +22,10 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Cache storage is shared by every account on the origin. A file extension
+// alone says nothing about the privacy of a route or its response.
 function isStaticAsset(url) {
-  return url.pathname.startsWith("/_next/static/") ||
-    STATIC_SHELL.includes(url.pathname) ||
-    /\.(?:css|js|woff2?|png|jpe?g|gif|webp|svg|ico)$/.test(url.pathname);
+  return url.pathname.startsWith("/_next/static/") || STATIC_SHELL.includes(url.pathname);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -33,6 +36,8 @@ self.addEventListener("fetch", (event) => {
     url.origin !== self.location.origin ||
     request.mode === "navigate" ||
     url.pathname.startsWith("/api/") ||
+    request.headers.has("authorization") ||
+    request.cache === "no-store" ||
     !isStaticAsset(url)
   ) {
     return;
@@ -43,8 +48,11 @@ self.addEventListener("fetch", (event) => {
       const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
-      if (response.ok && response.type === "basic") {
-        cache.put(request, response.clone());
+      const policy = response.headers.get("cache-control") ?? "";
+      if (response.status === 200 && response.type === "basic" && !response.redirected &&
+          !/\b(?:private|no-store|no-cache)\b/i.test(policy)) {
+        // A full browser cache must not prevent loading the application.
+        await cache.put(request, response.clone()).catch(() => {});
       }
       return response;
     }),

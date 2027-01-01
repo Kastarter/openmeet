@@ -39,8 +39,7 @@ const DESKTOP_DOWNLOAD_URL =
 const inDesktopApp = () => document.documentElement.dataset.openmeetDesktop === "1";
 const noSubscription = () => () => {};
 const notDesktopOnServer = () => false;
-import { clearChatDrafts } from "@/components/messaging/workspace-cache";
-import { logoutAction } from "@/app/actions";
+import { signOutOfWorkspace } from "@/components/connect/workspace-sign-out";
 import { PresenceDot } from "@/components/profile/profile-parts";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
 import { PRESENCE_OPTIONS, presenceOption, usePresence } from "@/components/profile/use-presence";
@@ -50,6 +49,7 @@ type AppUser = {
   image: string | null;
   name: string;
   personalRoomSlug: string;
+  teamName?: string;
 };
 
 async function copyText(value: string) {
@@ -104,9 +104,9 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
             src={user.image ?? undefined}
           />
         }
-        className="border-0 bg-transparent p-0 hover:bg-transparent"
+        className="min-h-11 border-0 bg-transparent p-0 hover:bg-transparent"
         compact={state === "collapsed"}
-        email={user.email}
+        email={user.teamName ?? user.email}
         name={user.name}
       />
       <NavAccountMenuContent align="end" side="right">
@@ -221,7 +221,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
             <AlertDialog.Cancel appearance="outline" shape="rounded" size="md" variant="secondary">
               Cancel
             </AlertDialog.Cancel>
-            <form action={logoutAction} onSubmit={clearChatDrafts}>
+            <form action={signOutOfWorkspace}>
               <AlertDialog.Action
                 appearance="solid"
                 shape="rounded"

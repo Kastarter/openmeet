@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock3, LoaderCircle, ShieldCheck, UserRoundCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCallSession } from "@/components/call-session-provider";
+import { usePolling } from "@/components/meeting/use-polling";
 import { isGuestIdentityEmail } from "@/lib/guest-identity";
 import {
   isMeetingAdmissionStatus,
@@ -211,9 +212,8 @@ export function MeetingAdmissionPanel({
 }) {
   const copy = preferredLanguage === "ar" ? COPY.ar : COPY.en;
   const { setLobbyEnabled } = useCallSession();
-  const [lobbyEnabled, setLobbyEnabledState] = useState(
-    controlledLobbyEnabled ?? initialLobbyEnabled,
-  );
+  const [localLobbyEnabled, setLobbyEnabledState] = useState(initialLobbyEnabled);
+  const lobbyEnabled = controlledLobbyEnabled ?? localLobbyEnabled;
   const [request, setRequest] = useState<AdmissionRequest | null>(
     initialAdmissionStatus
       ? {
@@ -230,12 +230,6 @@ export function MeetingAdmissionPanel({
 
   const meetingEndpoint = `/api/meetings/${encodeURIComponent(meetingId)}/admission`;
   const participantEndpoint = `${meetingEndpoint}?slug=${encodeURIComponent(meetingSlug)}`;
-
-  useEffect(() => {
-    if (typeof controlledLobbyEnabled === "boolean") {
-      setLobbyEnabledState(controlledLobbyEnabled);
-    }
-  }, [controlledLobbyEnabled]);
 
   useEffect(() => {
     onWaitingCountChange?.(requests.length);
@@ -263,9 +257,10 @@ export function MeetingAdmissionPanel({
     [onWaitingCountChange],
   );
 
-  const refreshHostQueue = useCallback(async () => {
+  const refreshHostQueue = useCallback(async (signal: AbortSignal) => {
     const response = await fetch(meetingEndpoint, {
       cache: "no-store",
+      signal,
       headers: { Accept: "application/json" },
     });
     const payload: unknown = await response.json().catch(() => null);
@@ -278,14 +273,16 @@ export function MeetingAdmissionPanel({
       throw new Error(copy.admissionFailed);
     }
 
+    if (signal.aborted) return;
     setLobbyEnabledState(payload.lobbyEnabled);
     onLobbyEnabledChange?.(payload.lobbyEnabled);
     setRequests(nextRequests);
   }, [copy.admissionFailed, meetingEndpoint, onLobbyEnabledChange]);
 
-  const refreshParticipantRequest = useCallback(async () => {
+  const refreshParticipantRequest = useCallback(async (signal: AbortSignal) => {
     const response = await fetch(participantEndpoint, {
       cache: "no-store",
+      signal,
       headers: { Accept: "application/json" },
     });
     const payload: unknown = await response.json().catch(() => null);
@@ -298,6 +295,7 @@ export function MeetingAdmissionPanel({
       throw new Error(copy.requestFailed);
     }
 
+    if (signal.aborted) return;
     setLobbyEnabledState(payload.lobbyEnabled);
     onLobbyEnabledChange?.(payload.lobbyEnabled);
     setRequest(nextRequest);
@@ -312,30 +310,8 @@ export function MeetingAdmissionPanel({
     participantEndpoint,
   ]);
 
-  useEffect(() => {
-    if (!isHost) {
-      return;
-    }
-
-    void refreshHostQueue().catch(() => undefined);
-    const interval = window.setInterval(() => {
-      void refreshHostQueue().catch(() => undefined);
-    }, 6000);
-
-    return () => window.clearInterval(interval);
-  }, [isHost, refreshHostQueue]);
-
-  useEffect(() => {
-    if (isHost || request?.status !== "waiting") {
-      return;
-    }
-
-    const interval = window.setInterval(() => {
-      void refreshParticipantRequest().catch(() => undefined);
-    }, 5000);
-
-    return () => window.clearInterval(interval);
-  }, [isHost, refreshParticipantRequest, request?.status]);
+  usePolling(refreshHostQueue, isHost && !isSaving, 6000);
+  usePolling(refreshParticipantRequest, !isHost && request?.status === "waiting", 5000, 5000);
 
   const autoRequestedRef = useRef(false);
   useEffect(() => {

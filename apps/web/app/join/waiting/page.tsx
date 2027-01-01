@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { getCurrentUser, requireCurrentUser } from "@/lib/auth";
 
+import { meetingPasscodePath } from "@/lib/meeting-passcode";
 import { JoinShell } from "../join-shell";
 import { JoinClosedCard, JoinMeetingNotFoundCard } from "../join-state-card";
 import {
@@ -67,6 +68,8 @@ export default async function WaitingRoomPage({ searchParams }: WaitingPageProps
 
   // Nobody waits for a room that is not holding anyone, and a host never waits
   // for themselves.
+  if (meeting.passcodeRequired) redirect(meetingPasscodePath(meeting.slug));
+
   if (!meeting.lobbyEnabled || meeting.isHost) {
     redirect(`/m/${encodeURIComponent(meeting.slug)}`);
   }

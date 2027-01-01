@@ -9,6 +9,7 @@ import {
 import dotenv from "dotenv";
 import { Client } from "pg";
 import {
+  addFixtureMembership,
   baseUrl,
   createFeatureFixture,
   type FeatureFixture,
@@ -18,8 +19,8 @@ import {
   signSessionToken,
 } from "../../lib/session";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 test.setTimeout(120_000);
 
@@ -81,24 +82,13 @@ async function createInvitedParticipant(
       [user.userId, user.userEmail, user.userName, `invitee-room-${suffix}`],
     );
 
-    // A real invitee who signs in gets a workspace membership; without one the
-    // portal pages (the calendar directory on /meetings) refuse the session.
-    await client.query(
-      `
-        INSERT INTO "Membership" (id, "organizationId", "userId", role, "updatedAt")
-        SELECT $1, id, $2, 'member', now()
-        FROM "Organization"
-        ORDER BY "createdAt" ASC
-        LIMIT 1
-      `,
-      [`ai_notes_member_${randomUUID().replace(/-/g, "_")}`, user.userId],
-    );
+    await addFixtureMembership(client, user.userId);
 
     for (const meeting of [fixture.meetings.ready, fixture.meetings.failed]) {
       await client.query(
         `
-          INSERT INTO "MeetingInvite" (id, "meetingId", email, name, status, token)
-          VALUES ($1, $2, $3, $4, 'accepted', $5)
+          INSERT INTO "MeetingInvite" (id, "meetingId", email, name, status, "rsvpStatus", token)
+          VALUES ($1, $2, $3, $4, 'invited', 'accepted', $5)
         `,
         [
           `ai_notes_invite_${randomUUID().replace(/-/g, "_")}`,
@@ -166,6 +156,7 @@ async function createOutsideUser(): Promise<TestUser> {
       `,
       [user.userId, user.userEmail, user.userName, `outsider-room-${suffix}`],
     );
+    await addFixtureMembership(client, user.userId);
   } finally {
     await client.end();
   }
@@ -229,11 +220,6 @@ async function expectNotFound(response: APIResponse) {
   expect(await response.json()).toMatchObject({ error: "Meeting not found" });
 }
 
-async function expectForbidden(response: APIResponse) {
-  expect(response.status()).toBe(403);
-  expect(await response.json()).toMatchObject({ error: "Forbidden" });
-}
-
 test("recording ingest credentials cannot read or mutate AI state", async () => {
   const fixture = await createFeatureFixture("ai-notes-machine-auth");
   const api = await playwrightRequest.newContext({
@@ -283,12 +269,12 @@ test("invitees can read shared AI notes but cannot mutate or generate them from 
     expect(before).not.toBeNull();
     expect(before?.contentMd).not.toContain(PRIVATE_ROUGH_NOTES_MARKER);
 
-    await expectForbidden(
+    await expectNotFound(
       await api.post(`/api/meetings/${meeting.id}/process`, {
         data: { template: "standup" },
       }),
     );
-    await expectForbidden(
+    await expectNotFound(
       await api.patch(`/api/meetings/${meeting.id}/process`, {
         data: { template: "standup" },
       }),
@@ -363,12 +349,11 @@ test("signed-in outsiders cannot open notes, regenerate notes, or chat with a me
   try {
     const before = await readSharedAiState(meeting.id);
 
-    await expectForbidden(
+    await expectNotFound(
       await api.post(`/api/meetings/${meeting.id}/process`, {
         data: { template: "standup" },
       }),
     );
-    // Meeting AI answers 404, not 403, so the response does not confirm the meeting exists.
     await expectNotFound(
       await api.post(`/api/meetings/${meeting.id}/chat`, {
         data: {

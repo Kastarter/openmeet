@@ -1,4 +1,6 @@
-import crypto, { timingSafeEqual } from "node:crypto";
+import crypto from "node:crypto";
+import { authorizeOperator } from "@/lib/http/operator";
+import { readBoundedText } from "@/lib/http/request";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
@@ -12,7 +14,6 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 const MAX_SEGMENT_TEXT_LENGTH = 4_000;
-const BEARER_PREFIX = "Bearer ";
 const CAPTION_JOURNAL_VERSION = 1;
 const NOTES_WAIT_POLL_MS = 250;
 const NOTES_WAIT_TIMEOUT_MS = 30_000;
@@ -53,18 +54,6 @@ class FinalizeRequestError extends Error {
   }
 }
 
-function readEnv(...keys: string[]) {
-  for (const key of keys) {
-    const value = process.env[key];
-
-    if (value) {
-      return value;
-    }
-  }
-
-  return undefined;
-}
-
 function stringValue(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
@@ -75,51 +64,6 @@ function jsonValue(value: unknown): Prisma.InputJsonValue {
 
 function sha256(value: string) {
   return crypto.createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function bearerTokenFromRequest(request: Request) {
-  const header = request.headers.get("authorization");
-
-  if (!header?.startsWith(BEARER_PREFIX)) {
-    return null;
-  }
-
-  const token = header.slice(BEARER_PREFIX.length).trim();
-  return token || null;
-}
-
-function secretsMatch(provided: string, expected: string) {
-  const providedBuffer = Buffer.from(provided);
-  const expectedBuffer = Buffer.from(expected);
-
-  return (
-    providedBuffer.length === expectedBuffer.length &&
-    timingSafeEqual(providedBuffer, expectedBuffer)
-  );
-}
-
-function authorizeFinalizeRequest(request: Request) {
-  const secret = readEnv("CAPTIONS_FINALIZE_SECRET");
-
-  if (!secret) {
-    console.error("CAPTIONS_FINALIZE_SECRET is required for caption finalization.");
-    return NextResponse.json(
-      { error: "Caption finalization is not configured." },
-      { status: 500 },
-    );
-  }
-
-  const bearerToken = bearerTokenFromRequest(request);
-
-  if (!bearerToken) {
-    return NextResponse.json({ error: "Finalize authorization is required." }, { status: 401 });
-  }
-
-  if (!secretsMatch(bearerToken, secret)) {
-    return NextResponse.json({ error: "Finalize authorization is invalid." }, { status: 403 });
-  }
-
-  return null;
 }
 
 function normalizeTimestamp(value: unknown) {
@@ -377,7 +321,7 @@ async function waitForGenerationTerminal(meetingId: string, jobId: string) {
 }
 
 export async function POST(request: Request) {
-  const authorizationError = authorizeFinalizeRequest(request);
+  const authorizationError = authorizeOperator(request, "captions");
 
   if (authorizationError) {
     return authorizationError;
@@ -386,7 +330,9 @@ export async function POST(request: Request) {
   let rawBody: unknown;
 
   try {
-    rawBody = await request.json();
+    const text = await readBoundedText(request, 16 * 1024 * 1024);
+    if (text === null) return NextResponse.json({ error: "Payload too large." }, { status: 413 });
+    rawBody = JSON.parse(text);
   } catch {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
@@ -403,7 +349,7 @@ export async function POST(request: Request) {
   }
 
   const meetingIdentity = await prisma.meeting.findUnique({
-    select: { id: true, slug: true },
+    select: { id: true, organizationId: true, slug: true },
     where: { slug: payload.room },
   });
 
@@ -447,7 +393,11 @@ export async function POST(request: Request) {
       const publisher = publisherConditions.length
         ? await transaction.user.findFirst({
             select: { email: true, id: true },
-            where: { OR: publisherConditions },
+            where: {
+              deactivatedAt: null,
+              memberships: { some: { deactivatedAt: null, organizationId: meetingIdentity.organizationId } },
+              OR: publisherConditions,
+            },
           })
         : null;
 

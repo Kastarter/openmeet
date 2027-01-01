@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { createCall, joinMeeting, mediaArgs } from "./support/browser-call";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -20,38 +21,10 @@ const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3001";
 /** "browser" (default) or "egress": which recorder the server under test uses. */
 const recorder = process.env.RECORDING_E2E_MODE === "egress" ? "egress" : "browser";
 const shotsDir = path.resolve(process.env.RECORDING_E2E_SHOTS ?? "e2e/artifacts/recording");
-const host = { email: "alex@example.com", name: "Alex Morgan" };
-const guest = { email: "jordan@example.com", name: "Jordan Park" };
 
-test.use({ baseURL: baseUrl });
+test.use({ baseURL: baseUrl, launchOptions: { args: mediaArgs } });
 test.describe.configure({ mode: "serial" });
 test.setTimeout(240_000);
-
-const mediaArgs = [
-  "--use-fake-ui-for-media-stream",
-  "--use-fake-device-for-media-stream",
-  "--autoplay-policy=no-user-gesture-required",
-  "--auto-select-desktop-capture-source=Entire screen",
-  "--enable-usermedia-screen-capturing",
-  "--auto-accept-this-tab-capture",
-];
-
-async function signIn(page: Page, user: { email: string; name: string }) {
-  await page.goto(`/login/sign-in?next=${encodeURIComponent("/meetings")}`);
-  await page.locator('input[name="devName"]').first().fill(user.name);
-  await page.locator('input[name="devEmail"]').first().fill(user.email);
-  await page.getByRole("button", { name: "Sign in as developer" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-}
-
-async function joinMeeting(page: Page, slug: string) {
-  await page.goto(`/m/${slug}`);
-  await page.getByRole("button", { name: /Join now|Ask to join/ }).click();
-  await page.waitForFunction(() => window.__openMeetLiveKitRoom?.state === "connected", undefined, {
-    timeout: 60_000,
-  });
-  await expect(page.getByTestId("meeting-stage")).toBeVisible();
-}
 
 /** Recordings listed on the meeting's notes page. */
 async function savedRecordings(page: Page, slug: string) {
@@ -72,18 +45,8 @@ test.describe("Browser call recording", () => {
   let guestPage: Page;
   let slug = "";
 
-  test.beforeAll(async ({ playwright }) => {
-    const browser = await playwright.chromium.launch({ args: mediaArgs });
-    const options = { permissions: ["camera", "microphone"], viewport: { height: 900, width: 1440 } };
-    hostContext = await browser.newContext(options);
-    guestContext = await browser.newContext(options);
-    hostPage = await hostContext.newPage();
-    guestPage = await guestContext.newPage();
-    await signIn(hostPage, host);
-    await signIn(guestPage, guest);
-    await hostPage.goto("/meetings");
-    slug = (await hostPage.locator('input[name="personalRoomSlug"]').first().getAttribute("value")) ?? "";
-    expect(slug).not.toBe("");
+  test.beforeAll(async ({ browser }) => {
+    ({ guestContext, guestPage, hostContext, hostPage, slug } = await createCall(browser));
   });
 
   test.afterAll(async () => {
@@ -109,7 +72,7 @@ test.describe("Browser call recording", () => {
     );
 
     // Joins after recording started: sees it at once (server state).
-    await joinMeeting(guestPage, slug);
+    await joinMeeting(guestPage, slug, hostPage);
     await expect(guestPage.getByTestId("call-recording-chip")).toBeVisible({ timeout: 20_000 });
     await expect(guestPage.getByTestId("header-recording-indicator")).toContainText("Recording");
     await guestPage.getByTestId("meeting-more-options-button").click();

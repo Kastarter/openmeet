@@ -10,6 +10,7 @@ import { callClock } from "@/lib/call/call-state";
 import { useMeetingDetail } from "@/lib/queries/meetings";
 import { unlockRecording } from "@/lib/queries/recordings";
 import { useApi } from "@/lib/session";
+import { serverUrl } from "@/lib/urls";
 import { Button, IconButton, icons, palettes, space, Text, TextField } from "@/ui";
 
 const CALL = palettes.dark;
@@ -35,9 +36,11 @@ export default function RecordingScreen() {
 
   useEffect(() => {
     if (!recording || recording.passwordProtected) return;
+    const uri = serverUrl(api.baseUrl, recording.playbackPath);
+    if (!uri) return;
     let cancelled = false;
     void api.authHeaders().then((headers) => {
-      if (!cancelled) setSource({ contentType: "progressive", headers, uri: `${api.baseUrl}${recording.playbackPath}` });
+      if (!cancelled && headers.cookie) setSource({ contentType: "progressive", headers, uri });
     });
     return () => {
       cancelled = true;
@@ -59,9 +62,11 @@ export default function RecordingScreen() {
     setUnlocking(true);
     setUnlockError(null);
     try {
+      const uri = serverUrl(api.baseUrl, recording.playbackPath);
+      if (!uri) throw new Error("That recording is not on this server.");
       const token = await unlockRecording(api, recording.id, password);
       const headers = await api.authHeaders();
-      setSource({ contentType: "progressive", headers, uri: `${api.baseUrl}${recording.playbackPath}?t=${encodeURIComponent(token)}` });
+      if (headers.cookie) setSource({ contentType: "progressive", headers, uri: `${uri}?t=${encodeURIComponent(token)}` });
     } catch (error) {
       setUnlockError(isApiError(error) && error.kind === "forbidden" ? "Incorrect password. Try again." : describeError(error));
     } finally {

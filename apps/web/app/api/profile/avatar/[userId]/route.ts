@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: AvatarRouteContext) {
   const viewer = await getCurrentUser();
   if (!viewer || viewer.sessionScope === "invite") return new Response(null, { status: 404 });
   const { userId } = await params;
-  const target = await findVisibleAvatarByUserId(viewer.id, userId.trim());
+  const target = await findVisibleAvatarByUserId(viewer, userId.trim());
   const avatar = decodeAvatarDataUri(target?.avatarDataUri);
   // 204, not 404: "this colleague has not uploaded an avatar" is a normal
   // state, not a failure. A 404 makes every avatar-less user log a console

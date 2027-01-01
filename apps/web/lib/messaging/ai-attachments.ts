@@ -16,6 +16,7 @@ export async function attachAiTurnArtifacts(input: {
   draftIds: readonly string[];
   proposalIds: readonly string[];
   rcMessageId: string;
+  organizationId: string;
   userId: string;
 }) {
   const rcMessageId = input.rcMessageId.trim();
@@ -31,13 +32,13 @@ export async function attachAiTurnArtifacts(input: {
     draftIds.length
       ? prisma.aiDraft.findMany({
           select: { id: true, version: true },
-          where: { id: { in: draftIds }, userId: input.userId },
+          where: { id: { in: draftIds }, organizationId: input.organizationId, userId: input.userId },
         })
       : Promise.resolve([]),
     proposalIds.length
       ? prisma.aiProposal.findMany({
           select: { id: true },
-          where: { id: { in: proposalIds }, userId: input.userId },
+          where: { conversationId: input.conversationId, id: { in: proposalIds }, organizationId: input.organizationId, userId: input.userId },
         })
       : Promise.resolve([]),
   ]);
@@ -50,6 +51,7 @@ export async function attachAiTurnArtifacts(input: {
       kind: "proposal" as const,
       proposalId: proposal.id,
       rcMessageId,
+      organizationId: input.organizationId,
       userId: input.userId,
     })),
     ...ownedDrafts.map((draft) => ({
@@ -60,6 +62,7 @@ export async function attachAiTurnArtifacts(input: {
       kind: "draft" as const,
       proposalId: null,
       rcMessageId,
+      organizationId: input.organizationId,
       userId: input.userId,
     })),
   ];
@@ -94,6 +97,7 @@ export type AiChatAttachmentDto = {
  */
 export async function listAiChatAttachments(input: {
   conversationId: string;
+  organizationId: string;
   userId: string;
 }): Promise<AiChatAttachmentDto[]> {
   const rows = await prisma.aiChatAttachment.findMany({
@@ -118,7 +122,7 @@ export async function listAiChatAttachments(input: {
       rcMessageId: true,
     },
     take: 200,
-    where: { conversationId: input.conversationId, userId: input.userId },
+    where: { conversationId: input.conversationId, organizationId: input.organizationId, userId: input.userId },
   });
 
   return rows.map((row) => ({

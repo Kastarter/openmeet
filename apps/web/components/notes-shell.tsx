@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge, Card, EmptyState, Input, Separator } from "@openmeet/ui";
@@ -136,7 +137,7 @@ export function NotesShell({ meetings }: NotesShellProps) {
     const normalizedQuery = debouncedQuery.trim();
     if (!normalizedQuery) return;
     const controller = new AbortController();
-    fetch(`/api/search?q=${encodeURIComponent(normalizedQuery)}`, {
+    workspaceFetch(`/api/search?q=${encodeURIComponent(normalizedQuery)}`, {
       headers: { Accept: "application/json" },
       signal: controller.signal,
     })

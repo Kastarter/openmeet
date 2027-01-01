@@ -1,6 +1,8 @@
 import "server-only";
 
-import { getCurrentUser, type CurrentUser } from "@/lib/auth";
+import { isJsonRequest, readBoundedText } from "@/lib/http/request";
+
+import { getCurrentUser, type WorkspaceUser } from "@/lib/auth";
 import {
   enforceRateLimit,
   rateLimitResponseHeaders,
@@ -41,7 +43,7 @@ export function notificationJson(body: unknown, init: ResponseInit = {}) {
 }
 
 export async function handleNotificationApi(
-  action: (user: CurrentUser) => Promise<Response>,
+  action: (user: WorkspaceUser) => Promise<Response>,
   options: { write?: boolean } = {},
   dependencies: NotificationApiDependencies = defaultDependencies,
 ) {
@@ -111,7 +113,7 @@ export async function handleNotificationApi(
 }
 
 export async function readNotificationJson(request: Request) {
-  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+  if (!isJsonRequest(request)) {
     throw new NotificationHttpError(
       "Notification requests require application/json.",
       415,
@@ -119,9 +121,8 @@ export async function readNotificationJson(request: Request) {
     );
   }
 
-  const text = await request.text();
-
-  if (text.length > 16 * 1_024) {
+  const text = await readBoundedText(request, 16 * 1_024);
+  if (text === null) {
     throw new NotificationHttpError(
       "Notification request is too large.",
       413,

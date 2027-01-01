@@ -47,7 +47,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Lint
-        run: npm run lint -w apps/web
+        run: npm run lint -w apps/web -- --max-warnings=0
 
       # Only suites that need no database, Rocket.Chat, or other service.
       # Suites such as test:rate-limit and test:ai-proposals need Postgres.
@@ -58,6 +58,9 @@ jobs:
           npm run test:meeting-agent
           npm run test:identity
           npm run test:seed-safety
+          shellcheck ../../scripts/install.sh
+          export OPENMEET_TEST_DOCKER="$(command -v docker)"
+          npm run test:installer
           npm run test:meeting-integrity
           npm run test:recording-playback
           npm run test:worker-integrity
@@ -69,5 +72,135 @@ jobs:
           npm run test:org-admin
           npm run test:session-security
           npm run test:ai-generation-retry
+          npm run test:ai-enhancement
+          npx playwright test --list
           npm run test:spaces
           npm run test:mobile-push
+          npm run test:notifications
+          npm run test:search
+          npm run test:guest-scope
+          npm run test:meeting-ai
+          npm run test:live-recording
+
+      - name: Check the site and browser demo
+        run: |
+          npm ci --prefix apps/site
+          npm ci --prefix apps/site/demo
+          npm run typecheck --prefix apps/site/demo
+          npm test --prefix apps/site/demo
+          npm run site:build
+
+  database:
+    name: Team isolation and production browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      AI_PROPOSAL_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      TEAM_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies and audit production packages
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+
+      - name: Exercise recording conversion and cleanup
+        working-directory: apps/web
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          npm run test:media
+
+      - name: Migrate and verify a single workspace
+        working-directory: apps/web
+        run: |
+          npx prisma validate
+          npx prisma generate
+          npm run db:deploy
+          npm run test:rate-limit
+          npm run test:mobile-routes
+          npm run test:ai-proposals
+
+      - name: Exercise single-workspace APIs and browser flows
+        working-directory: apps/web
+        env:
+          SINGLE_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e:single
+
+      - name: Activate shared teams and run isolation and upgrade tests
+        working-directory: apps/web
+        run: |
+          OPENMEET_MULTI_TENANT=1 npm run db:deploy
+          npm run test:teams
+
+      - name: Build the web app
+        working-directory: apps/web
+        env:
+          BETTER_AUTH_URL: https://meet.example.test
+          OPENMEET_PORTAL_URL: https://meet.example.test
+        run: |
+          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          export OPENMEET_SESSION_SECRET="$(openssl rand -hex 32)"
+          npm run build
+
+      - name: Test the production app with local HTTPS and a test mailbox
+        working-directory: apps/web
+        run: npm run e2e:teams
+
+  mobile:
+    name: Mobile clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install and audit the independent native dependency tree
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+      - name: Check types, accessibility and session isolation
+        run: |
+          npm run typecheck
+          npm test -- --runInBand
+
+      - name: Build both native JavaScript bundles
+        run: |
+          npx expo export --platform ios --output-dir "$RUNNER_TEMP/ios"
+          npx expo export --platform android --output-dir "$RUNNER_TEMP/android"

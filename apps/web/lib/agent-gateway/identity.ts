@@ -1,12 +1,13 @@
 import "server-only";
 
+import { activeMembership } from "@/lib/workspaces/membership";
 import type { CurrentUser } from "@/lib/auth";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 import { agentIdentityRequiredMessage, isAgentEligibleIdentity } from "@/lib/agent-gateway/eligibility";
 import { prisma } from "@/lib/prisma";
 
 export async function requireAgentEligibleIdentity(
-  user: Pick<CurrentUser, "id" | "sessionScope">,
+  user: CurrentUser,
 ) {
   if (user.sessionScope !== "full") {
     throw new AgentGatewayError(
@@ -21,15 +22,7 @@ export async function requireAgentEligibleIdentity(
       select: { id: true, provider: true, tid: true },
       where: { userId: user.id },
     }),
-    prisma.membership.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: {
-        organization: { select: { id: true, name: true, slug: true } },
-        organizationId: true,
-        role: true,
-      },
-      where: { userId: user.id },
-    }),
+    activeMembership(user),
   ]);
 
   const identity = identities.find((row) => isAgentEligibleIdentity([row]));

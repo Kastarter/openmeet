@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { CurrentUser } from "@/lib/auth";
+import { isMultiTenant } from "@/lib/identity-config";
+
+import { activeMembership } from "@/lib/workspaces/membership";
+import type { WorkspaceUser } from "@/lib/auth";
 import {
   agentSecretMatches,
   hashAgentSecret,
@@ -18,7 +21,7 @@ import {
   type AgentScope,
 } from "@/lib/agent-gateway/scopes";
 import type { ReturnTypeOfAgentGatewayUrls } from "@/lib/agent-gateway/types";
-import { isAgentEligibleIdentity } from "@/lib/agent-gateway/eligibility";
+import { isActiveAgentGrant } from "@/lib/agent-gateway/eligibility";
 import { agentRedirectUriMatches } from "@/lib/agent-gateway/urls";
 import { prisma } from "@/lib/prisma";
 
@@ -78,8 +81,6 @@ function oauthInvalidGrant(message = "The authorization grant is invalid or expi
   return new AgentGatewayError(message, 400, "invalid_grant");
 }
 
-const hasEligibleIdentity = isAgentEligibleIdentity;
-
 function scopesFromRequest(rawScope: string | undefined, agentLinked: boolean) {
   let scopes: AgentScope[];
   try {
@@ -132,6 +133,7 @@ export function selectApprovedScopes(
 export async function resolveAgentAuthorizationRequest(
   query: AgentAuthorizationQuery,
   urls: ReturnTypeOfAgentGatewayUrls,
+  organizationId: string,
 ): Promise<AgentAuthorizationRequest> {
   const clientId = queryValue(query, "client_id")?.trim() ?? "";
   const redirectUri = queryValue(query, "redirect_uri")?.trim() ?? "";
@@ -160,7 +162,10 @@ export async function resolveAgentAuthorizationRequest(
       redirectUris: true,
       revokedAt: true,
     },
-    where: { clientId },
+    where: {
+      clientId,
+      OR: [{ organizationId }, { createdById: null, organizationId: null }],
+    },
   });
 
   if (!client || client.revokedAt) {
@@ -231,10 +236,10 @@ export async function approveAgentAuthorization({
   approvedScopes?: readonly string[] | null;
   query: AgentAuthorizationQuery;
   urls: ReturnTypeOfAgentGatewayUrls;
-  user: CurrentUser;
+  user: WorkspaceUser;
 }) {
   const [resolved, eligibility] = await Promise.all([
-    resolveAgentAuthorizationRequest(query, urls),
+    resolveAgentAuthorizationRequest(query, urls, user.organizationId),
     requireAgentEligibleIdentity(user),
   ]);
   const request = { ...resolved, scopes: selectApprovedScopes(resolved.scopes, approvedScopes) };
@@ -249,20 +254,22 @@ export async function approveAgentAuthorization({
     const grant = await transaction.agentGrant.upsert({
       create: {
         agentClientId: request.client.databaseId,
+        cloudConsent: isMultiTenant(),
         delegatedUserId: user.id,
         organizationId: eligibility.membership.organizationId,
         scopes: request.scopes,
       },
       update: {
+        cloudConsent: isMultiTenant(),
         grantedAt: now,
-        organizationId: eligibility.membership.organizationId,
         revokedAt: null,
         scopes: request.scopes,
       },
       where: {
-        agentClientId_delegatedUserId: {
+        agentClientId_delegatedUserId_organizationId: {
           agentClientId: request.client.databaseId,
           delegatedUserId: user.id,
+          organizationId: eligibility.membership.organizationId,
         },
       },
     });
@@ -299,13 +306,15 @@ export async function approveAgentAuthorization({
 }
 
 export async function denyAgentAuthorization({
+  organizationId,
   query,
   urls,
 }: {
+  organizationId: string;
   query: AgentAuthorizationQuery;
   urls: ReturnTypeOfAgentGatewayUrls;
 }) {
-  const request = await resolveAgentAuthorizationRequest(query, urls);
+  const request = await resolveAgentAuthorizationRequest(query, urls, organizationId);
   return appendOAuthResult(request.redirectUri, {
     error: "access_denied",
     error_description: "The employee declined this delegation request.",
@@ -356,7 +365,7 @@ async function exchangeAuthorizationCode(
             select: {
               deactivatedAt: true,
               externalIdentities: { select: { provider: true, tid: true } },
-              memberships: { select: { organizationId: true } },
+              memberships: { select: { organizationId: true }, where: { deactivatedAt: null } },
             },
           },
         },
@@ -375,12 +384,7 @@ async function exchangeAuthorizationCode(
     authorizationCode.grant.agentClient.clientId !== clientId ||
     authorizationCode.grant.agentClient.revokedAt ||
     authorizationCode.grant.revokedAt ||
-    authorizationCode.grant.delegatedUser.deactivatedAt ||
-    !authorizationCode.grant.delegatedUser.memberships.some(
-      (membership) =>
-        membership.organizationId === authorizationCode.grant.organizationId,
-    ) ||
-    !hasEligibleIdentity(authorizationCode.grant.delegatedUser.externalIdentities) ||
+    !isActiveAgentGrant(authorizationCode.grant) ||
     !verifyPkceS256(verifier, authorizationCode.codeChallenge)
   ) {
     throw oauthInvalidGrant();
@@ -452,7 +456,7 @@ async function exchangeRefreshToken(
             select: {
               deactivatedAt: true,
               externalIdentities: { select: { provider: true, tid: true } },
-              memberships: { select: { organizationId: true } },
+              memberships: { select: { organizationId: true }, where: { deactivatedAt: null } },
             },
           },
         },
@@ -471,11 +475,7 @@ async function exchangeRefreshToken(
     storedToken.grant.agentClient.clientId !== clientId ||
     storedToken.grant.agentClient.revokedAt ||
     storedToken.grant.revokedAt ||
-    storedToken.grant.delegatedUser.deactivatedAt ||
-    !storedToken.grant.delegatedUser.memberships.some(
-      (membership) => membership.organizationId === storedToken.grant.organizationId,
-    ) ||
-    !hasEligibleIdentity(storedToken.grant.delegatedUser.externalIdentities)
+    !isActiveAgentGrant(storedToken.grant)
   ) {
     throw oauthInvalidGrant();
   }
@@ -562,6 +562,7 @@ async function exchangeClientCredentials(
     !agentSecretMatches(clientSecret, client.clientSecretHash) ||
     !client.agent ||
     client.agent.kind !== "webhook" ||
+    client.agent.organizationId !== client.organizationId ||
     client.agent.archivedAt ||
     !client.agent.createdById
   ) {
@@ -569,13 +570,17 @@ async function exchangeClientCredentials(
   }
   const grant = await prisma.agentGrant.findUnique({
     where: {
-      agentClientId_delegatedUserId: {
+      agentClientId_delegatedUserId_organizationId: {
         agentClientId: client.id,
         delegatedUserId: client.agent.createdById,
+        organizationId: client.agent.organizationId,
       },
     },
   });
-  if (!grant || grant.revokedAt) throw oauthInvalidGrant();
+  if (!grant || grant.cloudConsent !== isMultiTenant() || grant.revokedAt || !(await activeMembership({
+    id: grant.delegatedUserId,
+    organizationId: grant.organizationId,
+  }))) throw oauthInvalidGrant();
   // The grant holds the scopes the creator chose for the agent.
   const allowed = grant.scopes.filter(isRegisteredAgentScope);
   const requested = form.get("scope")?.trim();

@@ -16,7 +16,7 @@ Expo SDK 58 (React Native 0.88, React 19.3, expo-router) app for iOS and Android
 ```
 src/app/                 routes only (expo-router); no shared exports from route files
   _layout.tsx            providers: gesture root, safe area, theme pref, persisted QueryClient, session, toast, menu
-  connect.tsx            server + sign-in (password and SSO)
+  connect.tsx            server + sign-in (email code, password and SSO)
   (tabs)/<tab>/          one native stack per tab (TabStack), large titles
   room/[roomId].tsx      timeline + composer; realtime
   meeting/[id].tsx       meeting detail (calendar cache + GET /api/meetings/[id]/detail)
@@ -47,12 +47,12 @@ flows/                   Maestro end-to-end flows
 
 ## Data layer
 
-- One API client per server: `const api = useApi()` (from `@/lib/session`). `api.get/post/patch/delete<T>(path, body?, { signal, timeoutMs })`. It sends the Better Auth cookie from the Keychain as a `cookie` header with `credentials: "omit"`, times out after 15 s (pass `timeoutMs` for uploads), and throws `ApiError`.
+- Use the API client for the current account and team, `const api = useApi()` (from `@/lib/session`). `api.get/post/patch/delete<T>(path, body?, { signal, timeoutMs })`. It sends the Better Auth cookie from the Keychain as a `cookie` header with `credentials: "omit"`, times out after 15 s (pass `timeoutMs` for uploads), and throws `ApiError`.
 - `ApiError.kind`: `network | timeout | unauthorized | forbidden | notFound | conflict | rateLimited | invalid | server | aborted`; also `status`, `code` (server error code such as `admission_required`), `retryAfterMs`, `retryable`. Show people `describeError(error)`; branch on `kind`/`code`, never on message text.
-- A 401 anywhere signs the person out (session expired banner on the sign-in screen) and clears the cache. Don't handle 401 in screens.
+- A 401 from the current session signs the person out and clears local state. Session generations prevent earlier requests, 401s and cookies from changing the next session. Keep this logic in the session provider.
 - TanStack Query v5. Keys come only from `queryKeys` in `src/lib/query/keys.ts`; add new ones there, resource first (`["rooms", roomId, "messages"]`) so `invalidateQueries({ queryKey: queryKeys.rooms.all })` reaches everything below.
 - Defaults (`src/lib/query/client.ts`): `staleTime` 10 s, `networkMode: "offlineFirst"`, retry transient errors up to 3 times (never 4xx), refetch on reconnect (NetInfo) and on foreground (AppState). `refetchInterval` polling pauses in the background on its own.
-- The cache is persisted to AsyncStorage for 24 h and restored on launch (offline reading). It is cleared on sign-out, server change and the first launch after an install. Opt a query out with `meta: { persist: false }` (anything large or sensitive beyond chat text). The snapshot is bounded (`src/lib/query/persist.ts`, `PERSIST_LIMITS`: newest 100 messages of the 30 most recent rooms, 10 short threads, 6 calendar ranges; written at most every 3 s); a new query kind that can grow without bound needs a limit there. Leaving a room trims it in memory to 150 messages (`trimRoomCache`).
+- The session cache boundary remounts queries, drafts and navigation on server, account or team changes. Shared teams keep queries and drafts in memory. Single-workspace servers can persist them for 24 hours per server and account. Opt sensitive or large queries out with `meta: { persist: false }`.
 - Mutations: optimistic by default. Pattern: `onMutate` cancels the query, writes the new value with `setQueryData`, returns `{ previous }` (declare `onMutate` before `onError` so the context type infers); `onError` restores; `onSuccess` writes the server result and invalidates dependents. See `useSendMessage` (pending row with `local.status`, retry by client id) and `useMarkNotificationsRead`.
 - Sends and uploads: one at a time per conversation (`scope: sendScope(roomId, threadId)`), so a burst arrives in order; reactions use one scope per room. Every send and upload marks its client id in `src/lib/chat/send-queue.ts` while it runs: a "sending" row not in that set was orphaned by a restart and shows as failed (`settleStalePending`), and a retry of an id still in it is ignored. A failed row is replaced by its own echo (a timed-out request that reached the server).
 - `fetchOlderMessages` pages by offset and keeps reading (up to 30 pages) until 15 timeline rows arrive: history pages include thread replies the room hides. A newest page that shares nothing with the cache replaces it (`mergeLatest`), so offsets never skip a gap.
@@ -79,9 +79,9 @@ flows/                   Maestro end-to-end flows
 
 ## Auth
 
-- `useSession()`: `state` (`loading | signedOut{reason?} | signedIn{user}`), `serverUrl`, `signInMethods` (from `/api/health` `signIn`), `connect(url)`, `signInWithPassword`, `signInWithProvider(id)`, `signOut()`.
+- `useSession()` exposes session state and server capabilities. Sign in with `signInWithPassword`, `signInWithProvider` or `sendEmailCode` followed by `signInWithEmailCode`. Use `useTeamAction` to switch verified teams, then `activateWorkspace` with the server's response.
 - Social/SSO sign-in is Better Auth's Expo plugin: `signIn.social({ provider, callbackURL: "/" })` opens the provider in an auth browser session (expo-web-browser) through the server's `/api/auth/expo-authorization-proxy` and comes back to `openmeet:///?cookie=…`. The server must list the provider in `getClientSignInMethods` (`apps/web/lib/identity-config.ts`).
-- Cold start opens straight into the app with the stored user (works offline) and confirms the session in the background (12 s timeout); an answered "no session" signs out with the expired banner.
+- Cold start may restore a single-workspace cache while it checks the session. Shared teams must resolve the active membership online first. Pin API requests to the selected workspace and keep authenticated media on the configured origin.
 - The Keychain survives uninstalling on iOS: the first launch after an install (no `openmeet-install-marker` in AsyncStorage) clears the session, so a reinstall starts signed out.
 - Unknown `openmeet://` paths land on `+not-found`, which redirects to Chat or Connect.
 - Sign-out clears the server session, the Keychain cookie and session cache, the stored user and the persisted query cache.

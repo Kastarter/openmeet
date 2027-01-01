@@ -67,7 +67,7 @@ async function updateOrganizedMeetingWithRetry(
           editVersion: true,
           organizerId: true,
         },
-        where: { id: input.meetingId },
+        where: { id: input.meetingId, organizationId: input.organizationId },
       });
       if (!latest) {
         throw new MeetingUpdateNotFoundError();
@@ -158,7 +158,7 @@ export async function PATCH(
   const { id } = await params;
   const meetingAuthority = await prisma.meeting.findUnique({
     select: { organizerId: true },
-    where: { id },
+    where: { id, organizationId: user.organizationId },
   });
   if (!meetingAuthority) {
     return NextResponse.json(
@@ -189,6 +189,7 @@ export async function PATCH(
     const result = await updateOrganizedMeetingWithRetry({
       actorEmail: user.email,
       actorId: user.id,
+      organizationId: user.organizationId,
       agenda: input.agenda,
       desiredCoHostInviteeEmails: input.coHostInviteeEmails,
       desiredInviteeEmails: input.inviteeEmails,

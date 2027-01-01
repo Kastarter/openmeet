@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import {
   useCallback,
   useEffect,
@@ -10,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { openAssistantChat } from "@/components/messaging/assistant-chat";
 import {
   Button,
   Calendar,
@@ -718,14 +720,14 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
     void (async () => {
       try {
         const params = new URLSearchParams({ end: rangeEndIso, start: rangeStartIso });
-        const eventRequest = fetch(`/api/calendar/events?${params}`, {
+        const eventRequest = workspaceFetch(`/api/calendar/events?${params}`, {
           cache: "no-store",
           headers: { Accept: "application/json" },
           signal: controller.signal,
         });
         const freeBusyRequest =
           teamUserId && teamUserId !== NO_TEAM_OVERLAY
-            ? fetch(
+            ? workspaceFetch(
                 `/api/calendar/free-busy?${new URLSearchParams({
                   end: rangeEndIso,
                   start: rangeStartIso,
@@ -1014,7 +1016,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
 
     setCreating(true);
     try {
-      const response = await fetch("/api/calendar/events", {
+      const response = await workspaceFetch("/api/calendar/events", {
         body: JSON.stringify({
           allDay: createDraft.allDay,
           attendeeEmails: createDraft.attendeeEmails,
@@ -1098,7 +1100,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
 
     const isOccurrence = props.isRecurring && Boolean(props.recurrenceInstanceDate);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/calendar/events/${encodeURIComponent(props.eventId)}`,
         {
           body: JSON.stringify({
@@ -1172,7 +1174,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       ) {
         params.set("recurrenceInstanceDate", selectedEvent.recurrenceInstanceDate);
       }
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/calendar/events/${encodeURIComponent(selectedEvent.eventId)}?${params}`,
         { method: "DELETE" },
       );
@@ -1284,7 +1286,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
             recurrenceInstanceDate: null,
             scope: "series",
           };
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/calendar/events/${encodeURIComponent(selectedEvent.eventId)}`,
         {
           body: JSON.stringify(body),
@@ -1325,7 +1327,7 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
 
     setRsvpSaving(rsvpStatus);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/calendar/events/${encodeURIComponent(selectedEvent.eventId)}/rsvp`,
         {
           body: JSON.stringify({ rsvpStatus }),
@@ -1362,7 +1364,11 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       : "an upcoming slot";
     const request = `${prompt} for my calendar event “${event.title}” on ${when}.`;
     setSelectedEvent(null);
-    router.push(`/chat?prompt=${encodeURIComponent(request)}`);
+    void openAssistantChat(request, "draft")
+      .then((path) => router.push(path))
+      .catch((error) => {
+        toast.error(error instanceof Error ? error.message : "OpenMeet AI could not open a chat.");
+      });
   }
 
   const syncLabel = lastLoadedAt

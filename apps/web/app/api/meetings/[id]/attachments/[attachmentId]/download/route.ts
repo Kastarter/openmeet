@@ -1,6 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { prisma } from "@/lib/prisma";
 import { openMeetingAttachmentObject } from "@/lib/storage";
 
@@ -35,27 +34,6 @@ function contentDisposition(filename: string) {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-function scopedVisibleMeetingWhere(
-  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
-  meetingId: string,
-) {
-  if (user.sessionScope !== "invite") {
-    return visibleMeetingByIdWhere(user, meetingId);
-  }
-
-  const slug = user.invitedMeetingSlug ?? "__invalid_invite_scope__";
-  return {
-    AND: [
-      { id: meetingId, slug },
-      {
-        invites: {
-          some: rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug }),
-        },
-      },
-    ],
-  };
-}
-
 export async function GET(
   _request: Request,
   { params }: MeetingAttachmentDownloadRouteContext,
@@ -86,7 +64,7 @@ export async function GET(
     },
     where: {
       id: attachmentId,
-      meeting: scopedVisibleMeetingWhere(user, meetingId),
+      meeting: participantMeetingByIdWhere(user, meetingId),
     },
   });
   if (!attachment) {

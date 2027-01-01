@@ -46,6 +46,7 @@ function asCurrentUser(row, extra = {}) {
     id: row.id,
     image: null,
     name: row.name,
+    organizationId: "openmeet-default-organization",
     personalRoomSlug: `${tag}-${row.id}`,
     preferredLanguage: "en",
     recordingDefaultEnabled: false,
@@ -77,6 +78,7 @@ before(async () => {
   const meeting = await prisma.meeting.create({
     data: {
       agenda: "Private agenda",
+      organizationId: "openmeet-default-organization",
       organizerId: people.organizer.id,
       scheduledAt: new Date(Date.now() + 86_400_000),
       slug: `${tag}-meeting`,
@@ -117,7 +119,14 @@ for (const [name, load] of [
     assert.equal(outsider.status, 404, "a signed-in stranger must not learn the meeting exists");
     assert.doesNotMatch(await outsider.text(), /Private/);
 
-    state.user = asCurrentUser(people.invitee, { invitedMeetingSlug: `${tag}-meeting`, sessionScope: "invite" });
+    for (const actor of [people.organizer, people.invitee]) {
+      state.user = asCurrentUser(actor, { organizationId: "some-other-team" });
+      const response = await route.GET(new Request("http://localhost"), context(meetingId));
+      assert.equal(response.status, 404, "even the same account in another team cannot read it");
+      assert.doesNotMatch(await response.text(), /Private/);
+    }
+
+    state.user = asCurrentUser(people.invitee, { organizationId: null, invitedMeetingSlug: `${tag}-meeting`, sessionScope: "invite" });
     assert.equal((await route.GET(new Request("http://localhost"), context(meetingId))).status, 403, "invite-scoped sessions are refused");
 
     state.user = asCurrentUser(people.organizer);

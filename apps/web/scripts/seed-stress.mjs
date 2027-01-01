@@ -31,6 +31,7 @@ import zlib from "node:zlib";
 import { hashPassword } from "better-auth/crypto";
 import dotenv from "dotenv";
 import pg from "pg";
+import { assertSingleWorkspaceSeed, checkSeedDatabase } from "./seed-guard.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const portalDir = path.resolve(scriptDir, "..");
@@ -40,6 +41,8 @@ dotenv.config({ path: path.join(portalDir, ".env.local"), override: false, quiet
 if (!["1", "true", "yes"].includes(process.env.OPENMEET_SEED_STRESS?.trim().toLowerCase() ?? "")) {
   throw new Error("Stress seeding is disabled. Set OPENMEET_SEED_STRESS=1 for an intentional run.");
 }
+
+assertSingleWorkspaceSeed();
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -259,8 +262,8 @@ async function cleanup(db) {
   const users = await db.query(`SELECT id FROM "User" WHERE email = ANY($1)`, [STRESS_EMAILS]);
   const ids = users.rows.map((row) => row.id);
   if (ids.length) {
-    const meetings = await db.query(`DELETE FROM "Meeting" WHERE "organizerId" = ANY($1)`, [ids]);
     const events = await db.query(`DELETE FROM "CalendarEvent" WHERE "ownerId" = ANY($1)`, [ids]);
+    const meetings = await db.query(`DELETE FROM "Meeting" WHERE "organizerId" = ANY($1)`, [ids]);
     await db.query(`DELETE FROM "User" WHERE id = ANY($1)`, [ids]);
     log(`Postgres: removed ${ids.length} people, ${meetings.rowCount} meetings, ${events.rowCount} calendar events (notifications and sessions cascade)`);
   }
@@ -374,8 +377,8 @@ async function seedNotifications(db, userId, roomId) {
     const type = types[i % types.length];
     const createdAt = new Date(Date.now() - i * 47 * 60_000);
     await db.query(
-      `INSERT INTO "Notification" (id, "userId", type, title, body, href, "readAt", "createdAt", "dedupeKey")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT ("dedupeKey") DO NOTHING`,
+      `INSERT INTO "Notification" (id, "userId", type, title, body, href, "readAt", "createdAt", "dedupeKey", "organizationId")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT ("dedupeKey") DO NOTHING`,
       [
         cuidLike(),
         userId,
@@ -386,6 +389,7 @@ async function seedNotifications(db, userId, roomId) {
         i % 3 === 0 ? null : createdAt,
         createdAt,
         `stress:${i}`,
+        ORGANIZATION_ID,
       ],
     );
   }
@@ -437,6 +441,7 @@ async function seedMeetings(db, session, userId) {
 const db = new pg.Client({ connectionString: databaseUrl });
 await db.connect();
 try {
+  await checkSeedDatabase(db);
   if (args.has("cleanup")) {
     await cleanup(db);
   } else {

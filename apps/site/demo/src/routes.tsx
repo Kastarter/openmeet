@@ -40,6 +40,7 @@ export const routes: DemoRoute[] = [
   { layout: "portal", page: page(() => import("./pages/agents-new")), path: "/agents/new" },
   { layout: "portal", page: page(() => import("./pages/agent")), path: "/agents/:agentId" },
   { layout: "portal", page: page(() => import("./pages/admin")), path: "/admin" },
+  { layout: "portal", page: page(() => import("./pages/teams")), path: "/teams" },
   { layout: "bare", page: page(() => import("./pages/meeting-room")), path: "/m/:slug" },
   { layout: "bare", page: page(() => import("./pages/meeting-notes")), path: "/m/:slug/notes" },
   { layout: "bare", page: page(() => import("./pages/space")), path: "/m/:slug/space" },

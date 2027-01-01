@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Avatar, Button, Input, SettingsRow, SettingsSection, toast } from "@openmeet/ui";
 import { Camera, LoaderCircle, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -14,7 +15,7 @@ async function patchProfile(fields: { avatar?: File; name: string; removeAvatar?
   formData.set("name", fields.name);
   if (fields.avatar) formData.set("avatar", fields.avatar);
   if (fields.removeAvatar) formData.set("removeAvatar", "true");
-  const response = await fetch("/api/profile", { body: formData, method: "PATCH" });
+  const response = await workspaceFetch("/api/profile", { body: formData, method: "PATCH" });
   const payload = (await response.json().catch(() => ({}))) as {
     error?: string;
     user?: { image?: string | null; name?: string };

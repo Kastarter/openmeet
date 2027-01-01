@@ -40,6 +40,7 @@ export async function inviteOrganizationColleagueToLiveMeeting(
   transaction: Prisma.TransactionClient,
   input: {
     actorId: string;
+    organizationId: string;
     colleagueId: string;
     meetingId: string;
   },
@@ -60,6 +61,7 @@ export async function inviteOrganizationColleagueToLiveMeeting(
     },
     where: {
       id: input.meetingId,
+      organizationId: input.organizationId,
       organizerId: input.actorId,
     },
   });
@@ -73,9 +75,8 @@ export async function inviteOrganizationColleagueToLiveMeeting(
   }
 
   const actorMembership = await transaction.membership.findFirst({
-    orderBy: { createdAt: "asc" },
     select: { organizationId: true },
-    where: { userId: input.actorId },
+    where: { deactivatedAt: null, organizationId: input.organizationId, userId: input.actorId },
   });
 
   if (!actorMembership) {
@@ -89,7 +90,7 @@ export async function inviteOrganizationColleagueToLiveMeeting(
       email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       id: { equals: input.colleagueId, not: input.actorId },
       memberships: {
-        some: { organizationId: actorMembership.organizationId },
+        some: { deactivatedAt: null, organizationId: actorMembership.organizationId },
       },
     },
   });

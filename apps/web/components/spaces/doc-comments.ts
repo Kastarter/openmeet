@@ -82,6 +82,7 @@ export interface CommentHighlightOptions {
 export const commentHighlightKey = new PluginKey("space-comment-highlights");
 
 export const CommentHighlights = Extension.create<CommentHighlightOptions>({
+  name: "spaceCommentHighlights",
   addOptions() {
     return {
       getActiveId: () => null,

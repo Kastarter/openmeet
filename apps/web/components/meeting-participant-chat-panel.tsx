@@ -2,7 +2,8 @@
 
 import { Avatar, ChatMessageRow, ChatUploadChip, FileTypeIcon } from "@openmeet/ui";
 import { ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { usePolling } from "@/components/meeting/use-polling";
 import {
   MeetingAgentStopButton,
   MeetingAgentSuggestionMenu,
@@ -165,7 +166,7 @@ const ROW_CLASS = "px-3 sm:px-3";
 /** Compact companion to the durable /chat meeting conversation. */
 export function MeetingParticipantChatPanel({ meetingId }: { meetingId: string }) {
   return (
-    <FilePreviewProvider>
+    <FilePreviewProvider key={meetingId}>
       <MeetingParticipantChat meetingId={meetingId} />
     </FilePreviewProvider>
   );
@@ -185,7 +186,7 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
   const [resolutionState, setResolutionState] = useState<RoomResolutionState>("loading");
   const [resolutionError, setResolutionError] = useState("");
   const [messages, setMessages] = useState<MessagingMessageDto[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState("");
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [streamError, setStreamError] = useState("");
@@ -222,15 +223,6 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-
-    setRoomId(null);
-    setMessages([]);
-    setHistoryError("");
-    setStreamError("");
-    setUploadError("");
-    setUploadState(null);
-    setResolutionState("loading");
-    setResolutionError("");
 
     void (async () => {
       try {
@@ -284,8 +276,6 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
     if (!roomId) return;
     const controller = new AbortController();
     let active = true;
-    setHistoryLoading(true);
-    setHistoryError("");
 
     void (async () => {
       try {
@@ -322,27 +312,20 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
   // as they are written. Polls merge by id, so edits replace the message.
   const agentActive = agentRuns.active;
   const pollMs = agentActive ? AGENT_POLL_MS : scoped || streamError ? FALLBACK_POLL_MS : null;
-  useEffect(() => {
-    if (!roomId || !messagesEndpoint || !pollMs) return;
-    let active = true;
-    const interval = window.setInterval(() => {
-      void (async () => {
-        try {
-          const page = await readJson<MessagingMessagePageDto>(
-            await fetch(`${messagesEndpoint}?count=${agentActive ? 10 : 30}`, { cache: "no-store" }),
-            "Recent messages could not be loaded.",
-          );
-          if (active) setMessages((current) => mergeMessages(current, [...page.messages].reverse()));
-        } catch {
-          // The next poll retries; leaving the call ends access anyway.
-        }
-      })();
-    }, pollMs);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [agentActive, messagesEndpoint, pollMs, roomId]);
+  const pollMessages = useCallback(async (signal: AbortSignal) => {
+    if (!messagesEndpoint) return;
+    const page = await readJson<MessagingMessagePageDto>(
+      await fetch(`${messagesEndpoint}?count=${agentActive ? 10 : 30}`, {
+        cache: "no-store",
+        signal,
+      }),
+      "Recent messages could not be loaded.",
+    );
+    if (!signal.aborted) {
+      setMessages((current) => mergeMessages(current, [...page.messages].reverse()));
+    }
+  }, [agentActive, messagesEndpoint]);
+  usePolling(pollMessages, Boolean(roomId && pollMs), pollMs ?? FALLBACK_POLL_MS, pollMs ?? 0);
 
   useEffect(() => {
     if (!roomId || scoped) return;
@@ -525,7 +508,11 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
         </p>
         <button
           className="portal-chat-retry-button"
-          onClick={() => setResolutionAttempt((current) => current + 1)}
+          onClick={() => {
+            setResolutionState("loading");
+            setResolutionError("");
+            setResolutionAttempt((current) => current + 1);
+          }}
           type="button"
         >
           <RefreshCw aria-hidden="true" size={15} />
@@ -590,7 +577,11 @@ function MeetingParticipantChat({ meetingId }: { meetingId: string }) {
             <p className="text-[13px] text-muted-foreground">{historyError}</p>
             <button
               className="portal-chat-retry-button"
-              onClick={() => setHistoryAttempt((current) => current + 1)}
+              onClick={() => {
+                setHistoryLoading(true);
+                setHistoryError("");
+                setHistoryAttempt((current) => current + 1);
+              }}
               type="button"
             >
               Retry history

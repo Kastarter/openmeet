@@ -1,6 +1,8 @@
 import "server-only";
 
-import { getCurrentUser, type CurrentUser } from "@/lib/auth";
+import { isJsonRequest, readBoundedText } from "@/lib/http/request";
+
+import { getCurrentUser, type CurrentUser, type WorkspaceUser } from "@/lib/auth";
 import { MessagingError } from "@/lib/messaging/errors";
 import { requireFullMessagingSession } from "@/lib/messaging/service";
 import {
@@ -17,7 +19,7 @@ export const MESSAGING_NO_STORE_HEADERS = {
 interface MessagingApiDependencies {
   enforceRateLimit: typeof enforceRateLimit;
   getCurrentUser: typeof getCurrentUser;
-  requireFullMessagingSession: typeof requireFullMessagingSession;
+  requireFullMessagingSession: (user: CurrentUser) => Promise<CurrentUser>;
 }
 
 const defaultMessagingApiDependencies: MessagingApiDependencies = {
@@ -33,13 +35,43 @@ export function messagingJson(body: unknown, init: ResponseInit = {}) {
   });
 }
 
-export async function handleMessagingApi(
-  action: (user: CurrentUser) => Promise<Response>,
-  options: {
-    rateLimit?: { limit: number; scope: string; windowMs?: number };
-    write?: boolean;
-  } = {},
+type MessagingOptions = {
+  rateLimit?: { limit: number; scope: string; windowMs?: number };
+  write?: boolean;
+};
+
+export function handleMessagingApi(
+  action: (user: WorkspaceUser) => Promise<Response>,
+  options: MessagingOptions = {},
   dependencies: MessagingApiDependencies = defaultMessagingApiDependencies,
+) {
+  return withMessagingUser(async (user) => {
+    if (user.sessionScope !== "full") {
+      throw new MessagingError("Full portal access is required.", 403, "forbidden");
+    }
+    return action(user);
+  }, options, dependencies);
+}
+
+export function handleScopedMessagingApi(
+  action: (user: CurrentUser) => Promise<Response>,
+  options: MessagingOptions = {},
+) {
+  return withMessagingUser(action, options, {
+    ...defaultMessagingApiDependencies,
+    async requireFullMessagingSession(user) {
+      if (user.sessionScope !== "invite") {
+        throw new MessagingError("Use the messaging API for this account.", 403, "meeting_scope_required");
+      }
+      return user;
+    },
+  });
+}
+
+async function withMessagingUser(
+  action: (user: CurrentUser) => Promise<Response>,
+  options: MessagingOptions,
+  dependencies: MessagingApiDependencies,
 ) {
   try {
     const user = await dependencies.getCurrentUser();
@@ -95,11 +127,11 @@ export async function handleMessagingApi(
 }
 
 export async function readMessagingJson(request: Request) {
-  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+  if (!isJsonRequest(request)) {
     throw new MessagingError("Messaging requests require application/json.", 415, "unsupported_media_type");
   }
-  const text = await request.text();
-  if (text.length > 32 * 1_024) {
+  const text = await readBoundedText(request, 32 * 1_024);
+  if (text === null) {
     throw new MessagingError("Messaging request is too large.", 413, "payload_too_large");
   }
   return text ? (JSON.parse(text) as unknown) : {};

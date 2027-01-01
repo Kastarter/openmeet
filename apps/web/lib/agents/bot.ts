@@ -1,4 +1,5 @@
 import "server-only";
+import { workspaceRooms } from "@/lib/messaging/workspace-rooms";
 
 import { randomBytes } from "node:crypto";
 import { MessagingError, messagingUnavailable } from "@/lib/messaging/errors";
@@ -111,7 +112,8 @@ export async function runAsAgentBot<T>(
 /** The rooms the person has joined, straight from their own subscriptions. */
 export async function listJoinedRoomsFor(user: MessagingIdentityUser) {
   const session = await getMessagingUserSession(user);
-  return session.client.listRooms(session.credentials, session.identity.rcUsername);
+  const rooms = await session.client.listRooms(session.credentials, session.identity.rcUsername);
+  return workspaceRooms(user.organizationId, rooms);
 }
 
 export async function requireJoinedRoom(user: MessagingIdentityUser, roomId: string) {

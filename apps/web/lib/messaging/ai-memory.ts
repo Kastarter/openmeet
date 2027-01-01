@@ -81,6 +81,7 @@ export async function recordAiTurn(input: {
   conversationId: string;
   rcMessageId?: string | null;
   role: AiTurnRole;
+  organizationId: string;
   userId: string;
 }) {
   const content = clampTurnContent(input.content);
@@ -94,6 +95,7 @@ export async function recordAiTurn(input: {
         conversationId: input.conversationId,
         rcMessageId: null,
         role: input.role,
+        organizationId: input.organizationId,
         userId: input.userId,
       },
       select: { id: true },
@@ -106,12 +108,15 @@ export async function recordAiTurn(input: {
       conversationId: input.conversationId,
       rcMessageId,
       role: input.role,
+      organizationId: input.organizationId,
       userId: input.userId,
     },
     select: { id: true },
     update: { content },
     where: {
       conversationId_rcMessageId: { conversationId: input.conversationId, rcMessageId },
+      organizationId: input.organizationId,
+      userId: input.userId,
     },
   });
 }
@@ -133,12 +138,14 @@ export async function searchAiConversationTurns(input: {
   excludeConversationId?: string;
   limit: number;
   query: string;
+  organizationId: string;
   userId: string;
 }): Promise<AiTurnMatch[]> {
   const terms = tokenizeAiSearchQuery(input.query);
   if (!terms.length) return [];
 
   const baseWhere: Prisma.AiConversationTurnWhereInput = {
+    organizationId: input.organizationId,
     userId: input.userId,
     ...(input.excludeConversationId
       ? { conversationId: { not: input.excludeConversationId } }
@@ -195,6 +202,7 @@ export async function searchAiConversationTurns(input: {
 export async function summarizeOtherAiConversations(input: {
   currentConversationId?: string;
   limit: number;
+  organizationId: string;
   userId: string;
 }): Promise<AiConversationGist[]> {
   const conversations = await prisma.aiConversation.findMany({
@@ -212,6 +220,7 @@ export async function summarizeOtherAiConversations(input: {
     take: input.limit,
     where: {
       archivedAt: null,
+      organizationId: input.organizationId,
       userId: input.userId,
       ...(input.currentConversationId ? { id: { not: input.currentConversationId } } : {}),
     },
@@ -240,6 +249,7 @@ export async function summarizeOtherAiConversations(input: {
  */
 export async function loadAssistantWorkspaceContext(input: {
   currentConversationId?: string;
+  organizationId: string;
   userId: string;
 }) {
   try {
@@ -247,9 +257,10 @@ export async function loadAssistantWorkspaceContext(input: {
       summarizeOtherAiConversations({
         currentConversationId: input.currentConversationId,
         limit: 5,
+        organizationId: input.organizationId,
         userId: input.userId,
       }),
-      summarizeActiveAiDrafts({ limit: 5, userId: input.userId }),
+      summarizeActiveAiDrafts({ limit: 5, organizationId: input.organizationId, userId: input.userId }),
     ]);
     return {
       conversations: conversations.map((gist) => ({
@@ -270,13 +281,14 @@ export async function loadAssistantWorkspaceContext(input: {
 export async function listAiConversationTurns(input: {
   conversationId: string;
   limit: number;
+  organizationId: string;
   userId: string;
 }) {
   const turns = await prisma.aiConversationTurn.findMany({
     orderBy: { createdAt: "desc" },
     select: { content: true, createdAt: true, role: true },
     take: input.limit,
-    where: { conversationId: input.conversationId, userId: input.userId },
+    where: { conversationId: input.conversationId, organizationId: input.organizationId, userId: input.userId },
   });
   return turns.reverse();
 }

@@ -40,6 +40,7 @@ export async function GET(_request: Request, context: RouteContext) {
       lastActiveAt: true,
       lobbyEnabled: true,
       meetingType: true,
+      isPersonalRoom: true,
       organizer: { select: { email: true, id: true, name: true, personalRoomSlug: true } },
       organizerId: true,
       recordings: {

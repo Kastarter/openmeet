@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import dotenv from "dotenv";
@@ -81,7 +82,7 @@ async function loadIcsBuilder() {
   const jiti = createJiti(path.resolve("e2e/invites.spec.ts"), {
     alias: {
       "@": path.resolve("."),
-      "server-only": path.join(path.dirname(require.resolve("server-only")), "empty.js"),
+      "server-only": path.join(path.dirname(createRequire(import.meta.url).resolve("server-only")), "empty.js"),
     },
   });
   return (await jiti.import(path.resolve("lib/ics.ts"))) as typeof import("../lib/ics");
@@ -301,8 +302,8 @@ async function createNonCancellableMeetings(organizerEmail: string) {
     if (!organizerId) throw new Error(`Organizer ${organizerEmail} was not persisted.`);
     await client.query(
       `
-        INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt")
-        VALUES ($1, $1, $2, $3, NOW() - INTERVAL '5 minutes', 30, 'general', NOW())
+        INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt", "organizationId")
+        VALUES ($1, $1, $2, $3, NOW() - INTERVAL '5 minutes', 30, 'general', NOW(), 'openmeet-default-organization')
       `,
       [`started-no-cancel-${suffix}`, startedTitle, organizerId],
     );

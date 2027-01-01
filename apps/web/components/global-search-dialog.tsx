@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+import { WorkspaceFormFields } from "@/components/connect/team-session";
 import {
   CommandMenu,
   CommandMenuItem,
@@ -214,7 +216,7 @@ export function GlobalSearchDialog({
     const timer = window.setTimeout(() => {
       setLoading(true);
       setError("");
-      void fetch(`/api/search/global?q=${encodeURIComponent(normalizedQuery)}`, {
+      void workspaceFetch(`/api/search/global?q=${encodeURIComponent(normalizedQuery)}`, {
         cache: "no-store",
         signal: controller.signal,
       })
@@ -386,6 +388,7 @@ export function GlobalSearchDialog({
     <>
       {/* Kept outside the menu so the submission survives the dialog closing. */}
       <form action={startMeetingNowAction} hidden ref={startNowFormRef}>
+        <WorkspaceFormFields />
         <input name="source" type="hidden" value="dashboard" />
       </form>
       <CommandMenu

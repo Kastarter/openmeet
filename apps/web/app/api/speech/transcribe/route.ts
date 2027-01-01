@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth";
+import { readBoundedBytes } from "@/lib/http/request";
 import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
 import { isTranscriptionConfigured, transcribeFile, TranscriptionError } from "@/lib/speech/transcribe";
 
@@ -54,8 +55,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > MAX_WAV_BYTES) return json({ error: "That recording is too long." }, 413);
+  const bytes = await readBoundedBytes(request, MAX_WAV_BYTES);
+  if (bytes === null) return json({ error: "That recording is too long." }, 413);
   if (!isDictationWav(bytes)) return json({ error: "Send 16 kHz mono 16-bit WAV audio." }, 415);
 
   const requested = new URL(request.url).searchParams.get("language") ?? "codeswitch";

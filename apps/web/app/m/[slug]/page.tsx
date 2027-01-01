@@ -1,5 +1,7 @@
+import { otherTeamPrompt } from "@/app/join/other-team";
+import { callScopeWhere } from "@/lib/meeting-access";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { MeetingEndedState } from "@/components/meeting-ended-state";
 import { MeetingRoomShell } from "@/components/meeting-room-shell";
@@ -8,7 +10,9 @@ import { getCurrentUser, requireCurrentUser, type CurrentUser } from "@/lib/auth
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import {
   getMeetingLifecycleStatus,
+  isPersonalRoomMeeting,
 } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodePath, meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 import { ensurePersonalRoomMeeting, reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
 import { recordingPlaybackPath } from "@/lib/recording-playback.mjs";
@@ -25,6 +29,7 @@ interface MeetingPageProps {
   }>;
   searchParams: Promise<{
     audio?: string | string[];
+    invite?: string | string[];
   }>;
 }
 
@@ -34,13 +39,15 @@ function queryMeetingPageData(
     CurrentUser,
     | "email"
     | "id"
+    | "organizationId"
     | "invitedMeetingInviteId"
     | "invitedMeetingSlug"
     | "sessionScope"
   >,
 ) {
-  return prisma.meeting.findUnique({
+  return prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       agenda: true,
       attachments: {
         orderBy: { createdAt: "desc" },
@@ -105,6 +112,7 @@ function queryMeetingPageData(
         take: 1,
         where: rsvpMeetingInviteWhereForUser(user, { slug }),
       },
+      isPersonalRoom: true,
       organizer: {
         select: {
           name: true,
@@ -135,7 +143,7 @@ function queryMeetingPageData(
         },
       },
     },
-    where: { slug },
+    where: callScopeWhere(user, slug),
   });
 }
 
@@ -154,10 +162,10 @@ async function createPersonalRoomMeeting(user: CurrentUser, slug: string) {
 
 async function reviveExpiredPersonalRoomMeeting(
   meeting: MeetingPageData,
-  user: Pick<CurrentUser, "email" | "id">,
+  user: CurrentUser,
 ) {
   if (
-    meeting.slug !== meeting.organizer.personalRoomSlug
+    !isPersonalRoomMeeting(meeting)
     || getMeetingLifecycleStatus(meeting) !== "expired"
   ) {
     return meeting;
@@ -183,6 +191,7 @@ export async function generateMetadata({
   }
 
   const meeting = await getMeetingPageData(slug, user);
+  if (meeting && await needsMeetingPasscode(meeting, user)) return { title: "Meeting" };
 
   return {
     title:
@@ -250,31 +259,36 @@ export default async function MeetingPage({
   searchParams,
 }: MeetingPageProps) {
   const { slug } = await params;
-  const audio = (await searchParams).audio;
+  const { audio, invite } = await searchParams;
   const audioRequested =
     (Array.isArray(audio) ? audio[0] : audio) === "1";
   // An invite-scoped session may reach ONLY the exact room it was invited to.
   const user = await requireCurrentUser({ allowInviteScopeForSlug: slug });
   const initialMeeting = await getMeetingPageData(slug, user);
+  if (initialMeeting && await needsMeetingPasscode(initialMeeting, user)) {
+    redirect(meetingPasscodePath(slug));
+  }
   const meeting =
     initialMeeting
       ? await reviveExpiredPersonalRoomMeeting(initialMeeting, user)
       : await createPersonalRoomMeeting(user, slug);
 
   if (!meeting) {
+    const prompt = await otherTeamPrompt(user, slug, Array.isArray(invite) ? invite[0] : invite);
+    if (prompt) return prompt;
     notFound();
   }
 
   const viewerInvite = meeting.invites[0] ?? null;
-  const isOrganizer = meeting.organizerId === user.id;
+  const isOrganizer = user.sessionScope === "full" && meeting.organizerId === user.id;
   const isCoHost =
-    meeting.meetingType === "webinar" && viewerInvite?.isCoHost === true;
+    !user.guest && meeting.meetingType === "webinar" && viewerInvite?.isCoHost === true;
   const isHost = isOrganizer || isCoHost;
   const isWebinarAttendee = meeting.meetingType === "webinar" && !isHost;
   const startWithAudioMuted = isWebinarAttendee;
   const startWithVideoMuted = audioRequested || isWebinarAttendee;
   const canManageAiNotes = isOrganizer;
-  const isParticipant = canManageAiNotes || viewerInvite !== null;
+  const isParticipant = canManageAiNotes || (!user.guest && viewerInvite !== null);
   // Meeting-scoped sessions (emailed invite links, guests) cannot open the
   // notes page; the proxy sends them to /guest.
   const canOpenNotes = isParticipant && user.sessionScope !== "invite";

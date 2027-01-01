@@ -44,7 +44,7 @@ The authorization endpoint shows "**&lt;Client&gt;** wants to access your OpenMe
 
 - Switching permissions off narrows the grant. Nothing on the page can add a scope the client did not ask for.
 - Only a full workspace session can approve. Guests and meeting-scoped sessions cannot.
-- The person approving needs a Microsoft sign-in, or a team access-code sign-in when the server sets `OPENMEET_AGENTS_ACCESS_CODE=1` (the installer does). Changing `OPENMEET_ACCESS_CODE` stops every token approved through an access-code sign-in until the person signs in with the new code. On a development server, developer sign-in counts too.
+- On a shared server, sign in with a verified account and select the team to authorize. A different team needs separate consent. In a single workspace, Microsoft sign-in qualifies and the installer also enables access-code delegation with `OPENMEET_AGENTS_ACCESS_CODE=1`. Changing the code pauses those tokens until the person signs in again. Developer identities require developer login.
 - If the client asks for no scopes, it gets the default read scopes: `availability:read`, `meetings:read`, `notes:read`, `action-items:read`, `messages:read`, `people:read`, `notifications:read` and `offline_access`.
 
 Revoke a client under **Settings > Agent connections > Connected apps**. Its tokens stop working right away.

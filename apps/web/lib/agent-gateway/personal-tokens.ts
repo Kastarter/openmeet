@@ -1,6 +1,8 @@
 import "server-only";
 
-import type { CurrentUser } from "@/lib/auth";
+import { isMultiTenant } from "@/lib/identity-config";
+
+import type { WorkspaceUser } from "@/lib/auth";
 import { hashAgentSecret, issueAgentClientId, issueAgentSecret } from "@/lib/agent-gateway/crypto";
 import { AgentGatewayError } from "@/lib/agent-gateway/errors";
 import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
@@ -56,7 +58,7 @@ export function normalizePersonalTokenInput(input: { days: unknown; name: unknow
 }
 
 export async function createPersonalAccessToken(
-  user: CurrentUser,
+  user: WorkspaceUser,
   input: { days: unknown; name: unknown; scopes: unknown },
   resource: string,
 ) {
@@ -88,6 +90,7 @@ export async function createPersonalAccessToken(
         // check). Nobody ever sees this secret.
         clientSecretHash: hashAgentSecret(issueAgentSecret("cs")),
         createdById: user.id,
+        organizationId: user.organizationId,
         name,
         redirectUris: [],
       },
@@ -95,6 +98,7 @@ export async function createPersonalAccessToken(
     const grant = await transaction.agentGrant.create({
       data: {
         agentClientId: client.id,
+        cloudConsent: isMultiTenant(),
         delegatedUserId: user.id,
         organizationId: eligibility.membership.organizationId,
         scopes,

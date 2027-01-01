@@ -8,6 +8,7 @@ import {
 } from "@/lib/org-admin/policy";
 import { setMessagingUserActiveStatusBestEffort } from "@/lib/messaging/identity";
 import { prisma } from "@/lib/prisma";
+import { isMultiTenant } from "@/lib/identity-config";
 import { stopOrganizationRecordings } from "@/lib/recording/live-recordings";
 
 export const ORG_ADMIN_PAGE_SIZE = 20;
@@ -26,6 +27,8 @@ export type OrgAdminAction =
 export type OrgAdminServiceErrorCode =
   | "last_admin"
   | "member_not_found"
+  | "verification_required"
+  | "review_changed"
   | "self_deactivation";
 
 const MESSAGING_IDENTITY_MISSING = {
@@ -41,6 +44,19 @@ export class OrgAdminServiceError extends Error {
     super(message);
     this.name = "OrgAdminServiceError";
   }
+}
+
+const mailboxProof = {
+  emailVerified: true,
+  externalIdentities: {
+    select: { id: true },
+    where: { provider: { in: ["email-otp", "microsoft"] } },
+    take: 1,
+  },
+} satisfies Prisma.UserSelect;
+
+function hasMailboxProof(user: { emailVerified: boolean; externalIdentities: { id: string }[] }) {
+  return user.emailVerified && user.externalIdentities.length > 0;
 }
 
 interface ListOrgMembersInput {
@@ -94,21 +110,24 @@ export async function listOrgAdminMembers({
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       createdAt: true,
+      deactivatedAt: true,
       id: true,
       role: true,
+      requiresReview: true,
       user: {
         select: {
+          ...mailboxProof,
           deactivatedAt: true,
           email: true,
           id: true,
           image: true,
           name: true,
           sessions: {
+            where: { activeOrganizationId: organizationId },
             orderBy: { updatedAt: "desc" },
             select: { updatedAt: true },
             take: 1,
           },
-          updatedAt: true,
         },
       },
     },
@@ -120,12 +139,13 @@ export async function listOrgAdminMembers({
   return {
     members: memberships.map(({ user, ...membership }) => ({
       ...membership,
+      review: membership.requiresReview ? (hasMailboxProof(user) ? "ready" as const : "pending" as const) : null,
       user: {
-        deactivatedAt: user.deactivatedAt,
+        deactivatedAt: membership.deactivatedAt ?? user.deactivatedAt,
         email: user.email,
         id: user.id,
         image: user.image,
-        lastActivityAt: user.sessions[0]?.updatedAt ?? user.updatedAt,
+        lastActivityAt: user.sessions[0]?.updatedAt ?? null,
         name: user.name,
       },
     })),
@@ -143,15 +163,7 @@ export async function listOrgMeetingFeedback({
 }: ListOrgMeetingFeedbackInput) {
   await requireOrgAdmin(userId, organizationId);
 
-  const where: Prisma.MeetingFeedbackWhereInput = {
-    meeting: {
-      organizer: {
-        memberships: {
-          some: { organizationId },
-        },
-      },
-    },
-  };
+  const where: Prisma.MeetingFeedbackWhereInput = { meeting: { organizationId } };
   const [total, feedback] = await Promise.all([
     prisma.meetingFeedback.count({ where }),
     prisma.meetingFeedback.findMany({
@@ -187,7 +199,7 @@ export async function listOrgMeetingFeedback({
   return { feedback, total };
 }
 
-async function lockOrganization(
+export async function lockOrganization(
   transaction: Prisma.TransactionClient,
   organizationId: string,
 ) {
@@ -214,12 +226,16 @@ async function scopedTargetMembership(
   const membership = await transaction.membership.findUnique({
     select: {
       id: true,
+      deactivatedAt: true,
+      requiresReview: true,
       role: true,
       user: {
         select: {
+          ...mailboxProof,
+          _count: { select: { memberships: true } },
           deactivatedAt: true,
           id: true,
-          messagingIdentity: { select: { rcUserId: true } },
+          messagingIdentities: { select: { rcUserId: true }, where: { organizationId } },
         },
       },
     },
@@ -279,11 +295,12 @@ export async function setOrgMemberRole({
         where: {
           organizationId,
           role: "admin",
+          deactivatedAt: null,
           user: { deactivatedAt: null },
         },
       });
       if (
-        target.user.deactivatedAt === null &&
+        target.deactivatedAt === null && target.user.deactivatedAt === null &&
         !canDemoteOrgAdmin(adminCount)
       ) {
         throw new OrgAdminServiceError(
@@ -293,6 +310,9 @@ export async function setOrgMemberRole({
       }
     }
 
+    if (role === "member") {
+      await revokePendingInvitations(transaction, organizationId, targetUserId);
+    }
     await transaction.membership.update({
       data: { role },
       where: { id: target.id },
@@ -314,15 +334,28 @@ export async function setOrgMemberRole({
   });
 }
 
+async function revokePendingInvitations(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  invitedById: string,
+) {
+  await tx.teamInvitation.updateMany({
+    data: { revokedAt: new Date() },
+    where: { acceptedAt: null, invitedById, organizationId, revokedAt: null },
+  });
+}
+
 export async function setOrgMemberDeactivated({
   actorUserId,
   deactivated,
   organizationId,
+  reviewRole,
   targetUserId,
 }: {
   actorUserId: string;
   deactivated: boolean;
   organizationId: string;
+  reviewRole?: string;
   targetUserId: string;
 }) {
   if (deactivated && !canDeactivateOrgMember(actorUserId, targetUserId)) {
@@ -340,60 +373,74 @@ export async function setOrgMemberDeactivated({
       organizationId,
       targetUserId,
     );
-    const currentlyDeactivated = target.user.deactivatedAt !== null;
-
-    if (currentlyDeactivated === deactivated) {
-      const auditMeta = {
-        changed: false,
-        deactivatedAt: target.user.deactivatedAt?.toISOString() ?? null,
-        messagingSync: target.user.messagingIdentity
-          ? ({ status: "pending" } as const)
-          : MESSAGING_IDENTITY_MISSING,
-        previousDeactivatedAt:
-          target.user.deactivatedAt?.toISOString() ?? null,
-      };
-      const audit = await transaction.orgAdminAudit.create({
-        data: {
-          action: deactivated
-            ? ORG_ADMIN_ACTIONS.deactivate
-            : ORG_ADMIN_ACTIONS.reactivate,
-          actorUserId,
-          meta: auditMeta,
-          organizationId,
-          targetUserId,
-        },
-      });
-      return {
-        auditId: audit.id,
-        auditMeta,
-        changed: false,
-        rcUserId: target.user.messagingIdentity?.rcUserId ?? null,
-      } as const;
+    // Preserve the single-install account lifecycle. A team admin can suspend
+    // only this membership, even if the operator has since disabled team mode.
+    const teamOnly = isMultiTenant() || target.user._count.memberships > 1;
+    if (teamOnly && target.user.deactivatedAt !== null) {
+      // A team administrator cannot override an operator's account suspension,
+      // including by re-enabling the mirrored chat identity.
+      throw new OrgAdminServiceError("member_not_found", "This account has been disabled by the operator.");
     }
-
+    if (!deactivated && target.requiresReview && !hasMailboxProof(target.user)) {
+      throw new OrgAdminServiceError("verification_required", "This member must verify their email before review.");
+    }
+    if (!deactivated && (target.requiresReview ? target.role !== reviewRole : reviewRole !== undefined)) {
+      throw new OrgAdminServiceError("review_changed", "Review the current membership and role before restoring access.");
+    }
+    const previous = teamOnly ? target.deactivatedAt : target.user.deactivatedAt;
+    const changed = (previous !== null) !== deactivated;
     const now = new Date();
-    await transaction.user.update({
-      data: { deactivatedAt: deactivated ? now : null },
-      where: { id: targetUserId },
-    });
+    const rcUserId = target.user.messagingIdentities[0]?.rcUserId ?? null;
 
-    if (deactivated) {
-      await transaction.session.deleteMany({ where: { userId: targetUserId } });
+    if (changed) {
+      if (teamOnly) {
+        await transaction.membership.update({
+          data: { deactivatedAt: deactivated ? now : null, requiresReview: false },
+          where: { id: target.id },
+        });
+      } else {
+        await transaction.user.update({
+          data: { deactivatedAt: deactivated ? now : null },
+          where: { id: targetUserId },
+        });
+      }
+      if (deactivated) {
+        await transaction.session.deleteMany({
+          where: { userId: targetUserId, ...(teamOnly ? { activeOrganizationId: organizationId } : {}) },
+        });
+        await revokePendingInvitations(transaction, organizationId, targetUserId);
+        await transaction.agentWebhookRetry.deleteMany({
+          where: {
+            agent: { organizationId },
+            OR: [{ invokerId: targetUserId }, { agent: { createdById: targetUserId } }],
+          },
+        });
+        const grant = { delegatedUserId: targetUserId, organizationId };
+        await transaction.agentAccessToken.updateMany({
+          data: { revokedAt: now }, where: { grant, revokedAt: null },
+        });
+        await transaction.agentAuthorizationCode.updateMany({
+          data: { usedAt: now }, where: { grant, usedAt: null },
+        });
+        await transaction.agentWriteConfirmation.updateMany({
+          data: { consumedAt: now }, where: { consumedAt: null, grant },
+        });
+        await transaction.agentGrant.updateMany({
+          data: { revokedAt: now }, where: { ...grant, revokedAt: null },
+        });
+      }
     }
 
     const auditMeta = {
-      changed: true,
-      deactivatedAt: deactivated ? now.toISOString() : null,
-      messagingSync: target.user.messagingIdentity
-        ? ({ status: "pending" } as const)
-        : MESSAGING_IDENTITY_MISSING,
-      previousDeactivatedAt: target.user.deactivatedAt?.toISOString() ?? null,
+      changed,
+      deactivatedAt: deactivated ? (previous ?? now).toISOString() : null,
+      messagingSync: rcUserId ? ({ status: "pending" } as const) : MESSAGING_IDENTITY_MISSING,
+      previousDeactivatedAt: previous?.toISOString() ?? null,
+      ...(target.requiresReview && changed ? { reviewedLegacyMembership: true, role: target.role } : {}),
     };
     const audit = await transaction.orgAdminAudit.create({
       data: {
-        action: deactivated
-          ? ORG_ADMIN_ACTIONS.deactivate
-          : ORG_ADMIN_ACTIONS.reactivate,
+        action: deactivated ? ORG_ADMIN_ACTIONS.deactivate : ORG_ADMIN_ACTIONS.reactivate,
         actorUserId,
         meta: auditMeta,
         organizationId,
@@ -401,12 +448,7 @@ export async function setOrgMemberDeactivated({
       },
     });
 
-    return {
-      auditId: audit.id,
-      auditMeta,
-      changed: true,
-      rcUserId: target.user.messagingIdentity?.rcUserId ?? null,
-    } as const;
+    return { auditId: audit.id, auditMeta, changed, rcUserId };
   });
 
   if (result.rcUserId) {

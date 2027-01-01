@@ -6,7 +6,11 @@ order: 4
 
 Run these from the install directory (`/opt/openmeet`, or `~/openmeet` without root). After you change `.env`, apply it with `docker compose up -d`.
 
-## Sign in and become an admin
+## Shared teams
+
+On a [shared installation](/docs/self-hosting/teams/), sign in with a verified account. Open **Teams** to create a team or accept an invitation. The creator is its first administrator. Use **Manage team** to review members and assign roles. Existing administrators should review memberships from earlier access-code installations before restoring access.
+
+## Become an admin in a single workspace
 
 1. Open `https://<domain>`, choose **Sign in with your work account**, and enter your name, your email and the access code the installer printed (`OPENMEET_ACCESS_CODE` in `.env`). Without an email you join as a meeting guest instead.
 2. Promote yourself:
@@ -17,7 +21,7 @@ Run these from the install directory (`/opt/openmeet`, or `~/openmeet` without r
 
    It promotes someone who has signed in once and records it in the admin audit log. Organization roles are `admin` and `member`.
 
-## Add Microsoft sign-in (optional)
+## Add Microsoft sign-in to a single workspace
 
 To let people sign in with Microsoft Entra ID, and promote admins automatically:
 

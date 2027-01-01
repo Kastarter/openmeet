@@ -14,8 +14,8 @@ import {
   loginAs,
 } from "./features/fixtures";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 const ARABIC_HEADINGS = [
   "ملخص الاجتماع",
@@ -293,9 +293,9 @@ async function createFixture(client: Client): Promise<ArabicGenerationFixture> {
           "scheduledTimeZone",
           "durationMinutes",
           "notesTemplate",
-          "createdAt"
+          "createdAt", "organizationId"
         )
-        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 45, 'general', $6)
+        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 45, 'general', $6, 'openmeet-default-organization')
       `,
       [meetingId, slug, meetingTitle, userId, meetingTime, createdAt],
     );

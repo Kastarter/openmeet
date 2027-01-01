@@ -1096,7 +1096,6 @@ export async function runProcessMeeting(
 
         const extracted = await extractMono16kWavFromRecording({
           objectKey: recording.objectKey,
-          recordingId: recording.id,
         });
         workDir = extracted.workDir;
         const asrResult = await transcribeAudio(extracted.wavPath);

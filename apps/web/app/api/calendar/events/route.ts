@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       searchParams.get("end"),
     );
     const events = await listCalendarEvents(
-      { email: user.email.toLowerCase(), id: user.id },
+      { email: user.email.toLowerCase(), id: user.id, organizationId: user.organizationId },
       window,
     );
 
@@ -48,6 +48,7 @@ export async function POST(request: Request) {
         defaultNotesTemplate: user.defaultNotesTemplate,
         email: user.email.toLowerCase(),
         id: user.id,
+        organizationId: user.organizationId,
       },
       input,
     );

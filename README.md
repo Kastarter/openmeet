@@ -59,9 +59,17 @@ cd /opt/openmeet && docker compose exec worker node scripts/make-admin.mjs admin
 
 Run the installer again with `--upgrade` to update. If the container images cannot be pulled (private GHCR packages), clone the repository on the server and run `scripts/install.sh --build .`.
 
+### Host several teams
+
+Shared teams are opt-in. Each login selects a team with its own meetings, messages, calendar, files and permissions. Team administrators invite verified addresses and manage membership. Web and mobile clients can switch teams independently.
+
+**Read the [activation and recovery guide](apps/site/docs/self-hosting/teams.md) before changing an existing database.** Shared mode requires verified sign-in, a backup and a coordinated cutover. Earlier access-code memberships need administrator review. A default installation stays in single-workspace mode.
+
+<p align="center"><img src="docs/images/team-workspaces.png" width="820" alt="Switching teams and managing invitations in OpenMeet" /></p>
+
 ### Self-hosting
 
-The [self-hosting docs](https://openmeet.io/docs/self-hosting/install/) covers ports, sizing, backups, upgrades, live captions, server-side recording, hosted LiveKit and a [local test of the full stack](https://openmeet.io/docs/self-hosting/local-test/). Other ways to run it:
+The [self-hosting docs](https://openmeet.io/docs/self-hosting/install/) cover ports, sizing, backups, upgrades, live captions, server-side recording, hosted LiveKit and a [local test of the full stack](https://openmeet.io/docs/self-hosting/local-test/). Other ways to run it:
 
 | Where | How |
 | --- | --- |
@@ -250,9 +258,10 @@ git clone https://github.com/Kastarter/openmeet.git
 cd openmeet
 npm install
 cp apps/web/.env.production.example apps/web/.env.local   # then set the values below
-scripts/dev-services.sh start                              # Postgres, Rocket.Chat, LiveKit, meeting agent, collab server
+docker compose -f apps/web/docker-compose.yml up -d --wait postgres
+npm run db:deploy -w apps/web
+scripts/dev-services.sh start    # Rocket.Chat, LiveKit, meeting agent and collab server
 cd apps/web
-npx prisma migrate deploy
 npx next dev -p 3001
 ```
 
@@ -275,9 +284,12 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | Variable | What it does |
 | --- | --- |
 | `OPENMEET_PORTAL_URL`, `NEXT_PUBLIC_PORTAL_URL`, `BETTER_AUTH_URL` | Public URL of your server |
-| `OPENMEET_ACCESS_CODE` | Team code for the name and email sign-in form |
+| `OPENMEET_MULTI_TENANT` | `1` enables shared teams after [database activation](apps/site/docs/self-hosting/teams.md). Defaults to `0`. |
+| `OPENMEET_EMAIL_OTP` | `1` allows email sign-in and private team creation on a shared server |
+| `OPENMEET_TRUSTED_IP_HEADER` | Optional client address header overwritten by the trusted ingress |
+| `OPENMEET_ACCESS_CODE` | Code for the single-workspace sign-in form |
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_REDIRECT_URI` | Optional Microsoft Entra ID sign-in |
-| `OPENMEET_ADMIN_EMAILS` | People promoted to admin after verified sign-in |
+| `OPENMEET_ADMIN_EMAILS` | Single-workspace admin promotion after verified Microsoft sign-in |
 | `LIVEKIT_URL`, `NEXT_PUBLIC_LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Meeting audio and video |
 | `ROCKETCHAT_URL`, `ROCKETCHAT_ADMIN_USER`, `ROCKETCHAT_ADMIN_PASS` | Messaging service |
 | `LLM_PROVIDER` | `bedrock` (default) or `openai-compatible` |
@@ -289,7 +301,8 @@ Every variable is listed with comments in [`apps/web/.env.production.example`](a
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage |
 | `RECORDING_MODE`, `RECORDING_MAX_MINUTES` | Call recording: `auto` (Egress when `LIVEKIT_EGRESS_ENABLED=true`, otherwise the host's browser), `egress`, `browser` or `off`; default 240 minute cap |
 | `LIVEKIT_EGRESS_ENABLED` | `true` when the LiveKit Egress service runs (`install.sh --with-recording`); off by default |
-| `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_EMAIL_FROM` | Optional invite email |
+| `OPENMEET_EMAIL_FROM`, `RESEND_API_KEY` | Sender and optional Resend service for invitations and email sign-in |
+| `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT`, `OPENMEET_SMTP_TLS` | Mail relay alternative. Port 465 uses implicit TLS. |
 | `AGENTS_SECRET_KEY` | Key that seals agent secrets at rest |
 
 Secrets are server-only. Never put one in a `NEXT_PUBLIC_*` variable.

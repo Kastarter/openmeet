@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   rateLimitResponseHeaders,
   RATE_LIMIT_MESSAGES,
@@ -27,21 +26,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "q is required." }, { headers: PRIVATE_HEADERS, status: 400 });
   }
 
-  const [membership, rateLimit] = await Promise.all([
-    prisma.membership.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: { organizationId: true },
-      where: { userId: user.id },
-    }),
-    consumeRateLimit({
-      ...RATE_LIMIT_POLICIES.globalSearch,
-      headers: request.headers,
-      userId: user.id,
-    }),
-  ]);
-  if (!membership) {
-    return NextResponse.json({ error: "Organization membership is required." }, { headers: PRIVATE_HEADERS, status: 403 });
-  }
+  const rateLimit = await consumeRateLimit({
+    ...RATE_LIMIT_POLICIES.globalSearch,
+    headers: request.headers,
+    userId: user.id,
+  });
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: RATE_LIMIT_MESSAGES.globalSearch },
@@ -52,7 +41,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const groups = await searchGlobal(user, membership.organizationId, query);
+  const groups = await searchGlobal(user, query);
   return NextResponse.json(
     { groups, query },
     { headers: { ...PRIVATE_HEADERS, ...rateLimitResponseHeaders(rateLimit) } },

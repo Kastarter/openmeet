@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { requireCalendarMembership, requireEditableCalendarEvent } from "@/lib/calendar/access";
+import { calendarDetailsWhere, requireCalendarMembership, requireEditableCalendarEvent } from "@/lib/calendar/access";
 import { resolveCalendarAttendees } from "@/lib/calendar/attendees";
 import {
   CalendarError,
@@ -121,13 +121,13 @@ export interface CalendarActor {
   defaultNotesTemplate: string;
   email: string;
   id: string;
-  organizationId?: string;
+  organizationId: string;
 }
 
 interface CalendarViewer {
   email: string;
   id: string;
-  organizationId?: string;
+  organizationId: string;
 }
 
 function overlapsWindow(start: Date, end: Date, window: CalendarWindow) {
@@ -343,7 +343,7 @@ export async function listCalendarEvents(
   viewer: CalendarViewer,
   window: CalendarWindow,
 ): Promise<CalendarFeedEvent[]> {
-  const membership = await requireCalendarMembership(viewer.id);
+  const membership = await requireCalendarMembership(viewer.id, viewer.organizationId);
   const viewerEmail = viewer.email.trim().toLowerCase();
   const [calendarEvents, legacyMeetings] = await Promise.all([
     prisma.calendarEvent.findMany({
@@ -364,21 +364,7 @@ export async function listCalendarEvents(
               },
             ],
           },
-          {
-            OR: [
-              { ownerId: viewer.id },
-              { visibility: "org_busy" },
-              { visibility: "org_details" },
-              { acl: { some: { userId: viewer.id } } },
-              {
-                attendees: {
-                  some: {
-                    OR: [{ userId: viewer.id }, { email: viewerEmail }],
-                  },
-                },
-              },
-            ],
-          },
+          { OR: [{ visibility: "org_busy" }, calendarDetailsWhere(viewer)] },
         ],
         cancelledAt: null,
         organizationId: membership.organizationId,
@@ -394,9 +380,7 @@ export async function listCalendarEvents(
       where: {
         calendarEvent: { is: null },
         cancelledAt: null,
-        organizer: {
-          memberships: { some: { organizationId: membership.organizationId } },
-        },
+        organizationId: membership.organizationId,
         scheduledAt: {
           gte: new Date(window.start.getTime() - DAY_MS),
           lt: window.end,
@@ -412,6 +396,7 @@ export async function listCalendarEvents(
       window,
     ).map((occurrence) =>
       serializeCalendarOccurrence(event, occurrence, {
+        organizationId: viewer.organizationId,
         email: viewerEmail,
         id: viewer.id,
       }),
@@ -420,6 +405,7 @@ export async function listCalendarEvents(
 
   for (const meeting of legacyMeetings) {
     const serialized = serializeLegacyMeeting(meeting, {
+      organizationId: viewer.organizationId,
       email: viewerEmail,
       id: viewer.id,
     });
@@ -463,7 +449,7 @@ async function resolveEventParticipants(
     sharedUserIds.length > 0
       ? transaction.membership.findMany({
           select: { userId: true },
-          where: { organizationId, userId: { in: sharedUserIds } },
+          where: { deactivatedAt: null, organizationId, user: { deactivatedAt: null }, userId: { in: sharedUserIds } },
         })
       : Promise.resolve([]),
   ]);
@@ -530,8 +516,8 @@ export async function createCalendarEvent(
   const result = await prisma.$transaction(async (transaction) => {
     const membership = await requireCalendarMembership(
       actor.id,
-      transaction,
       actor.organizationId,
+      transaction,
     );
     const resolved = await resolveEventParticipants(
       transaction,
@@ -541,6 +527,7 @@ export async function createCalendarEvent(
     );
     const meeting = meetingPreparation
       ? await createMeetingWithInvites(transaction, {
+          organizationId: membership.organizationId,
           agenda: input.agenda,
           durationMinutes: linkedMeetingDurationMinutes(durationMs),
           meetingType: input.meetingType,
@@ -706,7 +693,7 @@ export async function updateCalendarEvent(
   viewerUserId: string,
   eventId: string,
   input: CalendarEventMutationInput,
-  organizationId?: string,
+  organizationId: string,
 ) {
   return prisma.$transaction(async (transaction) => {
     const { event } = await requireEditableCalendarEvent(
@@ -839,6 +826,7 @@ export async function updateCalendarEvent(
       await updateOrganizedMeeting(transaction, {
         actorEmail: event.meeting.organizer.email,
         actorId: viewerUserId,
+        organizationId,
         agenda: event.meeting.agenda,
         durationMinutes: linkedMeetingDurationMinutes(durationMs),
         expectedVersion: input.expectedMeetingVersion,
@@ -966,7 +954,7 @@ export async function deleteCalendarEvent(
     recurrenceInstanceDate: Date | null;
     scope: CalendarMutationScope;
   },
-  organizationId?: string,
+  organizationId: string,
 ) {
   return prisma.$transaction(async (transaction) => {
     const { event } = await requireEditableCalendarEvent(
@@ -1000,7 +988,7 @@ export async function deleteCalendarEvent(
           invites: { select: { email: true } },
           scheduledAt: true,
         },
-        where: { id: event.meeting.id },
+        where: { id: event.meeting.id, organizationId },
       });
 
       if (
@@ -1019,6 +1007,7 @@ export async function deleteCalendarEvent(
           where: {
             cancelledAt: null,
             id: currentMeeting.id,
+            organizationId,
             scheduledAt: { gt: cancelledAt },
             ...(currentVersion === 0
               ? { OR: [{ editVersion: null }, { editVersion: 0 }] }
@@ -1067,8 +1056,8 @@ async function requireCalendarEventRsvpAttendee(
 ) {
   const membership = await requireCalendarMembership(
     viewer.id,
-    transaction,
     viewer.organizationId,
+    transaction,
   );
   const requestedEvent = await transaction.calendarEvent.findFirst({
     select: { id: true, recurrenceParentId: true },

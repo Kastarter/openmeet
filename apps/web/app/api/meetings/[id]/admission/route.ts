@@ -7,7 +7,7 @@ import {
   type MeetingAdmissionStatus,
 } from "@/lib/meeting-admission";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { callScopeWhere, visibleMeetingByIdWhere } from "@/lib/meeting-access";
 import { setMeetingLobbyEnabled } from "@/lib/meeting-lobby";
 import {
   getJoinLifecycleStatus,
@@ -16,6 +16,7 @@ import {
   isPersonalRoomMeeting,
 } from "@/lib/meeting-lifecycle.mjs";
 import { reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 import {
   enforceRateLimit,
@@ -65,10 +66,10 @@ function normalizedMeetingId(value: string) {
 
 function isMeetingHost(
   meeting: MeetingAccess,
-  userId: string,
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
 ) {
-  return (
-    meeting.organizerId === userId ||
+  return !user.guest && (
+    (user.sessionScope === "full" && meeting.organizerId === user.id) ||
     (meeting.meetingType === "webinar" && meeting.invites[0]?.isCoHost === true)
   );
 }
@@ -124,7 +125,7 @@ function meetingLookupWhere(
   slug: string | null,
 ) {
   if (slug && (user.sessionScope !== "invite" || user.invitedMeetingSlug === slug)) {
-    return { id: meetingId, slug };
+    return { id: meetingId, ...callScopeWhere(user, slug) };
   }
 
   return visibleMeetingByIdWhere(user, meetingId);
@@ -135,8 +136,9 @@ async function getVisibleMeeting(
   user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
   slug: string | null = null,
 ) {
-  return prisma.meeting.findFirst({
+  const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       cancelledAt: true,
       createdAt: true,
       durationMinutes: true,
@@ -147,11 +149,12 @@ async function getVisibleMeeting(
         take: 1,
         where: slug
           ? rsvpMeetingInviteWhereForUser(user, { id: meetingId, slug })
-          : { email: user.email },
+          : { email: user.email, status: "invited" },
       },
       lobbyEnabled: true,
       lastActiveAt: true,
       meetingType: true,
+      isPersonalRoom: true,
       organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
@@ -159,6 +162,8 @@ async function getVisibleMeeting(
     },
     where: meetingLookupWhere(meetingId, user, slug),
   });
+  if (!meeting || await needsMeetingPasscode(meeting, user)) return null;
+  return meeting;
 }
 
 function serializeAdmission(
@@ -200,7 +205,7 @@ export async function GET(
     return jsonError("Meeting not found", 404);
   }
 
-  if (isMeetingHost(meeting, user.id)) {
+  if (isMeetingHost(meeting, user)) {
     const requests = await prisma.meetingAdmissionRequest.findMany({
       orderBy: { requestedAt: "asc" },
       select: {
@@ -274,7 +279,7 @@ export async function POST(
     return jsonError("Meeting not found", 404);
   }
 
-  if (isMeetingHost(meeting, user.id)) {
+  if (isMeetingHost(meeting, user)) {
     return jsonError("Hosts do not need admission.", 403);
   }
 
@@ -396,7 +401,7 @@ export async function PATCH(
     return jsonError("Meeting not found", 404);
   }
 
-  if (!isMeetingHost(meeting, user.id)) {
+  if (!isMeetingHost(meeting, user)) {
     return jsonError("Only a meeting host can change the waiting room.", 403);
   }
 

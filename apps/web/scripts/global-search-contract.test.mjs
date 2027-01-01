@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { serverOnlyEmptyPath } from "./server-only-path.mjs";
@@ -197,7 +198,8 @@ test("delegated messaging search runs in parallel and remains a separate group",
     "\n}",
   );
   assert.ok(
-    globalSearchEntry.indexOf("searchMessages(user, organizationId, query)")
+    globalSearchEntry.indexOf("searchMessages(user, query)") >= 0 &&
+    globalSearchEntry.indexOf("searchMessages(user, query)")
       < globalSearchEntry.indexOf("drainSearchProjectionOutboxBestEffort(prisma)"),
   );
   assert.match(globalSearchEntry, /Promise\.all\(\[[\s\S]+?searchDocuments\([\s\S]+?messagesPromise/);
@@ -300,4 +302,42 @@ test("message hits show the names the sidebar shows, never internal room names",
     /async function searchResultRoomLabels[\s\S]*?withPortalDirectMessageNames[\s\S]*?prisma\.meeting\.findMany[\s\S]*?aiConversationForRoom/,
   );
   assert.match(sources.globalSearch, /meta: message\.sender\.name,/);
+});
+
+test("the service worker never stores authenticated files or private responses", async () => {
+  const origin = "https://meet.example.test";
+  const handlers = new Map();
+  const writes = [];
+  const cache = {
+    match: async () => undefined,
+    put: async (request) => writes.push(request.url),
+  };
+  let policy = "public, immutable";
+  runInNewContext(sources.sw, {
+    URL,
+    self: { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn) },
+    caches: { open: async () => cache },
+    fetch: async () => ({
+      type: "basic", status: 200, headers: new Headers({ "cache-control": policy }), clone: () => ({}),
+    }),
+  });
+  function send(path, options) {
+    let result;
+    handlers.get("fetch")({
+      request: new Request(new URL(path, origin), options),
+      respondWith: (response) => { result = response; },
+    });
+    return result;
+  }
+  const bundle = "/_next/static/chunks/runtime.js";
+  for (const path of ["/api/teams", "/api/files/project.png", "/teams/profile.svg", "/notes/title.js",
+    "/_next/image?url=private.jpg", "https://other.example.test" + bundle]) {
+    assert.equal(send(path), undefined);
+  }
+  assert.equal(send(bundle, { headers: { Authorization: "Bearer example" } }), undefined);
+  for (policy of ["private, max-age=60", "no-cache", "public, no-store"]) await send(bundle);
+  assert.deepEqual(writes, []);
+  policy = "public, max-age=86400, immutable";
+  await send(bundle);
+  assert.deepEqual(writes, [origin + bundle]);
 });

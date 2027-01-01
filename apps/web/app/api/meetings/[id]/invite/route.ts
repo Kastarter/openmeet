@@ -87,6 +87,7 @@ export async function POST(
       (transaction) =>
         inviteOrganizationColleagueToLiveMeeting(transaction, {
           actorId: user.id,
+          organizationId: user.organizationId,
           colleagueId,
           meetingId: id,
         }),

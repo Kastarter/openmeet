@@ -1,7 +1,6 @@
-import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { MessagingError } from "@/lib/messaging/errors";
 import {
-  handleMessagingApi,
+  handleScopedMessagingApi,
   integerQuery,
   messagingJson,
   objectInput,
@@ -13,7 +12,6 @@ import {
   sendScopedMeetingRoomMessage,
 } from "@/lib/messaging/meeting-room";
 import { checkMeetingAgentAsk, startMeetingAgentRun } from "@/lib/meeting-agent/service";
-import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -27,17 +25,6 @@ interface RouteContext {
  * own meeting, only while connected to its call; everyone else uses
  * /api/messaging/rooms/[roomId]/messages.
  */
-const scopedDependencies = {
-  enforceRateLimit,
-  getCurrentUser,
-  async requireFullMessagingSession(user: CurrentUser) {
-    if (user.sessionScope !== "invite") {
-      throw new MessagingError("Use the messaging API for this account.", 403, "meeting_scope_required");
-    }
-    return user;
-  },
-};
-
 function meetingIdFrom(raw: string) {
   const id = raw.trim();
   if (!id || id.length > 200) throw new MessagingError("Meeting not found.", 404, "not_found");
@@ -45,20 +32,18 @@ function meetingIdFrom(raw: string) {
 }
 
 export async function GET(request: Request, context: RouteContext) {
-  return handleMessagingApi(
+  return handleScopedMessagingApi(
     async (user) => {
       const meetingId = meetingIdFrom((await context.params).id);
       const count = integerQuery(new URL(request.url).searchParams.get("count"), 50, 1, 100);
       const page = await listScopedMeetingRoomMessages(user, meetingId, count);
       return messagingJson({ data: page, ok: true });
     },
-    {},
-    scopedDependencies as never,
   );
 }
 
 export async function POST(request: Request, context: RouteContext) {
-  return handleMessagingApi(
+  return handleScopedMessagingApi(
     async (user) => {
       const meetingId = meetingIdFrom((await context.params).id);
       const body = objectInput(await readMessagingJson(request));
@@ -75,6 +60,5 @@ export async function POST(request: Request, context: RouteContext) {
       return messagingJson({ data: { agent, message }, ok: true }, { status: 201 });
     },
     { write: true },
-    scopedDependencies as never,
   );
 }

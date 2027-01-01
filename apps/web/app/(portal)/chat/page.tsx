@@ -25,10 +25,10 @@ export default async function ChatPage({
     <MessagingShell
       access={access}
       initialMessageId={firstQueryValue(query.msg)}
-      initialPrompt={firstQueryValue(query.prompt)}
+      composeId={firstQueryValue(query.compose)}
       initialRoomId={firstQueryValue(query.room)}
       isArabic={user.preferredLanguage === "ar"}
-      viewerId={user.id}
+      viewerId={user.teamName ? JSON.stringify([user.id, user.organizationId]) : user.id}
     />
   );
 }

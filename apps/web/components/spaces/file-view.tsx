@@ -171,9 +171,7 @@ function PdfPages({
       top: (picked.box.bottom - box.top) / scale + scroller.scrollTop + 6,
     });
   }, [ref, root]);
-  useEffect(() => {
-    if (!entered && !full) setBubble(null);
-  }, [entered, full]);
+  if (bubble && !entered && !full) setBubble(null);
 
   if (failed) {
     return <FileViewerState description="Download the file to open it." icon={<FileWarning />} title="Preview not available" />;

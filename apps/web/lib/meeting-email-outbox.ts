@@ -1,4 +1,5 @@
 import "server-only";
+import { activeMembership } from "@/lib/workspaces/membership";
 
 import crypto from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
@@ -585,7 +586,10 @@ async function processClaimedMeetingEmailJob(
       return failMeetingEmailJob(claim, "Notification email target is invalid.", true);
     }
 
-    if (notification.emailedAt) {
+    if (notification.emailedAt || !(await activeMembership({
+      id: notification.userId,
+      organizationId: notification.organizationId,
+    }))) {
       return finishMeetingEmailJob(claim, "skipped");
     }
 

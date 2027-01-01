@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { activeMembership } from "@/lib/workspaces/membership";
 
 type MembershipReader = Pick<Prisma.TransactionClient, "membership">;
 
@@ -26,6 +27,7 @@ export async function requireOrgAdmin(
 
   const membership = await database.membership.findUnique({
     select: {
+      deactivatedAt: true,
       id: true,
       organizationId: true,
       role: true,
@@ -40,6 +42,7 @@ export async function requireOrgAdmin(
   if (
     !membership ||
     membership.role !== "admin" ||
+    membership.deactivatedAt ||
     membership.user.deactivatedAt
   ) {
     throw new OrgAdminAuthorizationError();
@@ -50,18 +53,8 @@ export async function requireOrgAdmin(
 
 export const getAdminOrganizationForUser = cache(async function (
   userId: string,
+  organizationId: string,
 ) {
-  if (!userId) return null;
-
-  return prisma.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: {
-      organization: {
-        select: { id: true, name: true, slug: true },
-      },
-      organizationId: true,
-      role: true,
-    },
-    where: { role: "admin", userId },
-  });
+  const membership = await activeMembership({ id: userId, organizationId });
+  return membership?.role === "admin" ? membership : null;
 });

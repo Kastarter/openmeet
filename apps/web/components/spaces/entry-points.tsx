@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, Tooltip, toast } from "@openmeet/ui";
 import { RoomEvent, type Participant } from "livekit-client";
 import { LayoutDashboard, Loader2, Shapes } from "lucide-react";
@@ -132,7 +133,7 @@ export function OpenAttachmentInSpaceButton({
           onClick={async () => {
             setBusy(true);
             try {
-              const response = await fetch(
+              const response = await workspaceFetch(
                 `/api/meetings/${encodeURIComponent(meetingId)}/space/items?slug=${encodeURIComponent(slug)}`,
                 {
                   body: JSON.stringify({ attachmentId }),
@@ -192,7 +193,7 @@ export function OpenChatFileInSpaceButton({ name, url }: { name: string; url: st
       onClick={async () => {
         setBusy(true);
         try {
-          const response = await fetch(`${match[0]}/space`, { method: "POST" });
+          const response = await workspaceFetch(`${match[0]}/space`, { method: "POST" });
           const body = (await response.json().catch(() => ({}))) as { data?: { href: string }; message?: string };
           if (!response.ok || !body.data?.href) throw new Error(body.message ?? "Could not open the Space.");
           router.push(body.data.href);

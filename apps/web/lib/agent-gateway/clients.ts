@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { CurrentUser } from "@/lib/auth";
+import type { WorkspaceUser } from "@/lib/auth";
 import { issueAgentClientId } from "@/lib/agent-gateway/crypto";
 import { AgentGatewayError, agentNotFound } from "@/lib/agent-gateway/errors";
 import { requireAgentEligibleIdentity } from "@/lib/agent-gateway/identity";
@@ -26,18 +26,19 @@ function normalizeClientName(value: unknown) {
 }
 
 export async function createAgentOAuthClient({
-  createdById,
+  owner,
   name,
   redirectUris,
 }: {
-  createdById?: string | null;
+  owner?: Pick<WorkspaceUser, "id" | "organizationId">;
   name: unknown;
   redirectUris: unknown;
 }) {
   return prisma.agentOAuthClient.create({
     data: {
       clientId: issueAgentClientId(),
-      createdById: createdById ?? null,
+      createdById: owner?.id ?? null,
+      organizationId: owner?.organizationId ?? null,
       name: normalizeClientName(name),
       redirectUris: normalizeAgentRedirectUris(redirectUris),
     },
@@ -45,21 +46,21 @@ export async function createAgentOAuthClient({
 }
 
 export async function createManagedAgentOAuthClient(
-  user: CurrentUser,
+  user: WorkspaceUser,
   input: { name: unknown; redirectUris: unknown },
 ) {
   await requireAgentEligibleIdentity(user);
-  return createAgentOAuthClient({ ...input, createdById: user.id });
+  return createAgentOAuthClient({ ...input, owner: user });
 }
 
 export async function revokeManagedAgentOAuthClient(
-  user: CurrentUser,
+  user: WorkspaceUser,
   clientDatabaseId: string,
 ) {
   await requireAgentEligibleIdentity(user);
   const client = await prisma.agentOAuthClient.findFirst({
     select: { id: true },
-    where: { createdById: user.id, id: clientDatabaseId },
+    where: { createdById: user.id, id: clientDatabaseId, organizationId: user.organizationId },
   });
 
   if (!client) {
@@ -94,13 +95,13 @@ export async function revokeManagedAgentOAuthClient(
 }
 
 export async function revokeAgentGrantForUser(
-  user: CurrentUser,
+  user: WorkspaceUser,
   grantId: string,
 ) {
   await requireAgentEligibleIdentity(user);
   const grant = await prisma.agentGrant.findFirst({
     select: { id: true },
-    where: { delegatedUserId: user.id, id: grantId },
+    where: { delegatedUserId: user.id, id: grantId, organizationId: user.organizationId },
   });
 
   if (!grant) {
@@ -121,7 +122,7 @@ export async function revokeAgentGrantForUser(
   ]);
 }
 
-export async function getAgentManagementData(user: CurrentUser) {
+export async function getAgentManagementData(user: WorkspaceUser) {
   const eligibility = await requireAgentEligibleIdentity(user);
   const [clients, grants, audits] = await Promise.all([
     prisma.agentOAuthClient.findMany({
@@ -138,6 +139,7 @@ export async function getAgentManagementData(user: CurrentUser) {
       // it is listed (and revoked) as an authorized app, not as a client.
       where: {
         createdById: user.id,
+        organizationId: user.organizationId,
         NOT: { agent: { is: null }, redirectUris: { isEmpty: true } },
       },
     }),
@@ -153,7 +155,7 @@ export async function getAgentManagementData(user: CurrentUser) {
         },
       },
       orderBy: { grantedAt: "desc" },
-      where: { delegatedUserId: user.id },
+      where: { delegatedUserId: user.id, organizationId: user.organizationId },
     }),
     prisma.agentAuditLog.findMany({
       include: {
@@ -161,7 +163,7 @@ export async function getAgentManagementData(user: CurrentUser) {
       },
       orderBy: { createdAt: "desc" },
       take: 50,
-      where: { delegatedUserId: user.id },
+      where: { delegatedUserId: user.id, organizationId: user.organizationId },
     }),
   ]);
 

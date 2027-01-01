@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -173,7 +174,7 @@ function useAnnotationCollection<T>({
       setStatus("loading");
 
       try {
-        const response = await fetch(url, {
+        const response = await workspaceFetch(url, {
           headers: { Accept: "application/json" },
           signal: controller.signal,
         });
@@ -231,7 +232,7 @@ export function useNoteComments(meetingId: string) {
 
   const create = useCallback(
     async (input: { body: string; transcriptIndex?: number | null }) => {
-      const response = await fetch(url, {
+      const response = await workspaceFetch(url, {
         body: JSON.stringify({
           body: input.body,
           transcriptIndex: input.transcriptIndex ?? null,
@@ -284,7 +285,7 @@ export function useNoteClips(meetingId: string) {
       startSeconds: number;
       transcriptIndex: number | null;
     }) => {
-      const response = await fetch(url, {
+      const response = await workspaceFetch(url, {
         body: JSON.stringify(input),
         headers: {
           Accept: "application/json",

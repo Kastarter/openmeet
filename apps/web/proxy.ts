@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
-import { BETTER_AUTH_COOKIE_PREFIX } from "./lib/identity-config";
+import { BETTER_AUTH_COOKIE_PREFIX, isMultiTenant, isTrustedMutation } from "./lib/identity-config";
 import { isGuestIdentityEmail } from "./lib/guest-identity";
 import { safeRedirectPath } from "./lib/redirects";
 import {
@@ -53,6 +53,22 @@ export async function proxy(request: NextRequest) {
     getSessionCookie(request, { cookiePrefix: BETTER_AUTH_COOKIE_PREFIX }),
   );
 
+  const changesState = !["GET", "HEAD", "OPTIONS"].includes(request.method);
+  if (isApi && changesState && isMultiTenant()) {
+    const authenticates = matchesPath(pathname, ["/api/auth"]);
+    const bearerApi = matchesPath(pathname, ["/api/agent/v1", "/api/agent/oauth", "/api/mcp"]);
+    if (!bearerApi && (authenticates || session || hasBetterAuthCookie) &&
+        !isTrustedMutation(request.headers)) {
+      return NextResponse.json(
+        { error: "untrusted_origin" },
+        { headers: { "Cache-Control": "no-store" }, status: 403 },
+      );
+    }
+    if (authenticates && Number(request.headers.get("content-length")) > 64 * 1024) {
+      return NextResponse.json({ error: "payload_too_large" }, { status: 413 });
+    }
+  }
+
   // Meeting-scoped sessions (link guests and emailed invitees) reach only
   // their meeting. A workspace (Better Auth) session takes precedence, as it
   // does in getCurrentUser; route handlers re-check the scope as well.
@@ -96,6 +112,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // API routes run through the proxy too, for the meeting-scope gate only.
+  // Include API routes for the session scope and browser origin checks.
   matcher: ["/api/:path*", "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };

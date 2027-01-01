@@ -1,6 +1,8 @@
 "use client";
 
+import { WorkspaceContext } from "@/components/connect/team-session";
 import { ConnectLogo } from "@/components/connect/connect-logo";
+import { PresenceEnabled } from "@/components/profile/use-presence";
 import { GlobalSearch } from "@/components/connect/global-search";
 import { SidebarAccountMenu } from "@/components/connect/sidebar-account-menu";
 import { NotificationsBell } from "@/components/connect/notifications-bell";
@@ -18,6 +20,7 @@ import {
   Home,
   MessageSquare,
   Shapes,
+  Users,
   Video,
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -114,6 +117,7 @@ function getPageTitle(pathname: string) {
   if (pathname === "/webinars") return "Webinars";
   if (pathname === "/todos") return "Todos";
   if (pathname.startsWith("/agents")) return "Agents & apps";
+  if (pathname === "/teams") return "Teams";
   if (pathname.startsWith("/admin")) return "Organization admin";
   if (pathname === "/settings/agents") return "Agent settings";
   if (pathname.startsWith("/settings")) return "Settings";
@@ -146,6 +150,7 @@ export function AppLayout({
   bodyClassName,
   children,
   isAdmin,
+  messagingEnabled = true,
   user,
 }: {
   pageTitle?: string;
@@ -156,11 +161,15 @@ export function AppLayout({
   bodyClassName?: string;
   children: ReactNode;
   isAdmin: boolean;
+  messagingEnabled?: boolean;
   user: {
     email: string;
+    id: string;
+    organizationId: string;
     image: string | null;
     name: string;
     personalRoomSlug: string;
+    teamName?: string;
   };
 }) {
   const pathname = usePathname();
@@ -200,6 +209,10 @@ export function AppLayout({
   const resolvedBodyClassName = pageChrome?.bodyClassName ?? bodyClassName;
   const resolvedHeader = pageChrome?.header ?? header;
   const resolvedHeaderActions = pageChrome?.headerActions ?? headerActions;
+  const workspace = useMemo(
+    () => user.teamName ? { accountId: user.id, organizationId: user.organizationId } : null,
+    [user.id, user.organizationId, user.teamName],
+  );
   const pageChromeContextValue = useMemo(
     () => ({ setPageChrome }),
     [setPageChrome],
@@ -209,7 +222,14 @@ export function AppLayout({
     <PageChromeContext.Provider value={pageChromeContextValue}>
       {/* With a page header, phones get the menu button in that header row
           instead of a separate bar above it. */}
-      <AppShell.Root gap={12} mobileBar={!resolvedShowToolbar}>
+      <PresenceEnabled value={messagingEnabled}>
+      <WorkspaceContext.Provider value={workspace}>
+      <AppShell.Root
+        data-openmeet-account={workspace?.accountId}
+        data-openmeet-workspace={workspace?.organizationId}
+        gap={12}
+        mobileBar={!resolvedShowToolbar}
+      >
       <AppShell.Sidebar>
         <SidebarProvider connected>
           <AppSidebar
@@ -245,6 +265,14 @@ export function AppLayout({
             </AppSidebar.Nav>
             <AppSidebar.Footer className="gap-2">
               <AppSidebar.Nav aria-label="Search and activity" className="border-b border-border-subtle pb-2">
+                {user.teamName ? (
+                  <AppSidebar.NavItem
+                    icon={<Users />}
+                    isActive={activePath === "/teams"}
+                    label="Teams"
+                    onClick={() => navigate("/teams")}
+                  />
+                ) : null}
                 <GlobalSearch />
                 <NotificationsBell />
               </AppSidebar.Nav>
@@ -273,6 +301,8 @@ export function AppLayout({
         </AppShellCard>
       </AppShell.Panel>
       </AppShell.Root>
+      </WorkspaceContext.Provider>
+      </PresenceEnabled>
     </PageChromeContext.Provider>
   );
 }

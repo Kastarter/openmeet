@@ -220,7 +220,7 @@ test("MCP and REST expose one audited, permissioned tool executor", async () => 
   assert.match(tools, /agentAuditLog\.update/);
   assert.match(actionItems, /actionItemBelongsToUser/);
   assert.match(actionItems, /canUseActionItemDisplayName/);
-  assert.match(actionItems, /memberships: \{ some: \{ organizationId: user\.organizationId \} \}/);
+  assert.match(actionItems, /memberships: \{ some: \{ deactivatedAt: null, organizationId: user\.organizationId \} \}/);
   assert.match(actionItems, /owner: actionItem\.owner/);
   assert.match(actionItems, /meeting: visibleMeetingWhereForUser\(user\)/);
   assert.match(messaging, /findJoinedRoom/);

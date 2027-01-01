@@ -219,7 +219,10 @@ test("the auth helpers scope guests and handlers re-check", () => {
   const auth = readFileSync(path.join(portalRoot, "lib/auth.ts"), "utf8");
   assert.match(auth, /const isInvite = session\.authMethod === INVITE_SCOPE_SESSION_METHOD \|\| guest;/);
   assert.match(auth, /if \(!email\) \{[\s\S]*?authMethod = INVITE_SCOPE_SESSION_METHOD;/);
-  assert.match(auth, /if \(isGuestIdentityEmail\(normalized\.email\)\) \{\s*return \{ \.\.\.normalized, guest: true, sessionScope: "invite" \};/);
+  assert.match(auth, /if \(isGuestIdentityEmail\(normalized\.email\)\) return null/);
+  assert.match(auth, /const guest = isGuestIdentityEmail\(normalized\.email\)/);
+  assert.match(auth, /const isInvite = session\.authMethod === INVITE_SCOPE_SESSION_METHOD \|\| guest/);
+  assert.match(auth, /guest: true[\s\S]{0,90}organizationId: null[\s\S]{0,90}sessionScope: "invite"/);
   // Guest meeting chat: the room endpoints re-check the guest's own meeting.
   const meetingRoom = readFileSync(path.join(portalRoot, "lib/messaging/meeting-room.ts"), "utf8");
   assert.match(meetingRoom, /meeting\.slug !== user\.invitedMeetingSlug/);

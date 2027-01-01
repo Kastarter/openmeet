@@ -841,7 +841,7 @@ async function runGetAvailability(
   const people = resolveDirectoryPeople(directory, input.people, principal);
   const availability = await getFreeBusy(
     people.map((person) => person.id),
-    { ...window, viewerUserId: principal.userId },
+    { ...window, organizationId: principal.organizationId, viewerUserId: principal.userId },
   );
   const busyByUser = new Map(
     availability.map((entry) => [entry.userId, entry.busy]),
@@ -860,7 +860,7 @@ async function runGetAvailability(
 
 async function runListMeetings(rawInput: unknown, principal: AgentPrincipal) {
   const input = listMeetingsInputSchema.parse(rawInput);
-  const summaries = await getMeetingSummariesForUser(principal.userId);
+  const summaries = await getMeetingSummariesForUser(currentUserFromPrincipal(principal));
   const source =
     input.range === "past"
       ? summaries.pastMeetings
@@ -962,7 +962,7 @@ async function runListNotifications(
     throw new AgentGatewayError("cursor is invalid.", 400, "invalid_arguments");
   }
 
-  return dependencies.listNotificationsForUser(principal.userId, {
+  return dependencies.listNotificationsForUser(currentUserFromPrincipal(principal), {
     cursor,
     limit: input.limit,
   });
@@ -1599,6 +1599,7 @@ async function getBookingConflictCheck(
     {
       end: input.endsAt,
       start: input.startsAt,
+      organizationId: principal.organizationId,
       viewerUserId: principal.userId,
     },
   );

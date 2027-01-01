@@ -164,9 +164,11 @@ export function MeetingCallEmbed({
 }: MeetingCallEmbedProps) {
   const stageTargetCleanupRef = useRef<(() => void) | null>(null);
   const reportedTerminationEventRef = useRef<string | null>(null);
-  const [reportError, setReportError] = useState("");
-  const [reportSubmitted, setReportSubmitted] = useState(false);
-  const [isReporting, setIsReporting] = useState(false);
+  const [report, setReport] = useState<{
+    eventId: string;
+    state: "sending" | "sent" | "failed";
+    error?: string;
+  } | null>(null);
   const {
     awaitingAdmission,
     connectionFailure,
@@ -191,6 +193,10 @@ export function MeetingCallEmbed({
     connectionFailure?.phase === "termination"
       ? connectionFailure.occurredAt
       : null;
+  const currentReport = report?.eventId === unexpectedTerminationEventId ? report : null;
+  const isReporting = currentReport?.state === "sending";
+  const reportSubmitted = currentReport?.state === "sent";
+  const reportError = currentReport?.error;
   const unexpectedTerminationReport = useMemo<MeetingFeedbackSubmission | null>(
     () => {
       if (connectionFailure?.phase !== "termination") {
@@ -254,8 +260,7 @@ export function MeetingCallEmbed({
     }
 
     reportedTerminationEventRef.current = unexpectedTerminationEventId;
-    setReportError("");
-    setIsReporting(true);
+    setReport({ eventId: unexpectedTerminationEventId, state: "sending" });
 
     try {
       const response = await fetch(meetingFeedbackEndpoint(meetingId), {
@@ -278,16 +283,19 @@ export function MeetingCallEmbed({
         );
       }
 
-      setReportSubmitted(true);
+      if (reportedTerminationEventRef.current === unexpectedTerminationEventId) {
+        setReport({ eventId: unexpectedTerminationEventId, state: "sent" });
+      }
     } catch (caught) {
+      if (reportedTerminationEventRef.current !== unexpectedTerminationEventId) return;
       reportedTerminationEventRef.current = null;
-      setReportError(
-        caught instanceof Error
+      setReport({
+        eventId: unexpectedTerminationEventId,
+        state: "failed",
+        error: caught instanceof Error
           ? caught.message
           : "The problem report could not be sent. Please try again.",
-      );
-    } finally {
-      setIsReporting(false);
+      });
     }
   }, [
     isReporting,
@@ -295,12 +303,6 @@ export function MeetingCallEmbed({
     unexpectedTerminationEventId,
     unexpectedTerminationReport,
   ]);
-
-  useEffect(() => {
-    setIsReporting(false);
-    setReportError("");
-    setReportSubmitted(false);
-  }, [unexpectedTerminationEventId]);
 
   useEffect(() => {
     startSession({

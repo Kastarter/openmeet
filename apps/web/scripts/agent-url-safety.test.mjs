@@ -11,7 +11,7 @@ const portalRoot = fileURLToPath(new URL("..", import.meta.url));
 const jiti = createJiti(import.meta.url, {
   alias: { "@": portalRoot, "server-only": serverOnlyEmptyPath },
 });
-const { agentOutboundFetch, describeOutboundError, isPrivateAddress } = await jiti.import(
+const { agentOutboundFetch, assertAgentOutboundUrlAllowed, describeOutboundError, isPrivateAddress } = await jiti.import(
   "../lib/agents/url-safety.ts",
 );
 
@@ -70,4 +70,16 @@ test("private ranges are classified", () => {
     assert.equal(isPrivateAddress(address), true, address);
   }
   assert.equal(isPrivateAddress("93.184.215.14"), false);
+});
+
+test("shared agents always use the public HTTPS policy regardless of development flags", async () => {
+  for (const NODE_ENV of ["development", "production"]) {
+    await withEnv({ AGENTS_ALLOW_PRIVATE_URLS: "1", NODE_ENV, OPENMEET_MULTI_TENANT: "1" }, async () => {
+      await assert.rejects(assertAgentOutboundUrlAllowed(new URL("http://service.example.test")), /https/);
+      await assert.rejects(assertAgentOutboundUrlAllowed("https://127.0.0.1/"), /private network/);
+    });
+  }
+  await withEnv({ AGENTS_ALLOW_PRIVATE_URLS: "1", NODE_ENV: "production", OPENMEET_MULTI_TENANT: "0" }, async () => {
+    assert.equal((await assertAgentOutboundUrlAllowed("http://127.0.0.1/")).protocol, "http:");
+  });
 });

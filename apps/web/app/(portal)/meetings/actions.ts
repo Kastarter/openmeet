@@ -7,7 +7,7 @@ import {
   deleteSearchDocumentBestEffort,
   projectMeetingSearchDocumentBestEffort,
 } from "@/lib/search/projection";
-import { requireCurrentUser } from "@/lib/auth";
+import { requireCurrentUser, requireWorkspaceActionUser } from "@/lib/auth";
 import { isValidIanaTimeZone } from "@/lib/calendar/working-hours";
 import { canCancelMeeting } from "@/lib/meeting-cancellation";
 import { normalizeMeetingAgenda } from "@/lib/meeting-agenda";
@@ -154,7 +154,7 @@ function redirectForRateLimit(error: unknown, source: string): never {
 }
 
 export async function startMeetingNowAction(formData: FormData) {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(formData);
   const personalRoomSlug = readString(formData, "personalRoomSlug");
   const source = readString(formData, "source");
 
@@ -170,6 +170,7 @@ export async function startMeetingNowAction(formData: FormData) {
   try {
     await prisma.$transaction(async (transaction) => {
       await createMeetingWithInvites(transaction, {
+        organizationId: user.organizationId,
         agenda: null,
         durationMinutes: DEFAULT_DURATION_MINUTES,
         notesTemplate,
@@ -190,7 +191,7 @@ export async function startMeetingNowAction(formData: FormData) {
 }
 
 export async function createMeetingAction(formData: FormData) {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(formData);
   const intent = readString(formData, "intent");
   const source = readString(formData, "source");
   const title = readString(formData, "title") || "Instant meeting";
@@ -232,6 +233,7 @@ export async function createMeetingAction(formData: FormData) {
   try {
     const meeting = await prisma.$transaction(async (transaction) => {
       return createMeetingWithInvites(transaction, {
+        organizationId: user.organizationId,
         agenda,
         durationMinutes,
         notesTemplate,
@@ -260,9 +262,6 @@ export async function createMeetingAction(formData: FormData) {
 
 export async function cancelMeetingAction(meetingId: string) {
   const user = await requireCurrentUser();
-  if (user.sessionScope === "invite") {
-    throw new Error("Full portal access is required.");
-  }
 
   const notificationInput = await prisma.$transaction(async (transaction) => {
     await lockMeetingLifecycle(transaction, meetingId);
@@ -275,6 +274,7 @@ export async function cancelMeetingAction(meetingId: string) {
       },
       where: {
         id: meetingId,
+        organizationId: user.organizationId,
         organizerId: user.id,
       },
     });
@@ -292,6 +292,7 @@ export async function cancelMeetingAction(meetingId: string) {
       where: {
         cancelledAt: null,
         id: meeting.id,
+        organizationId: user.organizationId,
         organizerId: user.id,
         scheduledAt: {
           gt: now,
@@ -315,6 +316,7 @@ export async function cancelMeetingAction(meetingId: string) {
       where: {
         cancelledAt: { not: null },
         id: meeting.id,
+        organizationId: user.organizationId,
         organizerId: user.id,
       },
     });
@@ -411,10 +413,6 @@ export async function setMeetingPasscodeAction(input: {
 }) {
   const user = await requireCurrentUser();
 
-  if (user.sessionScope === "invite") {
-    throw new Error("Full portal access is required.");
-  }
-
   const passcodeRequired = input.passcodeRequired === true;
   const normalized = normalizePasscode(input.passcode);
   const passcode = passcodeRequired ? normalized ?? generatePasscode() : normalized;
@@ -426,6 +424,7 @@ export async function setMeetingPasscodeAction(input: {
     },
     where: {
       id: input.meetingId,
+      organizationId: user.organizationId,
       organizerId: user.id,
     },
   });
@@ -440,11 +439,12 @@ export async function setMeetingPasscodeAction(input: {
 }
 
 /**
- * Personal Meeting Room settings live on the User row so every future personal
+ * Personal Meeting Room settings live on each membership so every future personal
  * room session inherits them. Returns the persisted state so the dialog can
  * render a freshly generated passcode without a second round trip.
  */
 export async function updatePersonalRoomSettingsAction(input: {
+  personalRoomSlug: string;
   passcode?: string | null;
   regeneratePasscode?: boolean;
   requirePasscode: boolean;
@@ -452,10 +452,7 @@ export async function updatePersonalRoomSettingsAction(input: {
 }) {
   const user = await requireCurrentUser();
 
-  if (user.sessionScope === "invite") {
-    throw new Error("Full portal access is required.");
-  }
-
+  if (input.personalRoomSlug !== user.personalRoomSlug) redirect("/meetings");
   const requirePasscode = input.requirePasscode === true;
   const waitingRoom = input.waitingRoom === true;
   const requested = input.regeneratePasscode
@@ -463,15 +460,18 @@ export async function updatePersonalRoomSettingsAction(input: {
     : normalizePasscode(input.passcode);
   const passcode = requirePasscode ? requested ?? generatePasscode() : requested;
 
-  await prisma.user.update({
+  await prisma.membership.update({
     data: {
       personalRoomPasscode: passcode,
       personalRoomRequirePasscode: requirePasscode,
       personalRoomWaitingRoom: waitingRoom,
     },
-    where: { id: user.id },
+    where: {
+      organizationId_userId: { organizationId: user.organizationId, userId: user.id },
+      deactivatedAt: null,
+    },
   });
-  await syncPersonalRoomMeetingSettings(user.id, { passcode, requirePasscode, waitingRoom });
+  await syncPersonalRoomMeetingSettings(user.id, user.organizationId, user.personalRoomSlug, { passcode, requirePasscode, waitingRoom });
 
   revalidatePath("/meetings");
   revalidatePath("/settings");

@@ -5,8 +5,8 @@ import dotenv from "dotenv";
 import { createJiti } from "jiti";
 import { Client, type QueryResultRow } from "pg";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const ENV_KEYS = [
@@ -200,9 +200,9 @@ async function createFixture(client: Client): Promise<FailureRecoveryFixture> {
           "scheduledTimeZone",
           "durationMinutes",
           "notesTemplate",
-          "createdAt"
+          "createdAt", "organizationId"
         )
-        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 30, 'general', $6)
+        VALUES ($1, $2, $3, $4, $5, 'Asia/Riyadh', 30, 'general', $6, 'openmeet-default-organization')
       `,
       [
         meetingId,

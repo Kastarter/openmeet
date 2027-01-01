@@ -125,6 +125,7 @@ export function PdfPreview({
     | { document: PdfDocument; status: "ready"; width: number }
   >({ status: "loading" });
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const [availableWidth, setAvailableWidth] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +150,14 @@ export function PdfPreview({
   }, [url]);
 
   const total = state.status === "ready" ? Math.min(state.document.numPages, MAX_PAGES) : 0;
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !total) return;
+    const observer = new ResizeObserver(([entry]) => setAvailableWidth(entry.contentRect.width));
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [total]);
+
   const onPageChangeRef = useRef(onPageChange);
   useEffect(() => {
     onPageChangeRef.current = onPageChange;
@@ -189,7 +198,7 @@ export function PdfPreview({
       />
     );
   }
-  const available = (scrollerRef.current?.clientWidth ?? window.innerWidth) - 32;
+  const available = availableWidth ?? state.width;
   const fit = Math.min(1.5, Math.max(0.3, available / state.width));
   const scale = fit * zoom;
   return (

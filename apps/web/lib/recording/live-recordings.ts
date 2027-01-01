@@ -18,15 +18,19 @@ import {
   type EgressInfo,
 } from "livekit-server-sdk";
 import { Prisma } from "@/generated/prisma/client";
+import type { CurrentUser } from "@/lib/auth";
+import { isMultiTenant } from "@/lib/identity-config";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { getLiveKitConfig, liveKitRoomNameForSlug } from "@/lib/livekit";
 import { enqueueRecordingReadyEmailOutboxJob } from "@/lib/meeting-email-outbox";
 import { prisma } from "@/lib/prisma";
+import { recordingInputOptions } from "@/lib/recording/media-tools.mjs";
 import { egressLayout, maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
 import {
   bucketEgressOutcome,
   egressNeedsBucketCheck,
   egressOutcome,
-  isRecordingStale,
+  RECORDING_STALE_MS,
   normalizeRecordingContentType,
   RECORDING_ASSEMBLY_LEASE_MS,
   RECORDING_CHUNK_MS,
@@ -82,6 +86,10 @@ export class RecordingError extends Error {
   }
 }
 
+// A 4 h capture at the browser encoder's target bitrate is about 3.6 GiB.
+// Cap the total as well as each request on a shared installation.
+export const CLOUD_BROWSER_RECORDING_BYTES = 4 * 1024 ** 3;
+
 const LIVE_WHERE = {
   deletedAt: null,
   endedAt: null,
@@ -89,34 +97,13 @@ const LIVE_WHERE = {
   status: "recording",
 } satisfies Prisma.RecordingWhereInput;
 
-/**
- * The organization a meeting belongs to: its organizer's first membership
- * (the same rule meeting invites use).
- */
-async function meetingOrganization(meetingId: string) {
+/** Recording policy belongs to the meeting, independently of its host's other teams. */
+export async function isRecordingAllowedForMeeting(meetingId: string) {
   const meeting = await prisma.meeting.findUnique({
-    select: {
-      organizer: {
-        select: {
-          memberships: {
-            orderBy: { createdAt: "asc" },
-            select: { organization: { select: { id: true, recordingAllowed: true } } },
-            take: 1,
-          },
-        },
-      },
-    },
+    select: { organization: { select: { recordingAllowed: true } } },
     where: { id: meetingId },
   });
-  return meeting?.organizer.memberships[0]?.organization ?? null;
-}
-
-/**
- * The org admin "Allow recording" switch for this meeting's organization.
- * A meeting with no organization keeps the default: allowed.
- */
-export async function isRecordingAllowedForMeeting(meetingId: string) {
-  return (await meetingOrganization(meetingId))?.recordingAllowed ?? true;
+  return meeting?.organization.recordingAllowed ?? false;
 }
 
 /**
@@ -131,13 +118,11 @@ export async function stopOrganizationRecordings(organizationId: string) {
     take: 200,
     where: {
       ...LIVE_WHERE,
-      meeting: { organizer: { memberships: { some: { organizationId } } } },
+      meeting: { organizationId },
     },
   });
   const stopped: Array<{ finalize: (() => Promise<unknown>) | null; id: string }> = [];
   for (const row of live) {
-    // Only meetings that belong to this organization by the first-membership rule.
-    if ((await meetingOrganization(row.meetingId))?.id !== organizationId) continue;
     const result = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
     if (result) stopped.push({ finalize: result.finalize, id: result.id });
   }
@@ -357,13 +342,15 @@ export async function appendRecordingPart(input: {
   data: Uint8Array;
   recordingId: string;
   sequence: number;
-  userId: string;
+  meetingId: string;
+  user: CurrentUser;
 }) {
   const row = await prisma.recording.findFirst({
     select: {
       endedAt: true,
       objectKey: true,
       partCount: true,
+      partBytes: true,
       startedAt: true,
       status: true,
     },
@@ -371,7 +358,8 @@ export async function appendRecordingPart(input: {
       deletedAt: null,
       id: input.recordingId,
       source: "browser",
-      startedById: input.userId,
+      meeting: participantMeetingByIdWhere(input.user, input.meetingId),
+      startedById: input.user.id,
     },
   });
 
@@ -387,36 +375,52 @@ export async function appendRecordingPart(input: {
     });
   }
 
+  if (input.sequence < row.partCount) {
+    return { duplicate: true, partCount: row.partCount };
+  }
+  const byteLimit = isMultiTenant() ? CLOUD_BROWSER_RECORDING_BYTES : Number.POSITIVE_INFINITY;
+  const remaining = byteLimit - Number(row.partBytes);
+  if (input.data.byteLength > remaining) {
+    throw new RecordingError("limit_reached", 413, "The recording reached its maximum size.");
+  }
   const limit = maxRecordingSeconds();
   if (recordingLimitReached({ maxSeconds: limit + 30, startedAt: row.startedAt })) {
     throw new RecordingError("limit_reached", 413, "The recording reached its maximum length.");
   }
 
-  await putRecordingPartObject({
+  const stored = await putRecordingPartObject({
     data: input.data,
     objectKey: recordingPartKey(row.objectKey, input.sequence),
   });
-
-  if (input.sequence < row.partCount) {
-    return { duplicate: true, partCount: row.partCount };
+  if (stored > remaining) {
+    throw new RecordingError("limit_reached", 413, "The recording reached its maximum size.");
   }
 
   const updated = await prisma.recording.updateMany({
     data: {
       lastPartAt: new Date(),
-      partBytes: { increment: input.data.byteLength },
+      partBytes: { increment: stored },
       partCount: { increment: 1 },
     },
-    where: { endedAt: null, id: input.recordingId, partCount: input.sequence, status: "recording" },
+    where: {
+      deletedAt: null, endedAt: null, id: input.recordingId,
+      meeting: participantMeetingByIdWhere(input.user, input.meetingId),
+      partCount: input.sequence, startedById: input.user.id, status: "recording",
+    },
   });
 
   if (updated.count !== 1) {
+    const current = await prisma.recording.findUnique({
+      select: { partCount: true },
+      where: { id: input.recordingId, deletedAt: null, meeting: participantMeetingByIdWhere(input.user, input.meetingId) },
+    });
+    if (current && current.partCount > input.sequence) return { duplicate: true, partCount: current.partCount };
     throw new RecordingError("not_recording", 409, "This recording has already stopped.");
   }
 
   return {
     duplicate: false,
-    limitReached: recordingLimitReached({ maxSeconds: limit, startedAt: row.startedAt }),
+    limitReached: stored === remaining || recordingLimitReached({ maxSeconds: limit, startedAt: row.startedAt }),
     partCount: input.sequence + 1,
   };
 }
@@ -472,7 +476,7 @@ export async function stopMeetingRecording(input: {
     source: row.source as "browser" | "egress",
     finalize:
       row.source === "browser"
-        ? () => finalizeBrowserRecording(row.id, { reportedDurationSeconds: input.reportedDurationSeconds })
+        ? () => finalizeBrowserRecording(row.id, { claim: endedAt, reportedDurationSeconds: input.reportedDurationSeconds })
         : null,
   };
 }
@@ -485,11 +489,15 @@ const assembling = (() => {
 
 function run(command: string, args: string[]) {
   return new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(/* turbopackIgnore: true */ command, args, {
+      killSignal: "SIGKILL",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10 * 60_000,
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
+      stdout = (stdout + chunk.toString()).slice(-2000);
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-2000);
@@ -521,7 +529,7 @@ function ffprobePath() {
  */
 async function remux(input: string, output: string, extension: string) {
   try {
-    const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-map", "0", "-c", "copy"];
+    const args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", ...recordingInputOptions, "-i", input, "-map", "0", "-c", "copy"];
     if (extension === "mp4") args.push("-movflags", "+faststart");
     const result = await run(ffmpegPath(), [...args, output]);
     return result.code === 0;
@@ -535,6 +543,7 @@ async function probeDuration(file: string) {
     const result = await run(ffprobePath(), [
       "-v",
       "error",
+      ...recordingInputOptions,
       "-show_entries",
       "format=duration",
       "-of",
@@ -573,7 +582,7 @@ async function writeChunksInOrder(keys: string[], out: NodeJS.WritableStream, ah
 /** Joins a browser recording's chunks into its final object and marks it ready. */
 export async function finalizeBrowserRecording(
   recordingId: string,
-  options: { reportedDurationSeconds?: number | null } = {},
+  options: { claim: Date; reportedDurationSeconds?: number | null },
 ) {
   if (assembling.has(recordingId)) return;
   assembling.add(recordingId);
@@ -597,7 +606,13 @@ export async function finalizeBrowserRecording(
     // Lease: `endedAt` is refreshed when assembly starts. A crashed process
     // leaves the row "ingesting"; the sweeper claims it again after
     // RECORDING_ASSEMBLY_LEASE_MS. Durations use the chunk times, not this.
-    await prisma.recording.update({ data: { endedAt: new Date() }, where: { id: recordingId } });
+    // Compare the exact state observed by stop, retry or the sweeper. A
+    // second worker must not assemble (or delete) another replica's parts.
+    const lease = await prisma.recording.updateMany({
+      data: { endedAt: new Date(Math.max(Date.now(), options.claim.getTime() + 1)) },
+      where: { deletedAt: null, endedAt: options.claim, failedAt: null, id: recordingId, status: "ingesting" },
+    });
+    if (lease.count !== 1) return;
 
     if (row.partCount === 0) {
       await markFailed(recordingId, "No video reached the server before the recording stopped.");
@@ -609,8 +624,9 @@ export async function finalizeBrowserRecording(
       extension: "webm" as const,
     };
     workDir = await mkdtemp(path.join(os.tmpdir(), "openmeet-recording-"));
-    const raw = path.join(workDir, `raw.${type.extension}`);
-    const fixed = path.join(workDir, `recording.${type.extension}`);
+    // These files are created at runtime in an OS temporary directory.
+    const raw = path.join(/* turbopackIgnore: true */ workDir, `raw.${type.extension}`);
+    const fixed = path.join(/* turbopackIgnore: true */ workDir, `remux.${type.extension}`);
 
     const out = createWriteStream(raw);
     try {
@@ -778,27 +794,31 @@ export async function applyEgressInfo(
  */
 export async function sweepLiveRecordings(now = Date.now()) {
   const maxSeconds = maxRecordingSeconds();
+  const stale = new Date(now - RECORDING_STALE_MS);
   const live = await prisma.recording.findMany({
-    select: { egressId: true, id: true, lastPartAt: true, meetingId: true, source: true, startedAt: true },
+    orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+    select: { id: true, meetingId: true },
     take: 50,
-    where: LIVE_WHERE,
+    // Filter before limiting so busy teams cannot starve captures in other
+    // teams. Include a start that raced an admin turning recording off.
+    where: {
+      ...LIVE_WHERE,
+      OR: [
+        { startedAt: { lte: new Date(now - (maxSeconds + 30) * 1000) } },
+        { source: "browser", lastPartAt: { lte: stale } },
+        { source: "browser", lastPartAt: null, startedAt: { lte: stale } },
+        { meeting: { organization: { recordingAllowed: false } } },
+      ],
+    },
   });
 
   for (const row of live) {
-    const overLimit = recordingLimitReached({ maxSeconds: maxSeconds + 30, now, startedAt: row.startedAt });
-    const stale =
-      row.source === "browser" &&
-      isRecordingStale({ lastPartAt: row.lastPartAt, now, startedAt: row.startedAt });
-    // A start that raced an admin turning recording off.
-    const disallowed = !overLimit && !stale && !(await isRecordingAllowedForMeeting(row.meetingId));
-    if (overLimit || stale || disallowed) {
-      const stopped = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
-      await stopped?.finalize?.();
-    }
+    const stopped = await stopMeetingRecording({ meetingId: row.meetingId, recordingId: row.id });
+    await stopped?.finalize?.();
   }
 
   const orphaned = await prisma.recording.findMany({
-    select: { id: true },
+    select: { endedAt: true, id: true },
     take: 10,
     where: {
       deletedAt: null,
@@ -808,7 +828,9 @@ export async function sweepLiveRecordings(now = Date.now()) {
       status: "ingesting",
     },
   });
-  for (const row of orphaned) await finalizeBrowserRecording(row.id);
+  for (const row of orphaned) {
+    if (row.endedAt) await finalizeBrowserRecording(row.id, { claim: row.endedAt });
+  }
 
   const config = getLiveKitConfig();
   if (!config) return;

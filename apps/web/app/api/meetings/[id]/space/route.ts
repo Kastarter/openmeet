@@ -1,7 +1,7 @@
-import { openSpaceRequest, spaceJson } from "@/lib/spaces/http";
+import { openSpaceRequest, spaceConnectionToken, spaceError, spaceJson } from "@/lib/spaces/http";
 import { listSpaceItems } from "@/lib/spaces/service";
 import { presenceColor, spaceDocName } from "@/lib/spaces/shared";
-import { collabPublicUrl, mintCollabToken } from "@/lib/spaces/token";
+import { collabPublicUrl } from "@/lib/spaces/token";
 
 export const runtime = "nodejs";
 
@@ -18,15 +18,9 @@ export async function GET(request: Request, { params }: RouteContext) {
   const color = presenceColor(context.user.id);
   const [items, token] = await Promise.all([
     listSpaceItems(context.spaceId),
-    mintCollabToken({
-      color,
-      meetingId: context.meeting.id,
-      name: context.user.name,
-      role: context.role,
-      spaceId: context.spaceId,
-      userId: context.user.id,
-    }),
+    spaceConnectionToken(context),
   ]);
+  if (!token) return spaceError("Sign in again to open this Space.", 401);
 
   return spaceJson({
     collab: { docName: spaceDocName(context.spaceId), token, url: collabPublicUrl(request.url) },

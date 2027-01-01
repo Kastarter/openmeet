@@ -1,3 +1,4 @@
+import { otherTeamPrompt } from "@/app/join/other-team";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -50,6 +51,8 @@ export default async function JoinByShortLinkPage({
   const meeting = await resolveJoinMeeting({ inviteToken, reference, user });
 
   if (!meeting) {
+    const prompt = await otherTeamPrompt(user, reference, inviteToken);
+    if (prompt) return prompt;
     return (
       <JoinShell>
         <JoinMeetingNotFoundCard />

@@ -164,6 +164,7 @@ function build(state: EditorState, options: SuggestionMarksOptions) {
 }
 
 export const SuggestionMarks = Extension.create<SuggestionMarksOptions>({
+  name: "spaceSuggestionMarks",
   addOptions() {
     return { canReview: () => false, getBusy: () => new Set(), getSuggestions: () => [] };
   },

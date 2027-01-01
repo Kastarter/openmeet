@@ -5,34 +5,47 @@ import type { ApiClient } from "../api";
 import { serverUrl } from "../urls";
 import { proxyFileId } from "./message-content";
 
-/**
- * Opening chat files: downloads through the portal's authenticated proxy
- * into the cache (once per file id), then hands them to Quick Look / the
- * Android viewer, or the share sheet.
- */
+// A file id or name does not grant access. Reauthorize every preview and
+// keep the destination local to one download, even across server changes.
+let nextDownload = 0;
 
 function safeName(name: string) {
-  return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 120) || "file";
+  return name.replace(/[\\/:%*?"<>|#\u0000-\u001f]/g, "_").trim().slice(0, 120).replace(/^\.+/, "") || "file";
 }
 
-export async function downloadChatFile(api: ApiClient, url: string, name: string, onProgress?: (fraction: number) => void): Promise<File> {
-  const id = proxyFileId(url);
-  const absolute = id ? serverUrl(api.baseUrl, url) : null;
-  // The session cookie goes only to the server's own file proxy.
-  if (!id || !absolute) throw new Error("That file link isn't on this server.");
-  const folder = new Directory(Paths.cache, "chat-files", safeName(id));
+export function clearChatDownloads() {
+  try {
+    const folder = new Directory(Paths.cache, "chat-files");
+    if (folder.exists) folder.delete();
+  } catch {
+    // OS cache cleanup may have removed a file already. Never re-open an
+    // earlier path, including if cleanup was interrupted.
+  }
+}
+
+export async function downloadChatFile(api: Pick<ApiClient, "authHeaders" | "baseUrl">, url: string, name: string, onProgress?: (fraction: number) => void): Promise<File> {
+  const absolute = proxyFileId(url) ? serverUrl(api.baseUrl, url) : null;
+  if (!absolute) throw new Error("That file link isn't on this server.");
+  const headers = await api.authHeaders();
+  if (!headers.cookie) throw new Error("Sign in again to open this file.");
+  const folder = new Directory(Paths.cache, "chat-files", `${Date.now()}-${++nextDownload}`);
+  folder.create({ intermediates: true });
   const target = new File(folder, safeName(name));
-  if (target.exists && target.size > 0) return target;
-  if (!folder.exists) folder.create({ idempotent: true, intermediates: true });
-  return File.downloadFileAsync(absolute, target, {
-    headers: await api.authHeaders(),
-    idempotent: true,
-    onProgress: onProgress
-      ? ({ bytesWritten, totalBytes }) => {
-          if (totalBytes > 0) onProgress(bytesWritten / totalBytes);
-        }
-      : undefined,
-  });
+  try {
+    const file = await File.downloadFileAsync(absolute, target, {
+      headers,
+      onProgress: onProgress
+        ? ({ bytesWritten, totalBytes }) => {
+            if (totalBytes > 0) onProgress(bytesWritten / totalBytes);
+          }
+        : undefined,
+    });
+    if (!(await api.authHeaders()).cookie) throw new Error("Your session changed. Open the file again.");
+    return file;
+  } catch (error) {
+    if (folder.exists) folder.delete();
+    throw error;
+  }
 }
 
 /** Quick Look on iOS, an installed viewer on Android; falls back to the share sheet. */

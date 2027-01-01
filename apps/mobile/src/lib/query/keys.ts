@@ -5,6 +5,7 @@
  * when the server changes, so keys never carry the server or the user.
  */
 export const queryKeys = {
+  teams: { all: ["teams"] as const },
   ai: {
     all: ["ai"] as const,
     conversations: () => ["ai", "conversations"] as const,

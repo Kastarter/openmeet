@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, Dialog, Input, toast } from "@openmeet/ui";
 import { Check, Hash, Lock, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -9,7 +10,7 @@ import type { MessagingRoomDto } from "@/lib/messaging/contracts";
 
 interface AddToConversationDialogProps {
   agent: { id: string; installs: Array<{ roomId: string }>; name: string };
-  onInstalled?: (agent: AgentDetailDto) => void;
+  onInstalled: (agent: AgentDetailDto) => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
 }
@@ -19,13 +20,12 @@ export function AddToConversationDialog({ agent, onInstalled, onOpenChange, open
   const [rooms, setRooms] = useState<MessagingRoomDto[] | null>(null);
   const [query, setQuery] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [installed, setInstalled] = useState<Set<string>>(new Set());
+  const installed = new Set(agent.installs.map((install) => install.roomId));
 
   useEffect(() => {
     if (!open) return;
-    setInstalled(new Set(agent.installs.map((install) => install.roomId)));
     let cancelled = false;
-    void fetch("/api/messaging/rooms")
+    void workspaceFetch("/api/messaging/rooms")
       .then((response) => response.json())
       .then((payload: { data?: { rooms: MessagingRoomDto[] } }) => {
         if (!cancelled) setRooms(payload.data?.rooms ?? []);
@@ -34,7 +34,7 @@ export function AddToConversationDialog({ agent, onInstalled, onOpenChange, open
     return () => {
       cancelled = true;
     };
-  }, [agent.installs, open]);
+  }, [agent.id, open]);
 
   const candidates = useMemo(
     () =>
@@ -48,8 +48,7 @@ export function AddToConversationDialog({ agent, onInstalled, onOpenChange, open
     setPendingId(room.id);
     try {
       const result = await agentsApi.install(agent.id, room.id);
-      setInstalled((current) => new Set(current).add(room.id));
-      onInstalled?.(result.agent);
+      onInstalled(result.agent);
       toast.success(`${agent.name} added to ${room.kind === "channel" ? "#" : ""}${room.displayName}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add the agent.");

@@ -1,6 +1,8 @@
+import { callScopeWhere } from "@/lib/meeting-access";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { MEETING_EXPIRY_GRACE_MINUTES } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -61,13 +63,16 @@ export async function GET(
   // access to notes, transcripts, recordings, or any meeting mutation.
   const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
+      id: true,
+      organizerId: true,
       callGeneration: true,
       endedAt: true,
     },
-    where: { id, slug },
+    where: { id, ...callScopeWhere(user, slug) },
   });
 
-  if (!meeting) {
+  if (!meeting || await needsMeetingPasscode(meeting, user)) {
     return NextResponse.json(
       { error: "Meeting not found" },
       { headers: NO_STORE_HEADERS, status: 404 },
@@ -114,6 +119,16 @@ export async function POST(
   }
 
   const { id } = await params;
+  const gate = await prisma.meeting.findFirst({
+    select: { ...meetingPasscodeSelect, id: true, organizerId: true },
+    where: { id, ...callScopeWhere(user, slug) },
+  });
+  if (!gate || await needsMeetingPasscode(gate, user)) {
+    return NextResponse.json(
+      { error: "Meeting not found" },
+      { headers: NO_STORE_HEADERS, status: 404 },
+    );
+  }
   const now = new Date();
   // A rendered room sends a bounded heartbeat so planned expiry cannot close a
   // genuinely active call. One atomic predicate evaluates the prior lifecycle
@@ -124,6 +139,7 @@ export async function POST(
     SET "lastActiveAt" = ${now}
     WHERE meeting."id" = ${id}
       AND meeting."slug" = ${slug}
+      AND (${user.sessionScope === "invite"} OR meeting."organizationId" = ${user.organizationId})
       AND meeting."cancelledAt" IS NULL
       AND meeting."endedAt" IS NULL
       AND ${now} <= GREATEST(
@@ -141,7 +157,7 @@ export async function POST(
   if (heartbeatCount === 0) {
     const meeting = await prisma.meeting.findFirst({
       select: { endedAt: true },
-      where: { id, slug },
+      where: { id, ...callScopeWhere(user, slug) },
     });
 
     if (!meeting) {

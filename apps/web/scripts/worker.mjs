@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { databasePoolOptions } from "../lib/postgres-schema.mjs";
+import { assertDatabaseMode } from "../lib/workspaces/database-mode.mjs";
 import {
   CreateBucketCommand,
   HeadBucketCommand,
@@ -10,14 +12,11 @@ import {
 import dotenv from "dotenv";
 import pg from "pg";
 import { io } from "socket.io-client";
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   copyFile,
   open,
-  mkdir,
-  mkdtemp,
   readFile,
   readdir,
   rm,
@@ -27,35 +26,31 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
-import { resolveJibriFfmpegImage } from "../lib/ai/ffmpeg-image.mjs";
+import { associateRecordingFiles } from "../lib/recording/association.mjs";
+import { extractRecordingAudio } from "../lib/recording/media-tools.mjs";
 import {
-  associateRecordingFile,
   buildInternalJobRequest,
   buildInternalPortalUrl,
   createRecordingTranscriptPart,
   groupAssociatedRecordings,
   mergeRecordingTranscripts,
-  parseJibriMetadata,
-  rejectCrossMeetingSessions,
   representedRecordingObjectKeys,
   runWorkerJobRunners,
   runWorkerPollTasks,
 } from "./worker-integrity.mjs";
 
-const execFileAsync = promisify(execFile);
 const { Pool } = pg;
 const portalDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MP4_BOX_SCAN_BYTES = 1024 * 1024;
 
 for (const envFile of [
   ".env.production.local",
-  ".env.production",
   ".env.local",
+  ".env.production",
   ".env",
 ]) {
-  dotenv.config({ path: path.join(portalDir, envFile), override: false });
+  dotenv.config({ path: path.join(portalDir, envFile), override: false, quiet: true });
 }
 
 function readEnv(...keys) {
@@ -395,55 +390,6 @@ async function cleanupLocalRecordings(files, recordingsDir) {
   }
 
   return deleted;
-}
-
-async function extractAudio(filePath, recordingId) {
-  const workRoot = readEnv("AI_WORK_DIR") ?? path.join(portalDir, ".next", "cache", "openmeet-worker");
-  const image = resolveJibriFfmpegImage();
-
-  await mkdir(workRoot, { recursive: true });
-
-  const workDir = await mkdtemp(path.join(workRoot, `${recordingId}-`));
-  const inputPath = path.join(workDir, "recording.mp4");
-  const wavPath = path.join(workDir, "audio.wav");
-
-  await copyFile(filePath, inputPath);
-
-  await execFileAsync(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "-v",
-      `${workDir}:/work`,
-      "--entrypoint",
-      "ffmpeg",
-      image,
-      "-y",
-      "-i",
-      "/work/recording.mp4",
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "16000",
-      "-sample_fmt",
-      "s16",
-      "/work/audio.wav",
-    ],
-    {
-      maxBuffer: 10 * 1024 * 1024,
-      timeout: numberEnv("AI_FFMPEG_TIMEOUT_MS", 20 * 60 * 1000),
-    },
-  );
-
-  const wavStat = await stat(wavPath);
-
-  if (wavStat.size <= 0) {
-    throw new Error(`ffmpeg produced an empty WAV for ${filePath}.`);
-  }
-
-  return { wavPath, workDir };
 }
 
 function normalizeSocketUrl(endpoint) {
@@ -934,10 +880,10 @@ async function processRecordingBatch(pool, batch, recordingsDir) {
     const emptyTranscriptFiles = [];
 
     for (const prepared of pendingFiles) {
-      const extracted = await extractAudio(
-        prepared.file.absolutePath,
-        prepared.recording.id,
-      );
+      const extracted = await extractRecordingAudio({
+        workRoot: readEnv("AI_WORK_DIR") ?? path.join(portalDir, ".next", "cache", "openmeet-worker"),
+        writeInput: (inputPath) => copyFile(prepared.file.absolutePath, inputPath),
+      });
       workDirs.push(extracted.workDir);
 
       let transcription;
@@ -1001,52 +947,6 @@ async function processRecordingBatch(pool, batch, recordingsDir) {
     preparedFiles.map((prepared) => prepared.file),
     recordingsDir,
   );
-}
-
-async function associateRecordingFiles(files, meetings) {
-  const metadataCache = new Map();
-  const associations = [];
-  const rejected = [];
-
-  for (const file of files) {
-    const metadataPath = path.join(path.dirname(file.absolutePath), "metadata.json");
-
-    try {
-      let metadataPromise = metadataCache.get(metadataPath);
-
-      if (!metadataPromise) {
-        metadataPromise = readFile(metadataPath, "utf8").then((contents) =>
-          parseJibriMetadata(JSON.parse(contents), metadataPath),
-        );
-        metadataCache.set(metadataPath, metadataPromise);
-      }
-
-      const metadata = await metadataPromise;
-      associations.push(associateRecordingFile(file, metadata, meetings));
-    } catch (error) {
-      rejected.push({
-        file: file.relativePath,
-        reason:
-          error instanceof Error
-            ? error.message
-            : "Recording metadata could not be resolved.",
-      });
-    }
-  }
-
-  const partitioned = rejectCrossMeetingSessions(associations);
-
-  rejected.push(
-    ...partitioned.rejected.map(({ association, reason }) => ({
-      file: association.file.relativePath,
-      reason,
-    })),
-  );
-
-  return {
-    associations: partitioned.accepted,
-    rejected,
-  };
 }
 
 async function scanOnce(pool) {
@@ -1114,9 +1014,7 @@ async function scanOnce(pool) {
 }
 
 async function main() {
-  const pool = new Pool({
-    connectionString: requiredEnv("DATABASE_URL"),
-  });
+  const pool = new Pool(databasePoolOptions(requiredEnv("DATABASE_URL")));
   const once = process.argv.includes("--once");
   const intervalMs = numberEnv("WORKER_POLL_INTERVAL_MS", 15_000);
   const emailIntervalMs = numberEnv(
@@ -1165,6 +1063,8 @@ async function main() {
   });
 
   try {
+    const { rows } = await pool.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1');
+    assertDatabaseMode(rows[0]?.activatedAt);
     await Promise.all([
       pollUntilStopped(runRecordingAndAiPoll, intervalMs),
       pollUntilStopped(runEmailPoll, emailIntervalMs),

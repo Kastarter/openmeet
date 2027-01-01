@@ -153,6 +153,15 @@ export default function YouScreen() {
       </ListSection>
 
       <ListSection style={styles.section} title="Workspace">
+        {user?.workspaceId ? (
+          <ListRow
+            chevron
+            leading={<ListRowIcon tint="indigo" icon={{ android: "groups", ios: "person.3.fill" }} />}
+            onPress={() => router.push("/teams")}
+            testID="open-teams"
+            title="Teams"
+          />
+        ) : null}
         <ListRow
           chevron
           leading={<ListRowIcon tint="purple" icon={{ android: "auto_awesome", ios: "sparkles" }} />}

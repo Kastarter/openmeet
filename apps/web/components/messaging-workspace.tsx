@@ -1,5 +1,8 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+import { takeComposeIntent } from "@/lib/messaging/compose-intent";
+import { apiJson, type ApiEnvelope, MessagingRequestError } from "@/components/messaging/request";
 import { ChatSpaceScope } from "@/components/spaces/entry-points";
 import { ForwardMessageDialog } from "@/components/messaging/forward-message-dialog";
 import {
@@ -97,6 +100,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -445,22 +449,12 @@ interface MessagingWorkspaceProps {
     reason: "configuration_missing" | "full_session_required" | "identity_required" | "membership_required" | null;
   };
   initialMessageId: string | null;
-  /**
-   * Text to seed the composer with, carried from Home's OpenMeet AI prompt bar
-   * alongside the `room` it just created.
-   */
-  initialPrompt?: string | null;
+  /** Opaque, single-use reference to a prompt created in this browser tab. */
+  composeId?: string | null;
   initialRoomId: string | null;
   isArabic: boolean;
   /** Signed-in user; keys the in-memory cache that makes coming back to Chat instant. */
   viewerId: string;
-}
-
-interface ApiEnvelope<T> {
-  data?: T;
-  error?: string;
-  message?: string;
-  ok: boolean;
 }
 
 interface EditingMessageState {
@@ -1111,24 +1105,6 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "The messaging request failed.";
 }
 
-async function apiJson<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      ...(init.body ? {"Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
-  });
-  const payload = (await response.json()) as ApiEnvelope<T>;
-  if (!response.ok || !payload.ok || payload.data === undefined) {
-    throw new Error(payload.message ?? "The messaging request failed.");
-  }
-  return payload.data;
-}
-
 function uploadMessagingFileRequest(
   path: string,
   body: FormData,
@@ -1462,7 +1438,7 @@ function isScrolledToBottom(scroller: HTMLElement) {
 export function MessagingWorkspace({
   access,
   initialMessageId,
-  initialPrompt,
+  composeId,
   initialRoomId,
   isArabic,
   viewerId,
@@ -1512,7 +1488,7 @@ export function MessagingWorkspace({
   }, [rooms]);
   const [conversationLists, setConversationLists] = useState<
     MessagingConversationListDto[]
-  >(() => cache.lists?.lists ?? []);
+  >([]);
   const [selectedConversationListId, setSelectedConversationListId] = useState<
     string | null
   >(null);
@@ -1531,7 +1507,7 @@ export function MessagingWorkspace({
   const [conversationActionPending, setConversationActionPending] = useState<"clear" | "remove" | null
   >(null);
   const [self, setSelf] = useState<MessagingRoomListDto["self"] | null>(null);
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(initialRoomId);
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessagingMessageDto[]>([]);
   const [messagePage, setMessagePage] = useState<MessagingMessagePageDto | null>(null);
   const [messagesRequest, setMessagesRequest] = useState(0);
@@ -1551,7 +1527,7 @@ export function MessagingWorkspace({
   );
   const [pendingJumpMessageId, setPendingJumpMessageId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
-  const [roomsLoading, setRoomsLoading] = useState(access.available && !cache.rooms);
+  const [roomsLoading, setRoomsLoading] = useState(access.available);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [sending, setSending] = useState(false);
   const [aiChatPending, setAiChatPending] = useState(false);
@@ -1586,7 +1562,7 @@ export function MessagingWorkspace({
   // Seeded in the state initialiser rather than an effect: `set-state-in-effect`
   // is an error in this repo, and seeding on mount also means a later manual
   // edit is never clobbered by a re-run.
-  const [composerText, setComposerText] = useState(initialPrompt ?? "");
+  const [composerText, setComposerText] = useState("");
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [composerMention, setComposerMention] =
     useState<ComposerMentionState | null>(null);
@@ -1693,8 +1669,7 @@ export function MessagingWorkspace({
   );
   const [aiThreadsOpen, setAiThreadsOpen] = useState(false);
   const [newMarker, setNewMarker] = useState<{ count: number; roomId: string } | null>(null);
-  // Bumped by "Summarize chat" in the conversation menu.
-  const [summarizeRequest, setSummarizeRequest] = useState(0);
+  const summaryRef = useRef<(() => void) | null>(null);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [membersVersion, setMembersVersion] = useState(0);
@@ -1706,13 +1681,10 @@ export function MessagingWorkspace({
   const ui = isArabic ? UI_AR : UI_EN;
   const sidebarCopy = isArabic ? CHAT_SIDEBAR_COPY_AR : CHAT_SIDEBAR_COPY_EN;
   const timelineScrollRef = useRef<HTMLDivElement>(null);
-  const autoSentPromptRef = useRef(false);
+  const queuedPromptRef = useRef<string | null>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
   const restoredRoomRef = useRef<string | null>(null);
   const pendingScrollRef = useRef<{ atBottom: boolean; top: number } | null>(null);
-  const draftRoomRef = useRef<string | null>(null);
-  const incomingDraftRef = useRef<string | null>(null);
-  const composerTextRef = useRef(initialPrompt ?? "");
   const composerRef = useRef<ComposerInputHandle>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const messageNodesRef = useRef(new Map<string, HTMLElement>());
@@ -1721,7 +1693,7 @@ export function MessagingWorkspace({
   const pendingPinIdsRef = useRef(new Set<string>());
   const pendingStarIdsRef = useRef(new Set<string>());
   const readReceiptTimerRef = useRef<number | null>(null);
-  const selectedRoomIdRef = useRef<string | null>(initialRoomId);
+  const selectedRoomIdRef = useRef<string | null>(null);
   const messageTargetRef = useRef(messageTarget);
   const mentionRequestRef = useRef(0);
   const chosenMentionsRef = useRef(new Map<string, string>());
@@ -2314,6 +2286,32 @@ export function MessagingWorkspace({
     [messages],
   );
 
+  // Commit room, snapshot and draft in the same update. The room has to be
+  // present in the current user's server-provided room list before restoring it.
+  const restoreRoom = useCallback((roomId: string | null, compose?: string | null) => {
+    const snapshot = roomId && messageTargetRef.current?.roomId !== roomId
+      ? cache.roomSnapshot(roomId)
+      : null;
+    restoredRoomRef.current = snapshot ? roomId : null;
+    pendingScrollRef.current = snapshot && roomId ? cache.scroll.get(roomId) ?? null : null;
+    shouldScrollRef.current = Boolean(snapshot);
+    setMessages(snapshot?.messages ?? []);
+    setMessagePage(snapshot?.page ?? null);
+    setLoadingMessages(Boolean(roomId && !snapshot));
+
+    if (selectedRoomIdRef.current !== roomId) {
+      const intent = roomId && compose && aiRoomIdsRef.current.has(roomId)
+        ? takeComposeIntent(compose, roomId)
+        : null;
+      queuedPromptRef.current = intent?.mode === "send" ? intent.text : null;
+      if (intent) window.history.replaceState(null, "", messagingPath(roomId));
+      setComposerText(intent?.text ?? (roomId && cache.drafts.get(roomId)) ?? "");
+    }
+    if (roomId) cache.rememberRoom(roomId);
+    selectedRoomIdRef.current = roomId;
+    setSelectedRoomId(roomId);
+  }, [cache]);
+
   const selectRoom = useCallback(
     (roomId: string | null, messageId: string | null = null, updateUrl = true) => {
       const target = roomId && messageId ? { messageId, roomId } : null;
@@ -2338,11 +2336,7 @@ export function MessagingWorkspace({
       );
       const nextRoom = rooms.find((room) => room.id === roomId);
       setNewMarker(roomId && nextRoom ? { count: nextRoom.unread, roomId } : null);
-      // A summary asked for in one room must never run again in the next one.
-      setSummarizeRequest(0);
-      selectedRoomIdRef.current = roomId;
       messageTargetRef.current = target;
-      setSelectedRoomId(roomId);
       setMessageTarget(target);
       setMessageOpenError(Boolean(messageId && !roomId));
       setPendingJumpMessageId(null);
@@ -2357,9 +2351,8 @@ export function MessagingWorkspace({
       setForwardingMessage(null);
       setForwardRoomId("");
       setForwardComment("");
-      shouldScrollRef.current = false;
       if (reloads) {
-        setLoadingMessages(Boolean(roomId));
+        restoreRoom(roomId);
         // Re-runs the load even when a quick A -> B -> A lands back on the
         // committed room id, which left the loader up with nothing fetching.
         setMessagesRequest((current) => current + 1);
@@ -2371,7 +2364,7 @@ export function MessagingWorkspace({
         if (currentPath !== nextPath) window.history.pushState(null, "", nextPath);
       }
     },
-    [clearRemoteTyping, closeThread, rooms, setConversationInfoPanel, stopOwnTyping],
+    [clearRemoteTyping, closeThread, restoreRoom, rooms, setConversationInfoPanel, stopOwnTyping],
   );
 
   function changeSearchQuery(value: string) {
@@ -2423,7 +2416,7 @@ export function MessagingWorkspace({
               ? last
               : payload.rooms[0]?.id ?? null;
         }
-        setLoadingMessages(Boolean(next));
+        restoreRoom(next, next === initialRoomId ? composeId : null);
         // Load (again) even if messages for this room already finished loading.
         if (next) setMessagesRequest((current) => current + 1);
       } else if (current && !currentIsAccessible) {
@@ -2434,7 +2427,8 @@ export function MessagingWorkspace({
         messageTargetRef.current = null;
         setMessageTarget(null);
         setMessageOpenError(targetWasInRoom);
-        setLoadingMessages(false);
+        cache.dropRoom(current);
+        restoreRoom(null);
         setTranslationTarget((target) =>
           target?.roomId === current ? null : target,
         );
@@ -2456,26 +2450,16 @@ export function MessagingWorkspace({
         }
         return merged;
       });
-      selectedRoomIdRef.current = next;
-      setSelectedRoomId(next);
     },
-    [cache, clearRemoteTyping, closeThread, initialMessageId, initialRoomId],
+    [cache, clearRemoteTyping, closeThread, composeId, initialMessageId, initialRoomId, restoreRoom],
   );
-
-  // Paint the last known room list before the first frame; the fetch below
-  // then refreshes it in place.
-  useLayoutEffect(() => {
-    if (access.available && cache.rooms && !initialRoomsLoadedRef.current) applyRooms(cache.rooms);
-    // Only on mount: later room lists come from the fetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     if (!access.available) return;
     const controller = new AbortController();
     fetchMessagingRooms(controller.signal)
       .then((payload) => {
-        cache.rooms = payload;
+        if (controller.signal.aborted) return;
         applyRooms(payload);
       })
       .catch((caught) => {
@@ -2489,14 +2473,14 @@ export function MessagingWorkspace({
         if (!controller.signal.aborted) setRoomsLoading(false);
       });
     return () => controller.abort();
-  }, [access.available, applyRooms, cache]);
+  }, [access.available, applyRooms]);
 
   useEffect(() => {
     if (!access.available) return;
     const controller = new AbortController();
     fetchMessagingConversationLists(controller.signal)
       .then((payload) => {
-        cache.lists = payload;
+        if (controller.signal.aborted) return;
         setConversationLists(payload.lists);
         setSelectedConversationListId((current) =>
           current && !payload.lists.some((list) => list.id === current)
@@ -2570,78 +2554,6 @@ export function MessagingWorkspace({
     },
     [markRoomRead, recordThreadState],
   );
-
-  useEffect(() => {
-    if (!selectedRoomId || !access.available || roomsLoading) return;
-    const controller = new AbortController();
-    const activeTarget =
-      messageTarget?.roomId === selectedRoomId ? messageTarget.messageId : null;
-    let active = true;
-    // A stalled upstream used to leave "Loading messages…" up for good.
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MESSAGES_LOAD_TIMEOUT_MS)]);
-
-    const request = activeTarget
-      ? fetchMessagingMessageWindow(selectedRoomId, activeTarget, signal)
-      : fetchMessagingMessages(selectedRoomId, 0, signal);
-
-    request
-      .then((payload) => {
-        if (!active) return;
-        if (activeTarget) {
-          const window = payload as MessagingMessageWindowDto;
-          if (
-            window.targetMessageId !== activeTarget ||
-            !window.messages.some((message) => message.id === activeTarget)
-          ) {
-            throw new Error(copy.cantOpenMessageDetail);
-          }
-          shouldScrollRef.current = false;
-          recordThreadState(window.messages, true);
-          setMessages(window.messages);
-          setMessagePage(null);
-          setPendingJumpMessageId(activeTarget);
-          markRoomRead(selectedRoomId);
-          return;
-        }
-        applyMessagePage(selectedRoomId, 0, payload as MessagingMessagePageDto);
-      })
-      .catch((caught) => {
-        if (!active) return;
-        const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
-        const message = timedOut ? copy.messagesSlow : errorText(caught);
-        if (message) {
-          // A room painted from cache keeps those messages on screen.
-          if (restoredRoomRef.current !== selectedRoomId) {
-            setMessages([]);
-            setMessagePage(null);
-          }
-          if (activeTarget) {
-            setPendingJumpMessageId(null);
-            setMessageOpenError(true);
-          } else {
-            setError(message);
-          }
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingMessages(false);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [
-    access.available,
-    applyMessagePage,
-    copy.cantOpenMessageDetail,
-    copy.messagesSlow,
-    markRoomRead,
-    messageTarget,
-    messagesRequest,
-    roomsLoading,
-    recordThreadState,
-    selectedRoomId,
-  ]);
 
   useEffect(() => {
     if (!activeThreadId || !selectedRoomId || !access.available) return;
@@ -2781,6 +2693,7 @@ export function MessagingWorkspace({
     );
     const source = stream.source;
     const onRoomEvent = (event: Event) => {
+      if (selectedRoomIdRef.current !== selectedRoomId) return;
       try {
         const roomEvent = JSON.parse(
           (event as MessageEvent<string>).data,
@@ -2880,7 +2793,7 @@ export function MessagingWorkspace({
             window.clearTimeout(readReceiptTimerRef.current);
           }
           readReceiptTimerRef.current = window.setTimeout(() => {
-            void fetch(
+            void workspaceFetch(
               `/api/messaging/rooms/${encodeURIComponent(message.roomId)}/read`,
               { method: "POST" },
             ).catch(() => undefined);
@@ -2892,6 +2805,7 @@ export function MessagingWorkspace({
       }
     };
     const onUpstreamError = (event: Event) => {
+      if (selectedRoomIdRef.current !== selectedRoomId) return;
       try {
         const payload = JSON.parse((event as MessageEvent<string>).data) as { message?: string };
         if (payload.message) setError(payload.message);
@@ -2908,7 +2822,7 @@ export function MessagingWorkspace({
       if (readReceiptTimerRef.current) {
         window.clearTimeout(readReceiptTimerRef.current);
         readReceiptTimerRef.current = null;
-        void fetch(
+        void workspaceFetch(
           `/api/messaging/rooms/${encodeURIComponent(selectedRoomId)}/read`,
           { method: "POST" },
         ).catch(() => undefined);
@@ -2937,25 +2851,6 @@ export function MessagingWorkspace({
     }
     messageEndRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
-
-  // Paint the room's last known messages at once; the fetch above refreshes them.
-  useLayoutEffect(() => {
-    if (!selectedRoomId || messageTargetRef.current?.roomId === selectedRoomId) {
-      restoredRoomRef.current = null;
-      return;
-    }
-    const snapshot = cache.roomSnapshot(selectedRoomId);
-    if (!snapshot) {
-      restoredRoomRef.current = null;
-      return;
-    }
-    restoredRoomRef.current = selectedRoomId;
-    pendingScrollRef.current = cache.scroll.get(selectedRoomId) ?? null;
-    shouldScrollRef.current = true;
-    setMessages(snapshot.messages);
-    setMessagePage(snapshot.page);
-    setLoadingMessages(false);
-  }, [cache, selectedRoomId]);
 
   // Keep the open room's snapshot current (live events included).
   useEffect(() => {
@@ -2996,49 +2891,14 @@ export function MessagingWorkspace({
     };
   }, [cache, selectedRoomId, loadingMessages]);
 
-  // One draft per room: switching rooms (or leaving Chat) keeps what was typed.
-  useLayoutEffect(() => {
-    const previous = draftRoomRef.current;
-    if (previous === selectedRoomId) return;
-    if (previous) {
-      const text = composerTextRef.current;
-      if (text.trim()) cache.drafts.set(previous, text);
-      else cache.drafts.delete(previous);
-    }
-    draftRoomRef.current = selectedRoomId;
-    if (!selectedRoomId) return;
-    cache.lastRoomId = selectedRoomId;
-    // A prompt carried in from Home seeds the first room; do not replace it.
-    if (previous === null && composerTextRef.current) return;
-    const draft = cache.drafts.get(selectedRoomId) ?? "";
-    // Until this lands, composerText still holds the previous room's text.
-    incomingDraftRef.current = draft;
-    setComposerText(draft);
-  }, [cache, selectedRoomId]);
-
+  // Drafts are already keyed by workspace and room. Never persist a pending
+  // automatic send from Home, or write one room's text into another.
   useEffect(() => {
-    composerTextRef.current = composerText;
-    // Save as you type, so a reload keeps the draft too.
-    const roomId = draftRoomRef.current;
-    if (!roomId || roomId !== selectedRoomId) return;
-    if (incomingDraftRef.current !== null) {
-      if (composerText !== incomingDraftRef.current) return;
-      incomingDraftRef.current = null;
-    }
-    if (composerText.trim()) cache.drafts.set(roomId, composerText);
-    else cache.drafts.delete(roomId);
+    if (!selectedRoomId || selectedRoomIdRef.current !== selectedRoomId) return;
+    if (queuedPromptRef.current === composerText) return;
+    if (composerText.trim()) cache.drafts.set(selectedRoomId, composerText);
+    else cache.drafts.delete(selectedRoomId);
   }, [cache, composerText, selectedRoomId]);
-
-  useEffect(
-    () => () => {
-      const roomId = draftRoomRef.current;
-      if (!roomId) return;
-      const text = composerTextRef.current;
-      if (text.trim()) cache.drafts.set(roomId, text);
-      else cache.drafts.delete(roomId);
-    },
-    [cache],
-  );
 
   const registerMessageNode = useCallback(
     (messageId: string, node: HTMLElement | null) => {
@@ -4217,11 +4077,13 @@ export function MessagingWorkspace({
         `/api/messaging/rooms/${encodeURIComponent(message.roomId)}/messages/${encodeURIComponent(message.id)}/pin`,
         { method: pinned ? "POST" : "DELETE" },
       );
+      if (selectedRoomIdRef.current !== message.roomId) return;
       applyEditedMessage(payload.message);
       setPinnedMessages((current) =>
         updatePinnedCollection(current, payload.message),
       );
     } catch (caught) {
+      if (selectedRoomIdRef.current !== message.roomId) return;
       transformMessageEverywhere(message.id, (item) => ({
         ...item,
         pinned: message.pinned,
@@ -4603,9 +4465,10 @@ export function MessagingWorkspace({
     setLoadingEarlier(true);
     try {
       const page = await fetchMessagingMessages(selectedRoomId, messages.length);
+      if (selectedRoomIdRef.current !== selectedRoomId) return;
       applyMessagePage(selectedRoomId, messages.length, page);
     } catch (caught) {
-      setError(errorText(caught));
+      if (selectedRoomIdRef.current === selectedRoomId) setError(errorText(caught));
     } finally {
       setLoadingEarlier(false);
     }
@@ -5212,25 +5075,100 @@ export function MessagingWorkspace({
     };
   }, [access.available, membersVersion, selectedRoomId, selectedRoomKind]);
 
-  // A prompt sent from Home arrives as ?prompt= on an OpenMeet AI thread and
-  // is sent once, so Home and Chat share one assistant history.
-  const autoSendReady =
-    Boolean(initialPrompt?.trim()) &&
-    selectedRoomKind === "ai" &&
-    selectedRoomId === initialRoomId &&
-    !messagesLoading &&
-    !roomsLoading;
+  const forgetInaccessibleRoom = useEffectEvent((roomId: string, error: MessagingRequestError) => {
+    cache.dropRoom(roomId);
+    setRooms((current) => current.filter((room) => room.id !== roomId));
+    selectRoom(null, null, false);
+    setError(errorText(error));
+  });
+
+  // Send once, after the server has confirmed both membership and history.
+  // Editing the prompt or switching rooms before it loads cancels the send.
+  const sendQueuedPrompt = useEffectEvent(() => {
+    const queued = queuedPromptRef.current;
+    queuedPromptRef.current = null;
+    if (queued && composerText === queued && selectedRoomKind === "ai") void sendMessage();
+  });
+
   useEffect(() => {
-    if (!autoSendReady || autoSentPromptRef.current) return;
-    autoSentPromptRef.current = true;
-    if (composerText.trim() !== initialPrompt?.trim()) return;
-    if (selectedRoomId) {
-      window.history.replaceState(null, "", messagingPath(selectedRoomId));
-    }
-    void sendMessage();
-    // sendMessage reads the current composer; it runs once per page load.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSendReady]);
+    if (!selectedRoomId || !access.available || roomsLoading) return;
+    const controller = new AbortController();
+    const activeTarget =
+      messageTarget?.roomId === selectedRoomId ? messageTarget.messageId : null;
+    let active = true;
+    // A stalled upstream used to leave "Loading messages…" up for good.
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(MESSAGES_LOAD_TIMEOUT_MS)]);
+
+    const request = activeTarget
+      ? fetchMessagingMessageWindow(selectedRoomId, activeTarget, signal)
+      : fetchMessagingMessages(selectedRoomId, 0, signal);
+
+    request
+      .then((payload) => {
+        if (!active || selectedRoomIdRef.current !== selectedRoomId) return;
+        if (activeTarget) {
+          const window = payload as MessagingMessageWindowDto;
+          if (
+            window.targetMessageId !== activeTarget ||
+            !window.messages.some((message) => message.id === activeTarget)
+          ) {
+            throw new Error(copy.cantOpenMessageDetail);
+          }
+          shouldScrollRef.current = false;
+          recordThreadState(window.messages, true);
+          setMessages(window.messages);
+          setMessagePage(null);
+          setPendingJumpMessageId(activeTarget);
+          markRoomRead(selectedRoomId);
+          return;
+        }
+        applyMessagePage(selectedRoomId, 0, payload as MessagingMessagePageDto);
+        sendQueuedPrompt();
+      })
+      .catch((caught) => {
+        if (!active || selectedRoomIdRef.current !== selectedRoomId) return;
+        queuedPromptRef.current = null;
+        if (caught instanceof MessagingRequestError && (
+          caught.status === 401 || caught.status === 403 || (!activeTarget && caught.status === 404)
+        )) {
+          forgetInaccessibleRoom(selectedRoomId, caught);
+          return;
+        }
+        const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
+        const message = timedOut ? copy.messagesSlow : errorText(caught);
+        if (message) {
+          // A room painted from cache keeps those messages on screen.
+          if (restoredRoomRef.current !== selectedRoomId) {
+            setMessages([]);
+            setMessagePage(null);
+          }
+          if (activeTarget) {
+            setPendingJumpMessageId(null);
+            setMessageOpenError(true);
+          } else {
+            setError(message);
+          }
+        }
+      })
+      .finally(() => {
+        if (active && selectedRoomIdRef.current === selectedRoomId) setLoadingMessages(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    access.available,
+    applyMessagePage,
+    copy.cantOpenMessageDetail,
+    copy.messagesSlow,
+    markRoomRead,
+    messageTarget,
+    messagesRequest,
+    roomsLoading,
+    recordThreadState,
+    selectedRoomId,
+  ]);
 
   const pendingUploadsRef = useRef(pendingUploads);
   useEffect(() => {
@@ -6398,7 +6336,7 @@ export function MessagingWorkspace({
                         <>
                           <DropdownMenu.Item
                             icon={<Sparkles className="size-4" />}
-                            onClick={() => setSummarizeRequest((current) => current + 1)}
+                            onClick={() => summaryRef.current?.()}
                           >
                             {chatAiLabels.summarizeChat}
                           </DropdownMenu.Item>
@@ -6608,7 +6546,7 @@ export function MessagingWorkspace({
                         newMarker?.roomId === selectedRoomId &&
                         newMarker.count >= SUMMARY_BACKLOG_MESSAGES,
                     )}
-                    summarizeRequest={summarizeRequest}
+                    summaryRef={summaryRef}
                   />
                     </div>
                   ) : null}

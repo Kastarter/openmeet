@@ -22,6 +22,8 @@ name: ${COMPOSE_PROJECT_NAME:-openmeet}
 
 x-app-env: &app-env
   NODE_ENV: production
+  OPENMEET_MULTI_TENANT: ${OPENMEET_MULTI_TENANT:-0}
+  OPENMEET_TRUSTED_IP_HEADER: X-OpenMeet-Client-IP
   DATABASE_URL: postgresql://openmeet:${POSTGRES_PASSWORD:?run scripts/install.sh or set POSTGRES_PASSWORD}@postgres:5432/openmeet
   OPENMEET_PORTAL_URL: ${OPENMEET_PUBLIC_URL:-https://${OPENMEET_DOMAIN}}
   BETTER_AUTH_URL: ${OPENMEET_PUBLIC_URL:-https://${OPENMEET_DOMAIN}}
@@ -272,7 +274,8 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://openmeet:${POSTGRES_PASSWORD}@postgres:5432/openmeet
-    command: ["npx", "--no-install", "prisma", "migrate", "deploy"]
+      OPENMEET_MULTI_TENANT: ${OPENMEET_MULTI_TENANT:-0}
+    command: ["npm", "run", "db:deploy"]
 
   web:
     image: ${OPENMEET_WEB_IMAGE:-ghcr.io/kastarter/openmeet-web}:${OPENMEET_VERSION:-main}

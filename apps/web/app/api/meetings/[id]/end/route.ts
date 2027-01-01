@@ -33,6 +33,7 @@ export async function POST(
       callGeneration: true,
       durationMinutes: true,
       endedAt: true,
+      isPersonalRoom: true,
       organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       slug: true,
@@ -61,7 +62,7 @@ export async function POST(
   // (everyone disconnected, transcript and notes closed out) but never the
   // room. The next session gets a new LiveKit room (callGeneration), so
   // tokens from this one cannot rejoin.
-  if (visibleMeeting.organizer.personalRoomSlug === visibleMeeting.slug) {
+  if (visibleMeeting.isPersonalRoom || visibleMeeting.organizer.personalRoomSlug === visibleMeeting.slug) {
     const endedRoom = liveKitRoomName(visibleMeeting.slug, visibleMeeting.callGeneration);
     // Lifecycle reads a personal room as live for its duration plus grace from
     // `createdAt` (reset when the room is reopened) or from the last

@@ -5,9 +5,7 @@ import { currentUser } from "../mock/people";
 import {
   directory,
   homeActionFeed,
-  latestReadyNotes,
   meetingGroups,
-  notesMeetingSummaries,
 } from "../mock/domains/meetings-shapes";
 import type { PageProps } from "../routes";
 
@@ -22,8 +20,6 @@ export default function HomePage({ searchParams }: PageProps) {
       currentUserId={user.id}
       directory={directory()}
       generatedAt={groups.generatedAt}
-      latestNotes={notesMeetingSummaries()[0] ?? null}
-      latestReadyNotes={latestReadyNotes()}
       liveMeetings={groups.liveMeetings}
       pastMeetings={groups.pastMeetings}
       rateLimitMessage={null}

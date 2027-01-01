@@ -7,6 +7,7 @@ import {
   getMeetingSummariesForUser,
   getScheduledMeetingConfirmationForUser,
 } from "@/lib/meeting-summaries";
+import { personalRoomSettings } from "@/lib/personal-room";
 import { prisma } from "@/lib/prisma";
 import { RATE_LIMIT_MESSAGES, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
@@ -95,19 +96,12 @@ export default async function MeetingsPage({ searchParams }: MeetingsPageProps) 
   ]);
   const scheduledSlug = getParam(params.scheduled);
   const [meetingGroups, confirmation, directory, personalRoom] = await Promise.all([
-    getMeetingSummariesForUser(user.id),
+    getMeetingSummariesForUser(user),
     scheduledSlug
-      ? getScheduledMeetingConfirmationForUser(user.id, scheduledSlug)
+      ? getScheduledMeetingConfirmationForUser(user, scheduledSlug)
       : Promise.resolve(null),
-    getCalendarDirectory(user.id),
-    prisma.user.findUnique({
-      select: {
-        personalRoomPasscode: true,
-        personalRoomRequirePasscode: true,
-        personalRoomWaitingRoom: true,
-      },
-      where: { id: user.id },
-    }),
+    getCalendarDirectory(user.id, user.organizationId),
+    personalRoomSettings(user.id, user.organizationId),
   ]);
   const { generatedAt, pastMeetings, upcomingMeetings } = meetingGroups;
   const accessDetails = await getMeetingAccessDetails(

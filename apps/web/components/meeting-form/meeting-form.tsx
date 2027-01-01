@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { displayLocale } from "@/lib/display-locale";
 import { Temporal } from "temporal-polyfill";
@@ -749,7 +750,7 @@ export async function postMeetingCreateRequest(
   request: MeetingCreateRequest,
 ): Promise<MeetingCreateResult> {
   const { passcode, passcodeKnown, passcodeRequired, ...eventRequest } = request;
-  const response = await fetch("/api/calendar/events", {
+  const response = await workspaceFetch("/api/calendar/events", {
     body: JSON.stringify(eventRequest),
     headers: { "Content-Type": "application/json" },
     method: "POST",
@@ -802,7 +803,7 @@ export async function uploadMeetingAttachments(
     const formData = new FormData();
     formData.set("file", attachmentFile);
 
-    const response = await fetch(
+    const response = await workspaceFetch(
       `/api/meetings/${encodeURIComponent(meetingId)}/attachments`,
       {
         body: formData,
@@ -828,7 +829,7 @@ export async function patchMeetingEditRequest(
   calendarEventId?: string | null,
 ): Promise<MeetingEditResult> {
   const { passcode, passcodeKnown, passcodeRequired, ...meetingRequest } = request;
-  const response = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}`, {
+  const response = await workspaceFetch(`/api/meetings/${encodeURIComponent(meetingId)}`, {
     body: JSON.stringify(meetingRequest),
     headers: { "Content-Type": "application/json" },
     method: "PATCH",
@@ -860,7 +861,7 @@ export async function patchMeetingEditRequest(
   }
 
   if (calendarEventId) {
-    const recurrenceResponse = await fetch(
+    const recurrenceResponse = await workspaceFetch(
       `/api/calendar/events/${encodeURIComponent(calendarEventId)}`,
       {
         body: JSON.stringify({
@@ -946,12 +947,12 @@ type CommonSlotInputResult =
 
 type CommonSlotRequestState =
   | { kind: "idle" }
-  | { key: string; kind: "loading" }
-  | { key: string; kind: "loaded"; result: CommonSlotSuggestionResult }
-  | { key: string; kind: "error"; message: string };
+  | { kind: "loading" }
+  | { kind: "loaded"; result: CommonSlotSuggestionResult }
+  | { kind: "error"; message: string };
 
 function deriveCommonSlotInput(
-  draft: MeetingFormDraft,
+  draft: Pick<MeetingFormDraft, "allDay" | "attendeeEmails" | "end" | "optionalAttendeeEmails" | "scheduledTimeZone" | "start">,
   editedMeetingId?: string,
 ): CommonSlotInputResult {
   const attendeeEmails = uniqueEmails(draft.attendeeEmails)
@@ -1432,62 +1433,39 @@ function AttendeeAvailabilityPanel({
     () => resolveAvailabilityAttendees(draft.attendeeEmails, directory),
     [directory, draft.attendeeEmails],
   );
+  const { end, scheduledTimeZone, start } = draft;
   const windowResult = useMemo(
-    () => deriveAvailabilityWindow(draft),
-    [draft.end, draft.scheduledTimeZone, draft.start],
+    () => deriveAvailabilityWindow({ end, scheduledTimeZone, start }),
+    [end, scheduledTimeZone, start],
   );
-  const requestKey =
-    attendeeSelection.members.length > 0 && windowResult.kind === "valid"
-      ? `${attendeeSelection.members
-          .map((member) => member.id)
-          .sort()
-          .join(",")}|${windowResult.window.queryStart}|${windowResult.window.queryEnd}|${
-          editedMeetingId ?? ""
-        }`
-      : null;
+  const [retryNonce, setRetryNonce] = useState(0);
+  const request = useMemo(() => {
+    if (attendeeSelection.members.length === 0 || windowResult.kind !== "valid") return null;
+    const requestedIds = attendeeSelection.members.map((member) => member.id).sort();
+    const params = new URLSearchParams({
+      end: windowResult.window.queryEnd,
+      start: windowResult.window.queryStart,
+    });
+    for (const userId of requestedIds) params.append("userId", userId);
+    if (editedMeetingId) params.set("excludeMeetingId", editedMeetingId);
+    return { key: `${params}|${retryNonce}`, params, requestedIds };
+  }, [attendeeSelection.members, editedMeetingId, retryNonce, windowResult]);
+  const requestKey = request?.key;
   const [requestState, setRequestState] = useState<AvailabilityRequestState>({
     kind: "no-attendees",
   });
-  const [retryNonce, setRetryNonce] = useState(0);
-  const currentRequestKey = useRef<string | null>(requestKey);
-  currentRequestKey.current = requestKey;
   const retry = useCallback(() => {
     setRetryNonce((value) => value + 1);
   }, []);
 
   useEffect(() => {
-    if (attendeeSelection.members.length === 0) {
-      setRequestState({ kind: "no-attendees" });
-      return;
-    }
-
-    if (windowResult.kind !== "valid" || !requestKey) {
-      setRequestState({ kind: "invalid-time" });
-      return;
-    }
-
-    const expectedKey = requestKey;
-    const requestedIds = attendeeSelection.members
-      .map((member) => member.id)
-      .sort();
+    if (!request) return;
+    const { key, params, requestedIds } = request;
     const controller = new AbortController();
-    setRequestState({ key: expectedKey, kind: "loading" });
-
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const params = new URLSearchParams({
-            end: windowResult.window.queryEnd,
-            start: windowResult.window.queryStart,
-          });
-          for (const userId of requestedIds) {
-            params.append("userId", userId);
-          }
-          if (editedMeetingId) {
-            params.set("excludeMeetingId", editedMeetingId);
-          }
-
-          const response = await fetch(`/api/calendar/free-busy?${params}`, {
+          const response = await workspaceFetch(`/api/calendar/free-busy?${params}`, {
             cache: "no-store",
             headers: { Accept: "application/json" },
             signal: controller.signal,
@@ -1499,28 +1477,18 @@ function AttendeeAvailabilityPanel({
           }
 
           const users = parseFreeBusyUsers(body, requestedIds);
-          if (
-            controller.signal.aborted ||
-            currentRequestKey.current !== expectedKey
-          ) {
-            return;
-          }
+          if (controller.signal.aborted) return;
 
           setRequestState({
-            key: expectedKey,
+            key,
             kind: "loaded",
             users,
           });
         } catch (error) {
-          if (
-            controller.signal.aborted ||
-            currentRequestKey.current !== expectedKey
-          ) {
-            return;
-          }
+          if (controller.signal.aborted) return;
 
           setRequestState({
-            key: expectedKey,
+            key,
             kind: "error",
             message:
               error instanceof Error
@@ -1535,7 +1503,7 @@ function AttendeeAvailabilityPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [requestKey, retryNonce]);
+  }, [request]);
 
   let visibleState: AvailabilityRequestState;
   if (attendeeSelection.members.length === 0) {
@@ -1812,55 +1780,44 @@ function AttendeeAvailabilityPanel({
   );
 }
 
-function CommonSlotSuggestions({
-  disabled,
-  draft,
-  editedMeetingId,
-  idPrefix,
-  onChange,
-}: {
+interface CommonSlotProps {
   disabled: boolean;
   draft: MeetingFormDraft;
   editedMeetingId?: string;
   idPrefix: string;
   onChange: (draft: MeetingFormDraft) => void;
-}) {
+}
+
+function CommonSlotSuggestions(props: CommonSlotProps) {
+  const { draft, disabled, editedMeetingId } = props;
+  const { allDay, attendeeEmails, end, optionalAttendeeEmails, scheduledTimeZone, start } = draft;
   const inputResult = useMemo(
-    () => deriveCommonSlotInput(draft, editedMeetingId),
-    [
-      draft.allDay,
-      draft.attendeeEmails,
-      draft.end,
-      draft.optionalAttendeeEmails,
-      draft.scheduledTimeZone,
-      draft.start,
+    () => deriveCommonSlotInput(
+      { allDay, attendeeEmails, end, optionalAttendeeEmails, scheduledTimeZone, start },
       editedMeetingId,
-    ],
+    ),
+    [allDay, attendeeEmails, editedMeetingId, end, optionalAttendeeEmails, scheduledTimeZone, start],
   );
-  const [requestState, setRequestState] = useState<CommonSlotRequestState>({
+  return (
+    <CommonSlotResults
+      {...props}
+      inputResult={inputResult}
+      key={`${inputResult.key}|${disabled}`}
+    />
+  );
+}
+
+function CommonSlotResults({
+  disabled,
+  draft,
+  idPrefix,
+  inputResult,
+  onChange,
+}: CommonSlotProps & { inputResult: CommonSlotInputResult }) {
+  const [visibleState, setRequestState] = useState<CommonSlotRequestState>({
     kind: "idle",
   });
   const controllerRef = useRef<AbortController | null>(null);
-  const requestSequenceRef = useRef(0);
-
-  useEffect(() => {
-    controllerRef.current?.abort();
-    requestSequenceRef.current += 1;
-    setRequestState({ kind: "idle" });
-  }, [inputResult.key]);
-
-  useEffect(() => {
-    if (!disabled) {
-      return;
-    }
-
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    requestSequenceRef.current += 1;
-    setRequestState((current) =>
-      current.kind === "loading" ? { kind: "idle" } : current,
-    );
-  }, [disabled]);
 
   useEffect(
     () => () => {
@@ -1876,15 +1833,12 @@ function CommonSlotSuggestions({
 
     controllerRef.current?.abort();
     const controller = new AbortController();
-    const sequence = requestSequenceRef.current + 1;
-    requestSequenceRef.current = sequence;
     controllerRef.current = controller;
-    const expectedKey = inputResult.key;
-    setRequestState({ key: expectedKey, kind: "loading" });
+    setRequestState({ kind: "loading" });
 
     void (async () => {
       try {
-        const response = await fetch("/api/calendar/common-slots", {
+        const response = await workspaceFetch("/api/calendar/common-slots", {
           body: JSON.stringify(inputResult.input),
           cache: "no-store",
           headers: {
@@ -1903,28 +1857,16 @@ function CommonSlotSuggestions({
           body,
           inputResult.input,
         );
-        if (
-          controller.signal.aborted ||
-          requestSequenceRef.current !== sequence
-        ) {
-          return;
-        }
+        if (controller.signal.aborted) return;
 
         setRequestState({
-          key: expectedKey,
           kind: "loaded",
           result,
         });
       } catch (error) {
-        if (
-          controller.signal.aborted ||
-          requestSequenceRef.current !== sequence
-        ) {
-          return;
-        }
+        if (controller.signal.aborted) return;
 
         setRequestState({
-          key: expectedKey,
           kind: "error",
           message:
             error instanceof Error
@@ -1934,11 +1876,6 @@ function CommonSlotSuggestions({
       }
     })();
   }, [disabled, inputResult]);
-
-  const visibleState =
-    "key" in requestState && requestState.key !== inputResult.key
-      ? ({ kind: "idle" } as const)
-      : requestState;
 
   function applySuggestion(suggestion: CommonSlotSuggestion) {
     if (disabled) {

@@ -103,7 +103,6 @@ function normalizeItem(item: ActionItemView) {
 
 function ActionItemRow({
   disabled,
-  index,
   item,
   onDelete,
   onToggle,
@@ -111,7 +110,6 @@ function ActionItemRow({
   showMeeting,
 }: {
   disabled: boolean;
-  index: number;
   item: ActionItemView;
   onDelete: (item: ActionItemView) => void;
   onToggle: (item: ActionItemView) => void;
@@ -200,7 +198,7 @@ function ActionItemRow({
   return (
     <div className="portal-notes-action-item-row flex min-w-0 flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap sm:gap-4 sm:px-6">
       <Checkbox
-        aria-label={`Toggle action item ${index + 1}`}
+        aria-label={`Toggle action item ${item.text}`}
         checked={item.done}
         className="mt-0.5 shrink-0"
         disabled={disabled}
@@ -249,7 +247,7 @@ function ActionItemRow({
       <div className="flex shrink-0 items-center gap-1">
         <Button
           appearance="ghost"
-          aria-label={`Edit action item ${index + 1}`}
+          aria-label={`Edit action item ${item.text}`}
           disabled={disabled}
           onClick={() => setEditing(true)}
           size="icon-sm"
@@ -259,7 +257,7 @@ function ActionItemRow({
         </Button>
         <Button
           appearance="ghost"
-          aria-label={`Delete action item ${index + 1}`}
+          aria-label={`Delete action item ${item.text}`}
           disabled={disabled}
           onClick={() => onDelete(item)}
           size="icon-sm"
@@ -466,7 +464,6 @@ function ActionItemsManager({
               {index > 0 ? <Separator /> : null}
               <ActionItemRow
                 disabled={isPending}
-                index={index}
                 item={item}
                 onDelete={handleDelete}
                 onToggle={handleToggle}

@@ -45,7 +45,6 @@ Bundled into the web app build (apps/web):
   Better Auth                 MIT
   Tailwind CSS                MIT
   Lucide (lucide-react)       ISC
-  Mermaid                     MIT
   Zod                         MIT
   react-markdown, remark-gfm  MIT
   Model Context Protocol SDK  MIT

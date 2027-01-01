@@ -1,5 +1,7 @@
+import { otherTeamPrompt } from "@/app/join/other-team";
+import { callScopeWhere } from "@/lib/meeting-access";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   WebinarLiveShell,
   type WebinarLiveQuestion,
@@ -8,6 +10,7 @@ import {
 import { requireCurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodePath, meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 // The console must never be prerendered: role, stage, and the call token are all
@@ -45,6 +48,7 @@ export default async function WebinarLivePage({
   const user = await requireCurrentUser({ allowInviteScopeForSlug: slug });
   const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       agenda: true,
       cancelledAt: true,
       createdAt: true,
@@ -66,17 +70,20 @@ export default async function WebinarLivePage({
       slug: true,
       title: true,
     },
-    where: { meetingType: "webinar", slug },
+    where: { meetingType: "webinar", ...callScopeWhere(user, slug) },
   });
 
   if (!meeting) {
+    const prompt = await otherTeamPrompt(user, slug);
+    if (prompt) return prompt;
     notFound();
   }
 
   // Role derivation is identical to the meeting room's: organizer or an invite
   // flagged isCoHost is a host; every other viewer is a webinar attendee.
-  const isOrganizer = meeting.organizerId === user.id;
-  const isCoHost = meeting.invites[0]?.isCoHost === true;
+  if (await needsMeetingPasscode(meeting, user)) redirect(meetingPasscodePath(slug));
+  const isOrganizer = user.sessionScope === "full" && meeting.organizerId === user.id;
+  const isCoHost = !user.guest && meeting.invites[0]?.isCoHost === true;
   const isHost = isOrganizer || isCoHost;
   const lifecycleStatus = getMeetingLifecycleStatus(meeting) as
     | "cancelled"

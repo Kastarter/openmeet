@@ -95,18 +95,21 @@ export async function POST(
     );
   }
 
-  await prisma.recording.updateMany({
+  const claim = new Date();
+  const retry = await prisma.recording.updateMany({
     data: {
+      ...(recording.source === "browser" ? { endedAt: claim } : {}),
       failedAt: null,
       failureReason: null,
       status: "ingesting",
     },
-    where: { deletedAt: null, id: recording.id },
+    where: { deletedAt: null, failedAt: recording.failedAt, id: recording.id },
   });
+  if (!retry.count) return errorResponse("This recording has already been retried.", 409);
 
   // A browser recording keeps its chunks until it is assembled; join them again.
   if (recording.source === "browser") {
-    after(() => finalizeBrowserRecording(recording.id));
+    after(() => finalizeBrowserRecording(recording.id, { claim }));
   }
 
   revalidatePath("/recordings");

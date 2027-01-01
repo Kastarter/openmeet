@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { LifeBuoy, Send, Star, X } from "lucide-react";
 import {
@@ -39,6 +39,11 @@ function hasSavedDismissal(meetingId: string) {
   }
 }
 
+function subscribeToDismissals(notify: () => void) {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+}
+
 function labelForRating(rating: number) {
   return `${rating} out of 5 stars`;
 }
@@ -57,16 +62,17 @@ export function PostMeetingFeedback({
   const [rating, setRating] = useState<number | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [supportRequested, setSupportRequested] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const dismissed = useSyncExternalStore(
+    subscribeToDismissals,
+    () => hasSavedDismissal(meetingId),
+    () => true,
+  );
   const notesPath = useMemo(() => `/m/${meetingSlug}/notes`, [meetingSlug]);
-
-  useEffect(() => {
-    setVisible(!hasSavedDismissal(meetingId));
-  }, [meetingId]);
 
   function closeFeedback() {
     saveDismissal(meetingId);
-    setVisible(false);
+    setClosed(true);
     router.replace(notesPath);
   }
 
@@ -144,7 +150,7 @@ export function PostMeetingFeedback({
     }
   }
 
-  if (!visible) {
+  if (closed || (dismissed && !submitted)) {
     return null;
   }
 

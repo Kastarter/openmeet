@@ -50,6 +50,11 @@
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy web:3000 {
+			# Replace any browser-supplied value with the direct peer's address.
+			header_up X-OpenMeet-Client-IP {remote_host}
+			header_up -X-Vercel-Forwarded-For
+			header_up -X-Real-IP
+		}
 	}
 }

@@ -57,6 +57,7 @@ function ImageAttachment({ image }: { image: ImageMedia }) {
     >
       {headers ? (
         <Image
+          cachePolicy="none"
           contentFit="cover"
           placeholder={image.preview ? { uri: `data:image/jpeg;base64,${image.preview}` } : undefined}
           placeholderContentFit="cover"

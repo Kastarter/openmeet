@@ -5,7 +5,7 @@ import { AuthLinkButton } from "@/components/connect/auth-link-button";
 import { LocalDateTime } from "@/components/connect/local-date-time";
 import { Clock, UserRound, Video } from "lucide-react";
 
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, meetingSlugFromPath } from "@/lib/auth";
 
 import { JoinShell } from "../join-shell";
 import { JoinClosedCard, JoinMeetingNotFoundCard } from "../join-state-card";
@@ -37,10 +37,9 @@ interface GuestEntryPageProps {
 function meetingFromNext(next: string | undefined) {
   if (!next?.startsWith("/m/")) return { invite: null, meeting: null };
   const url = new URL(next, "http://openmeet.local");
-  const slug = url.pathname.match(/^\/m\/([^/]+)\/?$/)?.[1];
   return {
     invite: url.searchParams.get("invite")?.trim() || null,
-    meeting: slug ? decodeURIComponent(slug) : null,
+    meeting: meetingSlugFromPath(next),
   };
 }
 

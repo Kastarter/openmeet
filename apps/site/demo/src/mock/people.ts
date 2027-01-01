@@ -94,6 +94,7 @@ function baseCurrentUser() {
     id: viewer.id,
     image: null as string | null,
     name: viewer.name,
+    organizationId: call<{ id: string }>("teams.active")?.id ?? ORGANIZATION.id,
     personalRoomSlug: "maya-chen",
     preferredLanguage: "en",
     recordingDefaultEnabled: false,

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceFormFields } from "@/components/connect/team-session";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
@@ -241,6 +242,7 @@ export function AgentsShell({
             title="Register an OAuth client"
           >
             <form action={createAgentClientAction} className="flex flex-col gap-4">
+              <WorkspaceFormFields />
               {errorCode === "invalid-client" ? (
                 <p
                   className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"

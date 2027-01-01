@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, type CurrentUser } from "@/lib/auth";
 import { getLlmProvider } from "@/lib/ai/llm";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import {
   assembleMeetingChatHistory,
   isMeetingChatAbort,
@@ -143,7 +143,7 @@ async function canViewMeeting(user: CurrentUser, id: string) {
         },
       },
     },
-    where: visibleMeetingByIdWhere(user, id),
+    where: participantMeetingByIdWhere(user, id),
   });
 }
 
@@ -749,7 +749,7 @@ export async function POST(request: Request, context: ChatRouteContext) {
         },
       },
     },
-    where: visibleMeetingByIdWhere(user, id),
+    where: participantMeetingByIdWhere(user, id),
   });
 
   if (!meeting) {

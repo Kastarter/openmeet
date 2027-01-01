@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import {
   AgentAvatar,
   ChatComposer,
@@ -89,7 +90,7 @@ export function NewMessageView({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
-      fetch(`/api/messaging/directory?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
+      workspaceFetch(`/api/messaging/directory?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
         .then((response) => response.json())
         .then((payload: { data?: { people: MessagingDirectoryPersonDto[] }; ok: boolean }) => {
           if (payload.ok && payload.data) setPeople(payload.data.people);

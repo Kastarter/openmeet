@@ -6,6 +6,8 @@ order: 6
 
 ## Upgrade
 
+For the first move to [shared teams](/docs/self-hosting/teams/), use the activation procedure. Back up the installation and stop all older servers before enabling the new database mode. Reverting the environment flag cannot undo activation.
+
 From the install directory:
 
 ```bash

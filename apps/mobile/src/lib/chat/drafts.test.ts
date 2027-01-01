@@ -52,6 +52,17 @@ describe("draft store", () => {
     expect(store.get("room:b")?.text).toBe("typed now");
   });
 
+  it("a pending draft read cannot resurrect text after being cleared", async () => {
+    const storage = memoryStorage({
+      [DRAFTS_STORAGE_KEY]: JSON.stringify({ "room:a": { text: "private", updatedAt: Date.now() } }),
+    });
+    const store = createDraftStore(storage);
+    const reading = store.load();
+    await store.clearAll();
+    await reading;
+    expect(store.get("room:a")).toBeUndefined();
+  });
+
   it("notifies subscribers and clears everything on sign-out", async () => {
     const storage = memoryStorage();
     const store = createDraftStore(storage);

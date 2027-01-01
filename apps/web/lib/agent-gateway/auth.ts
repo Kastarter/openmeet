@@ -9,7 +9,7 @@ import {
 } from "@/lib/agent-gateway/errors";
 import { getRequestAgentGatewayUrls } from "@/lib/agent-gateway/urls";
 import type { AgentPrincipal } from "@/lib/agent-gateway/types";
-import { isAgentEligibleIdentity as hasEligibleIdentity } from "@/lib/agent-gateway/eligibility";
+import { isActiveAgentGrant } from "@/lib/agent-gateway/eligibility";
 import { prisma } from "@/lib/prisma";
 
 // "hm_" is the legacy prefix; tokens issued before the rename still validate.
@@ -34,7 +34,7 @@ export async function verifyAgentAccessToken(
             select: {
               deactivatedAt: true,
               externalIdentities: { select: { provider: true, tid: true } },
-              memberships: { select: { organizationId: true } },
+              memberships: { select: { organizationId: true }, where: { deactivatedAt: null } },
             },
           },
         },
@@ -51,11 +51,7 @@ export async function verifyAgentAccessToken(
     storedToken.resource !== urls.resource ||
     storedToken.grant.revokedAt ||
     storedToken.grant.agentClient.revokedAt ||
-    storedToken.grant.delegatedUser.deactivatedAt ||
-    !storedToken.grant.delegatedUser.memberships.some(
-      (membership) => membership.organizationId === storedToken.grant.organizationId,
-    ) ||
-    !hasEligibleIdentity(storedToken.grant.delegatedUser.externalIdentities)
+    !isActiveAgentGrant(storedToken.grant)
   ) {
     throw agentUnauthorized();
   }
@@ -111,12 +107,16 @@ export async function loadAgentPrincipal(authInfo: AuthInfo): Promise<AgentPrinc
           email: true,
           externalIdentities: { select: { provider: true, tid: true } },
           id: true,
-          memberships: { select: { organizationId: true } },
+          memberships: { select: { organizationId: true }, where: { deactivatedAt: null } },
           name: true,
         },
       },
     },
-    where: { id: grantId },
+    where: {
+      id: grantId,
+      organizationId: extraString(authInfo, "organizationId"),
+      accessTokens: { some: { id: tokenId, expiresAt: { gt: new Date() }, revokedAt: null } },
+    },
   });
 
   if (
@@ -124,11 +124,7 @@ export async function loadAgentPrincipal(authInfo: AuthInfo): Promise<AgentPrinc
     grant.revokedAt ||
     grant.agentClient.revokedAt ||
     grant.agentClient.clientId !== authInfo.clientId ||
-    grant.delegatedUser.deactivatedAt ||
-    !grant.delegatedUser.memberships.some(
-      (membership) => membership.organizationId === grant.organizationId,
-    ) ||
-    !hasEligibleIdentity(grant.delegatedUser.externalIdentities)
+    !isActiveAgentGrant(grant)
   ) {
     throw agentUnauthorized();
   }

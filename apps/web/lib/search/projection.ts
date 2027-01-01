@@ -200,15 +200,11 @@ async function meetingProjectionSource(
       durationMinutes: true,
       endedAt: true,
       id: true,
-      invites: { select: { email: true, name: true } },
+      invites: { select: { email: true, name: true }, where: { status: "invited" } },
+      organizationId: true,
+      organizerId: true,
       organizer: {
         select: {
-          id: true,
-          memberships: {
-            orderBy: { createdAt: "asc" },
-            select: { organizationId: true },
-            take: 1,
-          },
           name: true,
         },
       },
@@ -225,7 +221,7 @@ export async function projectMeetingSearchDocumentBestEffort(
 ) {
   return withSearchProjectionSavepoint(transaction, `meeting:${meetingId}`, async () => {
     const meeting = await meetingProjectionSource(transaction, meetingId);
-    const organizationId = meeting?.organizer.memberships[0]?.organizationId;
+    const organizationId = meeting?.organizationId;
     if (!meeting || !organizationId) return;
 
     await upsertSearchDocument(transaction, {
@@ -240,7 +236,7 @@ export async function projectMeetingSearchDocumentBestEffort(
       ]),
       kind: "meeting",
       organizationId,
-      ownerId: meeting.organizer.id,
+      ownerId: meeting.organizerId,
       sourceId: meeting.id,
       title: meeting.title,
     });
@@ -258,15 +254,8 @@ export async function projectMeetingNoteSearchDocumentBestEffort(
         id: true,
         meeting: {
           select: {
-            organizer: {
-              select: {
-                memberships: {
-                  orderBy: { createdAt: "asc" },
-                  select: { organizationId: true },
-                  take: 1,
-                },
-              },
-            },
+            organizationId: true,
+            organizerId: true,
             title: true,
           },
         },
@@ -278,7 +267,7 @@ export async function projectMeetingNoteSearchDocumentBestEffort(
       },
       where: { id: noteId },
     });
-    const organizationId = note?.meeting.organizer.memberships[0]?.organizationId;
+    const organizationId = note?.meeting.organizationId;
     if (!note || !organizationId) return;
 
     await upsertSearchDocument(transaction, {
@@ -304,17 +293,9 @@ export async function projectEnhancedNotesSearchDocumentBestEffort(
         id: true,
         meeting: {
           select: {
-            invites: { select: { email: true } },
-            organizer: {
-              select: {
-                id: true,
-                memberships: {
-                  orderBy: { createdAt: "asc" },
-                  select: { organizationId: true },
-                  take: 1,
-                },
-              },
-            },
+            invites: { select: { email: true }, where: { status: "invited" } },
+            organizationId: true,
+            organizerId: true,
             title: true,
           },
         },
@@ -323,7 +304,7 @@ export async function projectEnhancedNotesSearchDocumentBestEffort(
       },
       where: { meetingId },
     });
-    const organizationId = notes?.meeting.organizer.memberships[0]?.organizationId;
+    const organizationId = notes?.meeting.organizationId;
     if (!notes || notes.status !== "done" || !organizationId) return;
 
     await upsertSearchDocument(transaction, {
@@ -331,7 +312,7 @@ export async function projectEnhancedNotesSearchDocumentBestEffort(
       body: searchBody([notes.summaryMd, notes.contentMd]),
       kind: "note",
       organizationId,
-      ownerId: notes.meeting.organizer.id,
+      ownerId: notes.meeting.organizerId,
       sourceId: notes.id,
       title: `${notes.meeting.title} — AI notes`,
     });
@@ -403,17 +384,9 @@ export async function projectActionItemSearchDocumentBestEffort(
         id: true,
         meeting: {
           select: {
-            invites: { select: { email: true } },
-            organizer: {
-              select: {
-                id: true,
-                memberships: {
-                  orderBy: { createdAt: "asc" },
-                  select: { organizationId: true },
-                  take: 1,
-                },
-              },
-            },
+            invites: { select: { email: true }, where: { status: "invited" } },
+            organizationId: true,
+            organizerId: true,
             title: true,
           },
         },
@@ -422,7 +395,7 @@ export async function projectActionItemSearchDocumentBestEffort(
       },
       where: { id: actionItemId },
     });
-    const organizationId = item?.meeting.organizer.memberships[0]?.organizationId;
+    const organizationId = item?.meeting.organizationId;
     if (!item || !organizationId) return;
     if (item.dismissedAt) {
       await deleteSearchDocumentWithOutbox(transaction, "action_item", item.id);
@@ -439,7 +412,7 @@ export async function projectActionItemSearchDocumentBestEffort(
       ]),
       kind: "action_item",
       organizationId,
-      ownerId: item.meeting.organizer.id,
+      ownerId: item.meeting.organizerId,
       sourceId: item.id,
       title: item.text,
     });

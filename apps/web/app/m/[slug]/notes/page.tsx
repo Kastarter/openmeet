@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { MeetingNotesPageShell } from "@/components/meeting-notes-page-shell";
+import { getRocketChatConfigurationState } from "@/lib/messaging/rocketchat";
 import { AppLayout } from "@/components/connect/app-layout";
 import { PostMeetingFeedback } from "@/components/post-meeting-feedback";
 import type { AiActionItem } from "@/components/ai-notes-types";
@@ -11,7 +12,6 @@ import {
   visibleMeetingWhereForUser,
 } from "@/lib/meeting-access";
 import {
-  getOpenActionItemCountForUser,
   serializeActionItem,
 } from "@/lib/action-items";
 import { ensurePersonalRoomMeeting } from "@/lib/personal-room";
@@ -36,7 +36,7 @@ interface MeetingNotesPageProps {
 
 const getMeetingMetadata = cache((
   slug: string,
-  user: Pick<CurrentUser, "email" | "id">,
+  user: Pick<CurrentUser, "email" | "id" | "organizationId">,
 ) =>
   prisma.meeting.findFirst({
     select: {
@@ -120,80 +120,80 @@ export default async function MeetingNotesPage({
           orderBy: [
             { done: "asc" },
             { updatedAt: "desc" },
+            { id: "asc" },
           ],
         },
         durationMinutes: true,
-      enhancedNotes: {
-        select: {
-          actionItems: true,
-          contentMd: true,
-          editedAt: true,
-          editedBy: {
-            select: {
-              name: true,
+        enhancedNotes: {
+          select: {
+            actionItems: true,
+            contentMd: true,
+            editedAt: true,
+            editedBy: {
+              select: {
+                name: true,
+              },
             },
+            error: true,
+            language: true,
+            provider: true,
+            sourceRevision: true,
+            status: true,
+            summaryMd: true,
+            template: true,
+            updatedAt: true,
+            version: true,
           },
-          error: true,
-          language: true,
-          provider: true,
-          sourceRevision: true,
-          status: true,
-          summaryMd: true,
-          template: true,
-          updatedAt: true,
-          version: true,
         },
-      },
-      id: true,
-      notes: {
-        select: {
-          contentMd: true,
+        id: true,
+        notes: {
+          select: {
+            contentMd: true,
+          },
+          take: 1,
+          where: {
+            userId: user.id,
+          },
         },
-        take: 1,
-        where: {
-          userId: user.id,
+        notesTemplate: true,
+        organizerId: true,
+        organizer: {
+          select: {
+            name: true,
+            preferredLanguage: true,
+          },
         },
-      },
-      notesTemplate: true,
-      organizerId: true,
-      organizer: {
-        select: {
-          name: true,
-          preferredLanguage: true,
+        recordings: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            createdAt: true,
+            durationSeconds: true,
+            id: true,
+            sizeBytes: true,
+            status: true,
+          },
         },
-      },
-      recordings: {
-        orderBy: { createdAt: "desc" },
-        select: {
-          createdAt: true,
-          durationSeconds: true,
-          id: true,
-          sizeBytes: true,
-          status: true,
+        scheduledAt: true,
+        slug: true,
+        title: true,
+        transcript: {
+          select: {
+            createdAt: true,
+            provider: true,
+            revision: true,
+            segments: true,
+            text: true,
+            updatedAt: true,
+          },
         },
-      },
-      scheduledAt: true,
-      slug: true,
-      title: true,
-      transcript: {
-        select: {
-          createdAt: true,
-          provider: true,
-          revision: true,
-          segments: true,
-          text: true,
-          updatedAt: true,
-        },
-      },
       },
       where: {
         AND: [{ slug }, visibleMeetingWhereForUser(user)],
       },
     });
-  const [foundMeeting, todoCount, adminMembership] = await Promise.all([
+  const [foundMeeting, adminMembership] = await Promise.all([
     findMeeting(),
-    getOpenActionItemCountForUser(user),
-    getAdminOrganizationForUser(user.id),
+    getAdminOrganizationForUser(user.id, user.organizationId),
   ]);
   // A personal room's row is created on first open; its notes link works
   // before the owner has ever joined (an empty notes page, not a 404).
@@ -244,79 +244,84 @@ export default async function MeetingNotesPage({
       ).key
     : null;
 
-		  return (
-		    <>
-		      {feedbackRequested && !existingFeedback ? (
-		        <PostMeetingFeedback
-		          meetingId={meeting.id}
-		          meetingSlug={meeting.slug}
-		          meetingTitle={meeting.title}
-		        />
-		      ) : null}
-			  <AppLayout isAdmin={Boolean(adminMembership)} user={user}>
-			  <MeetingNotesPageShell
-	      actionItems={meeting.actionItems.map(serializeActionItem)}
-	      aiNotes={{
-        actionItems: normalizeActionItems(meeting.enhancedNotes?.actionItems),
-        contentMd: meeting.enhancedNotes?.contentMd ?? "",
-        editedAt: meeting.enhancedNotes?.editedAt?.toISOString() ?? null,
-        editedByName: meeting.enhancedNotes?.editedBy?.name ?? null,
-        error: meeting.enhancedNotes?.error ?? null,
-        generatedTemplate,
-        notesTemplate,
-        preferredLanguage: resolveAiNotesLanguage(
-          meeting.enhancedNotes,
-          meeting.organizer.preferredLanguage,
-        ),
-        provider: meeting.enhancedNotes?.provider ?? null,
-        status: meeting.enhancedNotes?.status ?? null,
-        summaryMd: meeting.enhancedNotes?.summaryMd ?? "",
-        transcriptCreatedAt: meeting.transcript?.createdAt.toISOString() ?? null,
-        transcriptProvider: meeting.transcript?.provider ?? null,
-        transcriptText: meeting.transcript?.text ?? "",
-        updatedAt: meeting.enhancedNotes?.updatedAt.toISOString() ?? null,
-        version: meeting.enhancedNotes?.version ?? 0,
-      }}
-      canManageAiNotes={meeting.organizerId === user.id}
-      freshness={{
-        notes: meeting.enhancedNotes
-          ? {
-              sourceRevision: meeting.enhancedNotes.sourceRevision,
-              status: meeting.enhancedNotes.status,
-              updatedAt: meeting.enhancedNotes.updatedAt.toISOString(),
-              version: meeting.enhancedNotes.version,
-            }
-          : null,
-        transcript: meeting.transcript
-          ? {
-              revision: meeting.transcript.revision,
-              updatedAt: meeting.transcript.updatedAt.toISOString(),
-            }
-          : null,
-      }}
-      hasRoughNotes={Boolean(meeting.notes[0]?.contentMd.trim())}
-      roughNotes={meeting.notes[0]?.contentMd ?? ""}
-      meeting={{
-        createdAt: meeting.createdAt.toISOString(),
-        durationMinutes: meeting.durationMinutes,
-        id: meeting.id,
-        organizerName: meeting.organizer.name,
-        scheduledAt: meeting.scheduledAt?.toISOString() ?? null,
-        slug: meeting.slug,
-        title: meeting.title,
-      }}
-      recordings={recordings}
-		      transcript={{
-        createdAt: meeting.transcript?.createdAt.toISOString() ?? null,
-        provider: meeting.transcript?.provider ?? null,
-        segments: serializeSegments(meeting.transcript?.segments),
-        text: meeting.transcript?.text ?? "",
-		      }}
-		      templateOptions={templateOptions}
-		      todoCount={todoCount}
-		      user={user}
-			      />
-			  </AppLayout>
-		    </>
-	  );
+  return (
+    <>
+      {feedbackRequested && !existingFeedback ? (
+        <PostMeetingFeedback
+          meetingId={meeting.id}
+          meetingSlug={meeting.slug}
+          meetingTitle={meeting.title}
+        />
+      ) : null}
+      {/* Key the layout, outside the card's child normalization. A streamed
+          child can otherwise change keys on refresh and lose an open edit. */}
+      <AppLayout
+        key={`${user.id}:${meeting.id}`}
+        isAdmin={Boolean(adminMembership)}
+        messagingEnabled={getRocketChatConfigurationState().available}
+        user={user}
+      >
+        <MeetingNotesPageShell
+          actionItems={meeting.actionItems.map(serializeActionItem)}
+          aiNotes={{
+            actionItems: normalizeActionItems(meeting.enhancedNotes?.actionItems),
+            contentMd: meeting.enhancedNotes?.contentMd ?? "",
+            editedAt: meeting.enhancedNotes?.editedAt?.toISOString() ?? null,
+            editedByName: meeting.enhancedNotes?.editedBy?.name ?? null,
+            error: meeting.enhancedNotes?.error ?? null,
+            generatedTemplate,
+            notesTemplate,
+            preferredLanguage: resolveAiNotesLanguage(
+              meeting.enhancedNotes,
+              meeting.organizer.preferredLanguage,
+            ),
+            provider: meeting.enhancedNotes?.provider ?? null,
+            status: meeting.enhancedNotes?.status ?? null,
+            summaryMd: meeting.enhancedNotes?.summaryMd ?? "",
+            transcriptCreatedAt: meeting.transcript?.createdAt.toISOString() ?? null,
+            transcriptProvider: meeting.transcript?.provider ?? null,
+            transcriptText: meeting.transcript?.text ?? "",
+            updatedAt: meeting.enhancedNotes?.updatedAt.toISOString() ?? null,
+            version: meeting.enhancedNotes?.version ?? 0,
+          }}
+          canManageAiNotes={meeting.organizerId === user.id}
+          freshness={{
+            notes: meeting.enhancedNotes
+              ? {
+                  sourceRevision: meeting.enhancedNotes.sourceRevision,
+                  status: meeting.enhancedNotes.status,
+                  updatedAt: meeting.enhancedNotes.updatedAt.toISOString(),
+                  version: meeting.enhancedNotes.version,
+                }
+              : null,
+            transcript: meeting.transcript
+              ? {
+                  revision: meeting.transcript.revision,
+                  updatedAt: meeting.transcript.updatedAt.toISOString(),
+                }
+              : null,
+          }}
+          hasRoughNotes={Boolean(meeting.notes[0]?.contentMd.trim())}
+          roughNotes={meeting.notes[0]?.contentMd ?? ""}
+          meeting={{
+            createdAt: meeting.createdAt.toISOString(),
+            durationMinutes: meeting.durationMinutes,
+            id: meeting.id,
+            organizerName: meeting.organizer.name,
+            scheduledAt: meeting.scheduledAt?.toISOString() ?? null,
+            slug: meeting.slug,
+            title: meeting.title,
+          }}
+          recordings={recordings}
+          transcript={{
+            createdAt: meeting.transcript?.createdAt.toISOString() ?? null,
+            provider: meeting.transcript?.provider ?? null,
+            segments: serializeSegments(meeting.transcript?.segments),
+            text: meeting.transcript?.text ?? "",
+          }}
+          templateOptions={templateOptions}
+        />
+      </AppLayout>
+    </>
+  );
 }

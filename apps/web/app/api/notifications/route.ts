@@ -37,7 +37,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const page = await listNotificationsForUser(user.id, {
+    const page = await listNotificationsForUser(user, {
       cursor,
       limit: parsedLimit,
     });
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     const notifications = await Promise.all(
       page.notifications.map(async (notification) =>
         notification.type === "mention" && notification.body.includes("@")
-          ? { ...notification, body: await displayMentionText(notification.body) }
+          ? { ...notification, body: await displayMentionText(user.organizationId, notification.body) }
           : notification,
       ),
     );
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
 export async function DELETE() {
   return handleNotificationApi(
     async (user) => {
-      const cleared = await clearNotificationsForUser(user.id);
+      const cleared = await clearNotificationsForUser(user);
 
       return notificationJson({ data: { cleared }, ok: true });
     },

@@ -40,18 +40,6 @@ function advisorJson(data: unknown, init?: ResponseInit) {
   });
 }
 
-async function meetingAccessResponse(meetingId: string) {
-  const meeting = await prisma.meeting.findUnique({
-    select: { id: true },
-    where: { id: meetingId },
-  });
-
-  return advisorJson(
-    { error: meeting ? "Forbidden" : "Meeting not found" },
-    { status: meeting ? 403 : 404 },
-  );
-}
-
 function deliveryStatus(reason: string) {
   switch (reason) {
     case "not-configured":
@@ -131,25 +119,12 @@ export async function POST(request: Request, context: AdvisorRouteContext) {
   });
 
   if (!meeting) {
-    return meetingAccessResponse(id);
+    return advisorJson({ error: "Meeting not found" }, { status: 404 });
   }
 
   if (input.purpose === "invite" && meeting.organizerId !== user.id) {
     return advisorJson(
       { error: "Only the meeting organizer can request invitation advice." },
-      { status: 403 },
-    );
-  }
-
-  const membership = await prisma.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { organizationId: true },
-    where: { userId: user.id },
-  });
-
-  if (!membership) {
-    return advisorJson(
-      { error: "Meeting advisor access requires an organization membership." },
       { status: 403 },
     );
   }
@@ -207,7 +182,7 @@ export async function POST(request: Request, context: AdvisorRouteContext) {
     questionOrTask: createBrainAdvisorQuestion(input),
     scope: {
       meetingId: meeting.id,
-      organizationId: membership.organizationId,
+      organizationId: user.organizationId,
     },
   });
 

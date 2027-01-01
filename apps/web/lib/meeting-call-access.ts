@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { CurrentUser } from "@/lib/auth";
+import { callScopeWhere } from "@/lib/meeting-access";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import type { MeetingCallRole } from "@/lib/livekit";
 import {
@@ -10,6 +11,7 @@ import {
   isPersonalRoomMeeting,
 } from "@/lib/meeting-lifecycle.mjs";
 import { reviveIdlePersonalRoomMeeting } from "@/lib/personal-room";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -34,7 +36,7 @@ export type MeetingCallAccess =
       slug: string;
     }
   | {
-      error: "admission_denied" | "admission_required" | "ended" | "not_found";
+      error: "admission_denied" | "admission_required" | "ended" | "not_found" | "passcode_required";
       ok: false;
     };
 
@@ -49,6 +51,7 @@ export async function resolveMeetingCallAccess(
 
   const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       admissionRequests: {
         orderBy: { requestedAt: "desc" },
         select: { status: true },
@@ -70,16 +73,21 @@ export async function resolveMeetingCallAccess(
       lastActiveAt: true,
       lobbyEnabled: true,
       meetingType: true,
+      isPersonalRoom: true,
       organizer: { select: { personalRoomSlug: true } },
       organizerId: true,
       scheduledAt: true,
       slug: true,
     },
-    where: { id: meetingId, slug },
+    where: { id: meetingId, ...callScopeWhere(user, slug) },
   });
 
   if (!meeting) {
     return { error: "not_found", ok: false };
+  }
+
+  if (await needsMeetingPasscode(meeting, user)) {
+    return { error: "passcode_required", ok: false };
   }
 
   // Same rule as the join page and the waiting room knock: an idle personal
@@ -98,9 +106,9 @@ export async function resolveMeetingCallAccess(
     }
   }
 
-  const isOrganizer = meeting.organizerId === user.id;
+  const isOrganizer = user.sessionScope === "full" && meeting.organizerId === user.id;
   const isCoHost =
-    meeting.meetingType === "webinar" && meeting.invites[0]?.isCoHost === true;
+    !user.guest && meeting.meetingType === "webinar" && meeting.invites[0]?.isCoHost === true;
   const isHost = isOrganizer || isCoHost;
 
   if (!isHost && lobbyEnabled) {

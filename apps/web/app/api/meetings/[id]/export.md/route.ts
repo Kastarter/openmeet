@@ -165,18 +165,6 @@ function streamText(text: string) {
   });
 }
 
-async function forbiddenOrNotFound(id: string) {
-  const meeting = await prisma.meeting.findUnique({
-    select: { id: true },
-    where: { id },
-  });
-
-  return NextResponse.json(
-    { error: meeting ? "Forbidden" : "Meeting not found" },
-    { status: meeting ? 403 : 404 },
-  );
-}
-
 export async function GET(_request: Request, context: ExportRouteContext) {
   const user = await getCurrentUser();
 
@@ -240,7 +228,7 @@ export async function GET(_request: Request, context: ExportRouteContext) {
   });
 
   if (!meeting) {
-    return forbiddenOrNotFound(id);
+    return NextResponse.json({ error: "Meeting not found" }, { status: 404 });
   }
 
   const meetingDate = meeting.scheduledAt ?? meeting.createdAt;

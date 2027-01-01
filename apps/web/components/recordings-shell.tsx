@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -263,7 +264,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
 
     setUnlockPending(true);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/recordings/${encodeURIComponent(recording.id)}/unlock`,
         {
           body: JSON.stringify({ password: unlockInput }),
@@ -310,7 +311,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
       if (busyId) return;
       setBusyId(recording.id);
       try {
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/recordings/${encodeURIComponent(recording.id)}/retry`,
           { method: "POST" },
         );
@@ -325,7 +326,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
         // Re-enqueue AI processing through the meeting seam that already owns
         // template resolution and regeneration limits. A 409 means the media
         // still has to be re-ingested first, which the retry above requested.
-        const processResponse = await fetch(
+        const processResponse = await workspaceFetch(
           `/api/meetings/${encodeURIComponent(recording.meetingId)}/process`,
           { method: "POST" },
         );
@@ -371,7 +372,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
 
     setPasswordPending(true);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/recordings/${encodeURIComponent(passwordTarget.id)}/password`,
         {
           body: JSON.stringify({ password: value }),
@@ -409,7 +410,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
 
     setPasswordPending(true);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/recordings/${encodeURIComponent(passwordTarget.id)}/password`,
         { method: "DELETE" },
       );
@@ -442,7 +443,7 @@ export function RecordingsShell({ recordings }: RecordingsShellProps) {
 
     setDeletePending(true);
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/recordings/${encodeURIComponent(deleteTarget.id)}`,
         { method: "DELETE" },
       );

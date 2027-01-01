@@ -1,3 +1,4 @@
+import { sharedTeamsEnabled } from "./workspaces/database-mode.mjs";
 import { SignJWT, jwtVerify } from "jose";
 
 export const SESSION_COOKIE_NAME = "openmeet_session";
@@ -73,6 +74,9 @@ export async function verifySessionToken(token?: string) {
       audience: SESSION_AUDIENCE,
       issuer: SESSION_ISSUER,
     });
+
+    if (sharedTeamsEnabled() &&
+        payload.authMethod !== INVITE_SCOPE_SESSION_METHOD) return null;
 
     if (!payload.sub || typeof payload.email !== "string") {
       return null;

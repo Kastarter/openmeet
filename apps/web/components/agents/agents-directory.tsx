@@ -17,7 +17,7 @@ import {
 import { BookOpen, Bot, Hash, Info, MessageSquare, Plug, Plus, Search, Settings2, Webhook } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AddToConversationDialog } from "@/components/agents/add-to-conversation-dialog";
 import { agentAvatarUrl, agentsApi } from "@/components/agents/agents-api";
 import { AGENTS_DOCS_URL, AGENTS_EXAMPLES_URL } from "@/components/agents/agent-snippets";
@@ -34,18 +34,18 @@ export function AgentsDirectory() {
   const [installing, setInstalling] = useState<AgentSummaryDto | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setAgents((await agentsApi.list()).agents);
-      setError(null);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Agents could not be loaded.");
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    let current = true;
+    void agentsApi.list().then(
+      (result) => {
+        if (current) setAgents(result.agents);
+      },
+      (caught: unknown) => {
+        if (current) setError(caught instanceof Error ? caught.message : "Agents could not be loaded.");
+      },
+    );
+    return () => { current = false; };
+  }, []);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -317,7 +317,10 @@ export function AgentsDirectory() {
       {installing ? (
         <AddToConversationDialog
           agent={installing}
-          onInstalled={() => void load()}
+          onInstalled={(updated) => {
+            setInstalling((active) => active?.id === updated.id ? updated : active);
+            setAgents((rows) => rows?.map((row) => row.id === updated.id ? updated : row) ?? null);
+          }}
           onOpenChange={(open) => !open && setInstalling(null)}
           open
         />

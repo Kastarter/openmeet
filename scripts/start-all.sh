@@ -453,7 +453,7 @@ wait_for_postgres
 
 (
   cd "${PORTAL_DIR}"
-  npm exec prisma migrate deploy
+  npm run db:deploy
 )
 
 start_portal_dev

@@ -5,6 +5,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export interface InvitedMeetingAccess {
+  email: string;
   inviteId: string;
   meetingSlug: string;
 }
@@ -51,10 +52,16 @@ export async function invitedMeetingAccessForNext(
     return null;
   }
 
-  const slug = decodeURIComponent(slugMatch[1]);
+  let slug: string;
+  try {
+    slug = decodeURIComponent(slugMatch[1]);
+  } catch {
+    return null;
+  }
 
   const invite = await prisma.meetingInvite.findFirst({
     select: {
+      email: true,
       id: true,
       meeting: {
         select: { slug: true },
@@ -62,12 +69,13 @@ export async function invitedMeetingAccessForNext(
     },
     where: {
       token,
+      status: "invited",
       meeting: { slug, cancelledAt: null },
     },
   });
 
   return invite
-    ? { inviteId: invite.id, meetingSlug: invite.meeting.slug }
+    ? { email: invite.email.trim().toLowerCase(), inviteId: invite.id, meetingSlug: invite.meeting.slug }
     : null;
 }
 
@@ -96,6 +104,7 @@ export function rsvpMeetingInviteWhereForUser(
   meeting: { id?: string; slug: string },
 ): Prisma.MeetingInviteWhereInput {
   const meetingWhere = {
+    status: "invited",
     ...(meeting.id ? { meetingId: meeting.id } : {}),
     meeting: { slug: meeting.slug },
   };

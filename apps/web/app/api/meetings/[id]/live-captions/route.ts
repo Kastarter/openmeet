@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getCurrentUser } from "@/lib/auth";
-import { visibleMeetingByIdWhere } from "@/lib/meeting-access";
+import { participantMeetingByIdWhere } from "@/lib/meeting-access";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
 import { prisma } from "@/lib/prisma";
 import { listLiveSegments } from "@/lib/speech/live-transcript";
@@ -51,7 +51,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       select: { liveCaptionsRequestedAt: true, organizer: { select: { aiNotesDefaultEnabled: true } } },
       where: { id: meetingId },
     }),
-    prisma.meeting.findFirst({ select: { id: true }, where: visibleMeetingByIdWhere(user, meetingId) }),
+    prisma.meeting.findFirst({ select: { id: true }, where: participantMeetingByIdWhere(user, meetingId) }),
   ]);
 
   return NextResponse.json(

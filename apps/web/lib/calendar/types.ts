@@ -163,5 +163,6 @@ export interface CalendarWindow {
 
 export interface AuthorizedFreeBusyWindow extends CalendarWindow {
   excludeMeetingId?: string;
+  organizationId: string;
   viewerUserId: string;
 }

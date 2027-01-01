@@ -1,4 +1,5 @@
 import "server-only";
+import { activeMembership } from "@/lib/workspaces/membership";
 
 import { runAsAgentBot } from "@/lib/agents/bot";
 import {
@@ -25,7 +26,7 @@ const AGENT_RUNS_PER_MINUTE = 20;
 const AGENT_RUNS_PER_PERSON_PER_MINUTE = 6;
 const STREAM_UPDATE_MS = 700;
 
-type Invoker = { email: string; id: string; name: string };
+type Invoker = { email: string; id: string; name: string; organizationId: string };
 
 function mentionsBot(message: RocketChatMessage, username: string) {
   const lower = username.toLocaleLowerCase("en");
@@ -142,21 +143,20 @@ export async function dispatchAgentTriggers({
 }) {
   const installs = await prisma.agentInstall.findMany({
     select: { agentId: true, roomKind: true, roomName: true },
-    where: { agent: { archivedAt: null, status: "published" }, roomId },
+    where: { agent: { archivedAt: null, status: "published", organizationId: user.organizationId }, roomId },
   });
   if (!installs.length) return;
-  const membership = await prisma.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { organizationId: true },
-    where: { userId: user.id },
-  });
+  const membership = await activeMembership(user);
   if (!membership) return;
 
   await Promise.all(
     installs.map(async (install) => {
-      const agent = await loadRuntimeAgent(install.agentId);
+      const agent = await loadRuntimeAgent(install.agentId, user.organizationId);
       if (!agent?.botRcUsername || agent.organizationId !== membership.organizationId) return;
       if (message.sender.id === agent.botRcUserId) return;
+      if (!agent.createdById || !await activeMembership({
+        id: agent.createdById, organizationId: agent.organizationId,
+      })) return;
       const direct = install.roomKind === "direct";
       const mentioned = !direct && mentionsBot(message, agent.botRcUsername);
       let eventType: AgentWebhookEventType = direct ? "agent.direct_message" : "agent.mention";

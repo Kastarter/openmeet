@@ -29,6 +29,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import * as Y from "yjs";
@@ -171,11 +172,14 @@ function SheetEditorInner({
   const engine = useSheetEngine(doc);
   // Undo and redo are per person: only this tab's own edits (remote updates
   // and accepted AI suggestions come from other origins).
-  const [undoManager, setUndoManager] = useState<Y.UndoManager | null>(null);
+  const undoManagerRef = useRef<Y.UndoManager | null>(null);
   useEffect(() => {
     const manager = new Y.UndoManager([doc.getMap("sheets"), doc.getArray("sheetOrder")], { captureTimeout: 500 });
-    setUndoManager(manager);
-    return () => manager.destroy();
+    undoManagerRef.current = manager;
+    return () => {
+      undoManagerRef.current = null;
+      manager.destroy();
+    };
   }, [doc]);
   const orderVersion = useYjsVersion(doc.getArray("sheetOrder"));
   const sheetsVersion = useYjsVersion(doc.getMap("sheets"));
@@ -206,9 +210,12 @@ function SheetEditorInner({
   // Follow a cell comment to its tab.
   const activeThread = comments.threads.find((thread) => thread.id === comments.activeThreadId);
   const threadSheetId = activeThread?.anchor.kind === "cell" ? activeThread.anchor.sheetId : null;
-  useEffect(() => {
+  const [lastThread, setLastThread] = useState<string | null>(null);
+  const currentThread = activeThread?.id ?? null;
+  if (lastThread !== currentThread) {
+    setLastThread(currentThread);
     if (threadSheetId) setActiveSheetId(threadSheetId);
-  }, [threadSheetId]);
+  }
 
   useEffect(() => {
     const names = new Map(sheets.map((entry) => [entry.id, String(entry.map.get("name") ?? "Sheet")]));
@@ -256,7 +263,7 @@ function SheetEditorInner({
         provider={provider}
         sheet={sheet}
         suggestedCells={suggestedCells}
-        undoManager={undoManager}
+        undoManagerRef={undoManagerRef}
       />
       <SuggestionBar
         busy={busy}
@@ -493,9 +500,9 @@ function SheetGrid({
   provider,
   sheet,
   suggestedCells,
-  undoManager,
+  undoManagerRef,
 }: {
-  undoManager: Y.UndoManager | null;
+  undoManagerRef: RefObject<Y.UndoManager | null>;
   /** Cells OpenMeet AI suggests changing (cell key -> new value). */
   suggestedCells: Map<string, string>;
   canEdit: boolean;
@@ -581,13 +588,19 @@ function SheetGrid({
     return map;
   }, [comments.activeThreadId, comments.visibleThreads, sheet.id]);
 
-  const activeThreadAnchor = comments.threads.find((thread) => thread.id === comments.activeThreadId)?.anchor;
-  useEffect(() => {
-    if (activeThreadAnchor?.kind === "cell" && activeThreadAnchor.sheetId === sheet.id) {
-      const point = { col: activeThreadAnchor.col, row: activeThreadAnchor.row };
+  // A remote reply may rebuild the anchor object. Only a change of selected
+  // thread should move the local cursor away from a cell being edited.
+  const activeThread = comments.threads.find((thread) => thread.id === comments.activeThreadId);
+  const [focusedThread, setFocusedThread] = useState<string | null>(null);
+  const threadId = activeThread?.id ?? null;
+  if (focusedThread !== threadId) {
+    setFocusedThread(threadId);
+    const anchor = activeThread?.anchor;
+    if (anchor?.kind === "cell" && anchor.sheetId === sheet.id) {
+      const point = { col: anchor.col, row: anchor.row };
       setSelection({ active: point, anchor: point });
     }
-  }, [activeThreadAnchor, sheet.id]);
+  }
 
   const frozenHeight = frozen ? ROW_HEIGHT : 0;
   const bodyTop = HEADER_HEIGHT + frozenHeight;
@@ -686,9 +699,9 @@ function SheetGrid({
   const wholeRows = range.c1 === 0 && range.c2 === cols - 1;
   const changeStructure = (axis: SheetAxis, at: number, count: number) => {
     if (!canEdit) return;
-    undoManager?.stopCapturing();
+    undoManagerRef.current?.stopCapturing();
     const applied = editSheetStructure(doc, sheet, { at, axis, count });
-    undoManager?.stopCapturing();
+    undoManagerRef.current?.stopCapturing();
     if (!applied) return;
     // Keep the selection on the same rows or columns it was on.
     const shift = (index: number) => (applied.count > 0 ? (index >= at ? index + applied.count : index) : Math.min(index, at));
@@ -704,6 +717,7 @@ function SheetGrid({
   const plural = (count: number, one: string, many: string) => (count === 1 ? one : `${count} ${many}`);
 
   const undo = (redo = false) => {
+    const undoManager = undoManagerRef.current;
     if (!canEdit || !undoManager) return;
     if (redo) undoManager.redo();
     else undoManager.undo();

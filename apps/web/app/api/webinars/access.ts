@@ -3,6 +3,7 @@ import "server-only";
 import type { CurrentUser } from "@/lib/auth";
 import { rsvpMeetingInviteWhereForUser } from "@/lib/invite-access";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 export const WEBINAR_QUESTION_MAX_LENGTH = 600;
@@ -50,21 +51,6 @@ export type WebinarLifecycleStatus =
   | "live"
   | "upcoming";
 
-interface WebinarMeeting {
-  cancelledAt: Date | null;
-  createdAt: Date;
-  durationMinutes: number;
-  endedAt: Date | null;
-  id: string;
-  lastActiveAt: Date | null;
-  lobbyEnabled: boolean;
-  meetingType: "regular" | "webinar";
-  organizerId: string;
-  scheduledAt: Date | null;
-  slug: string;
-  title: string;
-}
-
 export interface WebinarAccess {
   /** Organizer or an invite flagged isCoHost — mirrors app/m/[slug]/page.tsx. */
   isHost: boolean;
@@ -73,7 +59,7 @@ export interface WebinarAccess {
   /** Every non-host viewer of a webinar, matching the room's own role split. */
   isWebinarAttendee: boolean;
   lifecycleStatus: WebinarLifecycleStatus;
-  meeting: WebinarMeeting;
+  meeting: { id: string };
 }
 
 export function webinarJson(body: unknown, status = 200, headers?: HeadersInit) {
@@ -111,11 +97,12 @@ export async function resolveWebinarAccess(
   meetingId: string,
   user: Pick<
     CurrentUser,
-    "email" | "id" | "invitedMeetingInviteId" | "invitedMeetingSlug" | "sessionScope"
+    "email" | "guest" | "id" | "organizationId" | "invitedMeetingInviteId" | "invitedMeetingSlug" | "sessionScope"
   >,
 ): Promise<WebinarAccess | null> {
   const meeting = await prisma.meeting.findFirst({
     select: {
+      ...meetingPasscodeSelect,
       cancelledAt: true,
       createdAt: true,
       durationMinutes: true,
@@ -127,9 +114,14 @@ export async function resolveWebinarAccess(
       organizerId: true,
       scheduledAt: true,
       slug: true,
-      title: true,
     },
-    where: { id: meetingId, meetingType: "webinar" },
+    where: {
+      id: meetingId,
+      meetingType: "webinar",
+      ...(user.sessionScope === "invite"
+        ? { slug: user.invitedMeetingSlug ?? "" }
+        : { organizationId: user.organizationId ?? "" }),
+    },
   });
 
   if (!meeting) {
@@ -144,6 +136,7 @@ export async function resolveWebinarAccess(
     return null;
   }
 
+  if (await needsMeetingPasscode(meeting, user)) return null;
   const viewerInvite = await prisma.meetingInvite.findFirst({
     select: { isCoHost: true },
     where: rsvpMeetingInviteWhereForUser(user, {
@@ -152,8 +145,8 @@ export async function resolveWebinarAccess(
     }),
   });
 
-  const isOrganizer = meeting.organizerId === user.id;
-  const isCoHost = viewerInvite?.isCoHost === true;
+  const isOrganizer = user.sessionScope === "full" && meeting.organizerId === user.id;
+  const isCoHost = !user.guest && viewerInvite?.isCoHost === true;
   const isHost = isOrganizer || isCoHost;
 
   return {
@@ -162,7 +155,7 @@ export async function resolveWebinarAccess(
     isOrganizer,
     isWebinarAttendee: !isHost,
     lifecycleStatus: getMeetingLifecycleStatus(meeting) as WebinarLifecycleStatus,
-    meeting,
+    meeting: { id: meeting.id },
   };
 }
 

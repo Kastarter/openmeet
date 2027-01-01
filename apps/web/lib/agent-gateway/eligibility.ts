@@ -1,7 +1,8 @@
 import "server-only";
 
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/workspaces/membership";
 import { createHmac } from "node:crypto";
-import { getBetterAuthSecret, isDevLoginEnabled } from "@/lib/identity-config";
+import { getBetterAuthSecret, getEntraConfig, isDevLoginEnabled, isMultiTenant, isEmailOtpEnabled } from "@/lib/identity-config";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -32,7 +33,7 @@ function configuredAccessCode() {
 }
 
 export function isAccessCodeDelegationEnabled() {
-  return process.env.OPENMEET_AGENTS_ACCESS_CODE === "1" && Boolean(configuredAccessCode());
+  return !isMultiTenant() && process.env.OPENMEET_AGENTS_ACCESS_CODE === "1" && Boolean(configuredAccessCode());
 }
 
 /** HMAC of the current team access code, or null when none is configured. */
@@ -47,7 +48,8 @@ export function isAgentEligibleIdentity(identities: readonly AgentIdentityRow[])
   const accessCodeFingerprint = isAccessCodeDelegationEnabled() ? currentAccessCodeFingerprint() : null;
   return identities.some(
     ({ provider, tid }) =>
-      provider === "microsoft" ||
+      (provider === "microsoft" && (!isMultiTenant() || getEntraConfig()?.tenantId === tid)) ||
+      (provider === "email-otp" && isEmailOtpEnabled()) ||
       (provider === "dev" && isDevLoginEnabled()) ||
       (provider === ACCESS_CODE_IDENTITY_PROVIDER && accessCodeFingerprint !== null && tid === accessCodeFingerprint),
   );
@@ -70,6 +72,7 @@ export async function recordAccessCodeIdentity(userId: string) {
 
 /** The message shown when someone cannot delegate yet. */
 export function agentIdentityRequiredMessage() {
+  if (isMultiTenant()) return "Sign in with a verified account before connecting an agent.";
   if (isAccessCodeDelegationEnabled()) {
     return "Sign out and sign in again with the team access code (or Microsoft) before connecting an agent. The code may have changed since you last signed in.";
   }
@@ -77,4 +80,25 @@ export function agentIdentityRequiredMessage() {
     return "Connecting agents needs a Microsoft sign-in. To let team access-code members connect them, an admin sets OPENMEET_AGENTS_ACCESS_CODE=1.";
   }
   return "Connect a verified OpenMeet Microsoft account before delegating an agent.";
+}
+
+/** Re-evaluate the same workspace boundary on every credential path. */
+export function isActiveAgentGrant(grant: {
+  cloudConsent: boolean;
+  agentClient: { createdById: string | null; organizationId: string | null };
+  delegatedUser: {
+    deactivatedAt: Date | null;
+    externalIdentities: AgentIdentityRow[];
+    memberships: { organizationId: string }[];
+  };
+  organizationId: string;
+}) {
+  const { agentClient, delegatedUser, organizationId } = grant;
+  if (grant.cloudConsent !== isMultiTenant()) return false;
+  if (!isMultiTenant() && organizationId !== DEFAULT_ORGANIZATION_ID) return false;
+  const publicClient = agentClient.createdById === null && agentClient.organizationId === null;
+  return (publicClient || agentClient.organizationId === organizationId) &&
+    !delegatedUser.deactivatedAt &&
+    delegatedUser.memberships.some((membership) => membership.organizationId === organizationId) &&
+    isAgentEligibleIdentity(delegatedUser.externalIdentities);
 }

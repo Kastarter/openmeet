@@ -6,6 +6,8 @@ order: 1
 
 The installer sets up the whole stack on one Linux VM with Docker. Check [Requirements and sizing](/docs/requirements/) first: the VM, the domain and the open ports.
 
+For multiple teams on one server, start with `--no-start` and follow the [shared teams guide](/docs/self-hosting/teams/) before opening traffic. The default below creates one workspace.
+
 ## Run the installer
 
 ```bash
@@ -82,7 +84,7 @@ On DigitalOcean, Hetzner and other VM providers, paste `deploy/cloud-init.yaml` 
 | caddy | `caddy:2.11` | Automatic HTTPS for one domain. Serves the app on `/`, LiveKit on `/livekit` and the collab server on `/collab`. |
 | web | `ghcr.io/kastarter/openmeet-web` | Next.js server, health at `/api/health`. Includes headless LibreOffice for file previews and generated documents. |
 | worker | `ghcr.io/kastarter/openmeet-worker` | AI jobs, email outbox, reminders |
-| migrate | worker image | Runs `prisma migrate deploy`, then exits. web and worker wait for it. |
+| migrate | worker image | Runs `npm run db:deploy`. Application services wait for it to succeed. |
 | collab | worker image | Spaces co-editing server (Yjs over WebSocket). Saves documents to Postgres. |
 | meeting-agent | worker image | Live captions, transcript and spoken translation. Only with `COMPOSE_PROFILES=captions`. |
 | egress, redis | `livekit/egress:v1.11.0`, `redis:7.4-alpine` | Server-side call recording. Only with the `recording` profile. |

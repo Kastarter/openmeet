@@ -90,8 +90,8 @@ function contract(overrides = {}) {
         token: "confirmation-token",
       };
     },
-    listNotificationsForUser: async (userId, options) => {
-      state.notificationCalls.push({ options, userId });
+    listNotificationsForUser: async (actor, options) => {
+      state.notificationCalls.push({ options, organizationId: actor.organizationId, userId: actor.id });
       return {
         nextCursor: "next-page",
         notifications: [
@@ -244,7 +244,7 @@ test("notification listing is bound to the delegated user and bounded pagination
 
   assert.equal(result.notifications[0].id, "notification-1");
   assert.deepEqual(state.notificationCalls, [
-    { options: { cursor: null, limit: 7 }, userId: principal.userId },
+    { options: { cursor: null, limit: 7 }, organizationId: principal.organizationId, userId: principal.userId },
   ]);
 });
 

@@ -13,6 +13,11 @@ envVarGroups:
     envVars:
       - key: NODE_ENV
         value: production
+      # Read the activation runbook before switching an existing deployment.
+      - key: OPENMEET_MULTI_TENANT
+        value: "0"
+      - key: OPENMEET_EMAIL_OTP
+        value: "0"
       - key: OPENMEET_SESSION_SECRET
         generateValue: true
       - key: BETTER_AUTH_SECRET
@@ -77,7 +82,7 @@ services:
       url: ghcr.io/kastarter/openmeet-worker:latest
     plan: starter
     # The worker image carries the Prisma CLI; migrations run before each deploy.
-    preDeployCommand: npx --no-install prisma migrate deploy
+    preDeployCommand: npm run check:teams && npm run db:deploy
     envVars:
       - fromGroup: openmeet-shared
       - key: DATABASE_URL

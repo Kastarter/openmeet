@@ -1,4 +1,5 @@
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { createCall, guest, host, joinMeeting, mediaArgs } from "./support/browser-call";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -17,49 +18,10 @@ import path from "node:path";
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3001";
 const shotsDir = path.resolve(process.env.LIVEKIT_E2E_SHOTS ?? "e2e/artifacts/livekit");
-const host = { email: "alex@example.com", name: "Alex Morgan" };
-const guest = { email: "jordan@example.com", name: "Jordan Park" };
 
-test.use({ baseURL: baseUrl });
+test.use({ baseURL: baseUrl, launchOptions: { args: mediaArgs } });
 test.describe.configure({ mode: "serial" });
 test.setTimeout(180_000);
-
-const mediaArgs = [
-  "--use-fake-ui-for-media-stream",
-  "--use-fake-device-for-media-stream",
-  "--autoplay-policy=no-user-gesture-required",
-  // Headless screen capture: auto-pick the current tab in getDisplayMedia.
-  "--auto-select-desktop-capture-source=Entire screen",
-  "--enable-usermedia-screen-capturing",
-  "--auto-accept-this-tab-capture",
-];
-
-async function newUserContext(browser: Browser) {
-  return browser.newContext({
-    permissions: ["camera", "microphone"],
-    viewport: { height: 900, width: 1440 },
-  });
-}
-
-async function signIn(page: Page, user: { email: string; name: string }) {
-  await page.goto(`/login/sign-in?next=${encodeURIComponent("/meetings")}`);
-  // `.first()`: a dev-only hydration mismatch can briefly render the form twice.
-  await page.locator('input[name="devName"]').first().fill(user.name);
-  await page.locator('input[name="devEmail"]').first().fill(user.email);
-  await page.getByRole("button", { name: "Sign in as developer" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-}
-
-async function joinMeeting(page: Page, slug: string) {
-  await page.goto(`/m/${slug}`);
-  await page.getByRole("button", { name: /Join now/ }).click();
-  await page.waitForFunction(
-    () => window.__openMeetLiveKitRoom?.state === "connected",
-    undefined,
-    { timeout: 60_000 },
-  );
-  await expect(page.getByTestId("meeting-stage")).toBeVisible();
-}
 
 /** Remote media as this page sees it, read from the live Room and the DOM. */
 async function remoteMedia(page: Page, identityName: string) {
@@ -117,23 +79,8 @@ test.describe("LiveKit meeting call", () => {
   let guestPage: Page;
   let slug = "";
 
-  test.beforeAll(async ({ playwright }) => {
-    // One browser with the fake-media flags; each user gets their own context.
-    const browser = await playwright.chromium.launch({ args: mediaArgs });
-    hostContext = await newUserContext(browser);
-    guestContext = await newUserContext(browser);
-    hostPage = await hostContext.newPage();
-    guestPage = await guestContext.newPage();
-    await signIn(hostPage, host);
-    await signIn(guestPage, guest);
-
-    await hostPage.goto("/meetings");
-    slug =
-      (await hostPage
-        .locator('input[name="personalRoomSlug"]')
-        .first()
-        .getAttribute("value")) ?? "";
-    expect(slug).not.toBe("");
+  test.beforeAll(async ({ browser }) => {
+    ({ guestContext, guestPage, hostContext, hostPage, slug } = await createCall(browser));
   });
 
   test.afterAll(async () => {
@@ -143,7 +90,7 @@ test.describe("LiveKit meeting call", () => {
 
   test("both users join and receive each other's audio and video", async () => {
     await joinMeeting(hostPage, slug);
-    await joinMeeting(guestPage, slug);
+    await joinMeeting(guestPage, slug, hostPage);
 
     for (const [page, other] of [
       [hostPage, guest.name],

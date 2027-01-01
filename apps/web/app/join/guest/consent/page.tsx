@@ -1,3 +1,4 @@
+import { isMultiTenant } from "@/lib/identity-config";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
@@ -79,7 +80,7 @@ export default async function GuestConsentPage({
   // the input it will need.
   const invitePreauthorized = Boolean(inviteToken && meeting.isInvited);
   const requiresAccessCode =
-    process.env.NODE_ENV === "production" && !invitePreauthorized;
+    !isMultiTenant() && process.env.NODE_ENV === "production" && !invitePreauthorized;
 
   return (
     <JoinShell>

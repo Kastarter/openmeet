@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
+import { visibleMeetingWhereForUser, type MeetingViewer } from "@/lib/meeting-access";
 import {
   splitMeetingLifecycleGroups,
 } from "@/lib/meeting-lifecycle.mjs";
@@ -157,34 +157,8 @@ function countActionItems(value: unknown) {
   return normalizeActionItems(value).length;
 }
 
-async function getVisibleMeetingWhere(
-  userId: string,
-): Promise<Prisma.MeetingWhereInput> {
-  const user = await prisma.user.findUnique({
-    select: { email: true },
-    where: { id: userId },
-  });
-
-  if (!user) {
-    return { organizerId: userId };
-  }
-
-  return {
-    OR: [
-      { organizerId: userId },
-      {
-        invites: {
-          some: {
-            email: user.email,
-          },
-        },
-      },
-    ],
-  };
-}
-
 export async function getScheduledMeetingConfirmationForUser(
-  userId: string,
+  user: MeetingViewer,
   slug: string,
 ): Promise<ScheduledMeetingConfirmation | null> {
   const meeting = await prisma.meeting.findFirst({
@@ -205,7 +179,8 @@ export async function getScheduledMeetingConfirmationForUser(
     },
     where: {
       cancelledAt: null,
-      organizerId: userId,
+      ...visibleMeetingWhereForUser(user),
+      organizerId: user.id,
       scheduledAt: {
         not: null,
       },
@@ -243,10 +218,10 @@ export async function getScheduledMeetingConfirmationForUser(
 }
 
 export async function getMeetingSummariesForUser(
-  userId: string,
+  user: MeetingViewer,
 ): Promise<MeetingSummaryGroups> {
   const now = new Date();
-  const where = await getVisibleMeetingWhere(userId);
+  const where = visibleMeetingWhereForUser(user);
   const meetings = await prisma.meeting.findMany({
     include: {
       _count: {
@@ -286,7 +261,7 @@ export async function getMeetingSummariesForUser(
     where,
   });
   const managedMeetingIds = meetings
-    .filter((meeting) => meeting.organizerId === userId)
+    .filter((meeting) => meeting.organizerId === user.id)
     .map((meeting) => meeting.id);
   const managedInviteRsvps = managedMeetingIds.length > 0
     ? await prisma.meetingInvite.findMany({
@@ -305,7 +280,7 @@ export async function getMeetingSummariesForUser(
   );
 
   const summaries: MeetingSummary[] = meetings.map((meeting) => {
-    const canManageMeeting = meeting.organizerId === userId;
+    const canManageMeeting = meeting.organizerId === user.id;
 
     return {
       agenda: meeting.agenda,
@@ -353,9 +328,9 @@ export async function getMeetingSummariesForUser(
 }
 
 export async function getNotesMeetingSummariesForUser(
-  userId: string,
+  user: MeetingViewer,
 ): Promise<NotesMeetingSummary[]> {
-  const where = await getVisibleMeetingWhere(userId);
+  const where = visibleMeetingWhereForUser(user);
   const meetings = await prisma.meeting.findMany({
     include: {
       _count: {
@@ -424,9 +399,9 @@ export async function getNotesMeetingSummariesForUser(
 }
 
 export async function getLatestReadyNotesForUser(
-  userId: string,
+  user: MeetingViewer,
 ): Promise<LatestReadyNotesSummary | null> {
-  const visibleWhere = await getVisibleMeetingWhere(userId);
+  const visibleWhere = visibleMeetingWhereForUser(user);
   const meetings = await prisma.meeting.findMany({
     include: {
       enhancedNotes: {

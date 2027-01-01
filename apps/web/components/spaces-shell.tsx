@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, EmptyState, Separator } from "@openmeet/ui";
@@ -52,7 +53,7 @@ export function SpacesShell() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/spaces", { headers: { Accept: "application/json" }, signal: controller.signal })
+    workspaceFetch("/api/spaces", { headers: { Accept: "application/json" }, signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Spaces failed with ${response.status}`);
         return (await response.json()) as { spaces?: SpaceListEntry[] };

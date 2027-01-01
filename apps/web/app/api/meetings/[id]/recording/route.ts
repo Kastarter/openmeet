@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { resolveMeetingCallAccess } from "@/lib/meeting-call-access";
+import { readBoundedText } from "@/lib/http/request";
 import { prisma } from "@/lib/prisma";
 import { consumeRateLimit, rateLimitResponseHeaders } from "@/lib/rate-limit";
 import { maxRecordingSeconds, recordingMode } from "@/lib/recording/config";
@@ -95,7 +96,7 @@ async function hostAccess(user: NonNullable<Awaited<ReturnType<typeof getCurrent
   if (allowEnded && access.error === "ended" && user.sessionScope !== "invite") {
     const meeting = await prisma.meeting.findFirst({
       select: { id: true, slug: true },
-      where: { id: meetingId, organizerId: user.id, slug },
+      where: { id: meetingId, organizationId: user.organizationId, organizerId: user.id, slug },
     });
     if (meeting) return { meetingId: meeting.id, ok: true as const, slug: meeting.slug };
   }
@@ -112,10 +113,11 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   // `navigator.sendBeacon` (stop on page hide) posts text/plain, so parse the
   // text whatever the content type says.
-  const text = await request.text().catch(() => "");
+  const text = await readBoundedText(request, 4096).catch(() => "");
+  if (text === null) return json({ error: "payload_too_large" }, 413);
   let raw: unknown = null;
   try {
-    raw = text.length <= 4096 ? JSON.parse(text) : null;
+    raw = JSON.parse(text);
   } catch {
     raw = null;
   }

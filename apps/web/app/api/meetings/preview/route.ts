@@ -1,5 +1,7 @@
+import { callScopeWhere } from "@/lib/meeting-access";
 import { getCurrentUser } from "@/lib/auth";
 import { getMeetingLifecycleStatus } from "@/lib/meeting-lifecycle.mjs";
+import { meetingPasscodeSelect, needsMeetingPasscode } from "@/lib/meeting-passcode";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -37,9 +39,11 @@ export async function GET(request: Request) {
     return previewJson({ error: "meeting_not_found", ok: false }, 404);
   }
 
-  const meeting = await prisma.meeting.findUnique({
+  const meeting = await prisma.meeting.findFirst({
     select: {
       cancelledAt: true,
+      ...meetingPasscodeSelect,
+      organizerId: true,
       createdAt: true,
       durationMinutes: true,
       endedAt: true,
@@ -49,9 +53,9 @@ export async function GET(request: Request) {
       slug: true,
       title: true,
     },
-    where: { slug },
+    where: callScopeWhere(user, slug),
   });
-  if (!meeting) {
+  if (!meeting || await needsMeetingPasscode(meeting, user)) {
     return previewJson({ error: "meeting_not_found", ok: false }, 404);
   }
 

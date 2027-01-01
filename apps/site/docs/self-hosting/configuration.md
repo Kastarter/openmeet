@@ -4,6 +4,8 @@ description: The settings in .env for a Docker install, grouped by what they con
 order: 2
 ---
 
+For a shared server, follow the [team activation guide](/docs/self-hosting/teams/) before changing the database mode. The instructions below describe ordinary configuration changes.
+
 A Docker install reads its settings from `.env` next to `docker-compose.yml`. The installer writes it with generated secrets; `deploy/.env.example` lists every value with comments. After a change, run `docker compose up -d`, or run the installer again with `--set KEY=VALUE`, which writes the value into `.env` and starts the stack.
 
 Every value in `.env` reaches the web app and the worker, so the settings from the full list in `apps/web/.env.production.example` work too. Secrets are server-only. Never put one in a `NEXT_PUBLIC_*` variable.
@@ -22,14 +24,17 @@ The installer generates these. When you write `.env` by hand, fill each with `op
 
 `POSTGRES_PASSWORD`, `OPENMEET_SESSION_SECRET`, `BETTER_AUTH_SECRET`, `OPENMEET_ACCESS_CODE`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ROCKETCHAT_ADMIN_PASS`, `ROCKETCHAT_CREATE_TOKEN_SECRET`, `S3_SECRET_ACCESS_KEY`, `AI_JOB_RUNNER_SECRET`, `CAPTIONS_FINALIZE_SECRET`, `RECORDINGS_INGEST_SECRET`
 
-`OPENMEET_ACCESS_CODE` is the code people enter on the sign-in page. Share it with your team only.
+In a single workspace, share `OPENMEET_ACCESS_CODE` only with trusted people. The code does not verify the email they enter.
 
 ## Sign-in and messaging
 
 | Variable | What it does |
 | --- | --- |
+| `OPENMEET_MULTI_TENANT` | Keep `0` for one workspace. `1` enables [shared teams](/docs/self-hosting/teams/) with verified sign-in and a one-way database activation. |
+| `OPENMEET_EMAIL_OTP` | `1` allows self-registration by email code in shared mode. Configure a sender and SMTP or Resend. |
+| `OPENMEET_TRUSTED_IP_HEADER` | A client IP header overwritten by your ingress. The supplied Compose and Caddy files set this together. |
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_REDIRECT_URI` | Microsoft Entra ID sign-in. On only when all four are set. The redirect URI is `https://<domain>/api/auth/callback/microsoft`. |
-| `OPENMEET_ADMIN_EMAILS` | Comma-separated emails promoted to admin after a verified Microsoft sign-in |
+| `OPENMEET_ADMIN_EMAILS` | Single workspace only. Comma-separated emails promoted after a verified Microsoft sign-in |
 | `OPENMEET_MESSAGING_PILOT` | `1` lets access-code members use chat. Set it to `0` once everyone signs in with Microsoft. |
 | `OPENMEET_AGENTS_ACCESS_CODE` | `1` lets access-code members connect MCP clients, personal tokens and external agents. The installer sets it. Changing `OPENMEET_ACCESS_CODE` ends those connections until people sign in with the new code. |
 | `OPENMEET_DEV_LOGIN` | Developer sign-in. Keep it `0` in production. |
@@ -72,10 +77,12 @@ See [Recording](/docs/self-hosting/recording/).
 
 | Variable | What it does |
 | --- | --- |
-| `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT` | SMTP server for invite email |
+| `OPENMEET_SMTP_HOST`, `OPENMEET_SMTP_PORT` | SMTP relay for sign-in codes, invitations and notifications |
+| `OPENMEET_SMTP_TLS` | `1` uses implicit TLS, the default on port 465. Choose `0` only for a trusted private relay. |
+| `RESEND_API_KEY` | Optional alternative to SMTP. Takes precedence when configured. |
 | `OPENMEET_EMAIL_FROM` | Sender address |
 
-Without SMTP, sharing falls back to copying the link.
+Without a mail provider, copy meeting links manually. A team invitation is also visible to the verified recipient under **Teams**. Email codes always require working delivery.
 
 ## Network
 
@@ -103,7 +110,7 @@ See [Networking](/docs/self-hosting/networking/).
 | Variable | What it does |
 | --- | --- |
 | `AGENTS_SECRET_KEY` | Key that encrypts agent secrets (MCP server tokens, OAuth client and webhook secrets) at rest. Without it, a key is derived from `BETTER_AUTH_SECRET`. |
-| `AGENTS_ALLOW_PRIVATE_URLS` | `1` lets agents and their MCP servers reach private network addresses. Off by default in production. |
+| `AGENTS_ALLOW_PRIVATE_URLS` | Single workspace only. `1` lets agents and their MCP servers reach private network addresses. Off by default in production. |
 
 ## Branding and support
 

@@ -1,7 +1,8 @@
 import "server-only";
 import { isGuestIdentityEmail } from "@/lib/guest-identity";
 
-import { randomBytes } from "node:crypto";
+import { isMultiTenant } from "@/lib/identity-config";
+import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { MessagingError, messagingUnavailable } from "@/lib/messaging/errors";
 import {
@@ -13,6 +14,7 @@ import {
 import { prisma } from "@/lib/prisma";
 
 export interface MessagingIdentityUser {
+  organizationId: string;
   email: string;
   id: string;
   name: string;
@@ -105,7 +107,21 @@ export async function withMessagingAdmin<T>(
   return withAdmin(client, (credentials) => action(client, credentials));
 }
 
-function rcUsernameFor(user: MessagingIdentityUser) {
+function providerIdentity(user: MessagingIdentityUser) {
+  if (!user.organizationId) {
+    throw new MessagingError("Team membership is required.", 403, "missing_team");
+  }
+  if (isMultiTenant()) {
+    // Provider emails are unique across the whole Rocket.Chat instance. Never
+    // look up the account in another team by the person's sign-in address.
+    const key = createHash("sha256")
+      .update(JSON.stringify([user.organizationId, user.id]))
+      .digest("hex");
+    return { email: `om-${key.slice(0, 48)}@teams.openmeet.invalid`, username: `om_${key.slice(0, 24)}` };
+  }
+  if (user.email.toLowerCase().endsWith("@teams.openmeet.invalid")) {
+    throw new MessagingError("Reserved messaging address.", 403, "messaging_identity_reserved");
+  }
   const local = user.email.split("@", 1)[0]
     .normalize("NFKD")
     .toLocaleLowerCase("en")
@@ -113,7 +129,7 @@ function rcUsernameFor(user: MessagingIdentityUser) {
     .replace(/^[_\-.]+|[_\-.]+$/g, "")
     .slice(0, 28);
   const suffix = user.id.replace(/[^a-zA-Z0-9]/g, "").slice(-10).toLocaleLowerCase("en");
-  return `om_${local || "user"}_${suffix || randomBytes(5).toString("hex")}`;
+  return { email: user.email, username: `om_${local || "user"}_${suffix || randomBytes(5).toString("hex")}` };
 }
 
 function provisioningPassword() {
@@ -121,7 +137,7 @@ function provisioningPassword() {
 }
 
 async function saveIdentity(
-  userId: string,
+  key: { userId: string; organizationId: string },
   rocketChatUser: { id: string; username: string },
 ) {
   try {
@@ -129,14 +145,14 @@ async function saveIdentity(
       data: {
         rcUserId: rocketChatUser.id,
         rcUsername: rocketChatUser.username,
-        userId,
+        ...key,
       },
     });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
       throw error;
     }
-    const existing = await prisma.messagingIdentity.findUnique({ where: { userId } });
+    const existing = await prisma.messagingIdentity.findUnique({ where: { userId_organizationId: key } });
     if (existing) return existing;
     throw new MessagingError(
       "That Rocket.Chat identity is already linked to another OpenMeet user.",
@@ -150,11 +166,13 @@ async function saveIdentity(
 export async function ensureMessagingIdentity(user: MessagingIdentityUser) {
   const client = getMessagingRocketChatClient();
   if (!client) throw messagingUnavailable();
-  const existing = await prisma.messagingIdentity.findUnique({ where: { userId: user.id } });
+  const { email, username } = providerIdentity(user);
+  const key = { organizationId: user.organizationId, userId: user.id };
+  const existing = await prisma.messagingIdentity.findUnique({ where: { userId_organizationId: key } });
   if (existing) return { client, identity: existing };
 
   const rocketChatUser = await withAdmin(client, async (adminCredentials) => {
-    const found = await client.findUserByEmail(adminCredentials, user.email);
+    const found = await client.findUserByEmail(adminCredentials, email);
     // Never bind a person to the portal's own Rocket.Chat service account
     // (a self-hosted install once gave it the operator's email).
     const serviceUser = process.env.ROCKETCHAT_ADMIN_USER?.trim().toLowerCase();
@@ -166,25 +184,27 @@ export async function ensureMessagingIdentity(user: MessagingIdentityUser) {
       );
     }
     if (found) return found;
-    const username = rcUsernameFor(user);
     try {
       return await client.createUser(adminCredentials, {
-        email: user.email,
+        email,
         // A link guest's chat account must not land in the workspace's
         // default channels: a guest showed up in #general.
-        joinDefaultChannels: !isGuestIdentityEmail(user.email),
+        joinDefaultChannels: !isMultiTenant() && !isGuestIdentityEmail(user.email),
         name: user.name,
         password: provisioningPassword(),
         username,
       });
     } catch (error) {
       // A concurrent first visit may have won the Rocket.Chat create race.
-      const raced = await client.findUserByEmail(adminCredentials, user.email);
+      const raced = await client.findUserByEmail(adminCredentials, email);
       if (raced) return raced;
       throw error;
     }
   });
-  const identity = await saveIdentity(user.id, rocketChatUser);
+  if (isMultiTenant() && rocketChatUser.username !== username) {
+    throw new MessagingError("Unable to link this messaging identity.", 409, "messaging_identity_conflict");
+  }
+  const identity = await saveIdentity(key, rocketChatUser);
   return { client, identity };
 }
 

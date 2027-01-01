@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import {
   useCallback,
   useEffect,
@@ -66,7 +67,6 @@ import type {
   AiNotesPayload,
   AiNotesStatus,
 } from "@/components/ai-notes-types";
-import type { CurrentUser } from "@/lib/auth";
 import {
   resolveNotesTemplateFromOptions,
   type StructuredNotesTemplate,
@@ -114,9 +114,7 @@ interface MeetingNotesPageShellProps {
     segments: unknown[] | null;
     text: string;
   };
-  todoCount?: number;
   templateOptions: StructuredNotesTemplate[];
-  user: CurrentUser;
 }
 
 interface ApiState {
@@ -507,8 +505,6 @@ export function MeetingNotesPageShell({
   roughNotes,
   templateOptions,
   transcript,
-  todoCount,
-  user,
 }: MeetingNotesPageShellProps) {
   const router = useRouter();
   const timeZone = useBrowserTimeZone();
@@ -657,12 +653,10 @@ export function MeetingNotesPageShell({
 
   useEffect(() => {
     const controller = new AbortController();
-    setAttachments(null);
-    setAttachmentsError(null);
 
     async function loadAttachments() {
       try {
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/meetings/${encodeURIComponent(meeting.id)}/attachments`,
           {
             cache: "no-store",
@@ -742,7 +736,7 @@ export function MeetingNotesPageShell({
       }
 
       try {
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/meetings/${meeting.id}/chat?freshness=1`,
           {
             cache: "no-store",
@@ -970,7 +964,7 @@ export function MeetingNotesPageShell({
     }));
 
     try {
-      const response = await fetch(`/api/meetings/${meeting.id}/process`, {
+      const response = await workspaceFetch(`/api/meetings/${meeting.id}/process`, {
         body: JSON.stringify({ template }),
         cache: "no-store",
         headers: {

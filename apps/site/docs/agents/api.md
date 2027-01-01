@@ -160,7 +160,7 @@ Errors use HTTP status codes and a JSON body: `{"error": "<code>", "error_descri
 
 ## Account requirements
 
-Agent tokens act for a person: an external agent's token acts for the agent's creator, and an AI client's token for the person who approved it. That person must stay a member of the organization and have a Microsoft sign-in, a team access-code sign-in when the server sets `OPENMEET_AGENTS_ACCESS_CODE=1`, or a developer sign-in on a development server. Otherwise every call returns `401 invalid_token`. An access-code sign-in is bound to the code: after `OPENMEET_ACCESS_CODE` changes, the person signs in again with the new code before their agents and clients work again.
+An external agent acts for its creator. An AI client acts for the person who approved it. Each shared team requires its own consent from an active member with a verified sign-in. A token keeps the team it was issued for when the person switches teams. Losing eligibility results in `401 invalid_token`. A single-workspace server may allow access-code delegation with `OPENMEET_AGENTS_ACCESS_CODE=1`. After an access-code change the person must sign in again. Developer identities are limited to servers with developer login enabled.
 
 A [personal access token](/docs/agents/connect-a-coding-agent/#personal-access-tokens) from **Settings > Agent connections** also works as a bearer token here, for scripts that act as you.
 

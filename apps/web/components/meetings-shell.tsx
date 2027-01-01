@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+import { WorkspaceFormFields } from "@/components/connect/team-session";
 import {
   useMemo,
   useRef,
@@ -357,7 +359,7 @@ function RetryAiNotesButton({
     setIsRetrying(true);
 
     try {
-      const response = await fetch(`/api/meetings/${meeting.id}/process`, {
+      const response = await workspaceFetch(`/api/meetings/${meeting.id}/process`, {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
@@ -1187,7 +1189,9 @@ function ScheduleConfirmationCard({
               {meeting.meetingType === "webinar" ? "Webinar scheduled" : "Meeting scheduled"}
             </h2>
             <p style={{ color: "var(--fg2)", fontSize: "13.5px", lineHeight: 1.55, marginTop: "7px" }}>
-              Invitations queued for {meeting.title}.
+              {meeting.invites.length
+                ? `Invitations queued for ${meeting.title}.`
+                : "Share the meeting link when you’re ready."}
             </p>
           </div>
 
@@ -1267,7 +1271,9 @@ function ScheduleConfirmationCard({
                 <CheckCircle2 size={13} />
                 Scheduled
               </span>
-              <span style={badgeStyle("oasis")}>Invitations queued</span>
+              {meeting.invites.length > 0 ? (
+                <span style={badgeStyle("oasis")}>Invitations queued</span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1324,7 +1330,7 @@ function PersonalRoomSettingsDialog({
   }) {
     startTransition(async () => {
       try {
-        const saved = await updatePersonalRoomSettingsAction(next);
+        const saved = await updatePersonalRoomSettingsAction({ ...next, personalRoomSlug });
         setCurrent(saved);
       } catch (error) {
         toast.error(
@@ -1586,6 +1592,7 @@ export function MeetingsShell({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <form action={startMeetingNowAction}>
+                  <WorkspaceFormFields />
                   <input name="personalRoomSlug" type="hidden" value={personalRoomSlug} />
                   <input name="source" type="hidden" value="meetings" />
                   {/* 44px tall on touch screens (important: the inline style sets 40px). */}

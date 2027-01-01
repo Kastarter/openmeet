@@ -55,7 +55,7 @@ function diagnosticsText(value: unknown) {
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
   const user = await requireCurrentUser();
-  const adminMembership = await getAdminOrganizationForUser(user.id);
+  const adminMembership = await getAdminOrganizationForUser(user.id, user.organizationId);
   if (!adminMembership) redirect("/");
 
   const params = await searchParams;
@@ -76,6 +76,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     prisma.membership.count({
       where: {
         organizationId: adminMembership.organizationId,
+        deactivatedAt: null,
         role: "admin",
         user: { deactivatedAt: null },
       },
@@ -113,6 +114,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
         lastActivityLabel: formatDate(membership.user.lastActivityAt, timeZone),
         name: membership.user.name,
         role: membership.role,
+        review: membership.review,
         self: membership.user.id === user.id,
         userId: membership.user.id,
       }))}

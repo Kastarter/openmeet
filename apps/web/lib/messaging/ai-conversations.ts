@@ -1,4 +1,5 @@
 import "server-only";
+import type { WorkspaceActor } from "@/lib/workspaces/membership";
 
 import { randomBytes } from "node:crypto";
 
@@ -90,54 +91,54 @@ export function deriveAiConversationTitle(firstMessage: string) {
 }
 
 export async function listAiConversationsForUser(
-  userId: string,
+  actor: WorkspaceActor,
   { includeArchived = false }: { includeArchived?: boolean } = {},
 ): Promise<AiConversationRecord[]> {
   return prisma.aiConversation.findMany({
     orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
     select: AI_CONVERSATION_SELECT,
     take: MAX_ACTIVE_AI_CONVERSATIONS,
-    where: { userId, ...(includeArchived ? {} : { archivedAt: null }) },
+    where: { organizationId: actor.organizationId, userId: actor.id, ...(includeArchived ? {} : { archivedAt: null }) },
   });
 }
 
 export async function getAiConversationForUser(
-  userId: string,
+  actor: WorkspaceActor,
   conversationId: string,
 ): Promise<AiConversationRecord | null> {
   const trimmed = conversationId.trim();
   if (!trimmed) return null;
   return prisma.aiConversation.findFirst({
     select: AI_CONVERSATION_SELECT,
-    where: { id: trimmed, userId },
+    where: { id: trimmed, organizationId: actor.organizationId, userId: actor.id },
   });
 }
 
 export async function getAiConversationByRoomName(
-  userId: string,
+  actor: WorkspaceActor,
   rcRoomName: string,
 ): Promise<AiConversationRecord | null> {
   const trimmed = rcRoomName.trim();
   if (!trimmed) return null;
   return prisma.aiConversation.findFirst({
     select: AI_CONVERSATION_SELECT,
-    where: { rcRoomName: trimmed, userId },
+    where: { rcRoomName: trimmed, organizationId: actor.organizationId, userId: actor.id },
   });
 }
 
 export async function requireAiConversationForUser(
-  userId: string,
+  actor: WorkspaceActor,
   conversationId: string,
 ): Promise<AiConversationRecord> {
-  const conversation = await getAiConversationForUser(userId, conversationId);
+  const conversation = await getAiConversationForUser(actor, conversationId);
   if (!conversation) {
     throw new MessagingError("That conversation is unavailable.", 404, "messaging_not_found");
   }
   return conversation;
 }
 
-export async function countActiveAiConversations(userId: string) {
-  return prisma.aiConversation.count({ where: { archivedAt: null, userId } });
+export async function countActiveAiConversations(actor: WorkspaceActor) {
+  return prisma.aiConversation.count({ where: { archivedAt: null, organizationId: actor.organizationId, userId: actor.id } });
 }
 
 export async function registerAiConversation(input: {
@@ -177,7 +178,7 @@ export async function adoptAiConversation(input: {
     where: { rcRoomName: input.rcRoomName },
   });
   if (existing) {
-    if (existing.userId !== input.userId) {
+    if (existing.userId !== input.userId || existing.organizationId !== input.organizationId) {
       throw new MessagingError(
         "That conversation is unavailable.",
         404,
@@ -194,50 +195,50 @@ export async function adoptAiConversation(input: {
       select: AI_CONVERSATION_SELECT,
       where: { rcRoomName: input.rcRoomName },
     });
-    if (conflict && conflict.userId === input.userId) return conflict;
+    if (conflict && conflict.userId === input.userId && conflict.organizationId === input.organizationId) return conflict;
     throw error;
   }
 }
 
 export async function renameAiConversationForUser(
-  userId: string,
+  actor: WorkspaceActor,
   conversationId: string,
   title: string,
 ): Promise<AiConversationRecord> {
   const normalized = normalizeAiConversationTitle(title);
-  await requireAiConversationForUser(userId, conversationId);
+  await requireAiConversationForUser(actor, conversationId);
   const updated = await prisma.aiConversation.updateMany({
     data: { title: normalized, titleSetByUser: true },
-    where: { id: conversationId, userId },
+    where: { id: conversationId, organizationId: actor.organizationId, userId: actor.id },
   });
   if (!updated.count) {
     throw new MessagingError("That conversation is unavailable.", 404, "messaging_not_found");
   }
-  return requireAiConversationForUser(userId, conversationId);
+  return requireAiConversationForUser(actor, conversationId);
 }
 
 export async function archiveAiConversationForUser(
-  userId: string,
+  actor: WorkspaceActor,
   conversationId: string,
 ): Promise<AiConversationRecord> {
-  await requireAiConversationForUser(userId, conversationId);
+  await requireAiConversationForUser(actor, conversationId);
   await prisma.aiConversation.updateMany({
     data: { archivedAt: new Date() },
-    where: { archivedAt: null, id: conversationId, userId },
+    where: { archivedAt: null, id: conversationId, organizationId: actor.organizationId, userId: actor.id },
   });
-  return requireAiConversationForUser(userId, conversationId);
+  return requireAiConversationForUser(actor, conversationId);
 }
 
 export async function restoreAiConversationForUser(
-  userId: string,
+  actor: WorkspaceActor,
   conversationId: string,
 ): Promise<AiConversationRecord> {
-  await requireAiConversationForUser(userId, conversationId);
+  await requireAiConversationForUser(actor, conversationId);
   await prisma.aiConversation.updateMany({
     data: { archivedAt: null },
-    where: { id: conversationId, userId },
+    where: { id: conversationId, organizationId: actor.organizationId, userId: actor.id },
   });
-  return requireAiConversationForUser(userId, conversationId);
+  return requireAiConversationForUser(actor, conversationId);
 }
 
 /**
@@ -249,6 +250,7 @@ export async function reconcileAiConversation(input: {
   derivedTitle?: string;
   lastMessageAt?: Date;
   rcRoomId?: string | null;
+  organizationId: string;
   userId: string;
 }) {
   const data: Prisma.AiConversationUpdateManyMutationInput = {};
@@ -257,13 +259,13 @@ export async function reconcileAiConversation(input: {
   if (Object.keys(data).length) {
     await prisma.aiConversation.updateMany({
       data,
-      where: { id: input.conversationId, userId: input.userId },
+      where: { id: input.conversationId, organizationId: input.organizationId, userId: input.userId },
     });
   }
   if (input.derivedTitle) {
     await prisma.aiConversation.updateMany({
       data: { title: input.derivedTitle.slice(0, AI_CONVERSATION_TITLE_MAX_LENGTH) },
-      where: { id: input.conversationId, titleSetByUser: false, userId: input.userId },
+      where: { id: input.conversationId, titleSetByUser: false, organizationId: input.organizationId, userId: input.userId },
     });
   }
 }

@@ -15,9 +15,10 @@ git clone https://github.com/Kastarter/openmeet.git
 cd openmeet
 npm install
 cp apps/web/.env.production.example apps/web/.env.local   # then set the values below
-scripts/dev-services.sh start                              # Postgres, Rocket.Chat, LiveKit, meeting agent, collab server
+docker compose -f apps/web/docker-compose.yml up -d --wait postgres
+npm run db:deploy -w apps/web
+scripts/dev-services.sh start    # Rocket.Chat, LiveKit, meeting agent and collab server
 cd apps/web
-npx prisma migrate deploy
 npx next dev -p 3001
 ```
 
@@ -41,9 +42,11 @@ Run these from `apps/web` before you open a pull request. CI runs the same set.
 
 ```bash
 NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit
-npm run lint
+npm run lint -- --max-warnings=0
 npm run test:agent-gateway   # and the other service-free test:* scripts
 ```
+
+CI also uses a disposable PostgreSQL database to exercise both deployment modes, tests a production build with a local HTTPS mailbox, and checks the native and demo apps. Follow the [test instructions](https://github.com/Kastarter/openmeet/blob/main/CONTRIBUTING.md#checks-to-run). Activating shared teams in an existing database is a one-way change.
 
 ## Sending a change
 

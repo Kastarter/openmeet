@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import {
   useCallback,
   useEffect,
@@ -667,7 +668,7 @@ function MeetingChatPanelBody({
   const persistStop = useCallback(
     async (messageId: string) => {
       try {
-        await fetch(`/api/meetings/${meetingId}/chat`, {
+        await workspaceFetch(`/api/meetings/${meetingId}/chat`, {
           body: JSON.stringify({ action: "stop", messageId }),
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
@@ -717,7 +718,7 @@ function MeetingChatPanelBody({
       setIsLoadingHistory(true);
 
       try {
-        const response = await fetch(`/api/meetings/${meetingId}/chat?limit=50`, {
+        const response = await workspaceFetch(`/api/meetings/${meetingId}/chat?limit=50`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -792,7 +793,7 @@ function MeetingChatPanelBody({
     const previousHeight = node?.scrollHeight ?? 0;
 
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/meetings/${meetingId}/chat?limit=50&before=${encodeURIComponent(historyCursor)}`,
         { cache: "no-store" },
       );
@@ -908,7 +909,7 @@ function MeetingChatPanelBody({
       );
 
     try {
-      const response = await fetch(`/api/meetings/${meetingId}/chat`, {
+      const response = await workspaceFetch(`/api/meetings/${meetingId}/chat`, {
         body: JSON.stringify({ message: content }),
         cache: "no-store",
         headers: { Accept: "application/x-ndjson", "Content-Type": "application/json" },

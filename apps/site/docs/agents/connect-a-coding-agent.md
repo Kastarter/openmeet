@@ -12,7 +12,7 @@ There are two things a coding agent can do with OpenMeet:
 ## Before you start
 
 - **The server URL.** OpenMeet's MCP endpoint is `https://<your-server>/api/mcp`. **Settings > Agent connections** shows the exact URL for your server, with ready-to-paste steps for each client below.
-- **A sign-in that can delegate.** A Microsoft sign-in always works. Members who signed in with the team access code can connect clients when the server sets `OPENMEET_AGENTS_ACCESS_CODE=1`, which the installer does. Otherwise the consent page says "Connecting agents needs a Microsoft sign-in". On a development server, developer sign-in works too.
+- **A sign-in that can delegate.** For [shared teams](/docs/self-hosting/teams/), sign in with a verified account and select the team to connect. The client needs separate consent for each team. Single-workspace servers support Microsoft or an access code when `OPENMEET_AGENTS_ACCESS_CODE=1`, the installer default. A local developer login works on development servers.
 - **A way to sign in.** Most clients use OAuth: they open an OpenMeet page in your browser, you approve, and they keep the token. For CI, scripts and clients that cannot open a browser, use a [personal access token](#personal-access-tokens) instead.
 
 In the examples, replace `meet.example.com` with your server.

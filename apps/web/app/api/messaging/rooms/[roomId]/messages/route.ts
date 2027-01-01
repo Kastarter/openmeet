@@ -84,11 +84,12 @@ export async function POST(request: Request, context: RoomRouteContext) {
         const recipientUserIds = await resolveDirectMessagePushRecipients(user, roomId, text);
         if (recipientUserIds.length === 0) return;
         await pushDirectMessageBestEffort({
+          organizationId: user.organizationId,
           messageId: message.id,
           recipientUserIds,
           roomId,
           senderName: user.name,
-          text: await displayMentionText(text),
+          text: await displayMentionText(user.organizationId, text),
         });
       } catch (error) {
         console.error("Could not push a direct message:", error);

@@ -2,6 +2,8 @@
 
 /** Browser helpers for the /api/meetings/[id]/space routes. Every call carries the slug (bearer capability). */
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+
 export interface SpaceApiTarget {
   meetingId: string;
   slug: string;
@@ -31,7 +33,7 @@ export async function spaceFetch<T>(
   init: RequestInit & { json?: unknown; params?: Record<string, string> } = {},
 ): Promise<T> {
   const { json, params, ...rest } = init;
-  const response = await fetch(spaceApiUrl(target, path, params), {
+  const response = await workspaceFetch(spaceApiUrl(target, path, params), {
     credentials: "same-origin",
     ...rest,
     ...(json !== undefined

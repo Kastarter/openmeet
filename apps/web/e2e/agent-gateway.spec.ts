@@ -295,9 +295,9 @@ test("OAuth, MCP, REST, personal tokens, writes, audit, rate limits and revocati
       [underscored("agent_colleague_identity_"), colleague.email, colleague.id],
     );
     await database.query(
-      'INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt") ' +
-        "VALUES ($1, $2, $3, $4, $5, 30, 'general', NOW()), " +
-        "($6, $7, $8, $9, $5, 30, 'general', NOW())",
+      'INSERT INTO "Meeting" (id, slug, title, "organizerId", "scheduledAt", "durationMinutes", "notesTemplate", "createdAt", "organizationId") ' +
+        "VALUES ($1, $2, $3, $4, $5, 30, 'general', NOW(), 'openmeet-default-organization'), " +
+        "($6, $7, $8, $9, $5, 30, 'general', NOW(), 'openmeet-default-organization')",
       [
         visibleMeetingId,
         "agent-visible-" + stamp,

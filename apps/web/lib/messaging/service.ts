@@ -1,4 +1,13 @@
 import "server-only";
+import {
+  providerRoomName,
+  providerRoomPrefix,
+  requireWorkspaceChannel,
+  workspaceDirectory,
+  workspaceRooms,
+} from "@/lib/messaging/workspace-rooms";
+import { activeMembership } from "@/lib/workspaces/membership";
+import { isDevLoginEnabled, isEmailOtpEnabled, isMultiTenant } from "@/lib/identity-config";
 
 import type { CurrentUser } from "@/lib/auth";
 import { MEETING_AGENT_DISPLAY_NAME, MEETING_AGENT_USERNAME } from "@/lib/meeting-agent/trigger";
@@ -103,9 +112,7 @@ import {
   withSystemPreviewNames,
 } from "@/lib/messaging/system-names";
 
-export interface MessagingActor extends MessagingIdentityUser {
-  organizationId?: string;
-}
+export type MessagingActor = MessagingIdentityUser;
 
 export interface MessagingRoom extends Omit<RocketChatRoom, "kind"> {
   aiAssistant: MessagingAiAssistantDto | null;
@@ -203,7 +210,7 @@ function isUniqueConstraintError(error: unknown) {
 }
 
 async function messagingRoomPriorityById(
-  userId: string,
+  actor: MessagingActor,
   roomIds: string[],
 ): Promise<Map<string, MessagingRoomPriorityDto>> {
   const uniqueRoomIds = [...new Set(roomIds)];
@@ -214,7 +221,8 @@ async function messagingRoomPriorityById(
   const preferences = await prisma.messagingRoomPreference.findMany({
     where: {
       roomId: { in: uniqueRoomIds },
-      userId,
+      organizationId: actor.organizationId,
+      userId: actor.id,
     },
     select: {
       favorited: true,
@@ -233,11 +241,11 @@ async function messagingRoomPriorityById(
 }
 
 async function messagingRoomPriorityForRoom(
-  userId: string,
+  actor: MessagingActor,
   roomId: string,
 ): Promise<MessagingRoomPriorityDto> {
   return (
-    (await messagingRoomPriorityById(userId, [roomId])).get(roomId) ??
+    (await messagingRoomPriorityById(actor, [roomId])).get(roomId) ??
     defaultMessagingRoomPriority()
   );
 }
@@ -284,43 +292,20 @@ function toMessagingError(error: unknown): never {
   throw error;
 }
 
-async function loadMessagingAccess(actor: MessagingActor) {
-  const membership = await prisma.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { organizationId: true },
-    where: {
-      ...(actor.organizationId ? { organizationId: actor.organizationId } : {}),
-      userId: actor.id,
-    },
-  });
-  return { membership };
-}
-
 async function requireVerifiedIdentity(actor: MessagingActor) {
-  // Fail CLOSED: messaging requires a verified Microsoft identity by default.
-  // The only exception is an EXPLICIT pilot flag (OPENMEET_MESSAGING_PILOT=1)
-  // — we never infer "relax the gate" from absent Entra config, because a
-  // config that fails to load must not silently open access.
-  const pilotMode = process.env.OPENMEET_MESSAGING_PILOT === "1";
-
-  if (pilotMode) {
-    return;
-  }
-
+  if (!isMultiTenant() && process.env.OPENMEET_MESSAGING_PILOT === "1") return;
+  const providers = ["microsoft"];
+  if (isEmailOtpEnabled()) providers.push("email-otp");
+  if (isDevLoginEnabled()) providers.push("dev");
   const verified = await prisma.externalIdentity.findFirst({
     select: { id: true },
-    where: { userId: actor.id, provider: "microsoft" },
+    where: { userId: actor.id, provider: { in: providers } },
   });
-
-  if (!verified) {
-    throw messagingForbidden(
-      "Team messaging requires a verified OpenMeet Microsoft account. Sign in with Microsoft to continue.",
-    );
-  }
+  if (!verified) throw messagingForbidden("Sign in with a verified account to use team messaging.");
 }
 
 async function requireOrganization(actor: MessagingActor) {
-  const { membership } = await loadMessagingAccess(actor);
+  const membership = await activeMembership(actor);
   if (!membership) {
     throw messagingForbidden("Team messaging requires an active organization membership.");
   }
@@ -405,7 +390,7 @@ function isMessagingAiRoom(index: AiConversationIndex, room: RocketChatRoom) {
 
 async function aiConversationForRoom(actor: MessagingActor, room: RocketChatRoom) {
   if (room.kind !== "private") return null;
-  return getAiConversationByRoomName(actor.id, room.name);
+  return getAiConversationByRoomName(actor, room.name);
 }
 
 function mapMessagingRoom(
@@ -584,7 +569,8 @@ function normalizeMessagingListOptions(
 async function roomsForContext(
   context: Awaited<ReturnType<typeof getMessagingUserSession>>,
 ) {
-  return context.client.listRooms(context.credentials, context.identity.rcUsername);
+  const rooms = await context.client.listRooms(context.credentials, context.identity.rcUsername);
+  return workspaceRooms(context.identity.organizationId, rooms);
 }
 
 function isDuplicateRoomNameError(error: unknown) {
@@ -646,7 +632,8 @@ async function ensureAiConversationRooms(
   organizationId: string,
   rooms?: readonly RocketChatRoom[],
 ): Promise<{ index: AiConversationIndex; rooms: RocketChatRoom[] }> {
-  const inFlight = aiConversationReconciles.get(actor.id);
+  const reconcileKey = JSON.stringify([actor.organizationId, actor.id]);
+  const inFlight = aiConversationReconciles.get(reconcileKey);
   if (inFlight) {
     // The running reconcile's room list is at least as fresh as ours.
     return inFlight.catch(() =>
@@ -655,12 +642,12 @@ async function ensureAiConversationRooms(
   }
 
   const run = reconcileAiConversationRooms(actor, context, organizationId, rooms);
-  aiConversationReconciles.set(actor.id, run);
+  aiConversationReconciles.set(reconcileKey, run);
   try {
     return await run;
   } finally {
-    if (aiConversationReconciles.get(actor.id) === run) {
-      aiConversationReconciles.delete(actor.id);
+    if (aiConversationReconciles.get(reconcileKey) === run) {
+      aiConversationReconciles.delete(reconcileKey);
     }
   }
 }
@@ -672,7 +659,7 @@ async function reconcileAiConversationRooms(
   rooms?: readonly RocketChatRoom[],
 ): Promise<{ index: AiConversationIndex; rooms: RocketChatRoom[] }> {
   let currentRooms = rooms ? [...rooms] : await roomsForContext(context);
-  let conversations = await listAiConversationsForUser(actor.id);
+  let conversations = await listAiConversationsForUser(actor);
 
   const legacyRoomName = legacyMessagingAiRoomName(actor.id);
   const legacyRoom = currentRooms.find(
@@ -686,7 +673,7 @@ async function reconcileAiConversationRooms(
       title: DEFAULT_AI_CONVERSATION_TITLE,
       userId: actor.id,
     });
-    conversations = await listAiConversationsForUser(actor.id);
+    conversations = await listAiConversationsForUser(actor);
   }
 
   if (!conversations.length) {
@@ -700,7 +687,7 @@ async function reconcileAiConversationRooms(
       userId: actor.id,
     });
     currentRooms = [...currentRooms, created];
-    conversations = await listAiConversationsForUser(actor.id);
+    conversations = await listAiConversationsForUser(actor);
   }
 
   // A thread whose Rocket.Chat room vanished (or was never observed) is
@@ -713,6 +700,7 @@ async function reconcileAiConversationRooms(
         await reconcileAiConversation({
           conversationId: conversation.id,
           rcRoomId: room.id,
+          organizationId: actor.organizationId,
           userId: actor.id,
         });
       }
@@ -722,6 +710,7 @@ async function reconcileAiConversationRooms(
     await reconcileAiConversation({
       conversationId: conversation.id,
       rcRoomId: recreated.id,
+      organizationId: actor.organizationId,
       userId: actor.id,
     });
     currentRooms = [...currentRooms, recreated];
@@ -729,12 +718,12 @@ async function reconcileAiConversationRooms(
   }
 
   return {
-    index: buildAiConversationIndex(await listAiConversationsForUser(actor.id)),
+    index: buildAiConversationIndex(await listAiConversationsForUser(actor)),
     rooms: currentRooms,
   };
 }
 
-async function withPortalDirectMessageNames(rooms: readonly RocketChatRoom[]) {
+async function withPortalDirectMessageNames(organizationId: string, rooms: readonly RocketChatRoom[]) {
   const peerUserIds = [...new Set(rooms.flatMap((room) => room.peerUserIds))];
   const peerUsernames = [...new Set(rooms.flatMap((room) => room.peerUsernames))];
   if (!peerUserIds.length && !peerUsernames.length) return [...rooms];
@@ -747,6 +736,7 @@ async function withPortalDirectMessageNames(rooms: readonly RocketChatRoom[]) {
       user: { select: { avatarDataUri: true, name: true } },
     },
     where: {
+      organizationId,
       OR: [
         ...(peerUserIds.length ? [{ rcUserId: { in: peerUserIds } }] : []),
         ...(peerUsernames.length
@@ -759,6 +749,7 @@ async function withPortalDirectMessageNames(rooms: readonly RocketChatRoom[]) {
   const agentBots = await prisma.agent.findMany({
     select: { avatarDataUri: true, botRcUserId: true, botRcUsername: true, name: true },
     where: {
+      organizationId,
       OR: [
         ...(peerUserIds.length ? [{ botRcUserId: { in: peerUserIds } }] : []),
         ...(peerUsernames.length ? [{ botRcUsername: { in: peerUsernames } }] : []),
@@ -848,7 +839,7 @@ export async function getMessagingAccessState(user: MessagingApiUser) {
   const configuration = getMessagingAvailability();
   if (!configuration.available) return configuration;
 
-  const { membership } = await loadMessagingAccess(user);
+  const membership = await activeMembership(user);
   if (!membership) {
     return { available: false as const, reason: "membership_required" as const };
   }
@@ -876,10 +867,11 @@ export async function listMessagingRooms(actor: MessagingActor) {
         aiIndex.byRoomName.has(room.name),
     );
     const rooms = await withSystemPreviewNames(
-      await withPortalDirectMessageNames(visibleRooms),
+      actor.organizationId,
+      await withPortalDirectMessageNames(actor.organizationId, visibleRooms),
     );
     const priorityByRoomId = await messagingRoomPriorityById(
-      actor.id,
+      actor,
       rooms.map((room) => room.id),
     );
     // Meeting chat rooms are named "meeting-<slug>" in Rocket.Chat; show the
@@ -889,6 +881,7 @@ export async function listMessagingRooms(actor: MessagingActor) {
         await prisma.meeting.findMany({
           select: { messagingRoomId: true, title: true },
           where: {
+            organizationId: actor.organizationId,
             messagingRoomId: {
               in: rooms
                 .filter((room) => room.kind === "private")
@@ -969,7 +962,7 @@ export async function listMessagingConversationLists(actor: MessagingActor) {
       },
     },
     orderBy: [{ updatedAt: "desc" }, { name: "asc" }],
-    where: { userId: actor.id },
+    where: { userId: actor.id, organizationId: actor.organizationId },
   });
   return { lists: lists.map(mapMessagingConversationList) };
 }
@@ -982,7 +975,7 @@ export async function createMessagingConversationList(
   const normalizedName = normalizeMessagingConversationListName(name);
   try {
     const list = await prisma.messagingRoomList.create({
-      data: { name: normalizedName, userId: actor.id },
+      data: { name: normalizedName, userId: actor.id, organizationId: actor.organizationId },
       include: { memberships: { select: { roomId: true } } },
     });
     return { list: mapMessagingConversationList(list) };
@@ -1008,7 +1001,7 @@ export async function renameMessagingConversationList(
   const normalizedName = normalizeMessagingConversationListName(name);
   const existing = await prisma.messagingRoomList.findFirst({
     select: { id: true },
-    where: { id: normalizedListId, userId: actor.id },
+    where: { id: normalizedListId, userId: actor.id, organizationId: actor.organizationId },
   });
   if (!existing) throw messagingNotFound("Conversation list not found.");
 
@@ -1022,7 +1015,7 @@ export async function renameMessagingConversationList(
           where: { userId: actor.id },
         },
       },
-      where: { id: existing.id },
+      where: { id: existing.id, organizationId: actor.organizationId, userId: actor.id },
     });
     return { list: mapMessagingConversationList(list) };
   } catch (error) {
@@ -1049,7 +1042,7 @@ export async function setMessagingConversationListMembership(
     const room = findJoinedRoom(await roomsForContext(context), normalizedRoomId);
     const list = await prisma.messagingRoomList.findFirst({
       select: { id: true },
-      where: { id: normalizedListId, userId: actor.id },
+      where: { id: normalizedListId, userId: actor.id, organizationId: actor.organizationId },
     });
     if (!list) throw messagingNotFound("Conversation list not found.");
 
@@ -1082,7 +1075,7 @@ export async function listMessagingMessages(
   return runAsMessagingUser(actor, async (context) => {
     const room = findJoinedRoom(await roomsForContext(context), roomId);
     const listed = await context.client.listMessages(context.credentials, room, options);
-    const page = { ...listed, messages: await withSystemMessageNames(listed.messages) };
+    const page = { ...listed, messages: await withSystemMessageNames(actor.organizationId, listed.messages) };
     if (!(await aiConversationForRoom(actor, room))) return page;
     const assistantCredentials = await getMessagingAdminCredentials(context.client);
     return {
@@ -1147,7 +1140,7 @@ export async function listSharedLinks(
 }
 
 export async function listMessagingRoomFiles(
-  actor: CurrentUser,
+  actor: MessagingActor,
   roomId: string,
   options: {
     count?: number;
@@ -1220,7 +1213,7 @@ export async function listMessagingMessagesAround(
       messageId,
       count,
     );
-    return { ...window, messages: await withSystemMessageNames(window.messages) };
+    return { ...window, messages: await withSystemMessageNames(actor.organizationId, window.messages) };
   });
 }
 
@@ -1328,7 +1321,7 @@ export async function getAiConversation(
     return mapAiConversationRoom(
       room,
       conversation,
-      await messagingRoomPriorityForRoom(actor.id, room.id),
+      await messagingRoomPriorityForRoom(actor, room.id),
     );
   });
 }
@@ -1347,7 +1340,7 @@ export async function createAiConversation(
   title?: string,
 ): Promise<MessagingRoom> {
   return runAsMessagingUser(actor, async (context, organizationId) => {
-    assertAiConversationCapacity(await countActiveAiConversations(actor.id));
+    assertAiConversationCapacity(await countActiveAiConversations(actor));
     const roomName = generateAiRoomName(actor.id);
     const created = await createAiConversationRoom(context, roomName);
     const conversation = await registerAiConversation({
@@ -1361,7 +1354,7 @@ export async function createAiConversation(
     return mapAiConversationRoom(
       created,
       conversation,
-      await messagingRoomPriorityForRoom(actor.id, created.id),
+      await messagingRoomPriorityForRoom(actor, created.id),
     );
   });
 }
@@ -1373,7 +1366,7 @@ export async function renameAiConversation(
 ): Promise<MessagingAiConversationDto> {
   await requireOrganization(actor);
   return mapAiConversationDto(
-    await renameAiConversationForUser(actor.id, conversationId, title),
+    await renameAiConversationForUser(actor, conversationId, title),
   );
 }
 
@@ -1386,7 +1379,7 @@ export async function archiveAiConversation(
   conversationId: string,
 ): Promise<MessagingAiConversationDto> {
   await requireOrganization(actor);
-  const remaining = await countActiveAiConversations(actor.id);
+  const remaining = await countActiveAiConversations(actor);
   if (remaining <= 1) {
     throw new MessagingError(
       "Keep at least one OpenMeet AI chat.",
@@ -1395,7 +1388,7 @@ export async function archiveAiConversation(
     );
   }
   return mapAiConversationDto(
-    await archiveAiConversationForUser(actor.id, conversationId),
+    await archiveAiConversationForUser(actor, conversationId),
   );
 }
 
@@ -1456,6 +1449,7 @@ export async function sendAiConversationMessage(
         conversationId: conversation.id,
         rcMessageId: userMessage.id,
         role: "user",
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
       // Only the first exchange names a thread. A derived title applies right
@@ -1468,6 +1462,7 @@ export async function sendAiConversationMessage(
         conversationId: conversation.id,
         derivedTitle: firstExchange ? deriveAiConversationTitle(normalized) : undefined,
         lastMessageAt: new Date(),
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
 
@@ -1498,6 +1493,7 @@ export async function sendAiConversationMessage(
           // made in another chat resolves without a tool round-trip first.
           workspaceContext: await loadAssistantWorkspaceContext({
             currentConversationId: conversation.id,
+            organizationId: actor.organizationId,
             userId: actor.id,
           }),
         });
@@ -1535,6 +1531,7 @@ export async function sendAiConversationMessage(
         conversationId: conversation.id,
         rcMessageId: sentAssistantMessage.id,
         role: "assistant",
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
       // Bind any drafts or proposals this turn produced to the message that
@@ -1544,11 +1541,13 @@ export async function sendAiConversationMessage(
         draftIds: turnArtifacts.draftIds,
         proposalIds: turnArtifacts.proposalIds,
         rcMessageId: sentAssistantMessage.id,
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
       await reconcileAiConversation({
         conversationId: conversation.id,
         lastMessageAt: new Date(),
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
       if (firstExchange && !conversation.titleSetByUser) {
@@ -1557,7 +1556,7 @@ export async function sendAiConversationMessage(
         const nameThread = async () => {
           const generatedTitle = await generateAiThreadTitle({ assistantReply: replyText, userText: normalized });
           if (generatedTitle) {
-            await reconcileAiConversation({ conversationId: conversation.id, derivedTitle: generatedTitle, userId: actor.id });
+            await reconcileAiConversation({ conversationId: conversation.id, derivedTitle: generatedTitle, organizationId: actor.organizationId, userId: actor.id });
           }
         };
         try {
@@ -1568,14 +1567,14 @@ export async function sendAiConversationMessage(
       }
 
       // Re-read so the returned room carries the title derived above.
-      const refreshed = await requireAiConversationForUser(actor.id, conversation.id);
+      const refreshed = await requireAiConversationForUser(actor, conversation.id);
       return {
         assistant: MESSAGING_AI_ASSISTANT,
         assistantMessage,
         room: mapAiConversationRoom(
           room,
           refreshed,
-          await messagingRoomPriorityForRoom(actor.id, room.id),
+          await messagingRoomPriorityForRoom(actor, room.id),
         ),
         userMessage,
       };
@@ -1616,11 +1615,13 @@ async function recordAiProposalOutcome(
         conversationId: conversation.id,
         rcMessageId: posted.id,
         role: "assistant",
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
       await reconcileAiConversation({
         conversationId: conversation.id,
         lastMessageAt: new Date(),
+        organizationId: actor.organizationId,
         userId: actor.id,
       });
     });
@@ -1634,7 +1635,7 @@ export async function confirmAiProposalForActor(
   proposalId: string,
 ) {
   const organizationId = await requireOrganization(actor);
-  const proposal = await requireAiProposalForUser(actor.id, proposalId);
+  const proposal = await requireAiProposalForUser(actor, proposalId);
   const result = await confirmAiProposal(
     {
       defaultNotesTemplate: actor.defaultNotesTemplate,
@@ -1654,7 +1655,7 @@ export async function discardAiProposalForActor(
   proposalId: string,
 ) {
   await requireOrganization(actor);
-  return discardAiProposal(actor.id, proposalId);
+  return discardAiProposal(actor, proposalId);
 }
 
 export async function listAiConversationCards(
@@ -1662,10 +1663,10 @@ export async function listAiConversationCards(
   conversationId: string,
 ) {
   await requireOrganization(actor);
-  const conversation = await requireAiConversationForUser(actor.id, conversationId);
+  const conversation = await requireAiConversationForUser(actor, conversationId);
   const [proposals, attachments] = await Promise.all([
-    listAiProposalsForConversation({ conversationId: conversation.id, userId: actor.id }),
-    listAiChatAttachments({ conversationId: conversation.id, userId: actor.id }),
+    listAiProposalsForConversation({ conversationId: conversation.id, organizationId: actor.organizationId, userId: actor.id }),
+    listAiChatAttachments({ conversationId: conversation.id, organizationId: actor.organizationId, userId: actor.id }),
   ]);
   return { attachments, conversationId: conversation.id, proposals };
 }
@@ -1719,7 +1720,8 @@ async function findOrganizationMentionUsers(
     select: {
       email: true,
       id: true,
-      messagingIdentity: {
+      messagingIdentities: {
+        where: { organizationId },
         select: { rcUsername: true },
       },
       name: true,
@@ -1728,11 +1730,11 @@ async function findOrganizationMentionUsers(
     where: {
       email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       id: { not: actor.id },
-      memberships: { some: { organizationId } },
+      deactivatedAt: null, memberships: { some: { organizationId, deactivatedAt: null } },
       ...(usernames
         ? {
-            messagingIdentity: {
-              is: {
+            messagingIdentities: {
+              some: { organizationId,
                 rcUsername: {
                   in: usernames,
                   mode: "insensitive" as const,
@@ -1746,8 +1748,8 @@ async function findOrganizationMentionUsers(
                 { email: { contains: query, mode: "insensitive" as const } },
                 { name: { contains: query, mode: "insensitive" as const } },
                 {
-                  messagingIdentity: {
-                    is: {
+                  messagingIdentities: {
+                    some: { organizationId,
                       rcUsername: {
                         contains: query,
                         mode: "insensitive" as const,
@@ -1783,7 +1785,7 @@ export async function createMessagingMentionNotifications(
   });
   const targets = await mapWithConcurrency(users, 4, async (target) => {
     try {
-      const targetContext = await getMessagingUserSession(target);
+      const targetContext = await getMessagingUserSession({ ...target, organizationId });
       const room = (await roomsForContext(targetContext)).find(
         (candidate) => candidate.id === roomId,
       );
@@ -1803,10 +1805,11 @@ export async function createMessagingMentionNotifications(
   });
 
   // The body is shown as plain text, so generated usernames become names.
-  const displayText = await displayMentionText(text);
+  const displayText = await displayMentionText(organizationId, text);
   const notified = targets.filter((target): target is { id: string } => Boolean(target));
   const created = await prisma.$transaction((transaction) =>
     createMentionNotifications(transaction, {
+      organizationId,
       actorId: actor.id,
       actorName: actor.name,
       messageId: message.id,
@@ -1839,19 +1842,20 @@ export async function resolveDirectMessagePushRecipients(
   if (!room || room.kind !== "direct" || room.peerUserIds.length === 0) return [];
   const mentioned = new Set(extractMentionUsernames(text));
   const peers = await prisma.user.findMany({
-    select: { email: true, id: true, messagingIdentity: { select: { rcUsername: true } }, name: true },
+    select: { email: true, id: true, messagingIdentities: { where: { organizationId: actor.organizationId }, select: { rcUsername: true } }, name: true },
     take: 20,
     where: {
       deactivatedAt: null,
       email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       id: { not: actor.id },
-      messagingIdentity: { rcUserId: { in: room.peerUserIds } },
+      memberships: { some: { organizationId: actor.organizationId, deactivatedAt: null } },
+      messagingIdentities: { some: { organizationId: actor.organizationId, rcUserId: { in: room.peerUserIds } } },
     },
   });
   const recipients = await mapWithConcurrency(peers, 4, async (peer) => {
-    if (peer.messagingIdentity && mentioned.has(peer.messagingIdentity.rcUsername.toLowerCase())) return null;
+    if (peer.messagingIdentities[0] && mentioned.has(peer.messagingIdentities[0].rcUsername.toLowerCase())) return null;
     try {
-      const peerContext = await getMessagingUserSession(peer);
+      const peerContext = await getMessagingUserSession({ ...peer, organizationId: actor.organizationId });
       const peerRoom = (await roomsForContext(peerContext)).find((candidate) => candidate.id === roomId);
       if (!peerRoom || isRoomNotificationSuppressed(peerRoom.notificationPreference.level)) return null;
     } catch (error) {
@@ -2548,8 +2552,16 @@ export async function updateMessagingRoomSettings(
       await context.client.updateRoomSettings(
         context.credentials,
         room,
-        changedSettings,
+        changedSettings.name
+          ? { ...changedSettings, name: providerRoomName(actor.organizationId, changedSettings.name) }
+          : changedSettings,
       );
+      if (changedSettings.name && room.kind === "channel" && isMultiTenant()) {
+        await prisma.messagingChannel.update({
+          data: { name: changedSettings.name },
+          where: { organizationId: actor.organizationId, roomId: room.id },
+        });
+      }
     }
     return mapMessagingRoom(
       {
@@ -2565,7 +2577,7 @@ export async function updateMessagingRoomSettings(
           : {}),
       },
       {
-        priority: await messagingRoomPriorityForRoom(actor.id, room.id),
+        priority: await messagingRoomPriorityForRoom(actor, room.id),
       },
     );
   });
@@ -2616,10 +2628,10 @@ export async function leaveMessagingRoom(actor: MessagingActor, roomId: string) 
     }
     await prisma.$transaction([
       prisma.messagingRoomListMembership.deleteMany({
-        where: { roomId: room.id, userId: actor.id },
+        where: { list: { organizationId: actor.organizationId }, roomId: room.id, userId: actor.id },
       }),
       prisma.messagingRoomPreference.deleteMany({
-        where: { roomId: room.id, userId: actor.id },
+        where: { organizationId: actor.organizationId, roomId: room.id, userId: actor.id },
       }),
     ]);
     return { kind: room.kind, roomId: room.id };
@@ -2647,7 +2659,7 @@ export async function listMessagingRoomMembers(actor: MessagingActor, roomId: st
     // without having to guess the mapping.
     const identities = await prisma.messagingIdentity.findMany({
       select: { rcUserId: true, userId: true },
-      where: { rcUserId: { in: members.map((member) => member.id) } },
+      where: { organizationId: actor.organizationId, rcUserId: { in: members.map((member) => member.id) } },
     });
     const portalUserIdByRcUserId = new Map(
       identities.map((identity) => [identity.rcUserId, identity.userId]),
@@ -2754,12 +2766,16 @@ export async function listPublicChannels(actor: MessagingActor, query = "") {
       roomsForContext(context),
       context.client.listPublicChannels(context.credentials, {
         count: 100,
+        namePrefix: providerRoomPrefix(actor.organizationId),
         query: normalized,
       }),
     ]);
     const joinedIds = new Set(joinedRooms.map((room) => room.id));
     return {
-      channels: directory.channels.filter((channel) => !joinedIds.has(channel.id)),
+      channels: await workspaceDirectory(
+        actor.organizationId,
+        directory.channels.filter((channel) => !joinedIds.has(channel.id)),
+      ),
     };
   });
 }
@@ -2770,6 +2786,7 @@ export async function joinPublicChannel(actor: MessagingActor, roomId: string) {
     throw new MessagingError("A valid room id is required.", 400, "invalid_room_id");
   }
   return runAsMessagingUser(actor, async (context) => {
+    const channel = await requireWorkspaceChannel(actor.organizationId, normalizedRoomId);
     const existingRoom = (await roomsForContext(context)).find(
       (room) => room.id === normalizedRoomId,
     );
@@ -2783,7 +2800,7 @@ export async function joinPublicChannel(actor: MessagingActor, roomId: string) {
       }
       return {
         ...existingRoom,
-        priority: await messagingRoomPriorityForRoom(actor.id, existingRoom.id),
+        priority: await messagingRoomPriorityForRoom(actor, existingRoom.id),
       };
     }
     const room = await context.client.joinPublicChannel(
@@ -2792,7 +2809,8 @@ export async function joinPublicChannel(actor: MessagingActor, roomId: string) {
     );
     return {
       ...room,
-      priority: await messagingRoomPriorityForRoom(actor.id, room.id),
+      ...(channel ? { displayName: channel.name, name: channel.name } : {}),
+      priority: await messagingRoomPriorityForRoom(actor, room.id),
     };
   });
 }
@@ -2803,7 +2821,7 @@ export async function markMessagingRoomRead(actor: MessagingActor, roomId: strin
     const room = findJoinedRoom(await roomsForContext(context), normalizedRoomId);
     await context.client.markRoomRead(context.credentials, room.id);
     await prisma.messagingRoomPreference.updateMany({
-      where: { roomId: room.id, userId: actor.id },
+      where: { organizationId: actor.organizationId, roomId: room.id, userId: actor.id },
       data: { markedUnreadAt: null },
     });
     return { roomId: room.id };
@@ -2839,9 +2857,10 @@ export async function setMessagingRoomPriority(
       input.markedUnread === undefined ? undefined : input.markedUnread ? now : null;
     const preference = await prisma.messagingRoomPreference.upsert({
       where: {
-        userId_roomId: { roomId: room.id, userId: actor.id },
+        userId_organizationId_roomId: { organizationId: actor.organizationId, roomId: room.id, userId: actor.id },
       },
       create: {
+        organizationId: actor.organizationId,
         favorited: input.favorited ?? false,
         markedUnreadAt: input.markedUnread ? now : null,
         pinned: input.pinned ?? false,
@@ -2875,22 +2894,22 @@ export async function listMessagingDirectory(actor: MessagingActor, query = "") 
     select: {
       email: true,
       id: true,
-      messagingIdentity: { select: { rcUserId: true, rcUsername: true } },
+      messagingIdentities: { where: { organizationId }, select: { rcUserId: true, rcUsername: true } },
       name: true,
     },
     take: 50,
     where: {
       email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       id: { not: actor.id },
-      memberships: { some: { organizationId } },
+      deactivatedAt: null, memberships: { some: { organizationId, deactivatedAt: null } },
       ...(normalized
         ? {
             OR: [
               { email: { contains: normalized, mode: "insensitive" as const } },
               { name: { contains: normalized, mode: "insensitive" as const } },
               {
-                messagingIdentity: {
-                  is: { rcUsername: { contains: normalized, mode: "insensitive" as const } },
+                messagingIdentities: {
+                  some: { organizationId, rcUsername: { contains: normalized, mode: "insensitive" as const } },
                 },
               },
             ],
@@ -2902,7 +2921,7 @@ export async function listMessagingDirectory(actor: MessagingActor, query = "") 
     const presence = await context.client.getPresence(
       context.credentials,
       users.flatMap((user) =>
-        user.messagingIdentity?.rcUserId ? [user.messagingIdentity.rcUserId] : [],
+        user.messagingIdentities[0]?.rcUserId ? [user.messagingIdentities[0].rcUserId] : [],
       ),
     );
     const presenceById = new Map(
@@ -2912,10 +2931,10 @@ export async function listMessagingDirectory(actor: MessagingActor, query = "") 
       email: user.email,
       id: user.id,
       name: user.name,
-      presence: user.messagingIdentity?.rcUserId
-        ? presenceById.get(user.messagingIdentity.rcUserId) ?? "offline"
+      presence: user.messagingIdentities[0]?.rcUserId
+        ? presenceById.get(user.messagingIdentities[0].rcUserId) ?? "offline"
         : "offline",
-      username: user.messagingIdentity?.rcUsername ?? null,
+      username: user.messagingIdentities[0]?.rcUsername ?? null,
     }));
   });
 }
@@ -2940,15 +2959,15 @@ export async function listMessagingMentionSuggestions(
       where: {
         email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
         id: { not: actor.id },
-        memberships: { some: { organizationId } },
+        deactivatedAt: null, memberships: { some: { organizationId, deactivatedAt: null } },
         ...(normalized
           ? {
               OR: [
                 { email: { contains: normalized, mode: "insensitive" as const } },
                 { name: { contains: normalized, mode: "insensitive" as const } },
                 {
-                  messagingIdentity: {
-                    is: {
+                  messagingIdentities: {
+                    some: { organizationId,
                       rcUsername: {
                         contains: normalized,
                         mode: "insensitive" as const,
@@ -2961,7 +2980,7 @@ export async function listMessagingMentionSuggestions(
           : {}),
       },
     });
-    const identities = await mapWithConcurrency(users, 4, ensureMessagingIdentity);
+    const identities = await mapWithConcurrency(users, 4, (user) => ensureMessagingIdentity({ ...user, organizationId }));
     const suggestions: MessagingMentionSuggestionDto[] = identities.map(({ identity }, index) => ({
       id: users[index].id,
       kind: "person" as const,
@@ -3027,7 +3046,7 @@ export async function listMentionHistory(
   const { limit, offset } = normalizeMessagingListOptions(options);
   const requiredPerRoom = limit + offset;
   return runAsMessagingUser(actor, async (context) => {
-    const rooms = await withPortalDirectMessageNames(await roomsForContext(context));
+    const rooms = await withPortalDirectMessageNames(actor.organizationId, await roomsForContext(context));
     const pages = await mapWithConcurrency(rooms, 4, async (room) => {
       const messages: MessagingMessageDto[] = [];
       let roomOffset = 0;
@@ -3076,10 +3095,10 @@ export async function listMentionHistory(
  * portal id. Rocket.Chat ids never collide with portal cuids, so an identity match is
  * unambiguous; unmatched values pass through and fail the normal colleague lookup.
  */
-async function resolvePortalUserId(candidate: string) {
+async function resolvePortalUserId(organizationId: string, candidate: string) {
   const identity = await prisma.messagingIdentity.findFirst({
     select: { userId: true },
-    where: { OR: [{ rcUserId: candidate }, { rcUsername: candidate }] },
+    where: { organizationId, OR: [{ rcUserId: candidate }, { rcUsername: candidate }] },
   });
   return identity?.userId ?? candidate;
 }
@@ -3094,13 +3113,14 @@ async function getOrganizationColleague(
     select: { email: true, id: true, name: true },
     where: {
       id: targetUserId,
-      memberships: { some: { organizationId: scopedOrganizationId } },
+      deactivatedAt: null,
+      memberships: { some: { organizationId: scopedOrganizationId, deactivatedAt: null } },
     },
   });
   if (!target || target.id === actor.id) {
     throw messagingNotFound("That colleague is unavailable.");
   }
-  return target;
+  return { ...target, organizationId: scopedOrganizationId };
 }
 
 function messagingUserAvatarUrl(userId: string) {
@@ -3145,10 +3165,10 @@ export async function getMessagingPersonProfile(
     name: true,
     timeZone: true,
   } as const;
-  const inOrganization = { memberships: { some: { organizationId } } };
+  const inOrganization = { deactivatedAt: null, memberships: { some: { organizationId, deactivatedAt: null } } };
   const linked = await prisma.messagingIdentity.findFirst({
     select: { rcUserId: true, rcUsername: true, user: { select } },
-    where: { rcUserId: normalizedUserId, user: inOrganization },
+    where: { organizationId, rcUserId: normalizedUserId, user: inOrganization },
   });
   const target =
     linked?.user ??
@@ -3158,7 +3178,7 @@ export async function getMessagingPersonProfile(
   }
   const identity = linked
     ? { rcUserId: linked.rcUserId, rcUsername: linked.rcUsername }
-    : (await ensureMessagingIdentity(target)).identity;
+    : (await ensureMessagingIdentity({ ...target, organizationId })).identity;
   const self = target.id === actor.id;
   return runAsMessagingUser(actor, async (context) => {
     const [presence] = await context.client.getPresence(context.credentials, [identity.rcUserId]);
@@ -3222,7 +3242,7 @@ export async function getMeetingInfoForRoom(
         scheduledAt: true,
         title: true,
       },
-      where: { messagingRoomId: room.id },
+      where: { messagingRoomId: room.id, organizationId: actor.organizationId },
     });
     if (!meeting) throw messagingNotFound("No meeting is linked to this conversation.");
     const canManageMeeting = meeting.organizerId === actor.id;
@@ -3234,7 +3254,7 @@ export async function getMeetingInfoForRoom(
     if (!participates) {
       throw messagingForbidden("Only meeting participants can view this meeting information.");
     }
-    const { identity } = await ensureMessagingIdentity(meeting.organizer);
+    const { identity } = await ensureMessagingIdentity({ ...meeting.organizer, organizationId: actor.organizationId });
     const [presence] = await context.client.getPresence(context.credentials, [
       identity.rcUserId,
     ]);
@@ -3312,13 +3332,13 @@ export async function createGroupConversation(
   return runAsMessagingUser(actor, async (context) => {
     const room = await context.client.createPrivateGroup(
       context.credentials,
-      name,
+      providerRoomName(organizationId, name),
       members.usernames,
     );
-    return mapMessagingRoom(room, {
-      groupName: room.displayName,
+    return mapMessagingRoom({ ...room, displayName: name, name }, {
+      groupName: name,
       kind: "group",
-      priority: await messagingRoomPriorityForRoom(actor.id, room.id),
+      priority: await messagingRoomPriorityForRoom(actor, room.id),
     });
   });
 }
@@ -3337,11 +3357,14 @@ export async function createChannelWithMembers(
   return runAsMessagingUser(actor, async (context) => {
     const room = await context.client.createChannel(
       context.credentials,
-      name,
+      providerRoomName(organizationId, name),
       members.usernames,
     );
-    return mapMessagingRoom(room, {
-      priority: await messagingRoomPriorityForRoom(actor.id, room.id),
+    if (isMultiTenant()) {
+      await prisma.messagingChannel.create({ data: { name, organizationId, roomId: room.id } });
+    }
+    return mapMessagingRoom({ ...room, displayName: name, name }, {
+      priority: await messagingRoomPriorityForRoom(actor, room.id),
     });
   });
 }
@@ -3420,7 +3443,7 @@ export async function addChannelMembers(
     await Promise.all(
       targets.map(async (target) => {
         try {
-          const session = await getMessagingUserSession(target);
+          const session = await getMessagingUserSession({ ...target, organizationId });
           await session.client.markRoomRead(session.credentials, room.id);
         } catch (error) {
           console.warn("Could not clear the join mention for a new member", error);
@@ -3445,7 +3468,7 @@ export async function removeGroupMember(
   // Callers may address a member by portal `User.id` or by the Rocket.Chat id/username
   // that member listings expose. Resolve the latter before the organization check so
   // both forms work; authorization is still enforced by getOrganizationColleague.
-  const portalUserId = await resolvePortalUserId(normalizedUserId);
+  const portalUserId = await resolvePortalUserId(organizationId, normalizedUserId);
   const target = await getOrganizationColleague(actor, portalUserId, organizationId);
   const { identity } = await ensureMessagingIdentity(target);
   return runAsMessagingUser(actor, async (context) => {
@@ -3485,7 +3508,7 @@ export async function openMessagingDirectMessage(
     const refreshed = (await roomsForContext(context)).find(
       (room) => room.id === created.id,
     );
-    const [room] = await withPortalDirectMessageNames([refreshed ?? created]);
+    const [room] = await withPortalDirectMessageNames(actor.organizationId, [refreshed ?? created]);
     const presence = await context.client.getPresence(
       context.credentials,
       room.peerUserIds,
@@ -3495,7 +3518,7 @@ export async function openMessagingDirectMessage(
     );
     return mapMessagingRoom(room, {
       presence: roomPresence(room, presenceById),
-      priority: await messagingRoomPriorityForRoom(actor.id, room.id),
+      priority: await messagingRoomPriorityForRoom(actor, room.id),
     });
   });
 }
@@ -3513,13 +3536,13 @@ function aiSenderId(message: MessagingMessageDto, viewerRcUserId: string) {
 async function searchResultRoomLabels(actor: MessagingActor, rooms: RocketChatRoom[]) {
   const labels = new Map<string, { ai: boolean; displayName: string; hidden?: boolean }>();
   if (!rooms.length) return labels;
-  const named = await withPortalDirectMessageNames(rooms);
+  const named = await withPortalDirectMessageNames(actor.organizationId, rooms);
   for (const room of named) labels.set(room.id, { ai: false, displayName: room.displayName });
   const privateRooms = rooms.filter((room) => room.kind === "private");
   if (!privateRooms.length) return labels;
   const meetings = await prisma.meeting.findMany({
     select: { messagingRoomId: true, title: true },
-    where: { messagingRoomId: { in: privateRooms.map((room) => room.id) } },
+    where: { organizationId: actor.organizationId, messagingRoomId: { in: privateRooms.map((room) => room.id) } },
   });
   for (const meeting of meetings) {
     if (meeting.messagingRoomId && meeting.title.trim()) {
@@ -3637,7 +3660,7 @@ export async function subscribeToMessagingRoom(
       roomId,
       (event) => {
         pending = pending
-          .then(async () => onEvent(asAssistant(await withSystemEventNames(event))))
+          .then(async () => onEvent(asAssistant(await withSystemEventNames(actor.organizationId, event))))
           .catch((error) => console.warn("[messaging] room event dropped", error));
       },
       onError,
@@ -3769,10 +3792,7 @@ export async function sendMessagingToDestination(
   return { destination: { ...destination, roomId }, message };
 }
 
-export type MessagingApiUser = Pick<
-  CurrentUser,
-  "email" | "id" | "name" | "sessionScope"
->;
+export type MessagingApiUser = CurrentUser;
 
 export async function requireFullMessagingSession(user: MessagingApiUser) {
   if (user.sessionScope !== "full") {

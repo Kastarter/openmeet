@@ -293,7 +293,7 @@ test("the org switch: start refuses with 403, state hides the control, off stops
   assert.doesNotMatch(state.slice(state.indexOf("const stopped = await stopMeetingRecording")), /isRecordingAllowedForMeeting/);
   // The service refuses too, and the sweep stops captures that raced the switch.
   assert.match(service, /new RecordingError\("recording_disabled", 403, RECORDING_DISABLED_MESSAGE\)/);
-  assert.match(service, /const disallowed = [^\n]+isRecordingAllowedForMeeting\(row\.meetingId\)/);
+  assert.match(service, /meeting: \{ organization: \{ recordingAllowed: false \} \}/);
   // Turning it off stops (finalizes) live captures; nothing is deleted.
   const stopOrg = service.slice(service.indexOf("export async function stopOrganizationRecordings"));
   assert.match(stopOrg.slice(0, 1200), /stopMeetingRecording\(/);

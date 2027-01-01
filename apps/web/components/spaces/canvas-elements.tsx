@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@openmeet/ui";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type BindTarget,

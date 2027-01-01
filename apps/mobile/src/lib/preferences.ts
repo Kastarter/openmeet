@@ -23,7 +23,8 @@ export function normalizeServerUrl(input: string): string | null {
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const url = new URL(withScheme);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.username || url.password || !url.hostname) return null;
+    if (url.protocol !== "https:" && !(__DEV__ && url.protocol === "http:")) return null;
     return url.origin;
   } catch {
     return null;
@@ -31,7 +32,8 @@ export function normalizeServerUrl(input: string): string | null {
 }
 
 export async function loadServerUrl() {
-  return (await SecureStore.getItemAsync(SERVER_URL_KEY)) ?? null;
+  const saved = await SecureStore.getItemAsync(SERVER_URL_KEY);
+  return saved ? normalizeServerUrl(saved) : null;
 }
 
 export async function saveServerUrl(url: string) {
@@ -46,6 +48,7 @@ export interface StoredUser {
   id: string;
   image?: string | null;
   name: string;
+  workspaceId?: string;
 }
 
 const INSTALL_MARKER_KEY = "openmeet-install-marker";
@@ -72,8 +75,9 @@ export async function loadStoredUser(): Promise<StoredUser | null> {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Partial<StoredUser>;
+    const workspaceId = typeof value.workspaceId === "string" && value.workspaceId ? value.workspaceId : undefined;
     return typeof value.id === "string" && typeof value.email === "string" && typeof value.name === "string"
-      ? { email: value.email, id: value.id, image: value.image ?? null, name: value.name }
+      ? { email: value.email, id: value.id, image: value.image ?? null, name: value.name, workspaceId }
       : null;
   } catch {
     return null;
@@ -85,7 +89,7 @@ export async function saveStoredUser(user: StoredUser | null) {
     await SecureStore.deleteItemAsync(USER_KEY).catch(() => undefined);
     return;
   }
-  await SecureStore.setItemAsync(USER_KEY, JSON.stringify({ email: user.email, id: user.id, image: user.image ?? null, name: user.name }));
+  await SecureStore.setItemAsync(USER_KEY, JSON.stringify({ email: user.email, id: user.id, image: user.image ?? null, name: user.name, workspaceId: user.workspaceId }));
 }
 
 export async function loadLastEmail() {

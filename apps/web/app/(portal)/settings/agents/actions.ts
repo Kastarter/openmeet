@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireCurrentUser } from "@/lib/auth";
+import { requireCurrentUser, requireWorkspaceActionUser } from "@/lib/auth";
+import type { WorkspaceExpectation } from "@/lib/workspaces/browser";
 import {
   createManagedAgentOAuthClient,
   revokeAgentGrantForUser,
@@ -22,10 +23,11 @@ export type CreatePersonalTokenResult =
  */
 export async function createPersonalTokenAction(input: {
   days: number;
+  expected: WorkspaceExpectation | null;
   name: string;
   scopes: string[];
 }): Promise<CreatePersonalTokenResult> {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(input.expected);
   try {
     const resource = getAgentGatewayUrls(await getRequestAgentOrigin()).resource;
     const created = await createPersonalAccessToken(user, input, resource);
@@ -40,7 +42,7 @@ export async function createPersonalTokenAction(input: {
 }
 
 export async function createAgentClientAction(formData: FormData) {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(formData);
   try {
     await createManagedAgentOAuthClient(user, {
       name: formData.get("name"),

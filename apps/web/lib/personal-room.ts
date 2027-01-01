@@ -7,16 +7,33 @@ import { setMeetingLobbyEnabled } from "@/lib/meeting-lobby";
 import { prisma } from "@/lib/prisma";
 import { projectMeetingSearchDocumentBestEffort } from "@/lib/search/projection";
 
+export function personalRoomSettings(userId: string, organizationId: string) {
+  return prisma.membership.findUnique({
+    select: {
+      personalRoomPasscode: true,
+      personalRoomRequirePasscode: true,
+      personalRoomSlug: true,
+      personalRoomWaitingRoom: true,
+    },
+    where: {
+      organizationId_userId: { organizationId, userId },
+      deactivatedAt: null,
+      user: { deactivatedAt: null },
+    },
+  });
+}
+
 /**
  * A personal room's meeting row is created the first time its owner opens it
  * (the room link or its notes). Returns false when `slug` is not the user's
  * own personal room, so callers fall through to their not-found handling.
  */
 export async function ensurePersonalRoomMeeting(
-  user: Pick<CurrentUser, "defaultNotesTemplate" | "id" | "name" | "personalRoomSlug">,
+  user: Pick<CurrentUser, "defaultNotesTemplate" | "id" | "name" | "personalRoomSlug" | "organizationId">,
   slug: string,
 ) {
-  if (slug !== user.personalRoomSlug) {
+  const organizationId = user.organizationId;
+  if (!organizationId || slug !== user.personalRoomSlug) {
     return false;
   }
 
@@ -24,31 +41,25 @@ export async function ensurePersonalRoomMeeting(
     user.defaultNotesTemplate,
     user.id,
   );
-  // The call access check reads the meeting row, not the User row, so the
-  // owner's waiting room and passcode settings must be on the meeting.
-  const settings = await prisma.user.findUnique({
-    select: {
-      personalRoomPasscode: true,
-      personalRoomRequirePasscode: true,
-      personalRoomWaitingRoom: true,
-    },
-    where: { id: user.id },
-  });
+  const settings = await personalRoomSettings(user.id, organizationId);
+  if (!settings || settings.personalRoomSlug !== slug) return false;
 
   await prisma.$transaction(async (transaction) => {
     const meeting = await transaction.meeting.upsert({
       create: {
         durationMinutes: 30,
-        lobbyEnabled: settings?.personalRoomWaitingRoom ?? true,
+        lobbyEnabled: settings.personalRoomWaitingRoom,
         notesTemplate,
-        passcode: settings?.personalRoomPasscode ?? null,
-        passcodeRequired: settings?.personalRoomRequirePasscode ?? false,
+        passcode: settings.personalRoomPasscode,
+        passcodeRequired: settings.personalRoomRequirePasscode,
+        isPersonalRoom: true,
+        organizationId,
         organizerId: user.id,
         slug,
         title: `${user.name}'s personal room`,
       },
       update: {},
-      where: { slug },
+      where: { slug, organizationId, organizerId: user.id },
     });
     await projectMeetingSearchDocumentBestEffort(transaction, meeting.id);
   });
@@ -75,7 +86,7 @@ export async function reviveIdlePersonalRoomMeeting(meetingId: string) {
       FROM "User" AS organizer
       WHERE meeting."id" = ${meetingId}
         AND organizer."id" = meeting."organizerId"
-        AND organizer."personalRoomSlug" = meeting."slug"
+        AND (meeting."isPersonalRoom" OR organizer."personalRoomSlug" = meeting."slug")
         AND meeting."cancelledAt" IS NULL
         AND meeting."endedAt" IS NULL
         AND ${now} > GREATEST(
@@ -112,16 +123,13 @@ export async function reviveIdlePersonalRoomMeeting(meetingId: string) {
  */
 export async function syncPersonalRoomMeetingSettings(
   userId: string,
+  organizationId: string,
+  slug: string,
   settings: { passcode: string | null; requirePasscode: boolean; waitingRoom: boolean },
 ) {
-  const owner = await prisma.user.findUnique({
-    select: { personalRoomSlug: true },
-    where: { id: userId },
-  });
-  if (!owner?.personalRoomSlug) return;
   const meeting = await prisma.meeting.findFirst({
     select: { id: true, slug: true },
-    where: { organizerId: userId, slug: owner.personalRoomSlug },
+    where: { organizationId, organizerId: userId, slug },
   });
   if (!meeting) return;
   // Through the same helper as the host's in-call toggle: turning the waiting
@@ -147,21 +155,17 @@ async function applyOwnerSettingsToRevivedRoom(meetingId: string) {
   const meeting = await prisma.meeting.findUnique({
     select: {
       lobbyEnabled: true,
-      organizer: {
-        select: {
-          id: true,
-          personalRoomPasscode: true,
-          personalRoomRequirePasscode: true,
-          personalRoomWaitingRoom: true,
-        },
-      },
+      organizationId: true,
+      slug: true,
+      organizerId: true,
       passcode: true,
       passcodeRequired: true,
     },
     where: { id: meetingId },
   });
   if (!meeting) return;
-  const owner = meeting.organizer;
+  const owner = await personalRoomSettings(meeting.organizerId, meeting.organizationId);
+  if (!owner || owner.personalRoomSlug !== meeting.slug) return;
   if (
     meeting.lobbyEnabled === owner.personalRoomWaitingRoom
     && meeting.passcode === owner.personalRoomPasscode
@@ -169,7 +173,7 @@ async function applyOwnerSettingsToRevivedRoom(meetingId: string) {
   ) {
     return;
   }
-  await syncPersonalRoomMeetingSettings(owner.id, {
+  await syncPersonalRoomMeetingSettings(meeting.organizerId, meeting.organizationId, meeting.slug, {
     passcode: owner.personalRoomPasscode,
     requirePasscode: owner.personalRoomRequirePasscode,
     waitingRoom: owner.personalRoomWaitingRoom,

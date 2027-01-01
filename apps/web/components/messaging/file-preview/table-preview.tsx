@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { FileViewerState } from "@openmeet/ui";
 import { FileWarning, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -78,7 +79,7 @@ export function TablePreview({
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const response = await workspaceFetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error("preview failed");
         const blob = await response.blob();
         const text = await blob.slice(0, MAX_BYTES).text();

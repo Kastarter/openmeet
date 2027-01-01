@@ -158,3 +158,31 @@ test("an update naming no field is rejected instead of burning an empty revision
 test("list_drafts defaults to open drafts", () => {
   assert.deepEqual(listDraftsInputSchema.parse({}), { limit: 20, status: "draft" });
 });
+
+test("Chat accepts a prompt only once from the originating tab and AI room", async () => {
+  const { assistantChatPath, takeComposeIntent } = await jiti.import("../lib/messaging/compose-intent.ts");
+  const text = "Summarize this morning's private conversation.";
+  const path = assistantChatPath("assistant-one", text, "send");
+  const params = new URL(path, "https://example.test").searchParams;
+  const token = params.get("compose");
+  assert.ok(token);
+  assert.equal(params.get("room"), "assistant-one");
+  assert.equal(params.has("prompt"), false);
+  assert.equal(decodeURIComponent(path).includes("private"), false);
+  assert.equal(takeComposeIntent("from-a-link", "assistant-one"), null);
+  assert.equal(takeComposeIntent(token, "assistant-two"), null);
+  assert.deepEqual(takeComposeIntent(token, "assistant-one"), { mode: "send", text });
+  assert.equal(takeComposeIntent(token, "assistant-one"), null);
+});
+
+test("Calendar hands off a draft and a later action supersedes an abandoned prompt", async () => {
+  const { assistantChatPath, takeComposeIntent } = await jiti.import("../lib/messaging/compose-intent.ts");
+  function composeId(mode) {
+    const path = assistantChatPath("assistant", "calendar event", mode);
+    return new URL(path, "https://example.test").searchParams.get("compose");
+  }
+  const abandoned = composeId("send");
+  const draft = composeId("draft");
+  assert.equal(takeComposeIntent(abandoned, "assistant"), null);
+  assert.deepEqual(takeComposeIntent(draft, "assistant"), { mode: "draft", text: "calendar event" });
+});

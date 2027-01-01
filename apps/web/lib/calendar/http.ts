@@ -1,5 +1,7 @@
 import "server-only";
 
+import { readBoundedText } from "@/lib/http/request";
+
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { CalendarError } from "@/lib/calendar/errors";
@@ -71,8 +73,10 @@ export function calendarErrorResponse(error: unknown) {
 }
 
 export async function readCalendarJson(request: Request) {
+  const text = await readBoundedText(request, 1024 * 1024);
+  if (text === null) throw new CalendarError("Request is too large.", 413, "payload_too_large");
   try {
-    return await request.json();
+    return JSON.parse(text) as unknown;
   } catch {
     throw new CalendarError("Request body must be valid JSON.", 400, "invalid_json");
   }

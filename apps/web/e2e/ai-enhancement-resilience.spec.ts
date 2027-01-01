@@ -1,6 +1,8 @@
 // The Bedrock runtime client speaks HTTP/2, so the stub endpoint does too.
 import { createServer } from "node:http2";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { createJiti } from "jiti";
 
 import { expect, test } from "@playwright/test";
 
@@ -9,8 +11,16 @@ import {
   restoreOriginalFetch,
   setActiveFetch,
 } from "./support/fetch-dispatch";
-import { enhanceMeetingNotes, type EnhanceInput } from "../lib/ai/enhance";
+import type { EnhanceInput } from "../lib/ai/enhance";
 import { resolveAiNotesLanguage } from "../lib/ai/notes-language";
+
+// Exercise the server module without changing React's export conditions
+// for the rest of Playwright, including test discovery.
+const server = createJiti(import.meta.url, {
+  tsconfigPaths: path.resolve("tsconfig.json"),
+  virtualModules: { "server-only": {} },
+});
+const { enhanceMeetingNotes } = await server.import<typeof import("../lib/ai/enhance")>("../lib/ai/enhance.ts");
 
 const ENV_KEYS = [
   "AWS_ACCESS_KEY_ID",

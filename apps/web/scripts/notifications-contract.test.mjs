@@ -17,6 +17,7 @@ import { parseMeetingEmailOutboxPayload } from "../lib/meeting-email-outbox-poli
 import { personalRoomSessionKey } from "../lib/meeting-lifecycle.mjs";
 
 const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+process.env.BETTER_AUTH_URL ??= "https://meet.example.test";
 process.env.DATABASE_URL ??=
   "postgresql://contract-test:contract-test@127.0.0.1:1/contract-test";
 
@@ -232,7 +233,7 @@ test("starting-soon production is per-meeting, per-user idempotent", () => {
   assert.match(producer, /notificationDedupeKey\(type, meeting\.id, recipient\.id\)/);
   assert.match(sources.notificationsService, /createMany\([\s\S]+?skipDuplicates: true/);
   assert.match(sources.migration, /CREATE UNIQUE INDEX "Notification_dedupeKey_key"/);
-  assert.match(sources.startingSoonRoute, /AI_JOB_RUNNER_SECRET/);
+  assert.match(sources.startingSoonRoute, /await jobBatchLimit\(request, 100, 500\)/);
   assert.match(sources.worker, /runStartingSoonNotifications/);
   assert.match(sources.workerIntegrity, /startingSoon: runStartingSoon/);
 });
@@ -337,7 +338,7 @@ test("database outbox constraints accept legacy and notification email payloads"
   );
 });
 
-test("notification API requires a full session without organization membership", async () => {
+test("notification API requires a full session in the selected workspace", async () => {
   const jiti = createJiti(import.meta.url, {
     alias: {
       "@": portalRoot,
@@ -368,12 +369,14 @@ test("notification API requires a full session without organization membership",
       rateLimitCalls += 1;
       assert.equal(policy.scope, "notifications-read");
     },
-    getCurrentUser: async () => ({ id: "user-1", sessionScope: "full" }),
+    getCurrentUser: async () => ({ id: "user-1", organizationId: "team-1", sessionScope: "full" }),
   });
   assert.equal(fullSession.status, 200);
   assert.equal(actionCalls, 1);
   assert.equal(rateLimitCalls, 1);
-  assert.doesNotMatch(sources.notificationsRoute, /organization|membership/i);
+  assert.match(sources.notificationsRoute, /listNotificationsForUser\(user,/);
+  assert.match(sources.notificationsRoute, /clearNotificationsForUser\(user\)/);
+  assert.match(sources.readRoute, /markNotificationsRead\(user, input\)/);
 });
 
 test("list and read API shapes remain cursor-paginated and user-scoped", () => {
@@ -389,7 +392,9 @@ test("list and read API shapes remain cursor-paginated and user-scoped", () => {
   assert.match(list, /take: pageSize \+ 1/);
   assert.match(list, /nextCursor/);
   assert.match(list, /unreadCount/);
-  assert.match(list, /userId,/);
+  assert.match(list, /where: \{\s*userId,\s*organizationId,/);
+  assert.match(list, /readAt: null, organizationId, userId/);
+  assert.match(read, /organizationId,\s*userId,/);
   assert.match(read, /where: \{[\s\S]+?userId,/);
   assert.match(read, /id: \{ in: input\.ids \}/);
   assert.match(sources.readRoute, /\{ all: true \}/);
@@ -397,7 +402,7 @@ test("list and read API shapes remain cursor-paginated and user-scoped", () => {
 });
 
 test("the shell bell and settings UI expose the notification controls", () => {
-  assert.match(sources.bell, /fetch\("\/api\/notifications\?limit=20"/);
+  assert.match(sources.bell, /workspaceFetch\("\/api\/notifications\?limit=20"/);
   assert.match(sources.bell, /setTimeout\(\(\) => void poll\(\), 30_000\)/);
   assert.match(sources.bell, /visibilitychange/);
   assert.match(sources.bell, /router\.push\(safeNotificationHref\(notification\.href\)\)/);

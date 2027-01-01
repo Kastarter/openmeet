@@ -10,6 +10,7 @@ import {
 } from "../lib/messaging/permalink.ts";
 
 const portalRoot = fileURLToPath(new URL("..", import.meta.url));
+process.env.BETTER_AUTH_URL ??= "https://meet.example.test";
 process.env.DATABASE_URL ??= "postgresql://contract-test:contract-test@127.0.0.1:1/contract-test";
 const jiti = createJiti(import.meta.url, {
   alias: {
@@ -170,7 +171,7 @@ test("messaging API wrapper rejects unauthenticated and ineligible sessions befo
 });
 
 test("messaging API wrapper applies separate read and write quotas and emits bounded 429 responses", async () => {
-  const user = { id: "employee-1" };
+  const user = { id: "employee-1", organizationId: "team-1", sessionScope: "full" };
   const observedPolicies = [];
   const dependencies = {
     enforceRateLimit: async (policy) => {
@@ -2047,9 +2048,9 @@ test("mention search stays room-authorized and organization-scoped", async () =>
   assert.doesNotMatch(route, /write: true/);
   assert.match(
     service,
-    /export async function listMessagingMentionSuggestions[\s\S]*?const organizationId = await requireOrganization\(actor\)[\s\S]*?findJoinedRoom\(await roomsForContext\(context\), normalizedRoomId\)[\s\S]*?id: \{ not: actor\.id \}[\s\S]*?memberships: \{ some: \{ organizationId \} \}/,
+    /export async function listMessagingMentionSuggestions[\s\S]*?const organizationId = await requireOrganization\(actor\)[\s\S]*?findJoinedRoom\(await roomsForContext\(context\), normalizedRoomId\)[\s\S]*?id: \{ not: actor\.id \}[\s\S]*?memberships: \{ some: \{ organizationId, deactivatedAt: null \} \}/,
   );
-  assert.match(service, /mapWithConcurrency\(users, 4, ensureMessagingIdentity\)/);
+  assert.match(service, /mapWithConcurrency\(users, 4, \(user\) => ensureMessagingIdentity\(\{ \.\.\.user, organizationId \}\)\)/);
   assert.match(service, /context\.client\.canUseMentionAll\(context\.credentials, normalizedRoomId\)/);
   assert.match(adapter, /permission\._id === "mention-all"/);
   assert.match(workspace, /event\.key === "ArrowDown" \|\| event\.key === "ArrowUp"/);
@@ -2411,8 +2412,8 @@ test("system messages carry a structured event and never the internal username",
   assert.match(source, /ru: "user-removed"/);
   assert.match(source, /system: systemEvent\(message\)/);
   const service = await readFile(new URL("../lib/messaging/service.ts", import.meta.url), "utf8");
-  assert.match(service, /withSystemMessageNames\(listed\.messages\)/);
-  assert.match(service, /withSystemEventNames\(event\)/);
+  assert.match(service, /withSystemMessageNames\(actor\.organizationId, listed\.messages\)/);
+  assert.match(service, /withSystemEventNames\(actor\.organizationId, event\)/);
 });
 
 test("composers clear at send and stay editable while a message is in flight", async () => {
@@ -2529,7 +2530,7 @@ test("message search filters before the limit, so later matches still fill the p
 
 test("link guests' chat accounts never join the workspace's default channels", async () => {
   const identity = await readFile(`${portalRoot}/lib/messaging/identity.ts`, "utf8");
-  assert.match(identity, /joinDefaultChannels: !isGuestIdentityEmail\(user\.email\)/u);
+  assert.match(identity, /joinDefaultChannels: !isMultiTenant\(\) && !isGuestIdentityEmail\(user\.email\)/u);
   const client = await readFile(`${portalRoot}/lib/messaging/rocketchat.ts`, "utf8");
   assert.match(client, /joinDefaultChannels: input\.joinDefaultChannels \?\? true/u);
 });

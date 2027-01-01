@@ -1,6 +1,8 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+import { isMultiTenant, trustedIpHeader } from "@/lib/identity-config";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -161,6 +163,13 @@ export interface RateLimitResult {
 }
 
 function readClientIp(headers?: HeaderReader) {
+  if (isMultiTenant()) {
+    const header = trustedIpHeader();
+    const address = header && headers?.get(header)?.trim();
+    if (!address || !isIP(address) || address.includes("%")) return "unknown";
+    // Canonicalize alternate spellings of an IPv6 address.
+    return address.includes(":") ? new URL(`http://[${address}]`).hostname.slice(1, -1) : address;
+  }
   const forwardedFor =
     headers?.get("x-vercel-forwarded-for") ?? headers?.get("x-forwarded-for");
   const candidate =

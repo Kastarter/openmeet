@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Avatar, Button, Sheet } from "@openmeet/ui";
 import { ArrowRight, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -39,7 +40,7 @@ export function ProfileSheet({
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void fetch("/api/profile", { cache: "no-store", signal: controller.signal })
+    void workspaceFetch("/api/profile", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const payload = (await response.json()) as { profile?: ProfileSummary };

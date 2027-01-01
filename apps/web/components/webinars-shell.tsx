@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { useCallback, useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -330,7 +331,7 @@ export function WebinarsShell({ generatedAt, webinars }: WebinarsShellProps) {
 
     try {
       const response = editing
-        ? await fetch(`/api/meetings/${encodeURIComponent(editing.id)}`, {
+        ? await workspaceFetch(`/api/meetings/${encodeURIComponent(editing.id)}`, {
             body: JSON.stringify({
               agenda: form.agenda.trim() || null,
               coHostInviteeEmails: coHostEmails,
@@ -346,7 +347,7 @@ export function WebinarsShell({ generatedAt, webinars }: WebinarsShellProps) {
             headers: { "Content-Type": "application/json" },
             method: "PATCH",
           })
-        : await fetch("/api/meetings", {
+        : await workspaceFetch("/api/meetings", {
             body: JSON.stringify({
               agenda: form.agenda.trim() || null,
               coHostParticipantEmails: coHostEmails,

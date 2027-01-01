@@ -8,8 +8,8 @@ import {
   normalizeGeneratedActionItemText,
 } from "../../lib/action-item-integrity.mjs";
 
-dotenv.config({ path: path.resolve(".env.local") });
-dotenv.config({ path: path.resolve(".env"), override: false });
+dotenv.config({ path: path.resolve(".env.local"), quiet: true });
+dotenv.config({ path: path.resolve(".env"), override: false, quiet: true });
 
 export const baseUrl = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 export const featureViewport = { height: 900, width: 1440 };
@@ -234,6 +234,16 @@ export async function readUserPreferences(userId: string) {
   }
 }
 
+// These tests insert accounts directly, bypassing the default membership
+// created during an ordinary single-workspace sign-in.
+export async function addFixtureMembership(client: Client, userId: string) {
+  await client.query(
+    `INSERT INTO "Membership" (id, "organizationId", "userId")
+     VALUES ($1, 'openmeet-default-organization', $2)`,
+    [randomUUID(), userId],
+  );
+}
+
 export async function createFeatureFixture(label: string): Promise<FeatureFixture> {
   const safeLabel = normalizeLabel(label);
   const suffix = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -267,6 +277,8 @@ export async function createFeatureFixture(label: string): Promise<FeatureFixtur
       [userId, userEmail, userName, `personal-room-${suffix}`],
     );
 
+    await addFixtureMembership(client, userId);
+
     const meetings = {} as FeatureFixture["meetings"];
 
     async function insertMeeting(input: InsertMeetingInput) {
@@ -288,9 +300,9 @@ export async function createFeatureFixture(label: string): Promise<FeatureFixtur
             "scheduledAt",
             "durationMinutes",
             "notesTemplate",
-            "createdAt"
+            "createdAt", "organizationId"
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'openmeet-default-organization')
         `,
         [
           id,

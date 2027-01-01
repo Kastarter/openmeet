@@ -14,6 +14,7 @@ import "./profile";
 import "./settings";
 import "./contacts";
 import "./admin";
+import "./teams";
 import "./agents";
 import "./search";
 import "./voice";

@@ -22,7 +22,7 @@ export async function setOrgRecordingAllowedAction(
   allowed: boolean,
 ): Promise<OrgSettingResult> {
   const user = await requireCurrentUser();
-  if (typeof organizationId !== "string" || !organizationId || typeof allowed !== "boolean") {
+  if (organizationId !== user.organizationId || typeof allowed !== "boolean") {
     return { error: "unavailable", ok: false };
   }
   try {
@@ -52,16 +52,18 @@ function errorCode(error: unknown) {
 async function runAdminMutation({
   mutation,
   organizationId,
+  reviewRole,
   targetUserId,
 }: {
   mutation: AdminMutation;
   organizationId: string;
+  reviewRole?: string;
   targetUserId: string;
 }) {
   const user = await requireCurrentUser();
   let failure: string | null = null;
 
-  if (!organizationId || !targetUserId) {
+  if (organizationId !== user.organizationId || typeof targetUserId !== "string" || !targetUserId) {
     failure = "member_not_found";
   } else {
     try {
@@ -76,6 +78,7 @@ async function runAdminMutation({
         await setOrgMemberDeactivated({
           actorUserId: user.id,
           deactivated: mutation === "deactivate",
+          reviewRole,
           organizationId,
           targetUserId,
         });
@@ -122,9 +125,11 @@ export async function deactivateOrgMemberAction(
 export async function reactivateOrgMemberAction(
   organizationId: string,
   targetUserId: string,
+  reviewRole?: string,
 ) {
   await runAdminMutation({
     mutation: "reactivate",
+    reviewRole,
     organizationId,
     targetUserId,
   });

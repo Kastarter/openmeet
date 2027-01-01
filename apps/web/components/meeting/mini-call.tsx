@@ -262,18 +262,11 @@ function readNumber(key: string, fallback: number) {
 export function CallDock() {
   const call = useCallSession();
   const { registerCallDock, setCallDocked } = call;
-  const [width, setWidth] = useState(320);
-  const [collapsed, setCollapsed] = useState(false);
+  const [width, setWidth] = useState(() =>
+    Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, readNumber(DOCK_WIDTH_KEY, 320))),
+  );
+  const [collapsed, setCollapsed] = useState(() => readNumber(DOCK_COLLAPSED_KEY, 0) === 1);
   const dragRef = useRef<{ startWidth: number; startX: number } | null>(null);
-
-  useEffect(() => {
-    setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, readNumber(DOCK_WIDTH_KEY, 320))));
-    try {
-      setCollapsed(window.localStorage.getItem(DOCK_COLLAPSED_KEY) === "1");
-    } catch {
-      // Private mode: defaults.
-    }
-  }, []);
 
   // While mounted, the call docks here instead of floating.
   useEffect(() => {

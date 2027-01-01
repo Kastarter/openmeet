@@ -5,37 +5,29 @@ import { calendarForbidden, calendarNotFound } from "@/lib/calendar/errors";
 import type { CalendarDirectoryUser } from "@/lib/calendar/types";
 import { GUEST_EMAIL_SUFFIX } from "@/lib/guest-identity";
 import { prisma } from "@/lib/prisma";
+import { activeMembership } from "@/lib/workspaces/membership";
 
 type MembershipClient = Pick<Prisma.TransactionClient, "membership">;
 
-export async function getCalendarMembership(
-  userId: string,
-  client: MembershipClient = prisma,
-  organizationId?: string,
-) {
-  return client.membership.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: {
-      organization: {
-        select: { id: true, name: true, slug: true },
-      },
-      organizationId: true,
-      role: true,
-      userId: true,
-    },
-    where: {
-      ...(organizationId ? { organizationId } : {}),
-      userId,
-    },
-  });
+/** Availability-only calendar entries may appear in the feed, but never
+ * authorize details or search snippets. Series exceptions inherit this ACL. */
+export function calendarDetailsWhere(viewer: { id: string; email: string }): Prisma.CalendarEventWhereInput {
+  return {
+    OR: [
+      { ownerId: viewer.id },
+      { visibility: "org_details" },
+      { acl: { some: { userId: viewer.id } } },
+      { attendees: { some: { OR: [{ userId: viewer.id }, { email: viewer.email.trim().toLowerCase() }] } } },
+    ],
+  };
 }
 
 export async function requireCalendarMembership(
   userId: string,
+  organizationId: string,
   client: MembershipClient = prisma,
-  organizationId?: string,
 ) {
-  const membership = await getCalendarMembership(userId, client, organizationId);
+  const membership = await activeMembership({ id: userId, organizationId }, client);
 
   if (!membership) {
     throw calendarForbidden("Calendar access requires an organization membership.");
@@ -46,11 +38,10 @@ export async function requireCalendarMembership(
 
 export async function getCalendarDirectory(
   viewerUserId: string,
-  organizationId?: string,
+  organizationId: string,
 ): Promise<CalendarDirectoryUser[]> {
   const membership = await requireCalendarMembership(
     viewerUserId,
-    prisma,
     organizationId,
   );
   const memberships = await prisma.membership.findMany({
@@ -62,7 +53,9 @@ export async function getCalendarDirectory(
     },
     where: {
       organizationId: membership.organizationId,
+      deactivatedAt: null,
       user: {
+        deactivatedAt: null,
         email: { not: { endsWith: GUEST_EMAIL_SUFFIX } },
       },
     },
@@ -75,12 +68,12 @@ export async function requireEditableCalendarEvent(
   transaction: Prisma.TransactionClient,
   eventId: string,
   viewerUserId: string,
-  organizationId?: string,
+  organizationId: string,
 ) {
   const membership = await requireCalendarMembership(
     viewerUserId,
-    transaction,
     organizationId,
+    transaction,
   );
   const requestedEvent = await transaction.calendarEvent.findFirst({
     select: { id: true, recurrenceParentId: true },

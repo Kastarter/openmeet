@@ -6,6 +6,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@/generated/prisma/client";
+import { isMultiTenant } from "@/lib/identity-config";
+import { associateRecordingFiles } from "@/lib/recording/association.mjs";
 import { enqueueRecordingReadyEmailOutboxJob } from "@/lib/meeting-email-outbox";
 import { prisma } from "@/lib/prisma";
 import {
@@ -228,7 +230,7 @@ async function createOrLoadIngestingRecording({
         id: true,
         status: true,
       },
-      where: { objectKey },
+      where: { objectKey, meetingId },
     });
   }
 }
@@ -242,13 +244,14 @@ export async function ingestRecordings(
   const recordingsDir = options.recordingsDir ?? getRecordingsDir();
   const meetingIds = options.meetingIds?.filter(Boolean);
   const files = await collectMp4Files(recordingsDir);
+  const shared = isMultiTenant();
   const meetings = await prisma.meeting.findMany({
     orderBy: { slug: "desc" },
     select: {
       id: true,
       slug: true,
     },
-    ...(meetingIds && meetingIds.length > 0
+    ...(!shared && meetingIds && meetingIds.length > 0
       ? {
           where: {
             id: {
@@ -275,10 +278,16 @@ export async function ingestRecordings(
     return result;
   }
 
+  // Check the entire session before filtering by meeting. A conflicting
+  // directory must never become valid by asking for only one of its rooms.
+  const exact = shared
+    ? new Map((await associateRecordingFiles(files, meetings)).associations.map(({ file, meeting }) => [file, meeting]))
+    : null;
   let bucketReady = false;
 
   for (const file of files) {
-    const meeting = matchMeeting(file, meetings);
+    const meeting = exact ? exact.get(file) : matchMeeting(file, meetings);
+    if (meeting && meetingIds?.length && !meetingIds.includes(meeting.id)) continue;
 
     if (!meeting) {
       result.skippedUnmatched.push(file.relativePath);

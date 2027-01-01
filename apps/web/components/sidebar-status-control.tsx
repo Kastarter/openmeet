@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Check, LoaderCircle } from "lucide-react";
 import {
   type CSSProperties,
@@ -50,7 +51,7 @@ export function SidebarStatusControl({ avatarUrl, userName }: SidebarStatusContr
 
     (async () => {
       try {
-        const response = await fetch("/api/messaging/status", {
+        const response = await workspaceFetch("/api/messaging/status", {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -135,7 +136,7 @@ export function SidebarStatusControl({ avatarUrl, userName }: SidebarStatusContr
     setPending(true);
     setSaveError(false);
     try {
-      const response = await fetch("/api/messaging/status", {
+      const response = await workspaceFetch("/api/messaging/status", {
         body: JSON.stringify({ status: draft, statusText: textDraft }),
         headers: { "content-type": "application/json" },
         method: "PATCH",

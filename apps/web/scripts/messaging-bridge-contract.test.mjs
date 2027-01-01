@@ -157,7 +157,8 @@ test("meeting card falls back to the original link for every failed preview", ()
     preview,
   );
   // Older servers send no times; bad times are dropped, not trusted.
-  const { endedAt: _e, startsAt: _s, ...untimed } = preview;
+  const { participantCount, slug, state, title } = preview;
+  const untimed = { participantCount, slug, state, title };
   assert.deepEqual(
     meetingPreviewFromPayload({ data: untimed, ok: true }, "team-sync"),
     { ...preview, startsAt: null },
@@ -206,19 +207,21 @@ test("preview endpoint enforces authentication and invite-scoped bearer ACL", ()
   );
   assert.match(
     sources.previewRoute,
-    /if \(!meeting\) \{[\s\S]*meeting_not_found[\s\S]*404/,
+    /if \(!meeting \|\| await needsMeetingPasscode\(meeting, user\)\) \{[\s\S]*meeting_not_found[\s\S]*404/,
   );
 });
 
 test("preview endpoint exposes link-holder fields without invite or membership data", () => {
   const meetingQuery = section(
     sources.previewRoute,
-    "  const meeting = await prisma.meeting.findUnique",
-    "  if (!meeting)",
+    "  const meeting = await prisma.meeting.findFirst",
+    "  if (!meeting ||",
   );
   assert.match(meetingQuery, /slug: true/);
   assert.match(meetingQuery, /title: true/);
-  assert.doesNotMatch(meetingQuery, /invite|membership|organizer|participant/iu);
+  assert.doesNotMatch(meetingQuery, /invite|membership|organizer:|participant/iu);
+  const response = sources.previewRoute.slice(sources.previewRoute.lastIndexOf("return previewJson("));
+  assert.doesNotMatch(response, /organizer|passcode|\.\.\.meeting/iu);
   assert.match(
     sources.previewRoute,
     /participantCount: null[\s\S]*slug: meeting\.slug[\s\S]*state[\s\S]*title: meeting\.title/,
@@ -228,13 +231,13 @@ test("preview endpoint exposes link-holder fields without invite or membership d
 test("preview endpoint gives the meeting id so the mobile call card can join", () => {
   const meetingQuery = section(
     sources.previewRoute,
-    "  const meeting = await prisma.meeting.findUnique",
-    "  if (!meeting)",
+    "  const meeting = await prisma.meeting.findFirst",
+    "  if (!meeting ||",
   );
   assert.match(meetingQuery, /id: true/);
   assert.match(sources.previewRoute, /id: meeting\.id,[\s\S]*slug: meeting\.slug/);
-  // Still looked up by the slug capability only, never by id.
-  assert.match(meetingQuery, /where: \{ slug \}/);
+  // Check the slug against the signed-in team or the guest session before lookup.
+  assert.match(meetingQuery, /where: callScopeWhere\(user, slug\)/);
 });
 
 test("meeting cards cache briefly, refresh on visibility, and route internally", () => {

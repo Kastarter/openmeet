@@ -4,13 +4,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { databaseSchema, selectDatabaseSchema } from "../lib/postgres-schema.mjs";
+import { assertDatabaseMode } from "../lib/workspaces/database-mode.mjs";
 
 const { Client } = pg;
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const portalDir = path.resolve(scriptDir, "..");
 
+dotenv.config({ path: path.join(portalDir, ".env.local"), quiet: true });
 dotenv.config({ path: path.join(portalDir, ".env"), quiet: true });
-dotenv.config({ path: path.join(portalDir, ".env.local"), override: false, quiet: true });
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is required to backfill global search.");
@@ -21,12 +23,15 @@ await client.connect();
 
 try {
   await client.query("BEGIN");
+  await selectDatabaseSchema(client, databaseSchema(process.env.DATABASE_URL), true);
+  const { rows } = await client.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1 FOR SHARE');
+  assertDatabaseMode(rows[0]?.activatedAt);
   const result = await client.query(`
     WITH meeting_sources AS (
       SELECT
         'meeting'::"SearchDocumentKind" AS kind,
         meeting.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         meeting.title,
@@ -34,23 +39,16 @@ try {
         coalesce(meeting."scheduledAt", meeting."createdAt") AS "updatedAt"
       FROM "Meeting" meeting
       JOIN "User" organizer ON organizer.id = meeting."organizerId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
     ), rough_note_sources AS (
       SELECT
         'note'::"SearchDocumentKind" AS kind,
         note.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         note."userId" AS "ownerId",
         ARRAY[]::text[] AS "allowedUserEmails",
         meeting.title || ' — Rough notes' AS title,
@@ -58,18 +56,11 @@ try {
         note."updatedAt"
       FROM "MeetingNote" note
       JOIN "Meeting" meeting ON meeting.id = note."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
     ), enhanced_note_sources AS (
       SELECT
         'note'::"SearchDocumentKind" AS kind,
         notes.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         meeting.title || ' — AI notes' AS title,
@@ -77,17 +68,10 @@ try {
         notes."updatedAt"
       FROM "EnhancedNotes" notes
       JOIN "Meeting" meeting ON meeting.id = notes."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
       WHERE notes.status = 'done'
     ), event_sources AS (
@@ -120,7 +104,7 @@ try {
       SELECT
         'action_item'::"SearchDocumentKind" AS kind,
         item.id AS "sourceId",
-        membership."organizationId",
+        meeting."organizationId",
         meeting."organizerId" AS "ownerId",
         coalesce(invites.emails, ARRAY[]::text[]) AS "allowedUserEmails",
         item.text AS title,
@@ -128,17 +112,10 @@ try {
         item."updatedAt"
       FROM "ActionItem" item
       JOIN "Meeting" meeting ON meeting.id = item."meetingId"
-      JOIN LATERAL (
-        SELECT member."organizationId"
-        FROM "Membership" member
-        WHERE member."userId" = meeting."organizerId"
-        ORDER BY member."createdAt" ASC
-        LIMIT 1
-      ) membership ON true
       LEFT JOIN LATERAL (
         SELECT array_agg(lower(invite.email) ORDER BY lower(invite.email)) AS emails
         FROM "MeetingInvite" invite
-        WHERE invite."meetingId" = meeting.id
+        WHERE invite."meetingId" = meeting.id AND invite.status = 'invited'
       ) invites ON true
       WHERE item."dismissedAt" IS NULL
     ), sources AS (

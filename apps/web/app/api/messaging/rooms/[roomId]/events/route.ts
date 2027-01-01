@@ -1,3 +1,6 @@
+import { getVerifiedSessionId } from "@/lib/auth";
+import { isMultiTenant } from "@/lib/identity-config";
+import { workspaceSessionIsCurrent } from "@/lib/workspaces/membership";
 import { handleMessagingApi } from "@/lib/messaging/http";
 import { subscribeToMessagingRoom } from "@/lib/messaging/service";
 
@@ -30,6 +33,9 @@ function serverEvent(event: string, data: unknown) {
 export async function GET(request: Request, context: RoomRouteContext) {
   return handleMessagingApi(async (user) => {
     const { roomId } = await context.params;
+    const cloud = isMultiTenant();
+    const sessionId = cloud ? await getVerifiedSessionId(user) : null;
+    if (cloud && !sessionId) return new Response(null, { status: 401 });
 
     const activeForUser = activeStreamsByUser.get(user.id) ?? 0;
     if (activeForUser >= MAX_STREAMS_PER_USER) {
@@ -71,9 +77,21 @@ export async function GET(request: Request, context: RoomRouteContext) {
       if (closed) return;
       closed = true;
       if (heartbeat) clearInterval(heartbeat);
+      request.signal.removeEventListener("abort", close);
       closeSubscription();
       releaseSlot();
       void writer.close().catch(() => undefined);
+    };
+
+    // The stream can survive a team switch, a revoked session, or suspension.
+    // Validate before forwarding content and also retire idle connections.
+    const sendIfCurrent = async (chunk: Uint8Array) => {
+      if (closed) return;
+      if (sessionId && !(await workspaceSessionIsCurrent({ ...user, sessionId }).catch(() => false))) {
+        close();
+        return;
+      }
+      write(chunk);
     };
 
     let subscription: Awaited<ReturnType<typeof subscribeToMessagingRoom>>;
@@ -81,7 +99,7 @@ export async function GET(request: Request, context: RoomRouteContext) {
       subscription = await subscribeToMessagingRoom(
         user,
         roomId,
-        (event) => write(serverEvent("message", event)),
+        (event) => sendIfCurrent(serverEvent("message", event)),
         (error) => {
           if (!live) return;
           write(serverEvent("upstream-error", { code: error.code, message: error.message }));
@@ -96,12 +114,14 @@ export async function GET(request: Request, context: RoomRouteContext) {
     closeSubscription = subscription.close;
     live = true;
 
-    if (request.signal.aborted) {
+    if (closed) {
+      closeSubscription();
+    } else if (request.signal.aborted) {
       close();
     } else {
       request.signal.addEventListener("abort", close, { once: true });
       write(serverEvent("ready", { roomId }));
-      heartbeat = setInterval(() => write(encoder.encode(": heartbeat\n\n")), 15_000);
+      heartbeat = setInterval(() => void sendIfCurrent(encoder.encode(": heartbeat\n\n")), 15_000);
     }
 
     return new Response(stream.readable, {

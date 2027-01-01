@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Badge, Button, DropdownMenu, EmptyState, FileTypeIcon, Tooltip, toast } from "@openmeet/ui";
 import {
   ArrowLeft,
@@ -16,6 +17,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 
@@ -93,22 +95,26 @@ function revealSuggestion(itemId: string, suggestionId: string, attempt = 0) {
 }
 
 export function SpaceShell(props: SpaceShellProps) {
+  return <SpaceLoader key={props.meetingId} {...props} />;
+}
+
+function SpaceLoader(props: SpaceShellProps) {
+  const router = useRouter();
   const target = useMemo(() => ({ meetingId: props.meetingId, slug: props.slug }), [props.meetingId, props.slug]);
   const [bootstrap, setBootstrap] = useState<SpaceBootstrapDto | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    spaceFetch<SpaceBootstrapDto>(target, "")
+    const controller = new AbortController();
+    const { signal } = controller;
+    spaceFetch<SpaceBootstrapDto>(target, "", { signal })
       .then((body) => {
-        if (!cancelled) setBootstrap(body);
+        if (!signal.aborted) setBootstrap(body);
       })
       .catch((error: unknown) => {
-        if (!cancelled) setFailed(error instanceof Error ? error.message : "The Space could not be opened.");
+        if (!signal.aborted) setFailed(error instanceof Error ? error.message : "The Space could not be opened.");
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [target]);
 
   if (failed) {
@@ -116,7 +122,7 @@ export function SpaceShell(props: SpaceShellProps) {
       <div className="flex h-dvh items-center justify-center bg-background p-6">
         <EmptyState
           description={failed}
-          primaryAction={{ label: "Back to meeting", onClick: () => window.location.assign(`/m/${props.slug}`) }}
+          primaryAction={{ label: "Back to meeting", onClick: () => router.push(`/m/${encodeURIComponent(props.slug)}`) }}
           title="Space unavailable"
         />
       </div>
@@ -322,41 +328,40 @@ function SpaceWorkspaceInner({
   // Undo and redo are per person: only this tab's own changes are tracked.
   // Created in an effect (not a memo): a destroyed manager stops tracking, and
   // React may run effect cleanups more than once in development.
-  const [undoManager, setUndoManager] = useState<Y.UndoManager | null>(null);
-  useEffect(() => {
-    const manager = new Y.UndoManager([layoutMap, elementsMap], { captureTimeout: 400 });
-    setUndoManager(manager);
-    if (process.env.NODE_ENV !== "production") {
-      (window as unknown as { __openMeetSpaceUndo?: Y.UndoManager }).__openMeetSpaceUndo = manager;
-    }
-    return () => manager.destroy();
-  }, [elementsMap, layoutMap]);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
-  useEffect(() => {
-    undoManagerRef.current = undoManager;
-  }, [undoManager]);
   const [undoState, setUndoState] = useState({ redo: false, undo: false });
   useEffect(() => {
-    if (!undoManager) return;
-    const update = () => setUndoState({ redo: undoManager.canRedo(), undo: undoManager.canUndo() });
-    undoManager.on("stack-item-added", update);
-    undoManager.on("stack-item-popped", update);
-    undoManager.on("stack-cleared", update);
+    const manager = new Y.UndoManager([layoutMap, elementsMap], { captureTimeout: 400 });
+    undoManagerRef.current = manager;
+    const update = () => setUndoState({ redo: manager.canRedo(), undo: manager.canUndo() });
+    manager.on("stack-item-added", update);
+    manager.on("stack-item-popped", update);
+    manager.on("stack-cleared", update);
+    const debug = window as unknown as { __openMeetSpaceUndo?: Y.UndoManager };
+    if (process.env.NODE_ENV !== "production") debug.__openMeetSpaceUndo = manager;
     return () => {
-      undoManager.off("stack-item-added", update);
-      undoManager.off("stack-item-popped", update);
-      undoManager.off("stack-cleared", update);
+      if (debug.__openMeetSpaceUndo === manager) delete debug.__openMeetSpaceUndo;
+      undoManagerRef.current = null;
+      manager.destroy();
     };
-  }, [undoManager]);
+  }, [elementsMap, layoutMap]);
 
-  const refreshItems = useCallback(async () => {
-    try {
-      const body = await spaceFetch<{ attachable: AttachableFileDto[]; items: SpaceItemDto[] }>(target, "/items");
-      setItems(body.items);
-      setAttachable(body.attachable);
-    } catch {
-      // Keep what we have; the next signal or focus retries.
-    }
+  const [aiActivity, setAiActivity] = useState<{ itemId: string | null; label: string } | null>(null);
+  const refreshController = useRef<AbortController | null>(null);
+  const refreshItems = useCallback(() => {
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
+    const { signal } = controller;
+    return spaceFetch<{ attachable: AttachableFileDto[]; items: SpaceItemDto[] }>(target, "/items", { signal })
+      .then((body) => {
+        if (signal.aborted) return;
+        setItems(body.items);
+        setAttachable(body.attachable);
+      })
+      .catch(() => {
+        // Keep what we have. The next signal or focus retries.
+      });
   }, [target]);
 
   // Changes stored in Postgres (cards, comments) arrive as stateless signals.
@@ -397,7 +402,10 @@ function SpaceWorkspaceInner({
     void refreshItems();
     const onFocus = () => void refreshItems();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      refreshController.current?.abort();
+      window.removeEventListener("focus", onFocus);
+    };
   }, [refreshItems]);
 
   useEffect(() => {
@@ -409,7 +417,6 @@ function SpaceWorkspaceInner({
   const others = useMemo(() => presenceUsers(awarenessStates, bootstrap.me.id), [awarenessStates, bootstrap.me.id]);
   const otherUsers = useMemo(() => [...others.values()].map((entry) => entry.user), [others]);
   // OpenMeet AI shows as one more cursor, moving over the card it works on.
-  const [aiActivity, setAiActivity] = useState<{ itemId: string | null; label: string } | null>(null);
   const [aiTick, setAiTick] = useState(0);
   useEffect(() => {
     if (!aiActivity) return;
@@ -426,7 +433,7 @@ function SpaceWorkspaceInner({
         x: state.cursor!.x,
         y: state.cursor!.y,
       }));
-    const layout = aiActivity?.itemId ? layoutsRef.current.get(aiActivity.itemId) : undefined;
+    const layout = aiActivity?.itemId ? layouts.get(aiActivity.itemId) : undefined;
     if (aiActivity && layout) {
       const angle = aiTick * 1.7;
       cursors.push({
@@ -438,7 +445,7 @@ function SpaceWorkspaceInner({
       });
     }
     return cursors;
-  }, [aiActivity, aiTick, awarenessStates, bootstrap.me.id]);
+  }, [aiActivity, aiTick, awarenessStates, bootstrap.me.id, layouts]);
   const openers = useMemo(() => {
     const map = new Map<string, PresenceUser[]>();
     for (const entry of others.values()) {
@@ -484,10 +491,13 @@ function SpaceWorkspaceInner({
   // ---- Follow ------------------------------------------------------------
   const followed = followingId ? others.get(followingId) : undefined;
   useEffect(() => {
-    if (followingId && !followed) {
+    if (!followingId || followed) return;
+    // A reconnect can briefly withdraw a user's presence before it returns.
+    const timer = window.setTimeout(() => {
       toast("They left the Space", { id: "space-follow-ended" });
       setFollowingId(null);
-    }
+    }, 1000);
+    return () => window.clearTimeout(timer);
   }, [followed, followingId]);
   const followedViewport = followed?.state.viewport ?? null;
   useEffect(() => {
@@ -598,7 +608,7 @@ function SpaceWorkspaceInner({
     });
     for (const element of elementsRef.current) value = Math.max(value, element.z);
     return value;
-  }, []);
+  }, [elementsRef]);
 
   // First paint: frame every card.
   const fittedRef = useRef(false);
@@ -666,7 +676,7 @@ function SpaceWorkspaceInner({
         toast.error(error instanceof Error ? error.message : "Could not add the file.");
       }
     },
-    [target],
+    [setSelectedId, target],
   );
 
   const uploadFiles = useCallback(
@@ -681,7 +691,7 @@ function SpaceWorkspaceInner({
             form.set("x", String(Math.round(at.x - 150)));
             form.set("y", String(Math.round(at.y - 200)));
           }
-          const response = await fetch(spaceApiUrl(target, "/files"), { body: form, credentials: "same-origin", method: "POST" });
+          const response = await workspaceFetch(spaceApiUrl(target, "/files"), { body: form, credentials: "same-origin", method: "POST" });
           const body = (await response.json().catch(() => ({}))) as { error?: string; item?: SpaceItemDto };
           if (!response.ok || !body.item) throw new Error(body.error ?? "Upload failed.");
           const item = body.item;
@@ -695,7 +705,7 @@ function SpaceWorkspaceInner({
         }
       }
     },
-    [target],
+    [setSelectedId, target],
   );
 
   const removeItem = useCallback(
@@ -757,7 +767,7 @@ function SpaceWorkspaceInner({
         setItems((current) => current.filter((entry) => !cards.some((card) => card.id === entry.id)));
       }
     },
-    [canEdit, confirm, items, layoutMap, ops, removeItem, target],
+    [canEdit, confirm, elementsRef, items, layoutMap, ops, removeItem, target],
   );
 
   // ---- Clipboard: canvas elements copy as JSON, plain text pastes as a text box.
@@ -822,7 +832,7 @@ function SpaceWorkspaceInner({
       window.removeEventListener("cut", onCut);
       window.removeEventListener("paste", onPaste);
     };
-  }, [bootstrap.me.id, canEdit, editingId, ops, selectedIds, topZ]);
+  }, [bootstrap.me.id, canEdit, editingId, elementsRef, ops, selectedIds, topZ]);
 
   const recolorSelection = useCallback(
     (color: ElementColor) => {
@@ -831,7 +841,7 @@ function SpaceWorkspaceInner({
       if (chosen.some((element) => element.type === "sticky")) setTool({ stickyColor: color });
       if (chosen.some((element) => element.type !== "sticky")) setTool({ color });
     },
-    [ops, selectedIds, setTool],
+    [elementsRef, ops, selectedIds, setTool],
   );
 
   const renameItem = useCallback(
@@ -884,13 +894,13 @@ function SpaceWorkspaceInner({
       const key = event.key.toLowerCase();
       if (mod && key === "z") {
         event.preventDefault();
-        if (event.shiftKey) undoManager?.redo();
-        else undoManager?.undo();
+        if (event.shiftKey) undoManagerRef.current?.redo();
+        else undoManagerRef.current?.undo();
         return;
       }
       if (mod && key === "y") {
         event.preventDefault();
-        undoManager?.redo();
+        undoManagerRef.current?.redo();
         return;
       }
       if (mod && key === "a") {
@@ -946,7 +956,7 @@ function SpaceWorkspaceInner({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [canEdit, editingId, enteredId, followingId, items, openItem, openItemId, ops, removeSelection, selectedId, selectedIds, setTool, tool.tool, topZ, undoManager]);
+  }, [canEdit, editingId, elementsRef, enteredId, followingId, items, openItem, openItemId, ops, removeSelection, selectedId, selectedIds, setTool, tool.tool, topZ]);
 
   const openItemDto = openItemId ? (items.find((item) => item.id === openItemId) ?? null) : null;
   useEffect(() => {
@@ -1348,7 +1358,7 @@ function SpaceWorkspaceInner({
                 data-testid="space-undo"
                 disabled={!undoState.undo}
                 iconOnly
-                onClick={() => undoManager?.undo()}
+                onClick={() => undoManagerRef.current?.undo()}
                 size="icon-sm"
                 variant="secondary"
               >
@@ -1361,7 +1371,7 @@ function SpaceWorkspaceInner({
                 data-testid="space-redo"
                 disabled={!undoState.redo}
                 iconOnly
-                onClick={() => undoManager?.redo()}
+                onClick={() => undoManagerRef.current?.redo()}
                 size="icon-sm"
                 variant="secondary"
               >

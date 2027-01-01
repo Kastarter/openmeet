@@ -1,4 +1,5 @@
 import { expoClient } from "@better-auth/expo/client";
+import { emailOTPClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
 
@@ -20,6 +21,7 @@ export function createOpenMeetAuthClient(serverUrl: string) {
   return createAuthClient({
     baseURL: serverUrl,
     plugins: [
+      emailOTPClient(),
       expoClient({
         cookiePrefix: COOKIE_PREFIX,
         scheme: "openmeet",

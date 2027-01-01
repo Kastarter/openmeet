@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 export default async function UpdatesPage() {
   const user = await requireCurrentUser();
   const [meetingGroups, latestReadyNotes, directory] = await Promise.all([
-    getMeetingSummariesForUser(user.id),
-    getLatestReadyNotesForUser(user.id),
-    getCalendarDirectory(user.id),
+    getMeetingSummariesForUser(user),
+    getLatestReadyNotesForUser(user),
+    getCalendarDirectory(user.id, user.organizationId),
   ]);
   const actionFeed = await getHomeActionFeedForUser({
     directory,
