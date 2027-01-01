@@ -1,18 +1,15 @@
 "use client";
 
 import type {
-  MessagingConversationListCollectionDto,
   MessagingMessageDto,
   MessagingMessagePageDto,
-  MessagingRoomListDto,
 } from "@/lib/messaging/contracts";
 
 /**
  * In-memory state that outlives the chat page, so leaving Chat for another
- * section and coming back (or switching rooms) paints the last known rooms,
- * messages, drafts and scroll position at once while fresh data loads. Lives
- * in this tab's memory (drafts are also saved to localStorage) and is keyed by
- * the signed-in user, so another account in the same tab starts empty.
+ * section and coming back restores messages, drafts and scroll position
+ * once the server confirms room access. It is keyed by account and workspace.
+ * Only drafts are mirrored to localStorage.
  */
 
 export interface RoomSnapshot {
@@ -93,13 +90,15 @@ class DraftStore {
 class MessagingClientCache {
   readonly drafts: DraftStore;
   lastRoomId: string | null = null;
-  lists: MessagingConversationListCollectionDto | null = null;
-  rooms: MessagingRoomListDto | null = null;
   scroll = new Map<string, RoomScroll>();
   private snapshots = new Map<string, RoomSnapshot>();
 
   constructor(readonly viewerId: string) {
     this.drafts = new DraftStore(viewerId);
+  }
+
+  rememberRoom(roomId: string) {
+    this.lastRoomId = roomId;
   }
 
   roomSnapshot(roomId: string) {

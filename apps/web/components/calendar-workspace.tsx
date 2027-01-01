@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { openAssistantChat } from "@/components/messaging/assistant-chat";
 import {
   Button,
   Calendar,
@@ -1362,7 +1363,11 @@ export function CalendarWorkspace({ directory, user }: CalendarWorkspaceProps) {
       : "an upcoming slot";
     const request = `${prompt} for my calendar event “${event.title}” on ${when}.`;
     setSelectedEvent(null);
-    router.push(`/chat?prompt=${encodeURIComponent(request)}`);
+    void openAssistantChat(request, "draft")
+      .then((path) => router.push(path))
+      .catch((error) => {
+        toast.error(error instanceof Error ? error.message : "OpenMeet AI could not open a chat.");
+      });
   }
 
   const syncLabel = lastLoadedAt

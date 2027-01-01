@@ -14,57 +14,22 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { apiJson, MessagingRequestError } from "@/components/messaging/request";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import type {
   MessagingMeetingInfoDto,
   MessagingRoomDto,
   MessagingRoomMemberDto,
-  MessagingSharedLinkDto,
   MessagingSharedLinkListDto,
   MessagingUserProfileDto,
 } from "@/lib/messaging/contracts";
 
 const SHARED_LINKS_PAGE_SIZE = 50;
 
-interface ApiEnvelope<T> {
-  data?: T;
-  error?: string;
-  message?: string;
-  ok: boolean;
-}
-
-class MessagingRequestError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "MessagingRequestError";
-    this.status = status;
-  }
-}
-
 export interface ConversationInfoPanelProps {
   onClose: () => void;
   room: MessagingRoomDto;
-}
-
-async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
-  });
-  const payload = (await response.json()) as ApiEnvelope<T>;
-  if (!response.ok || !payload.ok || payload.data === undefined) {
-    throw new MessagingRequestError(
-      payload.message ?? "The messaging request failed.",
-      response.status,
-    );
-  }
-  return payload.data;
 }
 
 function errorText(error: unknown) {
@@ -94,29 +59,63 @@ function publicHandle(username: string | null | undefined) {
   return `@${username}`;
 }
 
-export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelProps) {
-  const [links, setLinks] = useState<MessagingSharedLinkDto[]>([]);
-  const [linksError, setLinksError] = useState<string | null>(null);
-  const [linksLoading, setLinksLoading] = useState(true);
-  const [linksOffset, setLinksOffset] = useState(0);
-  const [meeting, setMeeting] = useState<MessagingMeetingInfoDto | null>(null);
-  const [meetingError, setMeetingError] = useState<string | null>(null);
-  const [meetingLoading, setMeetingLoading] = useState(true);
-  const [memberError, setMemberError] = useState<string | null>(null);
-  const [members, setMembers] = useState<MessagingRoomMemberDto[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
-  const [profile, setProfile] = useState<MessagingUserProfileDto | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
-  const linksOperationRef = useRef(0);
-  const meetingOperationRef = useRef(0);
-  const membersOperationRef = useRef(0);
-  const profileOperationRef = useRef(0);
-  const roomIdRef = useRef(room.id);
+/** A response belongs to one endpoint, including its room and page offset. */
+function useRoomData<T>(path: string | null, optional = false) {
+  const [response, setResponse] = useState<{
+    data: T | null;
+    error: string | null;
+    path: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void apiJson<T>(path, { signal })
+      .then((data) => {
+        if (!signal.aborted) setResponse({ data, error: null, path });
+      })
+      .catch((caught) => {
+        if (signal.aborted) return;
+        const missing = optional && caught instanceof MessagingRequestError && caught.status === 404;
+        setResponse({ data: null, error: missing ? null : errorText(caught), path });
+      });
+    return () => controller.abort();
+  }, [optional, path]);
+
+  const current = response?.path === path ? response : null;
+  return { data: current?.data, error: current?.error, loading: Boolean(path && !current) };
+}
+
+export function ConversationInfoPanel(props: ConversationInfoPanelProps) {
+  return <ConversationInfo key={props.room.id} {...props} />;
+}
+
+function ConversationInfo({ onClose, room }: ConversationInfoPanelProps) {
   const peerUserId = room.kind === "direct" ? room.peerUserIds[0] ?? null : null;
   const memberRoom = isMemberRoom(room);
   const mayManageMembers = memberRoom && canManageMembers(room);
+  const [linksOffset, setLinksOffset] = useState(0);
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
+  const [removedMemberIds, setRemovedMemberIds] = useState<string[]>([]);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const base = `/api/messaging/rooms/${encodeURIComponent(room.id)}`;
+  const { data: profilePage, error: profileError, loading: profileLoading } =
+    useRoomData<{ profile: MessagingUserProfileDto }>(
+      peerUserId ? `/api/messaging/users/${encodeURIComponent(peerUserId)}/profile` : null,
+    );
+  const { data: meetingPage, error: meetingError, loading: meetingLoading } =
+    useRoomData<{ meeting: MessagingMeetingInfoDto }>(`${base}/meeting`, true);
+  const { data: roster, error: membersError, loading: membersLoading } =
+    useRoomData<{ members: MessagingRoomMemberDto[] }>(memberRoom ? `${base}/members` : null);
+  const { data: linksPage, error: linksError, loading: linksLoading } =
+    useRoomData<MessagingSharedLinkListDto>(
+      `${base}/links?limit=${SHARED_LINKS_PAGE_SIZE}&offset=${linksOffset}`,
+    );
+  const profile = profilePage?.profile;
+  const meeting = meetingPage?.meeting;
+  const links = linksPage?.links ?? [];
+  const members = roster?.members.filter((member) => !removedMemberIds.includes(member.id)) ?? [];
   const dateTimeFormatter = useMemo(
     () =>
       new Intl.DateTimeFormat(EN_DISPLAY_LOCALE, {
@@ -126,146 +125,20 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
     [],
   );
 
-  useEffect(() => {
-    roomIdRef.current = room.id;
-  }, [room.id]);
-
-  useEffect(() => {
-    const operation = ++profileOperationRef.current;
-    if (!peerUserId) {
-      setProfile(null);
-      setProfileError(null);
-      setProfileLoading(false);
-      return;
-    }
-
-    setProfile(null);
-    setProfileError(null);
-    setProfileLoading(true);
-    void apiJson<{ profile: MessagingUserProfileDto }>(
-      `/api/messaging/users/${encodeURIComponent(peerUserId)}/profile`,
-    )
-      .then((payload) => {
-        if (profileOperationRef.current !== operation) return;
-        setProfile(payload.profile);
-      })
-      .catch((caught) => {
-        if (profileOperationRef.current === operation) {
-          setProfileError(errorText(caught));
-        }
-      })
-      .finally(() => {
-        if (profileOperationRef.current === operation) {
-          setProfileLoading(false);
-        }
-      });
-  }, [peerUserId]);
-
-  useEffect(() => {
-    const operation = ++membersOperationRef.current;
-    if (!memberRoom) {
-      setMemberError(null);
-      setMembers([]);
-      setMembersLoading(false);
-      return;
-    }
-
-    setMemberError(null);
-    setMembers([]);
-    setMembersLoading(true);
-    void apiJson<{ members: MessagingRoomMemberDto[] }>(
-      `/api/messaging/rooms/${encodeURIComponent(room.id)}/members`,
-    )
-      .then((payload) => {
-        if (membersOperationRef.current !== operation) return;
-        setMembers(payload.members);
-      })
-      .catch((caught) => {
-        if (membersOperationRef.current === operation) {
-          setMemberError(errorText(caught));
-        }
-      })
-      .finally(() => {
-        if (membersOperationRef.current === operation) {
-          setMembersLoading(false);
-        }
-      });
-  }, [memberRoom, room.id]);
-
-  useEffect(() => {
-    setLinksOffset(0);
-  }, [room.id]);
-
-  useEffect(() => {
-    const operation = ++linksOperationRef.current;
-    setLinks([]);
-    setLinksError(null);
-    setLinksLoading(true);
-    void apiJson<MessagingSharedLinkListDto>(
-      `/api/messaging/rooms/${encodeURIComponent(room.id)}/links?limit=${SHARED_LINKS_PAGE_SIZE}&offset=${linksOffset}`,
-    )
-      .then((payload) => {
-        if (linksOperationRef.current !== operation) return;
-        setLinks(payload.links);
-      })
-      .catch((caught) => {
-        if (linksOperationRef.current === operation) {
-          setLinksError(errorText(caught));
-        }
-      })
-      .finally(() => {
-        if (linksOperationRef.current === operation) {
-          setLinksLoading(false);
-        }
-      });
-  }, [linksOffset, room.id]);
-
-  useEffect(() => {
-    const operation = ++meetingOperationRef.current;
-    setMeeting(null);
-    setMeetingError(null);
-    setMeetingLoading(true);
-    void apiJson<{ meeting: MessagingMeetingInfoDto }>(
-      `/api/messaging/rooms/${encodeURIComponent(room.id)}/meeting`,
-    )
-      .then((payload) => {
-        if (meetingOperationRef.current !== operation) return;
-        setMeeting(payload.meeting);
-      })
-      .catch((caught) => {
-        if (meetingOperationRef.current !== operation) return;
-        if (caught instanceof MessagingRequestError && caught.status === 404) return;
-        setMeetingError(errorText(caught));
-      })
-      .finally(() => {
-        if (meetingOperationRef.current === operation) {
-          setMeetingLoading(false);
-        }
-      });
-  }, [room.id]);
-
   async function removeMember(memberId: string) {
     if (!mayManageMembers || removingMemberId) return;
-    const roomId = room.id;
-    setMemberError(null);
+    setRemoveError(null);
     setRemovingMemberId(memberId);
     try {
       const payload = await apiJson<{ removedUserId: string; roomId: string }>(
-        `/api/messaging/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(memberId)}`,
+        `${base}/members/${encodeURIComponent(memberId)}`,
         { method: "DELETE" },
       );
-      if (roomIdRef.current !== roomId) return;
-      setMembers((current) =>
-        current.filter((member) => member.id !== payload.removedUserId),
-      );
+      setRemovedMemberIds((current) => [...current, payload.removedUserId]);
     } catch (caught) {
-      if (roomIdRef.current === roomId) {
-        setMemberError(errorText(caught));
-      }
+      setRemoveError(errorText(caught));
     } finally {
-      if (roomIdRef.current === roomId) {
-        setRemovingMemberId(null);
-      }
+      setRemovingMemberId(null);
     }
   }
 
@@ -357,13 +230,14 @@ export function ConversationInfoPanel({ onClose, room }: ConversationInfoPanelPr
             <section className="portal-messaging-settings-section rounded-lg border border-border p-3">
               <h3 className="text-xs font-semibold tracking-wide text-secondary-foreground">Members</h3>
               <div className="portal-messaging-settings-members">
+                {removeError ? <p role="alert">{removeError}</p> : null}
                 {membersLoading ? (
                   <p>
                     <LoaderCircle className="portal-messaging-spin" size={16} />
                     Loading members…
                   </p>
-                ) : memberError ? (
-                  <p role="alert">{memberError}</p>
+                ) : membersError ? (
+                  <p role="alert">{membersError}</p>
                 ) : members.length ? (
                   members.map((member) => (
                     <article key={member.id}>

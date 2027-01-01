@@ -14,7 +14,7 @@ interface MessagingShellProps {
       | null;
   };
   initialMessageId: string | null;
-  initialPrompt: string | null;
+  composeId: string | null;
   initialRoomId: string | null;
   isArabic: boolean;
   viewerId: string;
@@ -23,7 +23,7 @@ interface MessagingShellProps {
 export function MessagingShell({
   access,
   initialMessageId,
-  initialPrompt,
+  composeId,
   initialRoomId,
   isArabic,
   viewerId,
@@ -46,9 +46,10 @@ export function MessagingShell({
       />
       <h1 className="sr-only">{isArabic ? "الدردشة" : "Chat"}</h1>
       <MessagingWorkspace
+        key={viewerId}
         access={access}
         initialMessageId={initialMessageId}
-        initialPrompt={initialPrompt}
+        composeId={composeId}
         initialRoomId={initialRoomId}
         isArabic={isArabic}
         viewerId={viewerId}

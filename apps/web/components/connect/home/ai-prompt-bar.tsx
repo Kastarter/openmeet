@@ -6,7 +6,7 @@ import { type ReactNode, type Ref, useState } from "react";
 
 import { DictationButton } from "@/components/voice/dictation-button";
 import { VoiceModeButton } from "@/components/voice/voice-mode-button";
-import type { MessagingAiConversationDto } from "@/lib/messaging/contracts";
+import { openAssistantChat } from "@/components/messaging/assistant-chat";
 
 /**
  * The prompt box at the top of Home. Submitting opens an OpenMeet AI thread
@@ -41,42 +41,6 @@ const PROMPT_SUGGESTIONS: PromptSuggestion[] = [
     prompt: "Find a time this week when my team is free for 30 minutes.",
   },
 ];
-
-const JSON_HEADERS = {
-  Accept: "application/json",
-  "Content-Type": "application/json",
-} as const;
-
-/**
- * A thread nobody has written in yet is indistinguishable from the one this
- * submit would create, so reuse it. Without this, every stray Home submit
- * mints another `AiConversation` row plus its own Rocket.Chat room, and the
- * chat list fills with empty threads the user never asked for.
- */
-async function findEmptyConversation(): Promise<MessagingAiConversationDto | null> {
-  const response = await fetch("/api/messaging/ai/conversations", {
-    headers: { Accept: "application/json" },
-    method: "GET",
-  });
-  if (!response.ok) return null;
-  const payload = (await response.json().catch(() => null)) as
-    | { data?: { conversations?: MessagingAiConversationDto[] } }
-    | null;
-  const conversations = payload?.data?.conversations;
-  if (!Array.isArray(conversations)) return null;
-  return (
-    conversations
-      .filter(
-        (conversation) =>
-          !conversation.archived &&
-          !conversation.lastMessageAt &&
-          typeof conversation.roomId === "string" &&
-          conversation.roomId.length > 0,
-      )
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0] ??
-    null
-  );
-}
 
 /**
  * The OpenMeet AI prompt box itself (round, dictation, optional voice mode),
@@ -151,43 +115,7 @@ export function AiPromptBar() {
     setSubmitting(true);
 
     try {
-      // A failed lookup must not block the user; it only costs a new thread.
-      const reusable = await findEmptyConversation().catch(() => null);
-
-      if (reusable?.roomId) {
-        // The thread names itself from its first exchange, so no title is
-        // pinned here; a pinned title would count as user-set and block that.
-        const reusedParams = new URLSearchParams({
-          prompt,
-          room: reusable.roomId,
-        });
-        router.push(`/chat?${reusedParams.toString()}`);
-        return;
-      }
-
-      const response = await fetch("/api/messaging/ai/conversations", {
-        body: JSON.stringify({}),
-        headers: JSON_HEADERS,
-        method: "POST",
-      });
-
-      const payload = (await response.json().catch(() => null)) as
-        | { data?: { room?: { id?: string } }; error?: string }
-        | null;
-
-      if (!response.ok || typeof payload?.data?.room?.id !== "string") {
-        throw new Error(
-          typeof payload?.error === "string"
-            ? payload.error
-            : "OpenMeet AI could not start a new chat. Try again.",
-        );
-      }
-
-      const params = new URLSearchParams({
-        prompt,
-        room: payload.data.room.id,
-      });
-      router.push(`/chat?${params.toString()}`);
+      router.push(await openAssistantChat(prompt, "send"));
     } catch (error) {
       toast.error(
         error instanceof Error

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { MessagingMessageContent } from "@/components/messaging-message-content";
 import { displayLocale } from "@/lib/display-locale";
@@ -57,8 +57,8 @@ type ChatAiActionsProps =
       outputLanguage: "ar" | "en";
       roomId: string;
       showSummary: boolean;
-      /** Incremented by a menu item to run "Summarize chat" without the chip. */
-      summarizeRequest?: number;
+      /** The header menu invokes the same action as the composer button. */
+      summaryRef?: Ref<() => void>;
     }
   | {
       active: boolean;
@@ -181,24 +181,7 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
   const [summary, setSummary] = useState<MessagingAiResponseData | null>(null);
   const operationId = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
-  const requestRef = useRef<((action: "refine" | "summarize") => Promise<void>) | null>(null);
-  const summarizeRequest = props.summarizeRequest ?? 0;
-
-  useEffect(() => {
-    operationId.current += 1;
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    setBusyAction(null);
-    setError(null);
-    setPreview(null);
-    setAccepted(null);
-    setSummary(null);
-    return () => controllerRef.current?.abort();
-  }, [props.outputLanguage, props.roomId]);
-
-  useEffect(() => {
-    if (summarizeRequest > 0) void requestRef.current?.("summarize");
-  }, [summarizeRequest]);
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   const request = async (action: "refine" | "summarize") => {
     if (props.disabled || busyAction) return;
@@ -241,7 +224,7 @@ function ComposerActions(props: Extract<ChatAiActionsProps, { mode: "composer" }
 
   const canAcceptPreview = Boolean(preview && props.draft === preview.source && !props.disabled);
   const canUndo = Boolean(accepted && props.draft === accepted.acceptedDraft && !props.disabled);
-  requestRef.current = request;
+  useImperativeHandle(props.summaryRef, () => () => void request("summarize"));
   const showRefine = Boolean(props.draft.trim()) || busyAction === "refine";
   const showSummarize = props.showSummary || busyAction === "summarize";
 
@@ -333,31 +316,14 @@ function MessageTranslationActions(
   props: Extract<ChatAiActionsProps, { mode: "message-translation" }>,
 ) {
   const labels = resolvedLabels(props.outputLanguage, props.labels);
-  const [loading, setLoading] = useState(false);
   const [translation, setTranslation] = useState<string | null>(null);
-  const operationId = useRef(0);
-  const onDismissRef = useRef(props.onDismiss);
-  const onErrorRef = useRef(props.onError);
+  const reportError = useEffectEvent((caught: unknown) => {
+    props.onError(errorMessage(caught, labels.aiUnavailableRetry));
+    props.onDismiss();
+  });
 
   useEffect(() => {
-    onDismissRef.current = props.onDismiss;
-  }, [props.onDismiss]);
-
-  useEffect(() => {
-    onErrorRef.current = props.onError;
-  }, [props.onError]);
-
-  useEffect(() => {
-    operationId.current += 1;
-    setTranslation(null);
-    setLoading(false);
-    if (!props.active || !props.roomId || !props.messageId) return;
-
-    const requestId = operationId.current + 1;
-    operationId.current = requestId;
     const controller = new AbortController();
-    setLoading(true);
-
     void postMessagingAi(
       {
         action: "translate",
@@ -368,22 +334,15 @@ function MessageTranslationActions(
       controller.signal,
     )
       .then((data) => {
-        if (operationId.current === requestId) setTranslation(data.text);
+        if (!controller.signal.aborted) setTranslation(data.text);
       })
-      .catch((requestError: unknown) => {
-        if (!controller.signal.aborted && operationId.current === requestId) {
-          onErrorRef.current(errorMessage(requestError, labels.aiUnavailableRetry));
-          onDismissRef.current();
-        }
-      })
-      .finally(() => {
-        if (operationId.current === requestId) setLoading(false);
+      .catch((caught: unknown) => {
+        if (!controller.signal.aborted) reportError(caught);
       });
-
     return () => controller.abort();
-  }, [labels.aiUnavailableRetry, props.active, props.messageId, props.outputLanguage, props.roomId]);
+  }, [props.messageId, props.outputLanguage, props.roomId]);
 
-  if (!props.active || (!loading && !translation)) return null;
+  const loading = translation === null;
 
   return (
     <section aria-live="polite" className="portal-chat-ai-panel">
@@ -409,7 +368,13 @@ function MessageTranslationActions(
 
 export function ChatAiActions(props: ChatAiActionsProps) {
   if (props.mode === "composer") {
-    return <ComposerActions {...props} />;
+    return <ComposerActions key={`${props.roomId}:${props.outputLanguage}`} {...props} />;
   }
-  return <MessageTranslationActions {...props} />;
+  if (!props.active || !props.roomId || !props.messageId) return null;
+  return (
+    <MessageTranslationActions
+      key={`${props.roomId}:${props.messageId}:${props.outputLanguage}`}
+      {...props}
+    />
+  );
 }

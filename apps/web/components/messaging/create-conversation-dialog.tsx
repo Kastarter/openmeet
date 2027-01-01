@@ -2,29 +2,12 @@
 
 import { Dialog, Input, RecipientPicker, Switch, Textarea, type RecipientOption } from "@openmeet/ui";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type Ref } from "react";
+import { apiJson } from "@/components/messaging/request";
 import { ProfileAvatar } from "@/components/profile-avatar";
 import type { MessagingDirectoryPersonDto, MessagingRoomDto } from "@/lib/messaging/contracts";
 
 const DIRECTORY_DEBOUNCE_MS = 200;
 const MAX_PEOPLE = 20;
-
-interface ApiEnvelope<T> {
-  data?: T;
-  message?: string;
-  ok: boolean;
-}
-
-async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
-  });
-  const payload = (await response.json()) as ApiEnvelope<T>;
-  if (!response.ok || !payload.ok || payload.data === undefined) {
-    throw new Error(payload.message ?? "The messaging request failed.");
-  }
-  return payload.data;
-}
 
 const COPY = {
   en: {
@@ -303,7 +286,11 @@ export interface CreateChannelDialogProps {
  * New channel: name (with a live #slug), optional description and a private
  * switch. Adding people is a second, optional step.
  */
-export function CreateChannelDialog({ isArabic, onClose, onCreated, onMembersAdded, open }: CreateChannelDialogProps) {
+export function CreateChannelDialog(props: CreateChannelDialogProps) {
+  return props.open ? <CreateChannelForm {...props} /> : null;
+}
+
+function CreateChannelForm({ isArabic, onClose, onCreated, onMembersAdded, open }: CreateChannelDialogProps) {
   const copy = COPY[isArabic ? "ar" : "en"];
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -315,16 +302,6 @@ export function CreateChannelDialog({ isArabic, onClose, onCreated, onMembersAdd
   const nameRef = useRef<HTMLInputElement>(null);
   const slug = useMemo(() => channelSlug(name), [name]);
   const slugValid = validSlug(slug);
-
-  useEffect(() => {
-    if (!open) return;
-    setName("");
-    setDescription("");
-    setIsPrivate(false);
-    setError(null);
-    setTouched(false);
-    setCreated(null);
-  }, [open]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

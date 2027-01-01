@@ -74,7 +74,11 @@ function isAbortError(error: unknown) {
   );
 }
 
-export function InRoomSearch({
+export function InRoomSearch(props: InRoomSearchProps) {
+  return <SearchPanel key={props.room.id} {...props} />;
+}
+
+function SearchPanel({
   isArabic,
   mentionNames,
   onSelectResult,
@@ -93,7 +97,6 @@ export function InRoomSearch({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
-  const previousRoomIdRef = useRef(room.id);
   const panelId = useId();
 
   const cancelPendingSearch = useCallback(() => {
@@ -129,25 +132,14 @@ export function InRoomSearch({
   }, [open]);
 
   useEffect(() => {
-    if (previousRoomIdRef.current === room.id) return;
-    previousRoomIdRef.current = room.id;
-    closePanel();
-  }, [closePanel, room.id]);
-
-  useEffect(() => {
     if (!open) return;
     const normalizedQuery = query.trim();
-    if (!normalizedQuery) {
-      cancelPendingSearch();
-      setLoading(false);
-      return;
-    }
+    if (!normalizedQuery) return;
 
     const controller = new AbortController();
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     controllerRef.current = controller;
-    setLoading(true);
     const timer = window.setTimeout(() => {
       searchMessages(
         normalizedQuery,
@@ -173,7 +165,6 @@ export function InRoomSearch({
       if (controllerRef.current === controller) controllerRef.current = null;
     };
   }, [
-    cancelPendingSearch,
     copy.error,
     open,
     query,
@@ -198,7 +189,7 @@ export function InRoomSearch({
     cancelPendingSearch();
     setQuery(value);
     setResults([]);
-    setLoading(false);
+    setLoading(Boolean(value.trim()));
     setError(null);
   }
 
@@ -207,7 +198,7 @@ export function InRoomSearch({
     cancelPendingSearch();
     setScope(nextScope);
     setResults([]);
-    setLoading(false);
+    setLoading(Boolean(query.trim()));
     setError(null);
   }
 
@@ -215,7 +206,7 @@ export function InRoomSearch({
     if (!query.trim()) return;
     cancelPendingSearch();
     setResults([]);
-    setLoading(false);
+    setLoading(true);
     setError(null);
     setSearchAttempt((current) => current + 1);
   }

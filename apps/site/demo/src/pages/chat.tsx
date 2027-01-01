@@ -17,7 +17,7 @@ export default function ChatPage({ searchParams }: PageProps) {
     <MessagingShell
       access={{ available: true, reason: null }}
       initialMessageId={firstQueryValue(searchParams.get("msg"))}
-      initialPrompt={firstQueryValue(searchParams.get("prompt"))}
+      composeId={firstQueryValue(searchParams.get("compose"))}
       initialRoomId={firstQueryValue(searchParams.get("room"))}
       isArabic={user.preferredLanguage === "ar"}
       viewerId={user.id}
