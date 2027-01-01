@@ -37,7 +37,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
 
-import type { TextAnchor } from "@/lib/spaces/anchors";
 import { SPACE_DOC_FIELD, spaceDocExtensions } from "@/lib/spaces/doc-schema";
 import type { DocSuggestion } from "@/lib/spaces/suggestions";
 
@@ -358,6 +357,31 @@ function Toolbar({
   );
 }
 
+// ProseMirror persists its extension instances across React renders. Supply
+// getters backed by the last committed values without rebuilding the editor.
+type HighlightState = Pick<BodyProps["comments"], "activeThreadId" | "draft" | "setActiveThreadId" | "visibleThreads">;
+
+function createDecorations() {
+  let comments: HighlightState | undefined;
+  let pending: DocSuggestion[] = [];
+  let busy: ReadonlySet<string> = new Set();
+  return {
+    commitComments(next: HighlightState) {
+      comments = next;
+    },
+    commitSuggestions(next: DocSuggestion[], inFlight: ReadonlySet<string>) {
+      pending = next;
+      busy = inFlight;
+    },
+    getBusy: () => busy,
+    getSuggestions: () => pending,
+    getActiveId: () => comments?.activeThreadId ?? null,
+    getDraft: () => comments?.draft?.anchor.kind === "text" ? comments.draft.anchor : null,
+    getThreads: () => comments?.visibleThreads ?? [],
+    onActivate: (id: string) => comments?.setActiveThreadId(id),
+  };
+}
+
 function DocEditorInner({
   canEdit,
   comments,
@@ -371,10 +395,7 @@ function DocEditorInner({
   target,
   variant,
 }: BodyProps & { doc: Y.Doc; provider: HocuspocusProvider }) {
-  const threadsRef = useRef(comments.visibleThreads);
-  const activeRef = useRef(comments.activeThreadId);
-  const draftRef = useRef<TextAnchor | null>(null);
-  const activateRef = useRef(comments.setActiveThreadId);
+  const [decorations] = useState(createDecorations);
   const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -382,8 +403,6 @@ function DocEditorInner({
   useResolutionNotices(allSuggestions, me.id);
   const suggestions = allSuggestions.filter((suggestion): suggestion is DocSuggestion => suggestion.kind === "doc" && suggestion.status === "pending");
   const { busy, review } = useSuggestionReview(target, item.id);
-  const suggestionsRef = useRef(suggestions);
-  const busyRef = useRef(busy);
   const reviewRef = useRef(review);
 
   const editor = useEditor(
@@ -408,14 +427,14 @@ function DocEditorInner({
         CollaborationCaret.configure({ provider, user: { color: me.color, name: me.name } }),
         SuggestionMarks.configure({
           canReview: () => canEdit,
-          getBusy: () => busyRef.current,
-          getSuggestions: () => suggestionsRef.current,
+          getBusy: decorations.getBusy,
+          getSuggestions: decorations.getSuggestions,
         }),
         CommentHighlights.configure({
-          getActiveId: () => activeRef.current,
-          getDraft: () => draftRef.current,
-          getThreads: () => threadsRef.current,
-          onActivate: (id) => activateRef.current(id),
+          getActiveId: decorations.getActiveId,
+          getDraft: decorations.getDraft,
+          getThreads: decorations.getThreads,
+          onActivate: decorations.onActivate,
         }),
       ],
       immediatelyRender: false,
@@ -426,11 +445,10 @@ function DocEditorInner({
 
   // Redraw suggestions when they (or what is in flight) change.
   useEffect(() => {
-    suggestionsRef.current = suggestions;
-    busyRef.current = busy;
+    decorations.commitSuggestions(suggestions, busy);
     reviewRef.current = review;
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(suggestionMarksKey, true));
-  }, [busy, editor, review, suggestions]);
+  }, [busy, decorations, editor, review, suggestions]);
 
   // The buttons on each suggestion (they live in decorations, outside React).
   useEffect(() => {
@@ -449,7 +467,7 @@ function DocEditorInner({
       const action = button.dataset.suggestionAction;
       if (action === "accept" || action === "reject") void reviewRef.current(action, [id]);
       if (action === "ask") {
-        const suggestion = suggestionsRef.current.find((entry) => entry.id === id);
+        const suggestion = decorations.getSuggestions().find((entry) => entry.id === id);
         if (suggestion) askAiToRevise(item.id, { id, summary: suggestion.summary });
       }
     };
@@ -461,7 +479,7 @@ function DocEditorInner({
       dom.removeEventListener("mousedown", onDown);
       dom.removeEventListener("click", onClick);
     };
-  }, [editor, item.id]);
+  }, [decorations, editor, item.id]);
 
   // Leaving the card hands the keyboard back to the canvas.
   useEffect(() => {
@@ -469,13 +487,11 @@ function DocEditorInner({
   }, [editor, entered, variant]);
 
   // Keep highlight inputs current and redraw them when comments change.
+  const { activeThreadId, draft, setActiveThreadId, visibleThreads } = comments;
   useEffect(() => {
-    threadsRef.current = comments.visibleThreads;
-    activeRef.current = comments.activeThreadId;
-    activateRef.current = comments.setActiveThreadId;
-    draftRef.current = comments.draft?.anchor.kind === "text" ? comments.draft.anchor : null;
+    decorations.commitComments({ activeThreadId, draft, setActiveThreadId, visibleThreads });
     if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(commentHighlightKey, true));
-  }, [comments.activeThreadId, comments.draft, comments.setActiveThreadId, comments.visibleThreads, editor]);
+  }, [activeThreadId, decorations, draft, editor, setActiveThreadId, visibleThreads]);
 
   useEffect(() => {
     setThreadLabeler?.((thread) => (thread.anchor.kind === "text" ? `“${thread.anchor.quote}”` : undefined));

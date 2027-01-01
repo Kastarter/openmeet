@@ -44,6 +44,9 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR?.startsWith(".next-") ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   allowedDevOrigins,
   transpilePackages: ["@openmeet/ui"],
+  // Co-editing providers and API routes must share Yjs constructors on the
+  // server. Loading bundled copies breaks Yjs type checks across packages.
+  serverExternalPackages: ["yjs"],
   experimental: {
     // proxy.ts runs on /api, and Next buffers at most this much of a request
     // body for it (default 10 MB): bigger chat and meeting uploads (limit

@@ -137,6 +137,8 @@ test("calendar views, events with attendees, RSVP, a daily series and busy-only 
   browser,
   page,
 }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
   const runId = Date.now().toString(36);
   const owner = { email: `cal-owner-${runId}@example.com`, name: `Olive Owner ${runId}` };
   const attendee = { email: `cal-attendee-${runId}@example.com`, name: `Casey Attendee ${runId}` };
@@ -277,4 +279,5 @@ test("calendar views, events with attendees, RSVP, a daily series and busy-only 
   await expect(page.getByRole("button", { name: "Add event" })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  expect(browserErrors).toEqual([]);
 });

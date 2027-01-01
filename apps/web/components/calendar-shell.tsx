@@ -1,9 +1,27 @@
 "use client";
 
-import { CalendarWorkspace } from "@/components/calendar-workspace";
+import { Skeleton } from "@openmeet/ui";
+import dynamic from "next/dynamic";
 import { PageChrome } from "@/components/connect/app-layout";
 import type { CurrentUser } from "@/lib/auth";
 import type { CalendarDirectoryUser } from "@/lib/calendar/types";
+
+// The calendar grid and title use the browser's local date. Rendering them
+// in the server's time zone can select a different day (even a different year).
+const CalendarWorkspace = dynamic(
+  () => import("@/components/calendar-workspace").then((module) => module.CalendarWorkspace),
+  {
+    loading: () => (
+      <div className="flex h-full flex-col gap-4 p-5" role="status">
+        <span className="sr-only">Loading calendar…</span>
+        <Skeleton className="h-7 w-52" />
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="flex-1" />
+      </div>
+    ),
+    ssr: false,
+  },
+);
 
 interface CalendarShellProps {
   directory: CalendarDirectoryUser[];

@@ -47,7 +47,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Lint
-        run: npm run lint -w apps/web
+        run: npm run lint -w apps/web -- --max-warnings=0
 
       # Only suites that need no database, Rocket.Chat, or other service.
       # Suites such as test:rate-limit and test:ai-proposals need Postgres.

@@ -83,18 +83,18 @@ export function useItemComments({
   const [draft, setDraft] = useState<{ anchor: SpaceAnchor; label: string } | null>(null);
   const [showResolved, setShowResolved] = useState(false);
 
-  const refresh = useCallback(async () => {
-    try {
-      const body = await spaceFetch<{ threads: SpaceThreadDto[] }>(target, "/threads", { params: { itemId } });
-      setThreads(body.threads);
-    } catch {
-      // Kept; the next signal retries.
-    }
-  }, [itemId, target]);
-
   useEffect(() => {
-    void refresh();
-  }, [refresh, version]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    void spaceFetch<{ threads: SpaceThreadDto[] }>(target, "/threads", { params: { itemId }, signal })
+      .then((body) => {
+        if (!signal.aborted) setThreads(body.threads);
+      })
+      .catch(() => {
+        // Keep the last snapshot until another collaboration signal.
+      });
+    return () => controller.abort();
+  }, [itemId, target, version]);
 
   const upsert = useCallback((thread: SpaceThreadDto | null) => {
     if (!thread) return;
