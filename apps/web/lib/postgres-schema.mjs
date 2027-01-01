@@ -10,7 +10,7 @@ export function databaseSchema(connectionString) {
   return schema;
 }
 
-export async function useDatabaseSchema(client, schema, local = false) {
+export async function selectDatabaseSchema(client, schema, local = false) {
   // Quote one identifier on the server. Never append public as a fallback
   // when a custom schema is missing a table or cannot be used by this role.
   const { rowCount } = await client.query(
@@ -27,6 +27,6 @@ export function databasePoolOptions(connectionString) {
   return {
     connectionString,
     // pg waits for onConnect before lending a new connection to a query.
-    onConnect: (client) => useDatabaseSchema(client, schema),
+    onConnect: (client) => selectDatabaseSchema(client, schema),
   };
 }

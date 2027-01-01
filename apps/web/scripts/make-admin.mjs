@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
-import { databaseSchema, useDatabaseSchema } from "../lib/postgres-schema.mjs";
+import { databaseSchema, selectDatabaseSchema } from "../lib/postgres-schema.mjs";
 import { assertDatabaseMode, DEFAULT_ORGANIZATION_ID, sharedTeamsEnabled } from "../lib/workspaces/database-mode.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -40,7 +40,7 @@ await client.connect();
 
 try {
   await client.query("BEGIN");
-  await useDatabaseSchema(client, databaseSchema(process.env.DATABASE_URL), true);
+  await selectDatabaseSchema(client, databaseSchema(process.env.DATABASE_URL), true);
   const installation = await client.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1 FOR SHARE');
   assertDatabaseMode(installation.rows[0]?.activatedAt);
   // Take the same organization lock as the admin service before checking

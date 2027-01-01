@@ -1,4 +1,4 @@
-import { databaseSchema, useDatabaseSchema } from "../lib/postgres-schema.mjs";
+import { databaseSchema, selectDatabaseSchema } from "../lib/postgres-schema.mjs";
 import { assertDatabaseMode, sharedTeamsEnabled } from "../lib/workspaces/database-mode.mjs";
 
 /** These tools write fixed identities directly, including during cleanup. */
@@ -7,7 +7,7 @@ export function assertSingleWorkspaceSeed() {
 }
 
 export async function checkSeedDatabase(db) {
-  await useDatabaseSchema(db, databaseSchema(process.env.DATABASE_URL));
+  await selectDatabaseSchema(db, databaseSchema(process.env.DATABASE_URL));
   const { rows } = await db.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1');
   assertDatabaseMode(rows[0]?.activatedAt, "0");
 }
