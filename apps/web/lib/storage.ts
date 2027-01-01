@@ -101,15 +101,26 @@ export async function putRecordingPartObject({
   await ensureBucketOnce();
   const { bucket, client } = createClient();
 
-  await client.send(
-    new PutObjectCommand({
-      Body: data,
-      Bucket: bucket,
-      ContentLength: data.byteLength,
-      ContentType: "application/octet-stream",
-      Key: objectKey,
-    }),
-  );
+  // Multiple replicas may receive the same sequence number. The first write
+  // wins, including when its database update or HTTP response was lost.
+  try {
+    await client.send(
+      new PutObjectCommand({
+        Body: data,
+        Bucket: bucket,
+        ContentLength: data.byteLength,
+        ContentType: "application/octet-stream",
+        IfNoneMatch: "*",
+        Key: objectKey,
+      }),
+    );
+    return data.byteLength;
+  } catch (error) {
+    if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode !== 412) throw error;
+    const stored = await recordingObjectSize(objectKey);
+    if (!stored) throw error;
+    return stored;
+  }
 }
 
 /** Deletes up to 1,000 objects per request; missing keys are not an error. */

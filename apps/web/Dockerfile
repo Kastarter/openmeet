@@ -61,7 +61,7 @@ RUN cd apps/web && npx prisma generate
 RUN set -e; \
   if [ -n "$NEXT_PUBLIC_SUPPORT_EMAIL" ]; then export NEXT_PUBLIC_SUPPORT_EMAIL; else unset NEXT_PUBLIC_SUPPORT_EMAIL; fi; \
   if [ -n "$NEXT_PUBLIC_CAPTIONS_WS_URL" ]; then export NEXT_PUBLIC_CAPTIONS_WS_URL; else unset NEXT_PUBLIC_CAPTIONS_WS_URL; fi; \
-  BETTER_AUTH_SECRET=build-only-placeholder-never-used-at-runtime \
+  BETTER_AUTH_URL=https://build.invalid BETTER_AUTH_SECRET=build-only-placeholder-never-used-at-runtime \
   NEXT_OUTPUT_STANDALONE=1 NODE_OPTIONS=--max-old-space-size=4096 npm run build -w apps/web
 
 # ---------------------------------------------------------------------------
@@ -69,6 +69,7 @@ RUN set -e; \
 # ---------------------------------------------------------------------------
 
 FROM base AS web
+ENV FFMPEG_PATH=/usr/bin/ffmpeg
 ENV NODE_ENV=production \
   PORT=3000 \
   HOSTNAME=0.0.0.0
@@ -95,6 +96,10 @@ CMD ["node", "apps/web/server.js"]
 # ---------------------------------------------------------------------------
 
 FROM base AS worker
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+ENV FFMPEG_PATH=/usr/bin/ffmpeg
 ENV NODE_ENV=production \
   NPM_CONFIG_UPDATE_NOTIFIER=false \
   JIBRI_RECORDINGS_DIR=/data/recordings \

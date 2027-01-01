@@ -11,14 +11,11 @@ import {
 import dotenv from "dotenv";
 import pg from "pg";
 import { io } from "socket.io-client";
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   copyFile,
   open,
-  mkdir,
-  mkdtemp,
   readFile,
   readdir,
   rm,
@@ -28,10 +25,9 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 import { associateRecordingFiles } from "../lib/recording/association.mjs";
-import { resolveJibriFfmpegImage } from "../lib/ai/ffmpeg-image.mjs";
+import { extractRecordingAudio } from "../lib/recording/media-tools.mjs";
 import {
   buildInternalJobRequest,
   buildInternalPortalUrl,
@@ -43,7 +39,6 @@ import {
   runWorkerPollTasks,
 } from "./worker-integrity.mjs";
 
-const execFileAsync = promisify(execFile);
 const { Pool } = pg;
 const portalDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MP4_BOX_SCAN_BYTES = 1024 * 1024;
@@ -394,55 +389,6 @@ async function cleanupLocalRecordings(files, recordingsDir) {
   }
 
   return deleted;
-}
-
-async function extractAudio(filePath, recordingId) {
-  const workRoot = readEnv("AI_WORK_DIR") ?? path.join(portalDir, ".next", "cache", "openmeet-worker");
-  const image = resolveJibriFfmpegImage();
-
-  await mkdir(workRoot, { recursive: true });
-
-  const workDir = await mkdtemp(path.join(workRoot, `${recordingId}-`));
-  const inputPath = path.join(workDir, "recording.mp4");
-  const wavPath = path.join(workDir, "audio.wav");
-
-  await copyFile(filePath, inputPath);
-
-  await execFileAsync(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "-v",
-      `${workDir}:/work`,
-      "--entrypoint",
-      "ffmpeg",
-      image,
-      "-y",
-      "-i",
-      "/work/recording.mp4",
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "16000",
-      "-sample_fmt",
-      "s16",
-      "/work/audio.wav",
-    ],
-    {
-      maxBuffer: 10 * 1024 * 1024,
-      timeout: numberEnv("AI_FFMPEG_TIMEOUT_MS", 20 * 60 * 1000),
-    },
-  );
-
-  const wavStat = await stat(wavPath);
-
-  if (wavStat.size <= 0) {
-    throw new Error(`ffmpeg produced an empty WAV for ${filePath}.`);
-  }
-
-  return { wavPath, workDir };
 }
 
 function normalizeSocketUrl(endpoint) {
@@ -933,10 +879,10 @@ async function processRecordingBatch(pool, batch, recordingsDir) {
     const emptyTranscriptFiles = [];
 
     for (const prepared of pendingFiles) {
-      const extracted = await extractAudio(
-        prepared.file.absolutePath,
-        prepared.recording.id,
-      );
+      const extracted = await extractRecordingAudio({
+        workRoot: readEnv("AI_WORK_DIR") ?? path.join(portalDir, ".next", "cache", "openmeet-worker"),
+        writeInput: (inputPath) => copyFile(prepared.file.absolutePath, inputPath),
+      });
       workDirs.push(extracted.workDir);
 
       let transcription;

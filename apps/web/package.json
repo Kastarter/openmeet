@@ -46,6 +46,7 @@
     "test:meeting-integrity": "node --experimental-strip-types --test scripts/meeting-email-format.test.mjs scripts/meeting-email-outbox.test.mjs scripts/migration-integrity.test.mjs scripts/notes-language.test.mjs scripts/meeting-detail.test.mjs scripts/calendar-recurrence-contract.test.mjs scripts/invite-ux-contract.test.mjs scripts/meeting-lifecycle-contract.test.mjs",
     "test:rate-limit": "node --test scripts/rate-limit.test.mjs",
     "test:recording-playback": "node --test scripts/recording-playback.test.mjs",
+    "test:media": "node --test scripts/media-tools.test.mjs",
     "test:live-recording": "node --test scripts/live-recording.test.mjs",
     "test:call-session": "node --test scripts/call-session-livekit.test.mjs",
     "worker": "node scripts/worker.mjs",
