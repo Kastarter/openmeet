@@ -337,10 +337,11 @@ async function executeSendEmail(
         to: recipient,
       });
       (result.skipped ? skipped : delivered).push(recipient);
-    } catch (error) {
+    } catch {
       // A later recipient failing must not retroactively claim the earlier
       // ones were never sent. Delivery is partial, and the card has to say so.
-      console.error("OpenMeet AI email delivery failed for a recipient", error);
+      // Transport errors can contain the recipient and the message body.
+      console.error("OpenMeet AI email delivery failed for a recipient");
       failed.push(recipient);
     }
   }

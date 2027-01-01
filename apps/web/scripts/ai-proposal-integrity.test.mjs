@@ -380,7 +380,8 @@ if (!testDatabaseUrl) {
     });
   });
 
-  test("partial email delivery is reported as partial, not as total failure", async () => {
+  test("partial email delivery is reported without logging transport details", async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
     const draft = await createAiDraft({
       body: "Body",
       conversationId,
@@ -408,8 +409,6 @@ if (!testDatabaseUrl) {
 
     try {
       await confirmAiProposal(actor(), proposal.id);
-    } catch {
-      // Tolerated: what matters is the recorded outcome below.
     } finally {
       emailModule.sendUserComposedEmail = original;
     }
@@ -422,10 +421,12 @@ if (!testDatabaseUrl) {
     // Both were attempted, and the one that succeeded is not disowned because
     // a later one failed.
     assert.deepEqual(attempted.sort(), ["bad@example.com", "good@example.com"]);
-    if (stored.status === "executed") {
-      assert.deepEqual(stored.resultRef.delivered, ["good@example.com"]);
-      assert.deepEqual(stored.resultRef.failed, ["bad@example.com"]);
-    }
+    assert.deepEqual(logged.mock.calls.map(({ arguments: args }) => args), [
+      ["OpenMeet AI email delivery failed for a recipient"],
+    ]);
+    assert.equal(stored.status, "executed");
+    assert.deepEqual(stored.resultRef.delivered, ["good@example.com"]);
+    assert.deepEqual(stored.resultRef.failed, ["bad@example.com"]);
 
     await prisma.rateLimitCounter.deleteMany({
       where: { scope: "ai-proposal-email-recipients" },
