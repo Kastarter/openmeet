@@ -4,13 +4,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { databaseSchema, useDatabaseSchema } from "../lib/postgres-schema.mjs";
+import { assertDatabaseMode } from "../lib/workspaces/database-mode.mjs";
 
 const { Client } = pg;
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const portalDir = path.resolve(scriptDir, "..");
 
+dotenv.config({ path: path.join(portalDir, ".env.local"), quiet: true });
 dotenv.config({ path: path.join(portalDir, ".env"), quiet: true });
-dotenv.config({ path: path.join(portalDir, ".env.local"), override: false, quiet: true });
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is required to backfill global search.");
@@ -21,6 +23,9 @@ await client.connect();
 
 try {
   await client.query("BEGIN");
+  await useDatabaseSchema(client, databaseSchema(process.env.DATABASE_URL), true);
+  const { rows } = await client.query('SELECT "activatedAt" FROM "WorkspaceInstallation" WHERE id = 1 FOR SHARE');
+  assertDatabaseMode(rows[0]?.activatedAt);
   const result = await client.query(`
     WITH meeting_sources AS (
       SELECT

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { PrismaPg } from "@prisma/adapter-pg";
+import { databasePoolOptions, databaseSchema } from "./postgres-schema.mjs";
 import { PrismaClient } from "@/generated/prisma/client";
 
 const globalForPrisma = globalThis as unknown as {
@@ -26,13 +27,13 @@ const poolMax = (() => {
 })();
 
 const adapter = new PrismaPg({
-  connectionString,
+  ...databasePoolOptions(connectionString),
   max: poolMax,
   options: "-c timezone=UTC",
   // Prisma can request independent relations concurrently on a checked-out
   // transaction connection. Use pg's supported pipeline for these queries.
   pipeline: true,
-});
+}, { schema: databaseSchema(connectionString) });
 
 // In development the client is cached across hot reloads. After `prisma
 // generate` the reloaded module brings a new PrismaClient class; drop the old

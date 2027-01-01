@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import pg from "pg";
+import { databaseSchema, useDatabaseSchema } from "../lib/postgres-schema.mjs";
 import { assertDatabaseMode, sharedTeamsEnabled } from "../lib/workspaces/database-mode.mjs";
 
 // Use the same environment precedence as prisma.config.ts. The deployment
@@ -15,8 +16,7 @@ const shared = sharedTeamsEnabled();
 const db = new pg.Client({ connectionString });
 await db.connect();
 try {
-  const schema = new URL(connectionString).searchParams.get("schema");
-  if (schema) await db.query("SELECT set_config('search_path', quote_ident($1), false)", [schema]);
+  await useDatabaseSchema(db, databaseSchema(connectionString));
   if (shared) {
     const sql = await readFile(new URL("../prisma/enable-team-workspaces.sql", import.meta.url), "utf8");
     await db.query(sql);

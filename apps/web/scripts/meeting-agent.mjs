@@ -28,6 +28,9 @@ const jiti = createJiti(import.meta.url, {
   tsconfigPaths: path.join(portalRoot, "tsconfig.json"),
 });
 
+const { verifyWorkspaceInstallation } = await jiti.import(path.join(portalRoot, "lib/workspaces/startup.ts"));
+await verifyWorkspaceInstallation();
+
 const { createMeetingAgent } = await jiti.import(path.join(portalRoot, "lib/speech/agent.ts"));
 
 const agent = createMeetingAgent({

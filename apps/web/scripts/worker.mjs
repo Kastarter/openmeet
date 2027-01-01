@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { databasePoolOptions } from "../lib/postgres-schema.mjs";
 import { assertDatabaseMode } from "../lib/workspaces/database-mode.mjs";
 import {
   CreateBucketCommand,
@@ -45,11 +46,11 @@ const MP4_BOX_SCAN_BYTES = 1024 * 1024;
 
 for (const envFile of [
   ".env.production.local",
-  ".env.production",
   ".env.local",
+  ".env.production",
   ".env",
 ]) {
-  dotenv.config({ path: path.join(portalDir, envFile), override: false });
+  dotenv.config({ path: path.join(portalDir, envFile), override: false, quiet: true });
 }
 
 function readEnv(...keys) {
@@ -1013,9 +1014,7 @@ async function scanOnce(pool) {
 }
 
 async function main() {
-  const pool = new Pool({
-    connectionString: requiredEnv("DATABASE_URL"),
-  });
+  const pool = new Pool(databasePoolOptions(requiredEnv("DATABASE_URL")));
   const once = process.argv.includes("--once");
   const intervalMs = numberEnv("WORKER_POLL_INTERVAL_MS", 15_000);
   const emailIntervalMs = numberEnv(
