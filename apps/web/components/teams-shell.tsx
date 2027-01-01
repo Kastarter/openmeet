@@ -114,8 +114,8 @@ export function TeamsShell({ initial }: { initial: TeamsView }) {
               label={<span className="wrap-anywhere">{team.name}</span>}
             >
               {team.id === active.id ? (
-                <span className="flex items-center gap-1.5 text-sm font-medium text-primary">
-                  <Check aria-hidden="true" className="size-4" /> Active
+                <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <Check aria-hidden="true" className="size-4 text-success" /> Active
                 </span>
               ) : (
                 <Button
@@ -153,7 +153,7 @@ export function TeamsShell({ initial }: { initial: TeamsView }) {
         ) : null}
 
         {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-        {status ? <p className="text-sm text-muted-foreground" role="status">{status}</p> : null}
+        {status ? <p className="text-sm text-secondary-foreground" role="status">{status}</p> : null}
 
         {admin ? (
           <SettingsSection

@@ -105,7 +105,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
             src={user.image ?? undefined}
           />
         }
-        className="border-0 bg-transparent p-0 hover:bg-transparent"
+        className="min-h-11 border-0 bg-transparent p-0 hover:bg-transparent"
         compact={state === "collapsed"}
         email={user.teamName ?? user.email}
         name={user.name}

@@ -17,6 +17,10 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
     if (busy) return;
     const form = new FormData(event.currentTarget);
     const email = address.trim().toLowerCase();
+    if (!name.trim() || !email) {
+      setError("Enter your name and work email.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -52,7 +56,7 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
     <form className="flex flex-col gap-4" onSubmit={submit}>
       {sent ? (
         <>
-          <p className="text-sm text-muted-foreground" role="status">
+          <p className="text-sm text-secondary-foreground" role="status">
             Enter the eight-digit code we sent to <strong className="break-all">{address}</strong>.
             It expires in five minutes.
           </p>
@@ -62,6 +66,8 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
               {(props) => (
                 <Input
                   {...props}
+                  className="min-h-11"
+                  disabled={busy}
                   autoComplete="one-time-code"
                   autoFocus
                   inputMode="numeric"
@@ -83,6 +89,8 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
               {(props) => (
                 <Input
                   {...props}
+                  className="min-h-11"
+                  disabled={busy}
                   autoComplete="email"
                   maxLength={254}
                   name="email"
@@ -101,6 +109,8 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
               {(props) => (
                 <Input
                   {...props}
+                  className="min-h-11"
+                  disabled={busy}
                   autoComplete="name"
                   maxLength={100}
                   name="name"
@@ -118,7 +128,7 @@ export function EmailSignIn({ nextPath }: { nextPath: string }) {
       <Button
         appearance="solid"
         className="min-h-11 w-full"
-        disabled={busy || !name.trim() || !address.trim()}
+        disabled={busy}
         size="lg"
         startIcon={<Mail className="size-4" />}
         type="submit"

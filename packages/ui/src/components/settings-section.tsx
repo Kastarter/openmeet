@@ -36,7 +36,7 @@ export function SettingsSection({ title, description, action, children, id, clas
             {title}
           </h2>
           {description ? (
-            <p className="mt-0.5 max-w-[65ch] text-[13px] leading-5 text-muted-foreground">{description}</p>
+            <p className="mt-0.5 max-w-[65ch] text-[13px] leading-5 text-secondary-foreground">{description}</p>
           ) : null}
         </div>
         {action}
@@ -104,7 +104,7 @@ export function SettingsRow({
               {label}
             </Label>
             {description ? (
-              <p className="mt-0.5 max-w-[60ch] text-[13px] leading-5 text-muted-foreground">{description}</p>
+              <p className="mt-0.5 max-w-[60ch] text-[13px] leading-5 text-secondary-foreground">{description}</p>
             ) : null}
           </div>
         </div>
@@ -157,7 +157,7 @@ export function SettingsLinkRow({ label, description, icon, value, onClick, clas
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">{label}</span>
         {description ? (
-          <span className="mt-0.5 block truncate text-[13px] leading-5 text-muted-foreground">{description}</span>
+          <span className="mt-0.5 block truncate text-[13px] leading-5 text-secondary-foreground">{description}</span>
         ) : null}
       </span>
       {value ? <span className="shrink-0 text-[13px] text-muted-foreground">{value}</span> : null}
