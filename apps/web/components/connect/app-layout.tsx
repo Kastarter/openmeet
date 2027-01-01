@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceContext } from "@/components/connect/team-session";
 import { ConnectLogo } from "@/components/connect/connect-logo";
 import { PresenceEnabled } from "@/components/profile/use-presence";
 import { GlobalSearch } from "@/components/connect/global-search";
@@ -163,6 +164,8 @@ export function AppLayout({
   messagingEnabled?: boolean;
   user: {
     email: string;
+    id: string;
+    organizationId: string;
     image: string | null;
     name: string;
     personalRoomSlug: string;
@@ -206,6 +209,10 @@ export function AppLayout({
   const resolvedBodyClassName = pageChrome?.bodyClassName ?? bodyClassName;
   const resolvedHeader = pageChrome?.header ?? header;
   const resolvedHeaderActions = pageChrome?.headerActions ?? headerActions;
+  const workspace = useMemo(
+    () => user.teamName ? { accountId: user.id, organizationId: user.organizationId } : null,
+    [user.id, user.organizationId, user.teamName],
+  );
   const pageChromeContextValue = useMemo(
     () => ({ setPageChrome }),
     [setPageChrome],
@@ -216,7 +223,13 @@ export function AppLayout({
       {/* With a page header, phones get the menu button in that header row
           instead of a separate bar above it. */}
       <PresenceEnabled value={messagingEnabled}>
-      <AppShell.Root gap={12} mobileBar={!resolvedShowToolbar}>
+      <WorkspaceContext.Provider value={workspace}>
+      <AppShell.Root
+        data-openmeet-account={workspace?.accountId}
+        data-openmeet-workspace={workspace?.organizationId}
+        gap={12}
+        mobileBar={!resolvedShowToolbar}
+      >
       <AppShell.Sidebar>
         <SidebarProvider connected>
           <AppSidebar
@@ -288,6 +301,7 @@ export function AppLayout({
         </AppShellCard>
       </AppShell.Panel>
       </AppShell.Root>
+      </WorkspaceContext.Provider>
       </PresenceEnabled>
     </PageChromeContext.Provider>
   );

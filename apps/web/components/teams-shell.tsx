@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Input, SettingsRow, SettingsSection } from "@openmeet/ui";
@@ -49,7 +50,7 @@ export function TeamsShell({ initial }: { initial: TeamsView }) {
     setStatus("");
     setError("");
     try {
-      const response = await fetch("/api/teams", {
+      const response = await workspaceFetch("/api/teams", {
         body: JSON.stringify({ ...input, activeId: view.activeId }),
         headers: { "Content-Type": "application/json" },
         method: "POST",
@@ -64,7 +65,7 @@ export function TeamsShell({ initial }: { initial: TeamsView }) {
         reloadTeamSession();
         return true;
       }
-      const updated = await fetch("/api/teams", { cache: "no-store" });
+      const updated = await workspaceFetch("/api/teams", { cache: "no-store" });
       if (!updated.ok) throw new Error();
       const next: TeamsView = await updated.json();
       if (next.activeId !== view.activeId) {

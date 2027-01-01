@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, Dialog, Input, toast } from "@openmeet/ui";
 import { Check, Hash, Lock, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -24,7 +25,7 @@ export function AddToConversationDialog({ agent, onInstalled, onOpenChange, open
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void fetch("/api/messaging/rooms")
+    void workspaceFetch("/api/messaging/rooms")
       .then((response) => response.json())
       .then((payload: { data?: { rooms: MessagingRoomDto[] } }) => {
         if (!cancelled) setRooms(payload.data?.rooms ?? []);

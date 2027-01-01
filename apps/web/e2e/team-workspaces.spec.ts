@@ -125,6 +125,14 @@ test("verified sign-in, cross-tab switching, team membership and admin boundarie
     expect(cached).toContain("/manifest.webmanifest");
     expect(cached.filter((path) => !path.startsWith("/_next/static/") && !path.startsWith("/icons/") &&
       !["/icon.svg", "/manifest.webmanifest"].includes(path))).toEqual([]);
+
+    await owner.getByRole("button", { name: /^Account menu for / }).click();
+    await owner.getByRole("button", { name: "Sign out" }).first().click();
+    await owner.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
+    await expect(owner).toHaveURL(/\/login/);
+    await expect(secondTab).toHaveURL(/\/login/, { timeout: 10_000 });
+    expect((await secondTab.request.get("/api/teams")).status()).toBe(401);
+    expect((await teams(member)).activeId).toBe(personalId);
   } finally {
     await Promise.all([desktop.close(), phone.close()]);
     await browser.close();
@@ -220,6 +228,10 @@ test("the native client discovers verified sign-in and rejects requests from a p
     expect(initial.status()).toBe(200);
     const { activeId } = await initial.json();
     const headers = { "x-openmeet-workspace": activeId };
+    const staleAccount = await phone.get("/api/teams", {
+      headers: { ...headers, "x-openmeet-account": "another-account" },
+    });
+    expect(staleAccount.status()).toBe(401);
     const switched = await phone.post("/api/teams", {
       data: { action: "create", activeId, name: "Fieldwork" },
       headers,
@@ -238,6 +250,63 @@ test("the native client discovers verified sign-in and rejects requests from a p
     expect((await current.json()).teams).toHaveLength(2);
   } finally {
     await phone.dispose();
+    await server.close();
+  }
+});
+
+test("a stale tab cannot create a meeting in the team selected elsewhere", async ({ playwright }) => {
+  const server = await startTeamServer();
+  const browser = await playwright.chromium.launch({ args: server.browserArgs });
+  const context = await browser.newContext({ baseURL: server.origin, ignoreHTTPSErrors: true });
+  try {
+    const page = await context.newPage();
+    const email = `river.${randomUUID()}@example.test`;
+    await signIn(page, email, "River Clark", server.messages);
+    const original = (await teams(page)).activeId;
+    await page.goto("/");
+    const menu = page.getByRole("button", { name: "New meeting", exact: true });
+    await menu.click();
+    await page.getByRole("menuitem", { name: "Schedule", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    const title = dialog.getByPlaceholder("Meeting title");
+    await title.fill("Confidential draft");
+
+    // Direct API calls simulate a second tab while this tab is suspended
+    // and unable to receive the normal browser reload signal.
+    const select = async (data: Record<string, string>) => {
+      const response = await page.request.post("/api/teams", { data, headers: { Origin: server.origin } });
+      expect(response.status()).toBe(200);
+      return (await response.json()).activeId as string;
+    };
+    const next = await select({ action: "create", activeId: original, name: "Engineering" });
+    expect(next).not.toBe(original);
+    const response = page.waitForResponse((res) =>
+      res.url() === server.origin + "/api/calendar/events" && res.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "Schedule meeting", exact: true }).click();
+    const rejected = await response;
+    expect(rejected.status()).toBe(401);
+    expect(rejected.request().headers()["x-openmeet-workspace"]).toBe(original);
+    expect(rejected.request().headers()["x-openmeet-account"]).toBeTruthy();
+    await expect(title).toHaveValue("Confidential draft");
+    await page.goto("/meetings");
+    await expect(page.getByRole("heading", { name: "Meetings", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Confidential draft", { exact: true })).toHaveCount(0);
+
+    // The instant meeting form uses a server action, independently of fetch.
+    await page.goto("/");
+    await menu.click();
+    expect(await select({ action: "switch", activeId: next, teamId: original })).toBe(original);
+    await page.getByRole("menuitem", { name: "Start meeting" }).click();
+    await page.waitForURL("**/teams", { timeout: 12_000 });
+    expect((await teams(page)).activeId).toBe(original);
+    await page.goto("/");
+    await menu.click();
+    await page.getByRole("menuitem", { name: "Start meeting" }).click();
+    await page.waitForURL("**/m/*", { timeout: 12_000 });
+  } finally {
+    await context.close();
+    await browser.close();
     await server.close();
   }
 });

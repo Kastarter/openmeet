@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, DropdownMenu, toast } from "@openmeet/ui";
 import { Download } from "lucide-react";
 import { useState } from "react";
@@ -17,7 +18,7 @@ export async function downloadExport(
 ) {
   const id = toast.loading("Preparing your download");
   try {
-    const response = await fetch(spaceApiUrl(target, `/items/${encodeURIComponent(itemId)}/export`), {
+    const response = await workspaceFetch(spaceApiUrl(target, `/items/${encodeURIComponent(itemId)}/export`), {
       body: JSON.stringify({ format, ...extra }),
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -49,7 +50,7 @@ export async function downloadExport(
 export async function saveVersion(target: SpaceApiTarget, itemId: string, format: ExportFormat) {
   const id = toast.loading("Saving a version");
   try {
-    const response = await fetch(spaceApiUrl(target, `/items/${encodeURIComponent(itemId)}/export`), {
+    const response = await workspaceFetch(spaceApiUrl(target, `/items/${encodeURIComponent(itemId)}/export`), {
       body: JSON.stringify({ format, saveOnly: true }),
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },

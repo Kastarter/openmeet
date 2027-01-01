@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -95,7 +96,7 @@ export function ContactsShell({ contacts }: ContactsShellProps) {
 
     async function loadPresence() {
       try {
-        const response = await fetch("/api/messaging/directory", {
+        const response = await workspaceFetch("/api/messaging/directory", {
           signal: controller.signal,
         });
 
@@ -175,7 +176,7 @@ export function ContactsShell({ contacts }: ContactsShellProps) {
       });
 
       try {
-        const response = await fetch("/api/contacts/favorites", {
+        const response = await workspaceFetch("/api/contacts/favorites", {
           body: JSON.stringify({
             contactUserId: contact.id,
             favorite: nextFavorite,
@@ -217,7 +218,7 @@ export function ContactsShell({ contacts }: ContactsShellProps) {
       setPending(contact.id, true);
 
       try {
-        const response = await fetch("/api/messaging/dms", {
+        const response = await workspaceFetch("/api/messaging/dms", {
           body: JSON.stringify({ targetUserIds: [contact.id] }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
@@ -260,7 +261,7 @@ export function ContactsShell({ contacts }: ContactsShellProps) {
       setPending(contact.id, true);
 
       try {
-        const response = await fetch("/api/meetings", {
+        const response = await workspaceFetch("/api/meetings", {
           body: JSON.stringify({
             participants: [contact.email],
             title: `Meeting with ${contact.name}`,

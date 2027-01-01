@@ -28,7 +28,7 @@ Paths below are relative to [apps/web](apps/web). The matching PostgreSQL tests 
 
 ## Client state and background work
 
-- **Web.** Treat changing teams as a session change. Drop in-memory views and subscriptions. Keep the service worker's allowlist limited to public static assets. Key any local draft by the complete account and resource scope. Keep private prompts out of links.
+- **Web.** Treat changing teams as a session change. The portal sends the account and team displayed on the page with API requests. Creation forms check both values on the server before saving. Drop in-memory views and subscriptions on sign-out and team switches. Keep the service worker's allowlist limited to public static assets. Key any local draft by the complete account and resource scope. Keep private prompts out of links.
 - **Mobile.** The [session provider](apps/mobile/src/lib/session.tsx) and [query boundary](apps/mobile/src/lib/query/session-cache.tsx) own account changes. Late responses must not change another session's cookies, cached data or sign-in state. Keep shared-team drafts and query data out of persistent storage.
 - **Jobs.** Derive the destination team from the authoritative record. Internal credentials grant cross-team service access and belong only on trusted servers. Protect work with a conditional claim, bound each batch and make retries idempotent. Avoid logging payloads, tokens, mail contents or raw provider errors.
 - **Providers.** A team suspension blocks access through OpenMeet. Existing copies delivered to external systems, email inboxes or devices cannot be recalled. Test provider-side revocation and active call behavior separately on the target deployment.

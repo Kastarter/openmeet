@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Badge, Button, DropdownMenu, EmptyState, FileTypeIcon, Tooltip, toast } from "@openmeet/ui";
 import {
   ArrowLeft,
@@ -690,7 +691,7 @@ function SpaceWorkspaceInner({
             form.set("x", String(Math.round(at.x - 150)));
             form.set("y", String(Math.round(at.y - 200)));
           }
-          const response = await fetch(spaceApiUrl(target, "/files"), { body: form, credentials: "same-origin", method: "POST" });
+          const response = await workspaceFetch(spaceApiUrl(target, "/files"), { body: form, credentials: "same-origin", method: "POST" });
           const body = (await response.json().catch(() => ({}))) as { error?: string; item?: SpaceItemDto };
           if (!response.ok || !body.item) throw new Error(body.error ?? "Upload failed.");
           const item = body.item;

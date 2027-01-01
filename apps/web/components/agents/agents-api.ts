@@ -1,3 +1,4 @@
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import type {
   AgentAvatarColor,
   AgentDetailDto,
@@ -34,7 +35,7 @@ export class AgentsApiError extends Error {
 
 async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
-  const response = await fetch(path, {
+  const response = await workspaceFetch(path, {
     ...rest,
     ...(json !== undefined
       ? { body: JSON.stringify(json), headers: { "Content-Type": "application/json", ...rest.headers } }

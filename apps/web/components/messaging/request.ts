@@ -1,3 +1,5 @@
+import { workspaceFetch } from "@/lib/workspaces/browser";
+
 export interface ApiEnvelope<T> {
   data?: T;
   error?: string;
@@ -16,7 +18,7 @@ export class MessagingRequestError extends Error {
 }
 
 export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
+  const response = await workspaceFetch(path, {
     ...init,
     headers: {
       ...(init.body ? { "Content-Type": "application/json" } : {}),

@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useState } from "react";
 import { useBrowserTimeZone } from "@/lib/use-browser-time-zone";
 import Link from "next/link";
@@ -175,7 +176,7 @@ export function HomeActionFeed({
     setSavingActionId(actionId);
 
     try {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/meetings/${encodeURIComponent(action.rsvp.meetingId)}/rsvp`,
         {
           body: JSON.stringify({ rsvpStatus: action.rsvp.status }),

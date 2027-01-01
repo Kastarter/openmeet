@@ -1,6 +1,7 @@
 "use client";
 
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import { MeetingAgentStatusLine } from "@/components/meeting-agent/meeting-agent-ui";
 import { OpenChatFileInSpaceButton, spacePath } from "@/components/spaces/entry-points";
@@ -162,7 +163,7 @@ async function requestMeetingPreview(slug: string) {
     meetingPreviewRequests,
     slug,
     async () => {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/meetings/preview?slug=${encodeURIComponent(slug)}`,
         {
           cache: "no-store",
@@ -636,7 +637,7 @@ function OpenMeetingFileInSpaceButton({ file }: { file: MeetingAgentReplyFile })
         setBusy(true);
         try {
           // The file is usually on the canvas already; this returns its card.
-          const response = await fetch(
+          const response = await workspaceFetch(
             `/api/meetings/${encodeURIComponent(file.meetingId)}/space/items?slug=${slug}`,
             {
               body: JSON.stringify({ attachmentId: file.attachmentId }),

@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, Dialog, EmptyState, FileTypeIcon, Tabs } from "@openmeet/ui";
 import { Download, FileText, Image as ImageIcon, LoaderCircle, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -192,7 +193,7 @@ export function MediaGalleryDialog({
 
   const fetchPage = useCallback(
     async (targetRoomId: string, offset: number, signal: AbortSignal) => {
-      const response = await fetch(
+      const response = await workspaceFetch(
         `/api/messaging/rooms/${encodeURIComponent(targetRoomId)}/files?type=all&count=${PAGE_SIZE}&offset=${offset}`,
         { cache: "no-store", signal },
       );

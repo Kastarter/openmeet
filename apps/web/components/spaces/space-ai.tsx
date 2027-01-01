@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, FileTypeIcon, cn, safeMarkdownUrl } from "@openmeet/ui";
 import { Check, CircleAlert, LoaderCircle, Sparkles, X } from "lucide-react";
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
@@ -109,7 +110,7 @@ export const SpaceAiBox = forwardRef<SpaceAiHandle, {
         : null;
       if (context?.suggestion) onContextUsed?.();
       try {
-        const response = await fetch(spaceApiUrl(target, "/ai"), {
+        const response = await workspaceFetch(spaceApiUrl(target, "/ai"), {
           body: JSON.stringify({ at: at(), focus, prompt: text }),
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },

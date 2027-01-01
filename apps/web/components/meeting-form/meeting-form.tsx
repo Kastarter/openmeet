@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { displayLocale } from "@/lib/display-locale";
 import { Temporal } from "temporal-polyfill";
@@ -749,7 +750,7 @@ export async function postMeetingCreateRequest(
   request: MeetingCreateRequest,
 ): Promise<MeetingCreateResult> {
   const { passcode, passcodeKnown, passcodeRequired, ...eventRequest } = request;
-  const response = await fetch("/api/calendar/events", {
+  const response = await workspaceFetch("/api/calendar/events", {
     body: JSON.stringify(eventRequest),
     headers: { "Content-Type": "application/json" },
     method: "POST",
@@ -802,7 +803,7 @@ export async function uploadMeetingAttachments(
     const formData = new FormData();
     formData.set("file", attachmentFile);
 
-    const response = await fetch(
+    const response = await workspaceFetch(
       `/api/meetings/${encodeURIComponent(meetingId)}/attachments`,
       {
         body: formData,
@@ -828,7 +829,7 @@ export async function patchMeetingEditRequest(
   calendarEventId?: string | null,
 ): Promise<MeetingEditResult> {
   const { passcode, passcodeKnown, passcodeRequired, ...meetingRequest } = request;
-  const response = await fetch(`/api/meetings/${encodeURIComponent(meetingId)}`, {
+  const response = await workspaceFetch(`/api/meetings/${encodeURIComponent(meetingId)}`, {
     body: JSON.stringify(meetingRequest),
     headers: { "Content-Type": "application/json" },
     method: "PATCH",
@@ -860,7 +861,7 @@ export async function patchMeetingEditRequest(
   }
 
   if (calendarEventId) {
-    const recurrenceResponse = await fetch(
+    const recurrenceResponse = await workspaceFetch(
       `/api/calendar/events/${encodeURIComponent(calendarEventId)}`,
       {
         body: JSON.stringify({
@@ -1464,7 +1465,7 @@ function AttendeeAvailabilityPanel({
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const response = await fetch(`/api/calendar/free-busy?${params}`, {
+          const response = await workspaceFetch(`/api/calendar/free-busy?${params}`, {
             cache: "no-store",
             headers: { Accept: "application/json" },
             signal: controller.signal,
@@ -1837,7 +1838,7 @@ function CommonSlotResults({
 
     void (async () => {
       try {
-        const response = await fetch("/api/calendar/common-slots", {
+        const response = await workspaceFetch("/api/calendar/common-slots", {
           body: JSON.stringify(inputResult.input),
           cache: "no-store",
           headers: {

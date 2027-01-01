@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import * as Y from "yjs";
@@ -89,7 +90,7 @@ export class SpaceCollabClient {
   private token(): Promise<string> {
     const now = Date.now();
     if (this.cachedToken && this.cachedToken.expires > now) return this.cachedToken.promise;
-    const promise = fetch(this.options.tokenUrl, { credentials: "same-origin", method: "POST" }).then(
+    const promise = workspaceFetch(this.options.tokenUrl, { credentials: "same-origin", method: "POST" }).then(
       async (response) => {
         if (!response.ok) throw new Error(`Token refused (${response.status})`);
         const body = (await response.json()) as { role: SpaceRole; token: string };

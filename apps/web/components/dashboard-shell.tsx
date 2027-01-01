@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+import { WorkspaceFormFields } from "@/components/connect/team-session";
 import {
   Component,
   useCallback,
@@ -1008,6 +1010,7 @@ export function LauncherActions({
           LAUNCH A MEETING
         </p>
         <form action={startMeetingNowAction}>
+          <WorkspaceFormFields />
           <input name="source" type="hidden" value={source} />
           <StartMeetingButton className="w-full" size="md" style={primaryStyle} />
         </form>
@@ -1033,6 +1036,7 @@ export function LauncherActions({
     return (
       <div className={cn("flex flex-wrap justify-center gap-2", className)}>
         <form action={startMeetingNowAction}>
+          <WorkspaceFormFields />
           <input name="source" type="hidden" value={source} />
           <StartMeetingButton className="min-h-11" size="md" />
         </form>
@@ -1077,6 +1081,7 @@ export function LauncherActions({
         Launch a meeting
       </div>
       <form action={startMeetingNowAction}>
+        <WorkspaceFormFields />
         <input name="source" type="hidden" value={source} />
         <StartMeetingButton
           className="w-full"
@@ -1379,7 +1384,7 @@ function RetryAiNotesButton({
     setIsRetrying(true);
 
     try {
-      const response = await fetch(`/api/meetings/${meeting.id}/process`, {
+      const response = await workspaceFetch(`/api/meetings/${meeting.id}/process`, {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
@@ -1970,6 +1975,7 @@ export function DashboardShell({
         headerActions={
           <div className="flex min-w-0 items-center justify-end gap-2">
             <form action={startMeetingNowAction} hidden ref={startNowFormRef}>
+              <WorkspaceFormFields />
               <input name="source" type="hidden" value="dashboard" />
             </form>
             <DropdownMenu.Simple

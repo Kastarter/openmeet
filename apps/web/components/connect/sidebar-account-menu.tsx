@@ -39,8 +39,7 @@ const DESKTOP_DOWNLOAD_URL =
 const inDesktopApp = () => document.documentElement.dataset.openmeetDesktop === "1";
 const noSubscription = () => () => {};
 const notDesktopOnServer = () => false;
-import { clearChatDrafts } from "@/components/messaging/workspace-cache";
-import { logoutAction } from "@/app/actions";
+import { signOutOfWorkspace } from "@/components/connect/workspace-sign-out";
 import { PresenceDot } from "@/components/profile/profile-parts";
 import { ProfileSheet } from "@/components/profile/profile-sheet";
 import { PRESENCE_OPTIONS, presenceOption, usePresence } from "@/components/profile/use-presence";
@@ -222,7 +221,7 @@ export function SidebarAccountMenu({ isAdmin, user }: { isAdmin: boolean; user: 
             <AlertDialog.Cancel appearance="outline" shape="rounded" size="md" variant="secondary">
               Cancel
             </AlertDialog.Cancel>
-            <form action={logoutAction} onSubmit={clearChatDrafts}>
+            <form action={signOutOfWorkspace}>
               <AlertDialog.Action
                 appearance="solid"
                 shape="rounded"

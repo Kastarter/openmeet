@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/better-auth";
 import { recordAccessCodeIdentity } from "@/lib/agent-gateway/eligibility";
 import { DEFAULT_ORGANIZATION_ID, ensureDefaultMembership } from "@/lib/identity";
+import type { WorkspaceExpectation } from "@/lib/workspaces/browser";
 import { activeMembership, sessionMembership } from "@/lib/workspaces/membership";
 import { BETTER_AUTH_COOKIE_PREFIX, isMultiTenant } from "@/lib/identity-config";
 import { invitedMeetingAccessForNext } from "@/lib/invite-access";
@@ -157,6 +158,8 @@ export async function getVerifiedSessionId(user: WorkspaceUser) {
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const requestHeaders = await headers();
+  const expectedAccount = requestHeaders.get("x-openmeet-account");
+  const expectedTeam = requestHeaders.get("x-openmeet-workspace");
   const betterAuthToken = getSessionCookie(requestHeaders, {
     cookiePrefix: BETTER_AUTH_COOKIE_PREFIX,
   });
@@ -178,10 +181,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         if (isMultiTenant() && !betterAuthSession.user.emailVerified) return null;
         const membership = await sessionMembership(normalized.id, betterAuthSession.session.id);
         if (!membership) return null;
-        // An older native request can arrive after the session switched teams.
-        // The client can require a match, never select its own membership.
-        const expected = requestHeaders.get("x-openmeet-workspace");
-        if (expected !== null && expected !== membership.organizationId) return null;
+        // An old tab or native request can outlive a team or account switch.
+        // Client expectations can only narrow a verified session.
+        if (expectedAccount !== null && expectedAccount !== normalized.id) return null;
+        if (expectedTeam !== null && expectedTeam !== membership.organizationId) return null;
 
         return {
           ...normalized,
@@ -199,7 +202,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   const session = await getSession();
 
-  if (!session) {
+  if (!session || (expectedAccount !== null && expectedAccount !== session.userId)) {
     return null;
   }
 
@@ -218,6 +221,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   // are scoped here too (to their meeting claim, or to nothing).
   const isInvite = session.authMethod === INVITE_SCOPE_SESSION_METHOD || guest;
 
+  if (expectedTeam !== null && (isInvite || expectedTeam !== DEFAULT_ORGANIZATION_ID)) return null;
   if (!isInvite) {
     if (isMultiTenant()) return null;
     const membership = await activeMembership({ id: user.id, organizationId: DEFAULT_ORGANIZATION_ID });
@@ -270,6 +274,18 @@ export async function requireCurrentUser(
     }
   }
 
+  return user;
+}
+
+/** Creation actions have no existing resource id to check. Refuse an old
+ * form before it can persist anything under the new session's identity. */
+export async function requireWorkspaceActionUser(expected: FormData | WorkspaceExpectation | null) {
+  const user = await requireCurrentUser();
+  if (isMultiTenant()) {
+    const account = expected instanceof FormData ? expected.get("expectedAccountId") : expected?.accountId;
+    const team = expected instanceof FormData ? expected.get("expectedTeamId") : expected?.organizationId;
+    if (account !== user.id || team !== user.organizationId) redirect("/teams");
+  }
   return user;
 }
 

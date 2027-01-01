@@ -11,7 +11,7 @@ import {
   toast,
 } from "@openmeet/ui";
 import { Laptop, LogOut, Monitor, Smartphone, Tablet } from "lucide-react";
-import { logoutAction } from "@/app/actions";
+import { signOutOfWorkspace } from "@/components/connect/workspace-sign-out";
 import {
   loadAccountSecurityAction,
   revokeAccountSessionAction,
@@ -150,7 +150,7 @@ export function AccountSecurityPanel({
           }
           label={`Signed in as ${name}`}
         >
-          <form action={logoutAction}>
+          <form action={signOutOfWorkspace}>
             <Button
               appearance="outline"
               className="max-sm:min-h-11"

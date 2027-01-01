@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeNotificationHref } from "@/components/notification-center";
@@ -49,7 +50,7 @@ export function useNotifications({ limit = 20 }: { limit?: number } = {}) {
     requestRef.current = controller;
 
     try {
-      const response = await fetch(`/api/notifications?limit=${limit}`, {
+      const response = await workspaceFetch(`/api/notifications?limit=${limit}`, {
         cache: "no-store",
         credentials: "same-origin",
         signal: controller.signal,
@@ -93,7 +94,7 @@ export function useNotifications({ limit = 20 }: { limit?: number } = {}) {
   }, [refresh]);
 
   const postRead = useCallback(async (body: object) => {
-    const response = await fetch("/api/notifications/read", {
+    const response = await workspaceFetch("/api/notifications/read", {
       body: JSON.stringify(body),
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -142,7 +143,7 @@ export function useNotifications({ limit = 20 }: { limit?: number } = {}) {
     setItems([]);
     setUnreadCount(0);
     try {
-      const response = await fetch("/api/notifications", {
+      const response = await workspaceFetch("/api/notifications", {
         credentials: "same-origin",
         method: "DELETE",
       });

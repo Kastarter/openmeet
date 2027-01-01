@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { WorkspaceContext } from "@/components/connect/team-session";
+import { useContext, useMemo, useState, useTransition } from "react";
 import {
   Badge,
   Button,
@@ -126,6 +127,7 @@ type CreatedToken = Extract<CreatePersonalTokenResult, { ok: true }>;
 
 /** Create a personal access token; the raw token is shown once. */
 export function PersonalTokenForm() {
+  const expected = useContext(WorkspaceContext);
   const [name, setName] = useState("");
   const [days, setDays] = useState<string>(String(DEFAULT_PERSONAL_TOKEN_DAYS));
   const [scopes, setScopes] = useState<Set<string>>(() => new Set(DEFAULT_PERSONAL_TOKEN_SCOPES));
@@ -161,7 +163,7 @@ export function PersonalTokenForm() {
         event.preventDefault();
         setError(null);
         startTransition(async () => {
-          const result = await createPersonalTokenAction({ days: Number(days), name, scopes: [...scopes] });
+          const result = await createPersonalTokenAction({ days: Number(days), expected, name, scopes: [...scopes] });
           if (result.ok) {
             setCreated(result);
             setName("");

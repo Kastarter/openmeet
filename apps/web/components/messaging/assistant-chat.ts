@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { assistantChatPath } from "@/lib/messaging/compose-intent";
 import type { MessagingAiConversationDto } from "@/lib/messaging/contracts";
 
@@ -15,7 +16,7 @@ const JSON_HEADERS = {
  * chat list fills with empty threads the user never asked for.
  */
 async function findEmptyConversation(): Promise<MessagingAiConversationDto | null> {
-  const response = await fetch("/api/messaging/ai/conversations", {
+  const response = await workspaceFetch("/api/messaging/ai/conversations", {
     headers: { Accept: "application/json" },
     method: "GET",
   });
@@ -44,7 +45,7 @@ export async function openAssistantChat(text: string, mode: "draft" | "send") {
   const existing = await findEmptyConversation().catch(() => null);
   if (existing?.roomId) return assistantChatPath(existing.roomId, text, mode);
 
-  const response = await fetch("/api/messaging/ai/conversations", {
+  const response = await workspaceFetch("/api/messaging/ai/conversations", {
     body: JSON.stringify({}),
     headers: JSON_HEADERS,
     method: "POST",

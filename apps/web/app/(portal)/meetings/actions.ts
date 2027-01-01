@@ -7,7 +7,7 @@ import {
   deleteSearchDocumentBestEffort,
   projectMeetingSearchDocumentBestEffort,
 } from "@/lib/search/projection";
-import { requireCurrentUser } from "@/lib/auth";
+import { requireCurrentUser, requireWorkspaceActionUser } from "@/lib/auth";
 import { isValidIanaTimeZone } from "@/lib/calendar/working-hours";
 import { canCancelMeeting } from "@/lib/meeting-cancellation";
 import { normalizeMeetingAgenda } from "@/lib/meeting-agenda";
@@ -154,7 +154,7 @@ function redirectForRateLimit(error: unknown, source: string): never {
 }
 
 export async function startMeetingNowAction(formData: FormData) {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(formData);
   const personalRoomSlug = readString(formData, "personalRoomSlug");
   const source = readString(formData, "source");
 
@@ -191,7 +191,7 @@ export async function startMeetingNowAction(formData: FormData) {
 }
 
 export async function createMeetingAction(formData: FormData) {
-  const user = await requireCurrentUser();
+  const user = await requireWorkspaceActionUser(formData);
   const intent = readString(formData, "intent");
   const source = readString(formData, "source");
   const title = readString(formData, "title") || "Instant meeting";
@@ -444,6 +444,7 @@ export async function setMeetingPasscodeAction(input: {
  * render a freshly generated passcode without a second round trip.
  */
 export async function updatePersonalRoomSettingsAction(input: {
+  personalRoomSlug: string;
   passcode?: string | null;
   regeneratePasscode?: boolean;
   requirePasscode: boolean;
@@ -451,6 +452,7 @@ export async function updatePersonalRoomSettingsAction(input: {
 }) {
   const user = await requireCurrentUser();
 
+  if (input.personalRoomSlug !== user.personalRoomSlug) redirect("/meetings");
   const requirePasscode = input.requirePasscode === true;
   const waitingRoom = input.waitingRoom === true;
   const requested = input.regeneratePasscode

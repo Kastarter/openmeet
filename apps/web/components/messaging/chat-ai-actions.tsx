@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { MessagingMessageContent } from "@/components/messaging-message-content";
@@ -122,7 +123,7 @@ async function postMessagingAi(
   body: Record<string, string>,
   signal: AbortSignal,
 ): Promise<MessagingAiResponseData> {
-  const response = await fetch("/api/messaging/ai", {
+  const response = await workspaceFetch("/api/messaging/ai", {
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" },
     method: "POST",

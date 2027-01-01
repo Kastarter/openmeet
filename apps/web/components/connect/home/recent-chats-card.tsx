@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Avatar, Badge, BrandIcon, Card, Separator, Skeleton } from "@openmeet/ui";
 import { Hash, Lock } from "lucide-react";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export function RecentChatsCard() {
 
     async function loadRecentChats() {
       try {
-        const response = await fetch("/api/messaging/rooms", {
+        const response = await workspaceFetch("/api/messaging/rooms", {
           headers: { Accept: "application/json" },
           signal: controller.signal,
         });

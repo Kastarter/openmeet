@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, PersonPanel } from "@openmeet/ui";
 import { MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
@@ -78,7 +79,7 @@ export function ProfilePanel({
   useEffect(() => {
     // The panel is keyed by person, so a new person starts from "loading".
     const controller = new AbortController();
-    fetch(`/api/messaging/users/${encodeURIComponent(userId)}/profile`, { signal: controller.signal })
+    workspaceFetch(`/api/messaging/users/${encodeURIComponent(userId)}/profile`, { signal: controller.signal })
       .then(async (response) => {
         const payload = (await response.json()) as ApiEnvelope<{ profile: MessagingUserProfileDto }>;
         if (!response.ok || !payload.ok || !payload.data) throw new Error(payload.message);

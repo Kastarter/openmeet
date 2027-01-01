@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { Button, Dialog, toast } from "@openmeet/ui";
 import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -213,7 +214,7 @@ function MeetingEditor({
         const rangeStart = new Date(scheduledAt.getTime() - 24 * 60 * 60 * 1_000);
         const rangeEnd = new Date(scheduledAt.getTime() + 24 * 60 * 60 * 1_000);
 
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/calendar/events?${new URLSearchParams({
             end: rangeEnd.toISOString(),
             start: rangeStart.toISOString(),

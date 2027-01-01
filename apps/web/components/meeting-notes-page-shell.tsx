@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import {
   useCallback,
   useEffect,
@@ -655,7 +656,7 @@ export function MeetingNotesPageShell({
 
     async function loadAttachments() {
       try {
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/meetings/${encodeURIComponent(meeting.id)}/attachments`,
           {
             cache: "no-store",
@@ -735,7 +736,7 @@ export function MeetingNotesPageShell({
       }
 
       try {
-        const response = await fetch(
+        const response = await workspaceFetch(
           `/api/meetings/${meeting.id}/chat?freshness=1`,
           {
             cache: "no-store",
@@ -963,7 +964,7 @@ export function MeetingNotesPageShell({
     }));
 
     try {
-      const response = await fetch(`/api/meetings/${meeting.id}/process`, {
+      const response = await workspaceFetch(`/api/meetings/${meeting.id}/process`, {
         body: JSON.stringify({ template }),
         cache: "no-store",
         headers: {

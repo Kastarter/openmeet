@@ -402,7 +402,7 @@ test("list and read API shapes remain cursor-paginated and user-scoped", () => {
 });
 
 test("the shell bell and settings UI expose the notification controls", () => {
-  assert.match(sources.bell, /fetch\("\/api\/notifications\?limit=20"/);
+  assert.match(sources.bell, /workspaceFetch\("\/api\/notifications\?limit=20"/);
   assert.match(sources.bell, /setTimeout\(\(\) => void poll\(\), 30_000\)/);
   assert.match(sources.bell, /visibilitychange/);
   assert.match(sources.bell, /router\.push\(safeNotificationHref\(notification\.href\)\)/);

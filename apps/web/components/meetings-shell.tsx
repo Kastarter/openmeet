@@ -1,5 +1,7 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
+import { WorkspaceFormFields } from "@/components/connect/team-session";
 import {
   useMemo,
   useRef,
@@ -357,7 +359,7 @@ function RetryAiNotesButton({
     setIsRetrying(true);
 
     try {
-      const response = await fetch(`/api/meetings/${meeting.id}/process`, {
+      const response = await workspaceFetch(`/api/meetings/${meeting.id}/process`, {
         cache: "no-store",
         headers: {
           "Content-Type": "application/json",
@@ -1328,7 +1330,7 @@ function PersonalRoomSettingsDialog({
   }) {
     startTransition(async () => {
       try {
-        const saved = await updatePersonalRoomSettingsAction(next);
+        const saved = await updatePersonalRoomSettingsAction({ ...next, personalRoomSlug });
         setCurrent(saved);
       } catch (error) {
         toast.error(
@@ -1590,6 +1592,7 @@ export function MeetingsShell({
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <form action={startMeetingNowAction}>
+                  <WorkspaceFormFields />
                   <input name="personalRoomSlug" type="hidden" value={personalRoomSlug} />
                   <input name="source" type="hidden" value="meetings" />
                   {/* 44px tall on touch screens (important: the inline style sets 40px). */}

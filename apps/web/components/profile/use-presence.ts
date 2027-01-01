@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { toast } from "@openmeet/ui";
 import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 
@@ -51,7 +52,7 @@ export function usePresence() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/messaging/status", {
+        const response = await workspaceFetch("/api/messaging/status", {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -93,7 +94,7 @@ export function usePresence() {
     setStatusTextState(next.statusText);
     setPending(true);
     try {
-      const response = await fetch("/api/messaging/status", {
+      const response = await workspaceFetch("/api/messaging/status", {
         body: JSON.stringify(next),
         headers: { "content-type": "application/json" },
         method: "PATCH",

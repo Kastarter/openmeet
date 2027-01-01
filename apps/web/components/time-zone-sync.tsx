@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
@@ -17,7 +18,7 @@ export function TimeZoneSync({ missing }: { missing: boolean }) {
     // Complete one idempotent save even when the effect is replayed or the
     // user navigates. Only a mounted layout should refresh after it succeeds.
     let active = true;
-    pending.current ??= fetch("/api/profile/time-zone", {
+    pending.current ??= workspaceFetch("/api/profile/time-zone", {
       body: JSON.stringify({ timeZone }),
       headers: { "content-type": "application/json" },
       method: "POST",

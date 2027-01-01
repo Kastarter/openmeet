@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { takeComposeIntent } from "@/lib/messaging/compose-intent";
 import { apiJson, type ApiEnvelope, MessagingRequestError } from "@/components/messaging/request";
 import { ChatSpaceScope } from "@/components/spaces/entry-points";
@@ -2792,7 +2793,7 @@ export function MessagingWorkspace({
             window.clearTimeout(readReceiptTimerRef.current);
           }
           readReceiptTimerRef.current = window.setTimeout(() => {
-            void fetch(
+            void workspaceFetch(
               `/api/messaging/rooms/${encodeURIComponent(message.roomId)}/read`,
               { method: "POST" },
             ).catch(() => undefined);
@@ -2821,7 +2822,7 @@ export function MessagingWorkspace({
       if (readReceiptTimerRef.current) {
         window.clearTimeout(readReceiptTimerRef.current);
         readReceiptTimerRef.current = null;
-        void fetch(
+        void workspaceFetch(
           `/api/messaging/rooms/${encodeURIComponent(selectedRoomId)}/read`,
           { method: "POST" },
         ).catch(() => undefined);

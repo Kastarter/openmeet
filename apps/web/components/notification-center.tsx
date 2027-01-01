@@ -1,5 +1,6 @@
 "use client";
 
+import { workspaceFetch } from "@/lib/workspaces/browser";
 import { EN_DISPLAY_LOCALE } from "@/lib/display-locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -172,7 +173,7 @@ export function NotificationCenter({ navLabel }: { navLabel?: string } = {}) {
     requestRef.current = controller;
 
     try {
-      const response = await fetch("/api/notifications?limit=20", {
+      const response = await workspaceFetch("/api/notifications?limit=20", {
         cache: "no-store",
         credentials: "same-origin",
         signal: controller.signal,
@@ -250,7 +251,7 @@ export function NotificationCenter({ navLabel }: { navLabel?: string } = {}) {
   }, [open]);
 
   async function markRead(ids: string[]) {
-    const response = await fetch("/api/notifications/read", {
+    const response = await workspaceFetch("/api/notifications/read", {
       body: JSON.stringify({ ids }),
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -287,7 +288,7 @@ export function NotificationCenter({ navLabel }: { navLabel?: string } = {}) {
     setUnreadCount(0);
 
     try {
-      const response = await fetch("/api/notifications/read", {
+      const response = await workspaceFetch("/api/notifications/read", {
         body: JSON.stringify({ all: true }),
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
